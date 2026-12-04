@@ -35,6 +35,10 @@ authors:
     family-names: Nascimento Barreto
     email: juliabarreto@gd.seplag.pe.gov.br
     orcid: "https://orcid.org/0009-0004-2851-7770"
+  - given-names: Hortênsia
+    family-names: Nunes Braz de Oliveira
+    email: hortensia.nunes@condepefidem.pe.gov.br
+    orcid: "https://orcid.org/0009-0002-3638-7211"
 version: 0.1.7
 doi: 10.5281/zenodo.24125477
 license: MIT
