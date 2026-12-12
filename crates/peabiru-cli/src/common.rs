@@ -686,6 +686,13 @@ fn load_saved(a: &NetworkArgs) -> Res<(Network, bool)> {
     Ok((net, has_tif))
 }
 
+/// An error of applying the scenario of `file`, naming the file.
+fn in_scenario(file: &Path, e: RouteError) -> Fail {
+    let mut f = Fail::from(e);
+    f.msg = format!("{}: {}", file.display(), f.msg);
+    f
+}
+
 /// The paths of the GTFS feeds of `--gtfs` or of a directory.
 pub fn feed_paths(a: &NetworkArgs) -> Res<Vec<PathBuf>> {
     if is_saved(&a.network) {
@@ -813,6 +820,24 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
             "network {done}: {} street vertices, no public transport",
             streets.n_vertices()
         )),
+    }
+    if let Some(file) = &a.transit_scenario {
+        let modifications = crate::scenario::read(file)?;
+        net = peabiru_core::apply_transit_scenario(&net, &modifications)
+            .map_err(|e| in_scenario(file, e))?;
+        let s = peabiru_core::transit_scenario_summary(&net);
+        let last = s.len() - modifications.len()..s.len();
+        ctx.progress(format!(
+            "scenario applied: {} modification{}, {} pattern{} changed",
+            modifications.len(),
+            if modifications.len() == 1 { "" } else { "s" },
+            s.patterns[last.clone()].iter().sum::<u32>(),
+            if s.patterns[last].iter().sum::<u32>() == 1 {
+                ""
+            } else {
+                "s"
+            },
+        ));
     }
     if let Some(to) = &a.save_network {
         net.save(to).map_err(runtime)?;

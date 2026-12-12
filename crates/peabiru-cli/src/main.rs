@@ -10,6 +10,7 @@ mod inspect;
 mod legacy;
 mod locate;
 mod matrix;
+mod scenario;
 mod supply;
 mod trips;
 
@@ -56,6 +57,7 @@ fn main() {
         Command::Patterns(a) => ("patterns", inspect::patterns(a)),
         Command::Supply(a) => ("supply", supply::supply(a)),
         Command::Vehicles(a) => ("vehicles", supply::vehicles(a)),
+        Command::Scenario(a) => ("scenario", scenario::scenario(a)),
         Command::Fares(c) => ("fares", inspect::fares(c)),
         Command::Completions { shell } => {
             clap_complete::generate(

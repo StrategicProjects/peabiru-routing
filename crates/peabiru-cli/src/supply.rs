@@ -5,7 +5,7 @@ use crate::common::*;
 use peabiru_core::{SupplyBy, SupplyParams, VehiclesParams};
 
 /// A time of day `HH:MM` or `HH:MM:SS` (hours as they come), in seconds.
-fn time_of_day(text: &str) -> Option<i32> {
+pub fn time_of_day(text: &str) -> Option<i32> {
     let parts: Vec<&str> = text.trim().split(':').collect();
     let digits = |p: &str, most: usize| {
         (1..=most).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit())
