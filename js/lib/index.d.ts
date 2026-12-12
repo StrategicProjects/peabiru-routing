@@ -2189,6 +2189,14 @@ export declare function applyTransitScenario(
  * network as built. The counts are over every service of the feeds, not
  * those of one date: for a date, compare `transitSupply()` of the two
  * networks.
+ *
+ * ```js
+ * const faster = await peabiru.applyTransitScenario(network, { type: "adjust_speed", routeId: "CPTM L07", factor: 1.2 });
+ * const [row] = await peabiru.transitScenarioSummary(faster);
+ * console.log(row.type, row.route_id, row.patterns, "patterns");
+ * console.log((await peabiru.transitScenarioSummary(network)).length, "rows for the network as built");
+ * faster.free();
+ * ```
  */
 export declare function transitScenarioSummary(network: Network, options?: InspectOptions): Promise<TransitScenarioSummaryRow[]>;
 
