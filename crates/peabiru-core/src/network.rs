@@ -829,7 +829,8 @@ pub fn setup_fare_structure(
 /// and walking tables in memory, and every trip pattern the scenario
 /// leaves alone; only the patterns it changes are copied, so that a
 /// scenario costs little time and memory, whatever the size of the
-/// network. Patterns keep their indices, stops and lines: the tables of
+/// network. Patterns keep their indices, stops and lines (one left
+/// without trips stays, with no trips and so no `direction_id`): the tables of
 /// [`transit_patterns`] and [`transit_supply`] of the two networks show
 /// what changed, and [`transit_scenario_summary`] counts it per
 /// modification.
@@ -853,8 +854,8 @@ pub fn setup_fare_structure(
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// use peabiru_core::TransitModification;
 /// let network = peabiru_core::build_from_dir("r/inst/extdata/spo", &Default::default())?;
-/// // twice the departures of a metro line in the morning peak
-/// let mut peak = TransitModification::scale_frequency(["METRO-1"], 2.0);
+/// // twice the departures of a rail line in the morning peak
+/// let mut peak = TransitModification::scale_frequency(["CPTM L07"], 2.0);
 /// peak.start = Some(6 * 3600);
 /// peak.end = Some(9 * 3600);
 /// let scenario = peabiru_core::apply_transit_scenario(&network, &[peak])?;

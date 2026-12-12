@@ -97,6 +97,12 @@ crossed South America from the Atlantic to the Andes.
   with a planning estimate of the cycle time and of the vehicles, and
   `transit_vehicles()` the vehicles the timetable itself needs, trip by
   trip (blocks of the feed, or trips chained at the terminals).
+- **Public transport scenarios** (development version):
+  `apply_transit_scenario()` gives a new network with the timetable
+  changed (more or fewer departures on a route, trips removed, faster or
+  slower running, by route, direction, pattern, trip and time of day),
+  which every function takes; the original stays as it was, and the two
+  share the streets in memory.
 - **Saved networks** (development version): `save_network()` and
   `load_network()` keep a built network in a file and read it back in a
   fraction of the time of building it, with the same results; the file is

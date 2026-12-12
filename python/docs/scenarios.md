@@ -159,3 +159,110 @@ the scenario leaves 140 street edges open to cars with a speed of 0 or l ...
 
 On a network with an elevation raster, a call with a scenario runs without
 the slope costs, with a warning (see [Elevation](elevation.md#elevation-and-scenarios)).
+
+## Public transport: a network with another timetable
+
+The scenarios above change the streets for one call. A change to public
+transport is made another way:
+[`apply_transit_scenario()`][peabiru.apply_transit_scenario] takes a
+network and gives a new one, with more or fewer departures on some routes
+([`scale_frequency()`][peabiru.scale_frequency]), trips taken out
+([`remove_trips()`][peabiru.remove_trips]) or faster or slower running
+([`adjust_speed()`][peabiru.adjust_speed]). The new network is used like
+any other, and the one it came from stays as it was, so before and after
+are the same call on two networks. The two share the streets and the stops
+in memory, and making one takes a fraction of a second.
+
+```python
+transit_scenario = peabiru.apply_transit_scenario(network, [
+    # twice the departures of line 7 in the morning
+    peabiru.scale_frequency("CPTM L07", 2, start="06:00", end="10:00"),
+    # line 10 runs 20% faster
+    peabiru.adjust_speed("CPTM L10", 1.2),
+    # one direction of line 11 is taken out
+    peabiru.remove_trips("CPTM L11", direction_id=1),
+])
+print(peabiru.transit_scenario_summary(transit_scenario).to_string())
+```
+
+```text
+   modification             type  route_id  factor  patterns  trips_before  trips_after  departures_before  departures_after
+0             1  scale_frequency  CPTM L07     2.0         2             0            0                 76               150
+1             2     adjust_speed  CPTM L10     1.2         2             0            0                364               364
+2             3     remove_trips  CPTM L11     NaN         1             0            0                223                 0
+```
+
+Each modification acts on the trips of its routes, which `direction_id`,
+`pattern`, `trip_id` and the time of day from `start` to `end` narrow
+down; the reference of each function has its exact rule. The summary
+counts what each one changed: `trips_*` are scheduled trips,
+`departures_*` those of trips of `frequencies.txt`, which is how this feed
+describes its service.
+[`transit_supply()`][peabiru.transit_supply] of the two networks shows the
+change by route:
+
+```python
+routes = ["CPTM L07", "CPTM L10", "CPTM L11"]
+show = ["route_id", "direction_id", "trips", "headway_mean", "running_time_median"]
+for net in (network, transit_scenario):
+    supply = peabiru.transit_supply(net, "2019-05-13")
+    print(supply.loc[supply["route_id"].isin(routes), show].round(1).to_string(index=False))
+```
+
+```text
+route_id  direction_id  trips  headway_mean  running_time_median
+CPTM L07             0    161         445.5               8160.0
+CPTM L07             1    161         445.5               8160.0
+CPTM L10             0    182         394.5               5040.0
+CPTM L10             1    182         394.5               5040.0
+CPTM L11             0    223         323.2               5040.0
+CPTM L11             1    223         323.2               5040.0
+route_id  direction_id  trips  headway_mean  running_time_median
+CPTM L07             0    198         361.8               8160.0
+CPTM L07             1    198         361.8               8160.0
+CPTM L10             0    182         394.5               4200.0
+CPTM L10             1    182         394.5               4200.0
+CPTM L11             0    223         323.2               5040.0
+```
+
+And the routing functions give the effect on travel times. Here every
+route runs 30% faster:
+
+```python
+import datetime
+
+all_routes = peabiru.transit_patterns(network)["patterns"]["route_id"].unique()
+faster = peabiru.apply_transit_scenario(network, peabiru.adjust_speed(all_routes, 1.3))
+
+
+def by_transit(net):
+    ttm = peabiru.travel_time_matrix(
+        net, points, points, mode=["WALK", "TRANSIT"],
+        departure_datetime=datetime.datetime(2019, 5, 13, 14), time_window=30,
+        seed=1, n_threads=2)
+    return round(float(ttm["travel_time_p50"].astype(float).mean()), 2)
+
+
+print("before:", by_transit(network), "after:", by_transit(faster))
+```
+
+```text
+before: 18.03 after: 17.65
+```
+
+A scenario can be applied to a scenario, and
+[`save_network()`][peabiru.save_network] keeps one in a file, with its
+summary. A modification that selects no trip is an error that says which
+one and why, instead of a scenario that silently changes nothing:
+
+```python
+try:
+    peabiru.apply_transit_scenario(
+        network, peabiru.remove_trips("CPTM L07", start="03:00", end="03:30"))
+except ValueError as e:
+    print(e)
+```
+
+```text
+modification 1 (remove_trips): no trip of the routes 'CPTM L07' selected leaves its first stop, and no frequency period runs, from 03:00:00 to 03:30:00
+```

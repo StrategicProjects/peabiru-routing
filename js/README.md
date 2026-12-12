@@ -83,6 +83,7 @@ route on several threads, build the network with workers:
 | `transitPatterns(network, options)` | the trip patterns, their stops, the trips, the periods of the frequency trips and the stop times, as tables |
 | `transitSupply(network, options)` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band, with a planning estimate of the cycle time and of the vehicles |
 | `transitVehicles(network, options)` | the vehicles that run the trips of a date: the trips of each vehicle, the vehicles in service along the day and a summary per route |
+| `applyTransitScenario(network, modifications)` | a new network with the timetable changed by modifications given as plain objects (`scale_frequency`, `remove_trips`, `adjust_speed`: more or fewer departures, trips removed, faster or slower running), to compare with the one it came from; `transitScenarioSummary()` counts what changed |
 | `checkTransitAvailability(network, options)` | the services active on dates |
 | `getGtfsErrors(gtfs)` | the errors gtfs-lib reports in GTFS feeds |
 | `tripOptions(network, origins, destinations, options)` | the trips not dominated on time, fare, transfers and walking |

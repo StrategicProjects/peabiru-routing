@@ -56,3 +56,50 @@ bicycle, LTS 3-4 to 2:   268 min (914 ways)
 
 With the stressful streets calmed to level 2, a cyclist with the default
 `max_lts = 2` rides on them instead of walking the bicycle.
+
+## Public transport: a network with another timetable
+
+A `Scenario` changes the streets for one call. A change to public
+transport gives a new `Network` instead: `apply_transit_scenario(&network,
+&modifications)` (the packages' `apply_transit_scenario()`), which every
+function takes like any other network. The network it came from is not
+touched. The two share the streets, the stops and the walking tables by
+reference count, and only the trips of the patterns that change are
+copied, so applying a scenario to a city takes well under a second.
+
+```rust,ignore
+use peabiru_core::{
+    apply_transit_scenario, transit_scenario_summary, TransitChange, TransitModification,
+};
+
+// twice the departures of a route in the morning
+let mut peak = TransitModification::scale_frequency(["T9"], 2.0);
+peak.start = Some(6 * 3600);
+peak.end = Some(9 * 3600);
+// 20% faster between two stops, in one direction
+let stretch = TransitChange::AdjustSpeed {
+    factor: 1.2,
+    from_stop_id: Some("poa_eptc:3407".into()),
+    to_stop_id: Some("poa_eptc:5529".into()),
+};
+let mut lane = TransitModification::new(stretch, ["T9"]);
+lane.direction_id = Some(0);
+// two routes taken out
+let closed = TransitModification::remove_trips(["A141", "A142"]);
+
+let scenario = apply_transit_scenario(&network, &[peak, lane, closed])?;
+let summary = transit_scenario_summary(&scenario); // one row per modification
+let after = travel_time_matrix(&scenario, &origins, &destinations, &params)?;
+```
+
+A `TransitModification` is a `TransitChange` (`ScaleFrequency { factor }`,
+`RemoveTrips` or `AdjustSpeed { factor, from_stop_id, to_stop_id }`) for
+the trips of `route_ids`, narrowed by `direction_id`, `patterns`,
+`trip_ids` and the time of day from `start` to `end` (seconds; a scheduled
+trip is in it when it leaves its first stop then, a frequency period for
+the part inside it). Modifications are applied in order; one that selects
+no trip is a `RouteError::Invalid` that names it and the step at which the
+selection became empty. The rules of each change are in the documentation
+of `TransitChange`. Patterns keep their indices, so `transit_patterns()`
+and `transit_supply()` of the two networks compare row by row, and a
+scenario network is saved (`Network::save`) with its summary.

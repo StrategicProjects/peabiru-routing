@@ -92,3 +92,76 @@ public transport, and the way to the stops by bicycle or car. It does not
 change the trip from the last stop to the destination. On a network built
 with an [elevation raster](elevation.md), a call with a scenario routes
 without the slope costs, with a warning that says so.
+
+## Public transport: a network with another timetable
+
+The options above change the streets for one call. A change to public
+transport is made another way:
+[`applyTransitScenario()`](api.md#applyTransitScenario) takes a network
+and resolves to a new one, with more or fewer departures on some routes
+(`scale_frequency`), trips taken out (`remove_trips`) or faster or slower
+running (`adjust_speed`). The modifications are plain objects, applied in
+order. The new network is used like any other, and the one it came from
+stays as it was, so before and after are the same call on two networks:
+
+```js
+const network = await peabiru.buildNetwork({
+  pbf: await readFile("spo_osm.pbf"),
+  gtfs: [{ name: "spo_gtfs.zip", data: await readFile("spo_gtfs.zip") }],
+});
+{{#include ../examples/transit-scenario.mjs:apply}}
+```
+
+```text
+{{#include ../examples/output/transit-scenario.txt:1:3}}
+```
+
+Each modification acts on the trips of the routes in `routeId`, which
+`directionId`, `pattern`, `tripId` and the time of day from `start` to
+`end` narrow down; [`TransitModification`](api.md#TransitModification)
+has the exact rule of each type.
+[`transitScenarioSummary()`](api.md#transitScenarioSummary) counts what
+each one changed: `trips_*` are scheduled trips, `departures_*` those of
+trips of `frequencies.txt`, which is how this feed describes its service.
+`transitSupply()` of the two networks shows the change by route:
+
+```js
+{{#include ../examples/transit-scenario.mjs:supply}}
+```
+
+```text
+{{#include ../examples/output/transit-scenario.txt:4:14}}
+```
+
+And the routing functions give the effect on travel times:
+
+```js
+{{#include ../examples/transit-scenario.mjs:matrix}}
+```
+
+```text
+{{#include ../examples/output/transit-scenario.txt:15:16}}
+```
+
+A modification that selects no trip is an error that says which one and
+why, instead of a scenario that silently changes nothing:
+
+```js
+{{#include ../examples/transit-scenario.mjs:error}}
+```
+
+```text
+{{#include ../examples/output/transit-scenario.txt:17}}
+```
+
+A scenario can be applied to a scenario, and `toBytes()` keeps one, with
+its summary. On a network that routes on the calling thread the two
+networks share the streets and the stops in memory, and the scenario is
+made in a fraction of a second. On a network with
+[workers](threads.md) the scenario has as many workers of its own, each
+with its copy of the network, as `loadNetwork()` would give. Either way
+each network is freed on its own:
+
+```js
+{{#include ../examples/transit-scenario.mjs:free}}
+```

@@ -1,0 +1,17 @@
+1 scale_frequency CPTM L07 2 patterns, 76 -> 150 departures
+2 adjust_speed CPTM L10 2 patterns, 364 -> 364 departures
+3 remove_trips CPTM L11 1 patterns, 223 -> 0 departures
+before CPTM L07 0 161 trips, every 446 s, 136 min
+before CPTM L07 1 161 trips, every 446 s, 136 min
+before CPTM L10 0 182 trips, every 394 s, 84 min
+before CPTM L10 1 182 trips, every 394 s, 84 min
+before CPTM L11 0 223 trips, every 323 s, 84 min
+before CPTM L11 1 223 trips, every 323 s, 84 min
+after CPTM L07 0 198 trips, every 362 s, 136 min
+after CPTM L07 1 198 trips, every 362 s, 136 min
+after CPTM L10 0 182 trips, every 394 s, 70 min
+after CPTM L10 1 182 trips, every 394 s, 70 min
+after CPTM L11 0 223 trips, every 323 s, 84 min
+before mean 18.03 min
+after mean 17.65 min
+modification 1 (remove_trips): no trip of the routes 'CPTM L07' selected leaves its first stop, and no frequency period runs, from 03:00:00 to 03:30:00

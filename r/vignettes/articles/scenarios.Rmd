@@ -92,3 +92,68 @@ A scenario changes the street search from the origins (the trip without
 public transport, and access to it by bicycle or car) but not the egress
 from the stops, and, on a network with an elevation raster, the call runs
 without slope costs, with a warning (see [Elevation](elevation.html)).
+
+## Public transport: a network with another timetable
+
+The scenarios above change the streets for one call. A change to public
+transport is made another way: `apply_transit_scenario()` takes a network
+and gives a new one, with more or fewer departures on some routes
+(`scale_frequency()`), trips taken out (`remove_trips()`) or faster or
+slower running (`adjust_speed()`). The new network is used like any other,
+and the one it came from stays as it was, so before and after are the same
+call on two networks. The two share the streets and the stops in memory,
+and making one takes a fraction of a second. This section uses the sample
+that comes with the package, a part of the centre of Sao Paulo:
+
+```{r transit-scenario}
+spo <- system.file("extdata/spo", package = "peabiru")
+network <- build_network(spo, n_threads = 2)
+
+scenario <- apply_transit_scenario(network, list(
+  # twice the departures of line 7 in the morning
+  scale_frequency("CPTM L07", 2, start = "06:00", end = "10:00"),
+  # line 10 runs 20% faster
+  adjust_speed("CPTM L10", 1.2),
+  # one direction of line 11 is taken out
+  remove_trips("CPTM L11", direction_id = 1)
+))
+transit_scenario_summary(scenario)
+```
+
+Each modification acts on the trips of its routes, which `direction_id`,
+`pattern`, `trip_id` and the time of day from `start` to `end` narrow
+down; `?scale_frequency` has the exact rule of each. The summary counts
+what each one changed: `trips_*` are scheduled trips, `departures_*` those
+of trips of `frequencies.txt`, which is how this feed describes its
+service. `transit_supply()` of the two networks shows the change by route:
+
+```{r transit-scenario-supply}
+routes <- c("CPTM L07", "CPTM L10", "CPTM L11")
+show <- c("route_id", "direction_id", "trips", "headway_mean", "running_time_median")
+before <- transit_supply(network, "2019-05-13")
+after <- transit_supply(scenario, "2019-05-13")
+before[before$route_id %in% routes, show]
+after[after$route_id %in% routes, show]
+```
+
+And the routing functions give the effect on travel times. Here every
+route runs 30% faster:
+
+```{r transit-scenario-ttm}
+pts <- read.csv(file.path(spo, "spo_points.csv"))
+all_routes <- unique(transit_patterns(network)$patterns$route_id)
+faster <- apply_transit_scenario(network, adjust_speed(all_routes, 1.3))
+by_transit <- function(net) {
+  travel_time_matrix(net, pts, pts, mode = c("WALK", "TRANSIT"),
+                     departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+                                                     tz = "America/Sao_Paulo"),
+                     time_window = 30, seed = 1, n_threads = 2)
+}
+c(before = mean(by_transit(network)$travel_time_p50),
+  after = mean(by_transit(faster)$travel_time_p50))
+```
+
+A scenario can be applied to a scenario, and `save_network()` keeps one in
+a file, with its summary. A modification that selects no trip is an error
+that says which one and why, instead of a scenario that silently changes
+nothing.
