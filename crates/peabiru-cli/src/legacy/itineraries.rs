@@ -124,8 +124,13 @@ pub fn run(args: &[String]) {
     for w in notes.warnings(opts.len()) {
         eprintln!("warning: {w}");
     }
-    if let Some(note) = notes.expected_wait_note() {
-        eprintln!("note: {note}");
+    // this command's table has no expected_wait column
+    if notes.expected_waits {
+        runtime_error(
+            cmd,
+            "the network has frequency-based trips, whose rides have expected waits: use \
+             `peabiru itineraries`, which reports them",
+        );
     }
     if !notes.mcraptor_fallbacks.is_empty() {
         let pairs: Vec<String> = notes

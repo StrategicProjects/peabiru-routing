@@ -46,6 +46,8 @@ ITEMS: dict[str, frozenset[str]] = {
     "gtfs-errors-order": ALL,
     "elevation-strictmath": ALL,
     "street-expanded": ALL,
+    # r5r refuses; peabiru routes with expected waits
+    "itineraries-frequency": ALL,
     "platform-order": ALL,
     # warnings peabiru adds
     "elevation-wrapped": ALL,

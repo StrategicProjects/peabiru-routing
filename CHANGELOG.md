@@ -5,6 +5,43 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
 ## Development version
 
+### Itineraries on frequency-based feeds (all packages)
+
+- `detailed_itineraries()` (`detailedItineraries()` in JavaScript, `peabiru
+  itineraries` on the command line) routes public transport on a network
+  whose GTFS has frequency-based trips (`frequencies.txt`), which used to
+  be an error. Such trips have no timetabled departure, so the itineraries
+  have expected waits and no random draws, by the search of
+  `trip_options()`: a vehicle is boarded a minute (the minimum time to
+  board) plus half the headway after the traveller reaches the stop,
+  within the period; where `exact_times` is 1, at its scheduled
+  departures. The itinerary is the fastest option of `trip_options()` on
+  total time over the departure window; with `shortest_path = false`, the
+  trip by the street mode alone and the fastest trip of each departure
+  minute (with fares, the trips no other beats on time and fare), one per
+  sequence of routes. The result is the same on every call.
+- The result of such a call has one more column, `expected_wait`, after
+  `wait` (`true`/`false` in the CSV files): whether the ride was boarded
+  at an expected time. With `ride_details`, the `trip_id` of such a ride
+  is the trip of `frequencies.txt` that gives its times. The call says
+  once that the waits are expected ones: a warning of the new class
+  `ExpectedWaitWarning` in Python, a warning (`onWarning`) in JavaScript,
+  a note on standard error on the command line (`--quiet` silences it).
+- `suboptimal_minutes` above 0 is an error on such a network (trips slower
+  than the best of their minute are not kept). Every other argument works
+  as on a network of timetables. Networks without frequency-based trips
+  give the same itineraries as before, and street itineraries are the same
+  on any network.
+- In the core: `ItineraryLeg::expected_wait`,
+  `ItineraryNotes::expected_waits` and `expected_wait_note()`, and
+  `ItineraryColumns::expected_wait` for the CSV files.
+- `trip_options()`: periods of frequency-based trips with `exact_times = 1`
+  are now scheduled departures in full: `start_time`, `start_time +
+  headway_secs`, ... strictly before `end_time` (a departure at `end_time`
+  itself used to be boarded), each boarded like a scheduled trip (at
+  least a minute after the traveller is ready and strictly after that
+  moment, where a departure at that very second used to be boarded).
+
 ### Saving a network (all packages)
 
 - A built network can be kept and read back in a fraction of the time of
