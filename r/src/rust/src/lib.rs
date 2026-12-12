@@ -32,6 +32,7 @@ mod itinerary;
 mod location;
 mod options;
 mod scenario;
+mod transit_scenario;
 
 /// A network built once and shared by every routing call.
 struct Network {
@@ -1252,4 +1253,5 @@ extendr_module! {
     use itinerary;
     use options;
     use location;
+    use transit_scenario;
 }

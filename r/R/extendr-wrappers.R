@@ -203,14 +203,17 @@ rs_pareto_frontier <- function(ptr, olat, olon, dlat, dlon, mode, transit_modes,
 
 #' Itineraries between `origins[i]` and `destinations[i]`, as
 #' `list(pair, option, departure_time, total_duration, total_distance,
-#' segment, mode, segment_duration, wait, distance, route, osm_id_list,
-#' edge_id_list, board_stop_id, alight_stop_id, ride, geometry)` (`pair`
-#' 1-based; the four id columns `NULL` without `osm_link_ids`, `ride` (the
+#' segment, mode, segment_duration, wait, expected_wait, distance, route,
+#' osm_id_list, edge_id_list, board_stop_id, alight_stop_id, ride,
+#' geometry)` (`pair` 1-based; `expected_wait` `NULL` unless public
+#' transport was routed on a network with frequency-based trips; the four
+#' id columns `NULL` without `osm_link_ids`, `ride` (the
 #' list of the seven `ride_details` columns) `NULL` without `ride_details`,
 #' `geometry` `NULL` with `drop_geometry`). With `output`
 #' (`list(dir, from_ids, to_ids)`) the files are written instead and
-#' only `list(warnings)` returned. `warnings`: the texts R shows as
-#' warnings. `fail_fast_raptor`: a test switch that makes the first router
+#' only `list(warnings, expected_wait_note)` returned. `warnings`: the texts
+#' R shows as warnings; `expected_wait_note`: the text R shows as a
+#' message when the waits are expected ones, else `NULL`. `fail_fast_raptor`: a test switch that makes the first router
 #' fail, so that the fallback runs (option `peabiru.fail_fast_raptor`).
 #' @noRd
 rs_detailed_itineraries <- function(ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor, ride_details) .Call(wrap__rs_detailed_itineraries, ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor, ride_details)
@@ -252,5 +255,19 @@ rs_locate_facilities <- function(n_demand, n_sites, pair_demand, pair_site, pair
 #' `rs_locate_facilities` for the table).
 #' @noRd
 rs_floating_catchment <- function(n_demand, n_sites, pair_demand, pair_site, pair_minutes, demand, supply, cutoff, decay_function, decay_value) .Call(wrap__rs_floating_catchment, n_demand, n_sites, pair_demand, pair_site, pair_minutes, demand, supply, cutoff, decay_function, decay_value)
+
+#' The network of `ptr` with the modifications applied, as a new network.
+#' `kind` is `"scale_frequency"`, `"remove_trips"` or `"adjust_speed"`;
+#' `route_id`, `pattern` and `trip_id` are lists of vectors (empty for
+#' every pattern or trip); `direction_id`, `start` and `end` (seconds)
+#' are `NA` when not given, and so are `factor` and the stops of the
+#' stretch of a speed change.
+#' @noRd
+rs_apply_transit_scenario <- function(ptr, kind, route_id, direction_id, pattern, trip_id, start, end, factor, from_stop_id, to_stop_id) .Call(wrap__rs_apply_transit_scenario, ptr, kind, route_id, direction_id, pattern, trip_id, start, end, factor, from_stop_id, to_stop_id)
+
+#' The table of `transit_scenario_summary()` as a list of columns (`kind`
+#' is the column `type`).
+#' @noRd
+rs_transit_scenario_summary <- function(ptr) .Call(wrap__rs_transit_scenario_summary, ptr)
 
 # nolint end
