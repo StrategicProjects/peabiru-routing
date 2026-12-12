@@ -1,4 +1,25 @@
 pub mod peabiru_core
+#[non_exhaustive] pub enum peabiru_core::AssignMethod
+pub peabiru_core::AssignMethod::Shortest
+impl core::clone::Clone for peabiru_core::AssignMethod
+pub fn peabiru_core::AssignMethod::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::AssignMethod
+impl core::cmp::PartialEq for peabiru_core::AssignMethod
+pub fn peabiru_core::AssignMethod::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::AssignMethod
+pub fn peabiru_core::AssignMethod::default() -> Self
+impl core::fmt::Debug for peabiru_core::AssignMethod
+pub fn peabiru_core::AssignMethod::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for peabiru_core::AssignMethod
+impl core::marker::StructuralPartialEq for peabiru_core::AssignMethod
+impl core::marker::Forget for peabiru_core::AssignMethod
+impl core::marker::Freeze for peabiru_core::AssignMethod
+impl core::marker::Send for peabiru_core::AssignMethod
+impl core::marker::Sync for peabiru_core::AssignMethod
+impl core::marker::Unpin for peabiru_core::AssignMethod
+impl core::marker::UnsafeUnpin for peabiru_core::AssignMethod
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AssignMethod
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignMethod
 #[non_exhaustive] pub enum peabiru_core::BudgetCriterion
 pub peabiru_core::BudgetCriterion::Maximin
 pub peabiru_core::BudgetCriterion::Utilitarian
@@ -367,6 +388,141 @@ impl core::marker::Unpin for peabiru_core::AccessibilityParams
 impl core::marker::UnsafeUnpin for peabiru_core::AccessibilityParams
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AccessibilityParams
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AccessibilityParams
+#[non_exhaustive] pub struct peabiru_core::AssignParams
+pub peabiru_core::AssignParams::bike_speed: f64
+pub peabiru_core::AssignParams::cancel: peabiru_core::CancelToken
+pub peabiru_core::AssignParams::date: u32
+pub peabiru_core::AssignParams::departure_time: i32
+pub peabiru_core::AssignParams::egress_mode: peabiru_core::Mode
+pub peabiru_core::AssignParams::max_bike_time: i32
+pub peabiru_core::AssignParams::max_car_time: i32
+pub peabiru_core::AssignParams::max_lts: i32
+pub peabiru_core::AssignParams::max_rides: usize
+pub peabiru_core::AssignParams::max_trip_duration: i32
+pub peabiru_core::AssignParams::max_walk_time: i32
+pub peabiru_core::AssignParams::method: peabiru_core::AssignMethod
+pub peabiru_core::AssignParams::mode: peabiru_core::Mode
+pub peabiru_core::AssignParams::n_threads: usize
+pub peabiru_core::AssignParams::time_window: i32
+pub peabiru_core::AssignParams::transit_modes: alloc::vec::Vec<peabiru_core::TransitMode>
+pub peabiru_core::AssignParams::walk_speed: f64
+impl core::clone::Clone for peabiru_core::AssignParams
+pub fn peabiru_core::AssignParams::clone(&self) -> Self
+impl core::default::Default for peabiru_core::AssignParams
+pub fn peabiru_core::AssignParams::default() -> Self
+impl core::fmt::Debug for peabiru_core::AssignParams
+pub fn peabiru_core::AssignParams::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for peabiru_core::AssignParams
+impl core::marker::Freeze for peabiru_core::AssignParams
+impl core::marker::Send for peabiru_core::AssignParams
+impl core::marker::Sync for peabiru_core::AssignParams
+impl core::marker::Unpin for peabiru_core::AssignParams
+impl core::marker::UnsafeUnpin for peabiru_core::AssignParams
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AssignParams
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignParams
+#[non_exhaustive] pub struct peabiru_core::AssignedPairs
+pub peabiru_core::AssignedPairs::assigned: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedPairs::destination: alloc::vec::Vec<u32>
+pub peabiru_core::AssignedPairs::direct: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedPairs::origin: alloc::vec::Vec<u32>
+pub peabiru_core::AssignedPairs::ride_time: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::AssignedPairs::rides: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::AssignedPairs::travel_time: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::AssignedPairs::trips: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedPairs::unassigned: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedPairs::wait_time: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::AssignedPairs::walk_time: alloc::vec::Vec<core::option::Option<f64>>
+impl core::clone::Clone for peabiru_core::AssignedPairs
+pub fn peabiru_core::AssignedPairs::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::AssignedPairs
+pub fn peabiru_core::AssignedPairs::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::AssignedPairs
+pub fn peabiru_core::AssignedPairs::default() -> Self
+impl core::fmt::Debug for peabiru_core::AssignedPairs
+pub fn peabiru_core::AssignedPairs::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::AssignedPairs
+impl core::marker::Forget for peabiru_core::AssignedPairs
+impl core::marker::Freeze for peabiru_core::AssignedPairs
+impl core::marker::Send for peabiru_core::AssignedPairs
+impl core::marker::Sync for peabiru_core::AssignedPairs
+impl core::marker::Unpin for peabiru_core::AssignedPairs
+impl core::marker::UnsafeUnpin for peabiru_core::AssignedPairs
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AssignedPairs
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedPairs
+#[non_exhaustive] pub struct peabiru_core::AssignedRoutes
+pub peabiru_core::AssignedRoutes::boardings: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedRoutes::direction_id: alloc::vec::Vec<core::option::Option<u8>>
+pub peabiru_core::AssignedRoutes::max_load: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedRoutes::max_load_from_stop_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::AssignedRoutes::max_load_to_stop_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::AssignedRoutes::passenger_hours: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedRoutes::passenger_km: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::AssignedRoutes::route_id: alloc::vec::Vec<alloc::string::String>
+impl core::clone::Clone for peabiru_core::AssignedRoutes
+pub fn peabiru_core::AssignedRoutes::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::AssignedRoutes
+pub fn peabiru_core::AssignedRoutes::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::AssignedRoutes
+pub fn peabiru_core::AssignedRoutes::default() -> Self
+impl core::fmt::Debug for peabiru_core::AssignedRoutes
+pub fn peabiru_core::AssignedRoutes::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::AssignedRoutes
+impl core::marker::Forget for peabiru_core::AssignedRoutes
+impl core::marker::Freeze for peabiru_core::AssignedRoutes
+impl core::marker::Send for peabiru_core::AssignedRoutes
+impl core::marker::Sync for peabiru_core::AssignedRoutes
+impl core::marker::Unpin for peabiru_core::AssignedRoutes
+impl core::marker::UnsafeUnpin for peabiru_core::AssignedRoutes
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AssignedRoutes
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedRoutes
+#[non_exhaustive] pub struct peabiru_core::AssignedSegments
+pub peabiru_core::AssignedSegments::direction_id: alloc::vec::Vec<core::option::Option<u8>>
+pub peabiru_core::AssignedSegments::from_stop_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::AssignedSegments::load: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedSegments::pattern: alloc::vec::Vec<u32>
+pub peabiru_core::AssignedSegments::route_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::AssignedSegments::stop_sequence: alloc::vec::Vec<u32>
+pub peabiru_core::AssignedSegments::to_stop_id: alloc::vec::Vec<alloc::string::String>
+impl core::clone::Clone for peabiru_core::AssignedSegments
+pub fn peabiru_core::AssignedSegments::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::AssignedSegments
+pub fn peabiru_core::AssignedSegments::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::AssignedSegments
+pub fn peabiru_core::AssignedSegments::default() -> Self
+impl core::fmt::Debug for peabiru_core::AssignedSegments
+pub fn peabiru_core::AssignedSegments::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::AssignedSegments
+impl core::marker::Forget for peabiru_core::AssignedSegments
+impl core::marker::Freeze for peabiru_core::AssignedSegments
+impl core::marker::Send for peabiru_core::AssignedSegments
+impl core::marker::Sync for peabiru_core::AssignedSegments
+impl core::marker::Unpin for peabiru_core::AssignedSegments
+impl core::marker::UnsafeUnpin for peabiru_core::AssignedSegments
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AssignedSegments
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedSegments
+#[non_exhaustive] pub struct peabiru_core::AssignedStops
+pub peabiru_core::AssignedStops::alightings: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedStops::boardings: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedStops::first_boardings: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedStops::stop_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::AssignedStops::transfers_in: alloc::vec::Vec<f64>
+impl core::clone::Clone for peabiru_core::AssignedStops
+pub fn peabiru_core::AssignedStops::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::AssignedStops
+pub fn peabiru_core::AssignedStops::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::AssignedStops
+pub fn peabiru_core::AssignedStops::default() -> Self
+impl core::fmt::Debug for peabiru_core::AssignedStops
+pub fn peabiru_core::AssignedStops::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::AssignedStops
+impl core::marker::Forget for peabiru_core::AssignedStops
+impl core::marker::Freeze for peabiru_core::AssignedStops
+impl core::marker::Send for peabiru_core::AssignedStops
+impl core::marker::Sync for peabiru_core::AssignedStops
+impl core::marker::Unpin for peabiru_core::AssignedStops
+impl core::marker::UnsafeUnpin for peabiru_core::AssignedStops
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AssignedStops
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedStops
 #[non_exhaustive] pub struct peabiru_core::Breakdown
 pub peabiru_core::Breakdown::access_time: f64
 pub peabiru_core::Breakdown::egress_time: f64
@@ -539,6 +695,28 @@ impl<'a> core::marker::Unpin for peabiru_core::CsvOutput<'a>
 impl<'a> core::marker::UnsafeUnpin for peabiru_core::CsvOutput<'a>
 impl<'a> core::panic::unwind_safe::RefUnwindSafe for peabiru_core::CsvOutput<'a>
 impl<'a> core::panic::unwind_safe::UnwindSafe for peabiru_core::CsvOutput<'a>
+#[non_exhaustive] pub struct peabiru_core::DemandAssignment
+pub peabiru_core::DemandAssignment::pairs: peabiru_core::AssignedPairs
+pub peabiru_core::DemandAssignment::routes: peabiru_core::AssignedRoutes
+pub peabiru_core::DemandAssignment::segments: peabiru_core::AssignedSegments
+pub peabiru_core::DemandAssignment::stops: peabiru_core::AssignedStops
+impl core::clone::Clone for peabiru_core::DemandAssignment
+pub fn peabiru_core::DemandAssignment::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::DemandAssignment
+pub fn peabiru_core::DemandAssignment::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::DemandAssignment
+pub fn peabiru_core::DemandAssignment::default() -> Self
+impl core::fmt::Debug for peabiru_core::DemandAssignment
+pub fn peabiru_core::DemandAssignment::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::DemandAssignment
+impl core::marker::Forget for peabiru_core::DemandAssignment
+impl core::marker::Freeze for peabiru_core::DemandAssignment
+impl core::marker::Send for peabiru_core::DemandAssignment
+impl core::marker::Sync for peabiru_core::DemandAssignment
+impl core::marker::Unpin for peabiru_core::DemandAssignment
+impl core::marker::UnsafeUnpin for peabiru_core::DemandAssignment
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::DemandAssignment
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::DemandAssignment
 #[non_exhaustive] pub struct peabiru_core::Destinations<'a>
 pub peabiru_core::Destinations::opportunities: &'a [alloc::vec::Vec<f64>]
 pub peabiru_core::Destinations::points: &'a [(f64, f64)]
@@ -1979,6 +2157,7 @@ pub fn peabiru_core::allocate_budget(&[peabiru_core::BudgetGroup<'_>], usize, pe
 pub fn peabiru_core::allocate_budget_with(&[peabiru_core::BudgetGroup<'_>], usize, peabiru_core::BudgetCriterion, &peabiru_core::BudgetRules<'_>) -> core::result::Result<peabiru_core::BudgetAllocation, peabiru_core::RouteError>
 pub fn peabiru_core::arrival_departure(u32, i32, i32) -> core::result::Result<(u32, i32), peabiru_core::RouteError>
 pub fn peabiru_core::arrival_travel_time_matrix(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::TransitParams) -> core::result::Result<peabiru_core::ExpandedMatrix, peabiru_core::RouteError>
+pub fn peabiru_core::assign_demand(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &[(u32, u32, f64)], &peabiru_core::AssignParams) -> core::result::Result<peabiru_core::DemandAssignment, peabiru_core::RouteError>
 pub fn peabiru_core::build_from_bytes(&[u8], &[(&str, &[u8])], &peabiru_core::BuildOptions) -> core::result::Result<peabiru_core::Network, peabiru_core::NetworkError>
 pub fn peabiru_core::build_from_bytes_with_elevation(&[u8], &[(&str, &[u8])], &[u8], &peabiru_core::BuildOptions) -> core::result::Result<peabiru_core::Network, peabiru_core::NetworkError>
 pub fn peabiru_core::build_from_dir(impl core::convert::AsRef<std::path::Path>, &peabiru_core::BuildOptions) -> core::result::Result<peabiru_core::Network, peabiru_core::NetworkError>
