@@ -144,11 +144,14 @@ test_that("a scenario routes, and one that changes nothing routes as the origina
 
   # the other functions take the scenario
   od <- pts[1:6, ]
-  it <- detailed_itineraries(fast, od, od[6:1, ], mode = c("WALK", "TRANSIT"),
-                             departure_datetime = departure, drop_geometry = TRUE,
-                             n_threads = 2)
+  it <- suppressMessages(
+    detailed_itineraries(fast, od, od[6:1, ], mode = c("WALK", "TRANSIT"),
+                         departure_datetime = departure, drop_geometry = TRUE,
+                         n_threads = 2)
+  )
   expect_gt(nrow(it), 0L)
-  op <- trip_options(fast, od, od[6:1, ], departure_datetime = departure, n_threads = 2)
+  op <- trip_options(fast, od, od[6:1, ], departure_datetime = departure,
+                     drop_geometry = TRUE, n_threads = 2)
   expect_gt(nrow(op$options), 0L)
 })
 
@@ -163,7 +166,7 @@ test_that("scenarios chain, and are saved with the network", {
                    transit_patterns(at_once, stop_times = TRUE))
 
   path <- tempfile(fileext = ".network")
-  on.exit(unlink(path))
+  on.exit(unlink(path), add = TRUE)
   save_network(at_once, path)
   loaded <- load_network(path)
   expect_identical(transit_scenario_summary(loaded), transit_scenario_summary(at_once))
