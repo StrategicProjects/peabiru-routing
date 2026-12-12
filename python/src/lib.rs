@@ -26,7 +26,7 @@ use peabiru_core::{
     CsvOutput, DecayFunction, Destinations, ExpandedRow, Mode, RouteError, RouteParams,
     TransitLayer, TransitMode, TransitParams,
 };
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 use std::collections::HashMap;
@@ -252,6 +252,39 @@ impl Network {
         let active = t.n_services_active_on(date).map_err(value_err)?;
         Ok((t.n_services(), active))
     }
+
+    /// Write the network to the file `path` (see `peabiru.save_network`).
+    fn save(&self, py: Python<'_>, path: String) -> PyResult<()> {
+        py.detach(|| self.net.save(&path))
+            .map_err(|e| PyOSError::new_err(e.to_string()))
+    }
+
+    /// The network as the bytes of a saved network.
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        let bytes = py.detach(|| self.net.to_bytes());
+        PyBytes::new(py, &bytes)
+    }
+
+    /// The text kept with the network under `key`, if any.
+    fn note(&self, key: &str) -> Option<String> {
+        self.net.note(key).map(str::to_string)
+    }
+}
+
+/// Read a network from a file `Network.save()` wrote.
+#[pyfunction]
+fn load_network(py: Python<'_>, path: String) -> PyResult<Network> {
+    py.detach(|| peabiru_core::Network::load(&path))
+        .map(|net| Network { net })
+        .map_err(value_err)
+}
+
+/// A network from the bytes `Network.to_bytes()` gave.
+#[pyfunction]
+fn network_from_bytes(py: Python<'_>, bytes: &[u8]) -> PyResult<Network> {
+    py.detach(|| peabiru_core::Network::from_bytes(bytes))
+        .map(|net| Network { net })
+        .map_err(value_err)
 }
 
 /// The core's check of the ids that `output_dir`'s file names are built
@@ -269,12 +302,16 @@ fn core_version() -> &'static str {
 
 /// Build a network from a directory with one `.pbf`, any GTFS zips and an
 /// optional `.tif` elevation raster (used unless `elevation` is `"NONE"`).
+/// `has_tif` (whether the directory holds a raster, as the package finds
+/// it) and the directory are kept with the network as notes, so that a
+/// saved network carries them.
 #[pyfunction]
 fn build_network(
     py: Python<'_>,
     data_path: String,
     n_threads: usize,
     elevation: String,
+    has_tif: bool,
 ) -> PyResult<Network> {
     let elevation = peabiru_core::Elevation::from_name(&elevation)
         .ok_or_else(|| value_err(format!("unknown elevation model {elevation:?}")))?;
@@ -283,8 +320,10 @@ fn build_network(
         opts.n_threads = n_threads;
         opts.elevation = elevation;
         let lister = format!("peabiru.get_gtfs_errors({data_path:?})");
-        let net =
+        let mut net =
             build_from_dir(&data_path, &opts).map_err(|e| runtime_err(build_error(&e, &lister)))?;
+        net.set_note("data_path", &data_path);
+        net.set_note("has_tif", if has_tif { "true" } else { "false" });
         Ok(Network { net })
     })
 }
@@ -1140,6 +1179,8 @@ fn _peabiru(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add_function(wrap_pyfunction!(check_output_ids, m)?)?;
     m.add_function(wrap_pyfunction!(build_network, m)?)?;
+    m.add_function(wrap_pyfunction!(load_network, m)?)?;
+    m.add_function(wrap_pyfunction!(network_from_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(street_ttm, m)?)?;
     m.add_function(wrap_pyfunction!(transit_ttm, m)?)?;
     m.add_function(wrap_pyfunction!(accessibility, m)?)?;

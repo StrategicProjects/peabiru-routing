@@ -22,13 +22,20 @@ class Network:
 
     It holds the street network and, when the data directory had GTFS
     feeds, the public transport layer, in memory. Pass it to the routing
-    functions. It cannot be pickled: build it again in each process (it
-    takes seconds even for a whole city).
+    functions. To keep it, write it to a file with
+    [`save_network()`][peabiru.save_network] and read it with
+    [`load_network()`][peabiru.load_network], which takes a fraction of the
+    time of building it. It can be pickled, and so be sent to the workers
+    of a ``multiprocessing`` pool: the pickle holds the bytes of the saved
+    network (tens of megabytes for a city), and each process that reads it
+    gets its own copy.
 
     Attributes
     ----------
-    data_path : str
-        The directory the network was built from.
+    data_path : str or None
+        The directory the network was built from (also in a network read
+        from a file, where it may no longer exist); ``None`` in a network
+        whose file does not say.
     elevation : str
         The slope cost function in use: ``"TOBLER"``, ``"MINETTI"`` or
         ``"NONE"`` (also when the directory has no ``.tif`` raster).
@@ -45,7 +52,9 @@ class Network:
     ('NONE', False)
     """
 
-    def __init__(self, core: Any, data_path: str, elevation: str, has_tif: bool) -> None:
+    def __init__(
+        self, core: Any, data_path: Optional[str], elevation: str, has_tif: bool
+    ) -> None:
         self._core = core
         self.data_path = data_path
         self.elevation = elevation
@@ -93,9 +102,145 @@ class Network:
         return "\n".join(lines)
 
     def __reduce__(self) -> Any:
-        raise TypeError(
-            "a peabiru Network cannot be pickled; build it again with build_network()"
-        )
+        # the bytes of the saved network, which hold all of it
+        return (_from_bytes, (self._core.to_bytes(),))
+
+
+def _from_core(core: Any) -> Network:
+    """The Network of a core network read from a file or from bytes."""
+    # what build_network() knew about the directory, kept with the network;
+    # a file written without them (by the engine alone) has no directory,
+    # and a raster if it has slope costs
+    elevation = core.info()["elevation"]
+    has_tif = core.note("has_tif")
+    return Network(
+        core,
+        core.note("data_path"),
+        elevation,
+        elevation != "NONE" if has_tif is None else has_tif == "true",
+    )
+
+
+def _from_bytes(data: bytes) -> Network:
+    """A Network from its pickle: no warnings, the build gave them."""
+    return _from_core(_peabiru.network_from_bytes(data))
+
+
+def save_network(network: Network, path: PathLike) -> str:
+    """Save a network to a file.
+
+    Writes a network built by [`build_network()`][peabiru.build_network] to
+    a file that [`load_network()`][peabiru.load_network] reads back, in
+    this or another process, in a fraction of the time it takes to build
+    it: the streets, the public transport and the walking tables between
+    the stops (most of the work of a build) are read as they were written.
+    A network read back gives the same results as the one that was saved,
+    in every function.
+
+    The file is in a binary format of peabiru's own, the same in the
+    Python, R and JavaScript packages and on every platform, so a network
+    saved from one can be read in another. It holds a format version and
+    the version of peabiru that wrote it. The format may change from one
+    release of peabiru to the next: a file of another version is refused
+    with an error that names both, and the network has to be built again
+    and saved with the version in use. Keep the ``.pbf`` and GTFS files:
+    they remain the source of the network.
+
+    The file is about as large as the network is in memory (tens of
+    megabytes for a city with public transport). What the routing
+    functions keep in a network to make later calls faster is not saved; a
+    network read back makes it again when first needed, as one just built
+    does.
+
+    Parameters
+    ----------
+    network : Network
+        A network built by [`build_network()`][peabiru.build_network] (or
+        read by [`load_network()`][peabiru.load_network]).
+    path : str or os.PathLike
+        The file to write. It is created, or replaced if it exists; its
+        directory must exist.
+
+    Returns
+    -------
+    str
+        ``path``, as a string.
+
+    Raises
+    ------
+    OSError
+        If the file cannot be written.
+
+    Examples
+    --------
+    >>> import os, tempfile
+    >>> import peabiru
+    >>> network = peabiru.build_network(peabiru.sample_data_path(), n_threads=2)
+    >>> path = os.path.join(tempfile.mkdtemp(), "spo.network")
+    >>> _ = peabiru.save_network(network, path)
+    >>> peabiru.load_network(path).info()["stops"] == network.info()["stops"]
+    True
+    """
+    assert_network(network)
+    if isinstance(path, os.PathLike):
+        path = os.fspath(path)
+    assert_string(path, "path")
+    path = os.path.expanduser(path)
+    if os.path.isdir(path):
+        raise IsADirectoryError(f"'{path}' is a directory: 'path' must name a file")
+    network._core.save(path)
+    return path
+
+
+def load_network(path: PathLike) -> Network:
+    """Read a network from a file written by ``save_network()``.
+
+    The file is checked as it is read: one that is not a saved network,
+    that is cut short or damaged, or that was written in another version
+    of the format, is an error and never a network that fails later. See
+    [`save_network()`][peabiru.save_network] for the file.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        The file to read.
+
+    Returns
+    -------
+    Network
+        The network, with the ``data_path``, ``elevation`` and ``has_tif``
+        of the one that was saved. The warnings of its build are given
+        again.
+
+    Raises
+    ------
+    FileNotFoundError
+        If there is no file at ``path``.
+    ValueError
+        If the file is not a saved network, is incomplete or damaged, or
+        is of another version of the format.
+
+    Examples
+    --------
+    >>> import os, tempfile
+    >>> import peabiru
+    >>> network = peabiru.build_network(peabiru.sample_data_path(), n_threads=2)
+    >>> path = os.path.join(tempfile.mkdtemp(), "spo.network")
+    >>> _ = peabiru.save_network(network, path)
+    >>> peabiru.load_network(path).info()["feeds"]
+    ['spo_gtfs']
+    """
+    if isinstance(path, os.PathLike):
+        path = os.fspath(path)
+    assert_string(path, "path")
+    path = os.path.expanduser(path)
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"File '{path}' does not exist")
+    core = _peabiru.load_network(path)
+    network = _from_core(core)
+    for message in core.build_warnings():
+        warnings.warn(message, stacklevel=2)
+    return network
 
 
 def assert_network(x: Any) -> None:
@@ -270,7 +415,7 @@ def build_network(
             )
 
     t0 = time.perf_counter()
-    core = _peabiru.build_network(data_path, threads, elevation)
+    core = _peabiru.build_network(data_path, threads, elevation, any_tif)
     # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
     network = Network(core, data_path, core.info()["elevation"], any_tif)
     for message in core.build_warnings():

@@ -7,6 +7,10 @@ All functions are available at the top level of the package
 
 ::: peabiru.build_network
 
+::: peabiru.save_network
+
+::: peabiru.load_network
+
 ::: peabiru.Network
     options:
       members:
