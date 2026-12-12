@@ -192,7 +192,7 @@ Also takes every option of [`RoutingOptions`](#RoutingOptions).
 - `departureDatetime?: DateTime | null`: Required with public transport; the current time otherwise (default null).
 - `timeWindow?: number`: Minutes of departure times, from `departureDatetime` on (default 10).
 - `percentiles?: number | number[]`: 1 to 5 distinct whole numbers from 1 to 99 (default 50): the percentiles of the travel times over the window.
-- `fareStructure?: FareStructure | null`: A fare structure (see `setupFareStructure()`), or null (default): no fares. With one, public transport is routed with the multi-criteria router (McRAPTOR) over `timeWindow * drawsPerMinute` sampled departure times.
+- `fareStructure?: FareStructure | null`: A fare structure (see `setupFareStructure()`), or null (default): no fares. With one, public transport is routed with the multi-criteria router (McRAPTOR) over `timeWindow * drawsPerMinute` sampled departure times. Trips given by frequencies (GTFS `frequencies.txt`) are then boarded only in the last period each has in the day: before it they are not ridden, and the travel times are those of the timetabled trips, or of the street mode alone where there are none. On a network with such trips a warning (`onWarning`) says so once per call; the result is the same with or without it.
 - `maxFare?: number`: The highest fare of a trip (default Infinity); a finite value needs a `fareStructure`.
 
 ### TravelTimeMatrix {#TravelTimeMatrix}
@@ -620,7 +620,7 @@ Options of `paretoFrontier()`.
 - `departureDatetime?: DateTime | null`: Required with public transport.
 - `timeWindow?: number`: Minutes of departure times, from `departureDatetime` on (default 10), sampled once a minute.
 - `percentiles?: number | number[]`: 1 to 5 distinct whole numbers from 1 to 99 (default 50).
-- `fareStructure?: FareStructure`: Required: the fare structure.
+- `fareStructure?: FareStructure`: Required: the fare structure. Trips given by frequencies (GTFS `frequencies.txt`) are not ridden when fares are counted, except in the last period each has in the day (see `fareStructure` of `travelTimeMatrix()`); on a network with such trips a warning (`onWarning`) says so once per call.
 - `fareCutoffs?: number | number[]`: Required: the fare cutoffs, at least 0, distinct.
 
 ### ParetoFrontierTable {#ParetoFrontierTable}
@@ -2174,6 +2174,7 @@ Also takes every option of [`InspectOptions`](#InspectOptions).
 - `timeBands?: TimeBand[]`: The time bands. A band holds its start and not its end; times can pass `"24:00"`, as GTFS times do after midnight; bands must not overlap. Left out: the whole service day in one band, from 00:00 to 24:00, stretched to whole hours to hold every departure when some are outside it.
 - `by?: ["route_id", "direction_id"] | ["direction_id", "route_id"] | "route_id" | "pattern" | ["route_id"] | ["pattern"]`: What a row is the supply of: `["route_id", "direction_id"]` (the default), `"route_id"` or `"pattern"` (the trip patterns of `transitPatterns()`).
 - `layover?: number`: Seconds a vehicle stands at each end of a round trip, in `cycle_time` (default 600).
+- `onWarning?: WarningHandler`: Receives the warning about routes without `direction_id`; by default `console.warn`.
 
 ### TransitSupplyRow {#TransitSupplyRow}
 
@@ -2222,6 +2223,8 @@ What the timetable of a network offers on a date: for each route and direction (
 The trips are those whose service runs on the date. A trip belongs to the band in which it leaves its first stop, and to none when that time is in no band. A trip of `frequencies.txt` counts as its departures: one at the start of each of its periods and every headway after it, before the period's end (the table `frequencies` of `transitPatterns()`), each with the running time of the trip.
 
 `cycle_time` and `vehicles` are a planning formula, not a schedule. By route and direction, for a route with trips of both directions in the band, the cycle is the median running time of direction 0, plus that of direction 1, plus two layovers, on both rows. Where the other direction is not there (one direction in the band, trips without `direction_id`, or rows that are patterns) it is twice the row's median running time plus two layovers, and `cycle_assumed` is true. `vehicles` is `cycle_time / headway_mean` rounded up, with the row's own headway. With `by: "route_id"` the two directions are in one row, their headways cannot be told apart, and the three are null. For the vehicles the timetable itself needs, see `transitVehicles()`.
+
+Where the trips of a route have no GTFS `direction_id`, the default `by` cannot tell its two directions apart: the route has one row per band, with `direction_id` null, that holds the trips of both directions. Its `headway_mean` and `headway_max` are then about half those of each direction, and `vehicles` about twice. A warning (`onWarning`) says once per call how many routes of the result are so; the rows are the same with or without it. For those routes use `by: "pattern"`, whose rows are of one direction, and `transitVehicles()` for the vehicles.
 
 The median and the percentiles of running times are taken from the sorted values without interpolation, the mean of the two neighbours where the quantile falls exactly between two values; they are whole or half seconds.
 

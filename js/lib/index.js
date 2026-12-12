@@ -16,6 +16,7 @@ import wasmInit, {
   core_version as rawCoreVersion,
   expanded as rawExpanded,
   fare_check as rawFareCheck,
+  fare_frequency_note as rawFareFrequencyNote,
   fare_read as rawFareRead,
   fare_setup as rawFareSetup,
   fare_write as rawFareWrite,
@@ -70,6 +71,7 @@ const RAW = {
   transit_service_dates: rawTransitServiceDates,
   fare_setup: rawFareSetup,
   fare_check: rawFareCheck,
+  fare_frequency_note: rawFareFrequencyNote,
   pareto: rawPareto,
   to_bytes: (raw) => raw.to_bytes(),
   transit_scenario_summary: rawTransitScenarioSummary,
@@ -1806,6 +1808,7 @@ export async function travelTimeMatrix(network, origins, destinations, options) 
   const seed = commonChecks(opt);
   checkMcDraws(opt.drawsPerMinute, opt.timeWindow, opt.fareStructure !== null && opt.fareStructure !== undefined);
   const fares = await fareArg(opt.fareStructure, opt.maxFare, network, opt.signal);
+  await fareFrequencyNote(network, fares, modeList, departure, warn, opt.signal);
   checkOutputDir(opt.outputDir);
   const scenario = scenarioSpec(opt, network, warn);
 
@@ -1941,6 +1944,18 @@ async function fareArg(fareStructure, maxFare, network, signal) {
 }
 
 /**
+ * With a fare structure and public transport in the modes, on a network
+ * with frequency-based trips: the warning that says, once per call
+ * (whatever the workers), what becomes of those trips in the travel
+ * times.
+ */
+async function fareFrequencyNote(network, fares, modeList, departure, warn, signal) {
+  if (fares === null || !modeList.transit) return;
+  const note = await network._one("fare_frequency_note", [departure.yyyymmdd, modeList.transitMode], signal);
+  if (typeof note === "string" && note !== "") warn(note);
+}
+
+/**
  * The Monte Carlo draws: with McRAPTOR (a fare structure, or the
  * alternatives of detailedItineraries()), the draws R5 cannot sample are
  * rejected.
@@ -2063,6 +2078,7 @@ export async function paretoFrontier(network, origins, destinations, options) {
   checkMcDraws(1, opt.timeWindow, modeList.transit);
   const seed = commonChecks({ ...opt, drawsPerMinute: 1 });
   const core = await fareArg(opt.fareStructure, Infinity, network, opt.signal);
+  await fareFrequencyNote(network, core, modeList, departure, warn, opt.signal);
   checkOutputDir(opt.outputDir);
   cm.assert(cm.checkNumeric(opt.fareCutoffs, { lower: 0, anyMissing: false, minLen: 1, unique: true }), "fareCutoffs");
   const cutoffs = new Vec(opt.fareCutoffs).values;
@@ -2180,6 +2196,7 @@ export async function accessibility(network, origins, destinations, options) {
   const seed = commonChecks(opt);
   checkMcDraws(opt.drawsPerMinute, opt.timeWindow, opt.fareStructure !== null && opt.fareStructure !== undefined);
   const fares = await fareArg(opt.fareStructure, opt.maxFare, network, opt.signal);
+  await fareFrequencyNote(network, fares, modeList, departure, warn, opt.signal);
   checkOutputDir(opt.outputDir);
   const scenario = scenarioSpec(opt, network, warn);
 
@@ -3516,7 +3533,11 @@ export async function transitSupply(network, options) {
   else if (names.length === 1 && names[0] === "pattern") group = "pattern";
   if (group === null) throw new RangeError("'by' must be [\"route_id\", \"direction_id\"], \"route_id\" or \"pattern\".");
   assertCount(opt.layover, "layover");
+  const warn = warner(opt);
   const c = await network._one("transit_supply", [day, bandStart, bandEnd, group, opt.layover], opt.signal);
+  if (typeof c[23] === "string") {
+    warn(`${c[23]} Use by: "pattern" for rows of one direction, and transitVehicles() for the vehicles the timetable needs.`);
+  }
   const rows = new Array(c[1].length);
   for (let i = 0; i < rows.length; i++) {
     const row = {};

@@ -20,14 +20,18 @@ console.log("routes:", fares.fares_per_route.route_id.length);
 // ANCHOR_END: structure
 
 // ANCHOR: routing
+const notes = [];
 const options = {
   mode: ["WALK", "TRANSIT"],
   departureDatetime: "2019-05-13 14:00:00",
   seed: 42,
   fareStructure: fares,
+  // what each call has to say (console.warn by default)
+  onWarning: (message) => notes.push(message),
 };
 const ttm = await peabiru.travelTimeMatrix(network, points, points, { ...options, drawsPerMinute: 1, maxFare: 6.6 });
 console.log(`${ttm.from_id.length} pairs within 6.60`);
+console.log(`${notes.length} note:`, notes[0]);
 const frontier = await peabiru.paretoFrontier(network, points, points, { ...options, fareCutoffs: [0, 4.4, 6.6] });
 console.log(`${frontier.from_id.length} rows; cutoffs as R5 reads them:`, [...new Set(frontier.monetary_cost)].join(", "));
 // ANCHOR_END: routing
@@ -43,4 +47,8 @@ network.free();
 
 // checks, not shown in the documentation
 assert.ok(ttm.from_id.length > 0 && frontier.from_id.length > 0);
+// one note per call, the same
+assert.equal(notes.length, 2);
+assert.equal(notes[1], notes[0]);
+assert.match(notes[0], /frequency-based trips/);
 assert.equal(JSON.stringify(back), JSON.stringify(fares));
