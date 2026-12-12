@@ -49,6 +49,7 @@ fn main() {
         Command::Options(a) => ("options", trips::options(a)),
         Command::Snap(a) => ("snap", inspect::snap(a)),
         Command::Network(a) => ("network", inspect::network(a)),
+        Command::Patterns(a) => ("patterns", inspect::patterns(a)),
         Command::Fares(c) => ("fares", inspect::fares(c)),
         Command::Completions { shell } => {
             clap_complete::generate(

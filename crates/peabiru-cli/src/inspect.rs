@@ -679,3 +679,108 @@ pub fn fares(c: FaresCommand) -> Res<()> {
         }
     }
 }
+
+/// `peabiru patterns`: one of the tables of `transit_patterns()`, as CSV.
+pub fn patterns(a: crate::app::PatternsArgs) -> Res<()> {
+    use crate::app::PatternTable;
+    let ctx = Ctx::new("patterns", a.net.quiet);
+    let built = build(&ctx, &a.net)?;
+    let t = peabiru_core::transit_patterns(&built.net, a.table == PatternTable::StopTimes)?;
+    let mut out = Out::open(a.out.output.as_deref())?;
+    let int = |v: Option<u8>| v.map_or_else(String::new, |v| v.to_string());
+    let n = match a.table {
+        PatternTable::Patterns => {
+            let p = &t.patterns;
+            out.row(&[
+                "pattern",
+                "route_id",
+                "direction_id",
+                "mode",
+                "n_stops",
+                "n_trips",
+                "shape_id",
+            ])?;
+            for k in 0..p.pattern.len() {
+                out.row(&[
+                    p.pattern[k].to_string(),
+                    p.route_id[k].clone(),
+                    int(p.direction_id[k]),
+                    p.mode[k].to_string(),
+                    p.n_stops[k].to_string(),
+                    p.n_trips[k].to_string(),
+                    p.shape_id[k].clone().unwrap_or_default(),
+                ])?;
+            }
+            p.pattern.len()
+        }
+        PatternTable::Stops => {
+            let s = &t.pattern_stops;
+            out.row(&[
+                "pattern",
+                "stop_sequence",
+                "stop_id",
+                "pickup",
+                "dropoff",
+                "shape_dist",
+            ])?;
+            for k in 0..s.pattern.len() {
+                out.row(&[
+                    s.pattern[k].to_string(),
+                    s.stop_sequence[k].to_string(),
+                    s.stop_id[k].clone(),
+                    s.pickup[k].to_string(),
+                    s.dropoff[k].to_string(),
+                    opt(s.shape_dist[k]),
+                ])?;
+            }
+            s.pattern.len()
+        }
+        PatternTable::Trips => {
+            let r = &t.trips;
+            out.row(&[
+                "trip_id",
+                "pattern",
+                "service_id",
+                "direction_id",
+                "first_departure",
+                "last_arrival",
+                "frequency",
+            ])?;
+            for k in 0..r.trip_id.len() {
+                out.row(&[
+                    r.trip_id[k].clone(),
+                    r.pattern[k].to_string(),
+                    r.service_id[k].clone(),
+                    int(r.direction_id[k]),
+                    r.first_departure[k].to_string(),
+                    r.last_arrival[k].to_string(),
+                    r.frequency[k].to_string(),
+                ])?;
+            }
+            r.trip_id.len()
+        }
+        PatternTable::StopTimes => {
+            let st = t.stop_times.as_ref().expect("asked for");
+            out.row(&[
+                "trip_id",
+                "pattern",
+                "stop_sequence",
+                "arrival",
+                "departure",
+            ])?;
+            for k in 0..st.trip_id.len() {
+                out.row(&[
+                    st.trip_id[k].clone(),
+                    st.pattern[k].to_string(),
+                    st.stop_sequence[k].to_string(),
+                    st.arrival[k].to_string(),
+                    st.departure[k].to_string(),
+                ])?;
+            }
+            st.trip_id.len()
+        }
+    };
+    out.finish()?;
+    ctx.progress(format!("{n} rows"));
+    Ok(())
+}

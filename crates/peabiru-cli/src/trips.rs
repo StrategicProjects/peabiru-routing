@@ -3,8 +3,9 @@
 use crate::app::{Format, ItinerariesArgs, OptionsArgs, ParetoArgs, TransitArgs};
 use crate::common::*;
 use peabiru_core::{
-    detailed_itineraries_noted, pareto_frontier, trip_options, write_itineraries_csv,
-    write_trip_options_csv, Criterion, ItineraryLeg, ItineraryParams, TripOptionsParams,
+    detailed_itineraries_noted, pareto_frontier, trip_options, write_itineraries_csv_with,
+    write_trip_options_csv_with, Criterion, ItineraryColumns, ItineraryLeg, ItineraryParams,
+    TripOptionsParams,
 };
 use std::path::Path;
 
@@ -52,21 +53,66 @@ fn pair_dir(dir: &Path, o: &Points, d: &Points) -> Res<String> {
     Ok(dir)
 }
 
-fn leg_links(l: &ItineraryLeg) -> [String; 4] {
-    [
-        l.osm_id_list(),
-        l.edge_id_list(),
-        l.board_stop_id.clone(),
-        l.alight_stop_id.clone(),
-    ]
+/// The optional columns of a leg after `route` (the geometry apart), as
+/// the files of `--output-dir` have them: the ride with `--ride-details`,
+/// the ids of `--osm-link-ids` (their two stop columns written once).
+fn leg_columns(c: &ItineraryColumns) -> Vec<&'static str> {
+    const RIDE: [&str; 7] = [
+        "trip_id",
+        "pattern",
+        "direction_id",
+        "board_stop_id",
+        "alight_stop_id",
+        "board_stop_sequence",
+        "alight_stop_sequence",
+    ];
+    let mut cols = Vec::new();
+    if c.ride_details {
+        cols.extend(RIDE);
+    }
+    if c.osm_link_ids {
+        cols.extend(["osm_id_list", "edge_id_list"]);
+        if !c.ride_details {
+            cols.extend(["board_stop_id", "alight_stop_id"]);
+        }
+    }
+    cols
 }
 
-const LINKS: [&str; 4] = [
-    "osm_id_list",
-    "edge_id_list",
-    "board_stop_id",
-    "alight_stop_id",
-];
+/// The values of [`leg_columns`] for a leg, each with whether it is text
+/// (a number left empty is missing: a street leg).
+fn leg_values(c: &ItineraryColumns, l: &ItineraryLeg) -> Vec<(String, bool)> {
+    let number = |v: Option<u32>| (v.map_or_else(String::new, |v| v.to_string()), false);
+    let text = |v: &str| (v.to_string(), true);
+    let mut vals = Vec::new();
+    if c.ride_details {
+        vals.extend([
+            text(&l.trip_id),
+            number(l.pattern),
+            number(l.direction_id.map(u32::from)),
+            text(&l.board_stop_id),
+            text(&l.alight_stop_id),
+            number(l.board_stop_sequence),
+            number(l.alight_stop_sequence),
+        ]);
+    }
+    if c.osm_link_ids {
+        vals.extend([(l.osm_id_list(), true), (l.edge_id_list(), true)]);
+        if !c.ride_details {
+            vals.extend([text(&l.board_stop_id), text(&l.alight_stop_id)]);
+        }
+    }
+    vals
+}
+
+/// The optional leg columns asked for.
+fn columns(drop_geometry: bool, osm_link_ids: bool, ride_details: bool) -> ItineraryColumns {
+    let mut c = ItineraryColumns::default();
+    c.drop_geometry = drop_geometry;
+    c.osm_link_ids = osm_link_ids;
+    c.ride_details = ride_details;
+    c
+}
 
 /// The departure arguments of a pairwise command.
 struct Pairwise {
@@ -188,6 +234,7 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
     p.n_threads = threads(&a.net);
     p.osm_link_ids = a.osm_link_ids;
     p.cancel = cancel_token().clone();
+    let leg_cols = columns(a.drop_geometry, a.osm_link_ids, a.ride_details);
     let (res, notes) = detailed_itineraries_noted(&built.net, &o.coords, &d.coords, &p)?;
     for w in notes.warnings(o.len()) {
         ctx.warn(w);
@@ -200,7 +247,7 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
             .copied()
             .zip(d.coords.iter().copied())
             .collect();
-        write_itineraries_csv(&dir, &ids, &pts, &res, a.drop_geometry, a.osm_link_ids)
+        write_itineraries_csv_with(&dir, &ids, &pts, &res, &leg_cols)
             .map_err(|e| runtime(format!("cannot write {dir}: {e}")))?;
         ctx.progress(format!("{} pairs written to {dir}", o.len()));
         return Ok(());
@@ -225,9 +272,7 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
         cols.push("cumulative_fare");
     }
     cols.extend(["segment_duration", "wait", "distance", "route"]);
-    if a.osm_link_ids {
-        cols.extend(LINKS);
-    }
+    cols.extend(leg_columns(&leg_cols));
     let out = Out::open(a.out.output.as_deref())?;
     let geojson = a.format == Format::Geojson;
     let mut csv = None;
@@ -271,9 +316,7 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
                 vals.push((num(l.wait), false));
                 vals.push((l.distance.to_string(), false));
                 vals.push((l.route.clone(), true));
-                if a.osm_link_ids {
-                    vals.extend(leg_links(l).into_iter().map(|s| (s, true)));
-                }
+                vals.extend(leg_values(&leg_cols, l));
                 let geom = if a.drop_geometry {
                     Geom::None
                 } else {
@@ -412,6 +455,7 @@ pub fn options(a: OptionsArgs) -> Res<()> {
     p.osm_link_ids = a.osm_link_ids;
     p.n_threads = threads(&a.net);
     p.cancel = cancel_token().clone();
+    let leg_cols = columns(a.drop_geometry, a.osm_link_ids, a.ride_details);
     let res = trip_options(&built.net, &o.coords, &d.coords, &p)?;
     if let Some(dir) = dir {
         let ids: Vec<(String, String)> = o.ids.iter().cloned().zip(d.ids.iter().cloned()).collect();
@@ -421,7 +465,7 @@ pub fn options(a: OptionsArgs) -> Res<()> {
             .copied()
             .zip(d.coords.iter().copied())
             .collect();
-        write_trip_options_csv(&dir, &ids, &pts, &res, a.drop_geometry, a.osm_link_ids)
+        write_trip_options_csv_with(&dir, &ids, &pts, &res, &leg_cols)
             .map_err(|e| runtime(format!("cannot write {dir}: {e}")))?;
         ctx.progress(format!("{} pairs written to {dir}", o.len()));
         return Ok(());
@@ -504,9 +548,7 @@ pub fn options(a: OptionsArgs) -> Res<()> {
             cols.push("cumulative_fare");
         }
         cols.extend(["segment_duration", "wait", "distance", "route"]);
-        if a.osm_link_ids {
-            cols.extend(LINKS);
-        }
+        cols.extend(leg_columns(&leg_cols));
         let out = Out::open(Some(path))?;
         let (mut csv, mut gj) = (None, None);
         if a.format == Format::Geojson {
@@ -538,9 +580,7 @@ pub fn options(a: OptionsArgs) -> Res<()> {
                     vals.push((num(l.wait), false));
                     vals.push((l.distance.to_string(), false));
                     vals.push((l.route.clone(), true));
-                    if a.osm_link_ids {
-                        vals.extend(leg_links(l).into_iter().map(|s| (s, true)));
-                    }
+                    vals.extend(leg_values(&leg_cols, l));
                     let geom = if a.drop_geometry {
                         Geom::None
                     } else {
