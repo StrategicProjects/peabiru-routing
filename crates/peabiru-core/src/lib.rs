@@ -25,6 +25,10 @@
 //! - what a network holds, and the GTFS errors of each feed (see
 //!   [Inspecting a network](#inspecting-a-network)).
 //!
+//! A network that was built can be kept in a file and read back in a
+//! fraction of the time of building it ([`Network::save`] and
+//! [`Network::load`], or [`Network::to_bytes`] and [`Network::from_bytes`]).
+//!
 //! This crate is the shared core: the R package (extendr), the Python
 //! package (PyO3) and the JavaScript package (wasm-bindgen) are thin
 //! bindings over the same functions, so they all return the same numbers;
@@ -224,6 +228,7 @@ mod network;
 mod options;
 mod osm;
 mod output;
+mod saved;
 mod street;
 mod sys;
 mod transit;

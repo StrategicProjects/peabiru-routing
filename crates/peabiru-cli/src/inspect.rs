@@ -543,6 +543,7 @@ fn check_network(ctx: &Ctx, c: &CheckNetwork) -> Res<Option<peabiru_core::Networ
         tif: None,
         elevation: Some(crate::app::ElevationArg::None),
         ignore_gtfs_errors: false,
+        save_network: None,
         threads: 0,
         quiet: ctx.quiet,
     };

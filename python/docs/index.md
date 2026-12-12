@@ -82,7 +82,35 @@ print(network.info())
 
 `print(network)` shows the same summary, with the data path.
 
-The network lives in memory and is reused by every routing call. Origins and
+The network lives in memory and is reused by every routing call. Building
+is most of the waiting with a large network:
+[`save_network()`][peabiru.save_network] writes a network to a file, and
+[`load_network()`][peabiru.load_network] reads it back, in this or another
+session, in a fraction of the time of building it and with the same
+results.
+
+```python
+import os
+import tempfile
+
+path = os.path.join(tempfile.mkdtemp(), "spo.network")
+peabiru.save_network(network, path)
+network = peabiru.load_network(path)
+print(network.info()["stops"])
+```
+
+```text
+654
+```
+
+The file is in a format of peabiru's own, which the R and JavaScript
+packages read too. A release of peabiru may change the format; a file of
+another version is then refused with an error that says so, and the
+network is built again from the `.pbf` and GTFS files. A network can also
+be pickled, which is how it reaches the workers of a `multiprocessing`
+pool: the pickle holds the bytes of the saved network.
+
+Origins and
 destinations are `pandas.DataFrame`s with columns `id`, `lon` and `lat` (in
 WGS 84); the sample comes with 27 points of a hexagonal grid:
 

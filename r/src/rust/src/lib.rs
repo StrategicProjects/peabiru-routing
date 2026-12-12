@@ -249,9 +249,12 @@ macro_rules! done {
 fn network(ptr: &Robj) -> Result<&Network> {
     let p: &ExternalPtr<Network> = ptr
         .try_into()
-        .map_err(|_| err("not a peabiru network (was it saved and reloaded? build it again)"))?;
-    p.try_addr()
-        .map_err(|_| err("this network is no longer valid; build it again"))
+        .map_err(|_| {
+            err("not a peabiru network (was it kept with saveRDS()? use save_network() and load_network())")
+        })?;
+    p.try_addr().map_err(|_| {
+        err("this network is no longer valid; build it again, or read it with load_network()")
+    })
 }
 
 fn transit(n: &Network) -> Result<&TransitLayer> {
@@ -342,17 +345,53 @@ fn rs_core_version() -> &'static str {
 
 /// Build a network from a directory with one `.pbf`, any GTFS zips and an
 /// optional `.tif` elevation raster (used unless `elevation` is `"NONE"`).
+/// `has_tif` (whether the directory holds a raster, as the package finds
+/// it) and the directory are kept with the network as notes, so that a
+/// saved network carries them.
 /// @noRd
 #[extendr]
-fn rs_build_network(data_path: &str, n_threads: i32, elevation: &str) -> Result<Robj> {
+fn rs_build_network(
+    data_path: &str,
+    n_threads: i32,
+    elevation: &str,
+    has_tif: bool,
+) -> Result<Robj> {
     let mut opts = BuildOptions::default();
     opts.n_threads = threads(n_threads);
     opts.elevation = peabiru_core::Elevation::from_name(elevation)
         .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
     let lister = format!("get_gtfs_errors({data_path:?})");
-    let net = build_from_dir(data_path, &opts).map_err(|e| err(build_error(&e, &lister)))?;
+    let mut net = build_from_dir(data_path, &opts).map_err(|e| err(build_error(&e, &lister)))?;
+    net.set_note("data_path", data_path);
+    net.set_note("has_tif", if has_tif { "true" } else { "false" });
     let ptr = ExternalPtr::new(Network { net });
     Ok(ptr.into())
+}
+
+/// Write the network to a file.
+/// @noRd
+#[extendr]
+fn rs_save_network(ptr: Robj, path: &str) -> Result<()> {
+    network(&ptr)?.net.save(path).map_err(err)
+}
+
+/// Read a network from a file `rs_save_network()` wrote.
+/// @noRd
+#[extendr]
+fn rs_load_network(path: &str) -> Result<Robj> {
+    let net = peabiru_core::Network::load(path).map_err(err)?;
+    let ptr = ExternalPtr::new(Network { net });
+    Ok(ptr.into())
+}
+
+/// The note kept with the network under `key`, or `NULL`.
+/// @noRd
+#[extendr]
+fn rs_network_note(ptr: Robj, key: &str) -> Result<Robj> {
+    Ok(match network(&ptr)?.net.note(key) {
+        Some(text) => text.into(),
+        None => ().into(),
+    })
 }
 
 /// Whether `ptr` points to a live network.
@@ -1193,6 +1232,9 @@ extendr_module! {
     fn rs_core_version;
     fn rs_check_output_ids;
     fn rs_build_network;
+    fn rs_save_network;
+    fn rs_load_network;
+    fn rs_network_note;
     fn rs_network_valid;
     fn rs_network_build_warnings;
     fn rs_network_info;

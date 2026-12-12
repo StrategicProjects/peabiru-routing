@@ -116,6 +116,8 @@ pub enum Command {
 const INFO_EXAMPLES: &str = "\
 Examples:
   peabiru info data/poa
+  peabiru build data/poa --save-network poa.network
+  peabiru info poa.network
   peabiru info data/poa --service-dates -o dates.csv
   peabiru info data/poa --dates 2019-05-13,2019-05-18
   peabiru info data/poa --gtfs-errors -o errors.csv";
@@ -200,7 +202,8 @@ Examples:
 #[derive(Args, Clone)]
 pub struct NetworkArgs {
     /// A directory with one .pbf file, GTFS .zip feeds and an optional
-    /// .tif raster, or an OpenStreetMap .pbf file
+    /// .tif raster, an OpenStreetMap .pbf file, or a network saved with
+    /// --save-network
     #[arg(value_name = "NETWORK")]
     pub network: PathBuf,
     /// A GTFS feed to load with a .pbf NETWORK (repeat for several; they
@@ -218,6 +221,10 @@ pub struct NetworkArgs {
     /// which are refused otherwise (a warning per feed)
     #[arg(long, help_heading = "Network")]
     pub ignore_gtfs_errors: bool,
+    /// Save the network to this file once built, to give as NETWORK later
+    /// and skip the build
+    #[arg(long, value_name = "FILE", help_heading = "Network")]
+    pub save_network: Option<PathBuf>,
     /// Worker threads; 0 uses every core
     #[arg(long, value_name = "N", default_value_t = 0, help_heading = "Network")]
     pub threads: usize,
@@ -231,7 +238,8 @@ pub struct NetworkArgs {
 #[derive(Args, Clone)]
 pub struct TimesOrNetworkArgs {
     /// A directory with one .pbf file, GTFS .zip feeds and an optional
-    /// .tif raster, or an OpenStreetMap .pbf file (not with --travel-times)
+    /// .tif raster, an OpenStreetMap .pbf file, or a network saved with
+    /// --save-network (not with --travel-times)
     #[arg(value_name = "NETWORK")]
     pub network: Option<PathBuf>,
     /// A table to use instead of routing on a network: CSV with from_id
@@ -246,7 +254,8 @@ pub struct TimesOrNetworkArgs {
         value_name = "FILE.csv",
         help_heading = "Points",
         conflicts_with_all = [
-            "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "mode", "mode_egress",
+            "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "save_network", "mode",
+            "mode_egress",
             "departure", "time_window", "max_rides", "max_walk_time", "max_bike_time",
             "max_car_time", "max_trip_duration", "walk_speed", "bike_speed", "max_lts",
             "draws_per_minute", "seed", "fare_structure", "max_fare", "new_carspeeds",
@@ -269,6 +278,10 @@ pub struct TimesOrNetworkArgs {
     /// which are refused otherwise (a warning per feed)
     #[arg(long, help_heading = "Network")]
     pub ignore_gtfs_errors: bool,
+    /// Save the network to this file once built, to give as NETWORK later
+    /// and skip the build
+    #[arg(long, value_name = "FILE", help_heading = "Network")]
+    pub save_network: Option<PathBuf>,
     /// Worker threads; 0 uses every core
     #[arg(long, value_name = "N", default_value_t = 0, help_heading = "Network")]
     pub threads: usize,
@@ -286,6 +299,7 @@ impl TimesOrNetworkArgs {
             tif: self.tif.clone(),
             elevation: self.elevation,
             ignore_gtfs_errors: self.ignore_gtfs_errors,
+            save_network: self.save_network.clone(),
             threads: self.threads,
             quiet: self.quiet,
         })

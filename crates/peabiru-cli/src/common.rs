@@ -642,8 +642,50 @@ fn build_error(e: &NetworkError, a: &NetworkArgs) -> Fail {
     }
 }
 
+/// Whether `path` is a file that starts with the signature of a saved
+/// network.
+fn is_saved(path: &Path) -> bool {
+    use std::io::Read as _;
+    let mut start = [0u8; 8];
+    path.is_file()
+        && std::fs::File::open(path)
+            .and_then(|mut f| f.read_exact(&mut start))
+            .is_ok()
+        && start == *b"\x89PEABIRU"
+}
+
+/// The network saved in the file of `a`, which takes no build options.
+fn load_saved(a: &NetworkArgs) -> Res<(Network, bool)> {
+    let given = [
+        (!a.gtfs.is_empty(), "--gtfs"),
+        (a.tif.is_some(), "--tif"),
+        (a.elevation.is_some(), "--elevation"),
+        (a.ignore_gtfs_errors, "--ignore-gtfs-errors"),
+    ];
+    if let Some((_, option)) = given.iter().find(|g| g.0) {
+        return Err(usage(format!(
+            "{option} goes with a network that is built; {} is a saved network, read as it was              saved",
+            a.network.display()
+        )));
+    }
+    let net = Network::load(&a.network).map_err(runtime)?;
+    // as the build noted it; a file that does not say has a raster if it
+    // has slope costs
+    let has_tif = match net.note("has_tif") {
+        Some(noted) => noted == "true",
+        None => net.street().elevation() != Elevation::None,
+    };
+    Ok((net, has_tif))
+}
+
 /// The paths of the GTFS feeds of `--gtfs` or of a directory.
 pub fn feed_paths(a: &NetworkArgs) -> Res<Vec<PathBuf>> {
+    if is_saved(&a.network) {
+        return Err(runtime(format!(
+            "{} is a saved network, which does not keep its GTFS feeds: give the directory or              the feeds it was built from",
+            a.network.display()
+        )));
+    }
     if a.network.is_dir() {
         peabiru_core::gtfs_files_in_dir(&a.network)
             .map_err(|e| runtime(format!("{}: {e}", a.network.display())))
@@ -660,7 +702,10 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
     let mut opts = BuildOptions::default();
     opts.n_threads = threads(a);
     opts.ignore_gtfs_errors = a.ignore_gtfs_errors;
-    let (net, has_tif) = if a.network.is_dir() {
+    let saved = is_saved(&a.network);
+    let (mut net, has_tif) = if saved {
+        load_saved(a)?
+    } else if a.network.is_dir() {
         if !a.gtfs.is_empty() || a.tif.is_some() {
             return Err(usage(
                 "--gtfs and --tif go with a .pbf NETWORK; a directory's feeds and raster are \
@@ -735,10 +780,21 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
     for w in net.build_warnings() {
         ctx.warn(w);
     }
+    if !saved {
+        // kept with the network, so that a saved one carries them (the
+        // packages read them too)
+        net.set_note("has_tif", if has_tif { "true" } else { "false" });
+        if a.network.is_dir() {
+            if let Ok(dir) = std::fs::canonicalize(&a.network) {
+                net.set_note("data_path", &dir.to_string_lossy());
+            }
+        }
+    }
     let streets = net.street();
+    let done = if saved { "read" } else { "built" };
     match net.transit() {
         Some(t) => ctx.progress(format!(
-            "network built: {} street vertices, {} stops and {} trip patterns from {} feed{}",
+            "network {done}: {} street vertices, {} stops and {} trip patterns from {} feed{}",
             streets.n_vertices(),
             t.n_stops(),
             t.n_patterns(),
@@ -746,9 +802,13 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
             if t.feed_ids().len() == 1 { "" } else { "s" }
         )),
         None => ctx.progress(format!(
-            "network built: {} street vertices, no public transport",
+            "network {done}: {} street vertices, no public transport",
             streets.n_vertices()
         )),
+    }
+    if let Some(to) = &a.save_network {
+        net.save(to).map_err(runtime)?;
+        ctx.progress(format!("network saved in {}", to.display()));
     }
     Ok(Built { net, has_tif })
 }

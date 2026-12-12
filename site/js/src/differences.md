@@ -96,12 +96,13 @@ three packages; they are listed here as they apply to JavaScript.
   WGS 84 as GeoJSON requires: there is no CRS to reproject from.
 
 <!-- diff:network-in-memory -->
-- **The network lives in memory only**, built from the bytes of the files
-  (`buildNetwork({ pbf, gtfs, tif })`) rather than from a directory:
-  nothing is written anywhere (no `network.dat`, no `gtfs_errors.csv`), a
-  network cannot be saved or sent to another Worker, and it is built again
-  in each session. r5r's `overwrite` and `temp_dir` have nothing to do and
-  are not options. `network.free()` releases its memory.
+- **The network lives in memory, and is saved only when asked**, built
+  from the bytes of the files (`buildNetwork({ pbf, gtfs, tif })`) rather
+  than from a directory: nothing is written anywhere (no `network.dat`, no
+  `gtfs_errors.csv`). `network.toBytes()` gives a network as bytes, to
+  keep or to send to another Worker, and `loadNetwork()` reads them back.
+  r5r's `overwrite` and `temp_dir` have nothing to do and are not options.
+  `network.free()` releases its memory.
 
 <!-- diff:n-threads-build -->
 - `buildNetwork()` takes `nThreads`, which r5r's `build_network()` does

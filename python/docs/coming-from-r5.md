@@ -149,10 +149,13 @@ dtype: object
   `GeoDataFrame.to_crs(4326)`.
 
 <!-- diff:network-in-memory -->
-- **The network lives in memory only.** Nothing is written to the data
-  directory (r5r writes `network.dat` and `gtfs_errors.csv` there); a
-  [`Network`][peabiru.Network] cannot be pickled and is built again in each
-  process (it takes seconds even for a whole city). `overwrite` and
+- **The network lives in memory, and is saved only when asked.** Nothing
+  is written to the data directory (r5r writes `network.dat` and
+  `gtfs_errors.csv` there), and `build_network()` always builds anew.
+  [`save_network()`][peabiru.save_network] writes a network to a file of
+  your choice and [`load_network()`][peabiru.load_network] reads it back
+  in a later session; a [`Network`][peabiru.Network] can also be pickled,
+  and so be sent to other processes. `overwrite` and
   `temp_dir` are accepted and checked, and have no effect.
 
 <!-- diff:n-threads-build -->

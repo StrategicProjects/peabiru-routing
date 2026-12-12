@@ -119,5 +119,6 @@ default for small networks and tight memory.
 ## Workers of your own
 
 A `Network` cannot be sent to another Worker (`postMessage` does not copy
-it). To use peabiru inside a Worker of your own, import it and build the
-network there.
+it). To use peabiru inside a Worker of your own, import it there and build
+the network there, or send the bytes of a network that is already built
+(`await network.toBytes()`) and read them there with `loadNetwork()`.

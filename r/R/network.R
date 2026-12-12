@@ -65,10 +65,11 @@
 #'
 #' @section The network object:
 #' The network is held in memory by the 'Rust' engine and is always built
-#' anew: there is no cache on disk, and a network cannot be saved with
-#' `saveRDS()` or carried to another session (a reloaded one is refused
-#' with an error; build it again). More than one `.pbf` file in `data_path`
-#' is an error.
+#' anew: there is no cache on disk. It does not survive `saveRDS()` or the
+#' end of the session (a network read back with `readRDS()` is refused
+#' with an error); to keep one, write it with [save_network()] and read it
+#' with [load_network()], which takes a fraction of the time of building
+#' it. More than one `.pbf` file in `data_path` is an error.
 #'
 #' @param data_path A string, the directory with the `.pbf` file, the
 #'   'GTFS' feeds and the elevation raster.
@@ -145,7 +146,7 @@ build_network <- function(data_path,
   }
 
   t0 <- proc.time()[["elapsed"]]
-  ptr <- rs_build_network(data_path, threads, elevation)
+  ptr <- rs_build_network(data_path, threads, elevation, any_tif)
   # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
   network <- structure(
     list(ptr = ptr, data_path = data_path,
@@ -162,12 +163,102 @@ build_network <- function(data_path,
   network
 }
 
+#' Save a network to a file and read it back
+#'
+#' `save_network()` writes a network built by [build_network()] to a file,
+#' and `load_network()` reads it back, in this or another session, in a
+#' fraction of the time it takes to build it: the streets, the public
+#' transport and the walking tables between the stops (most of the work of
+#' a build) are read as they were written. A network read back gives the
+#' same results as the one that was saved, in every function.
+#'
+#' This is the way to keep a network: the object [build_network()] returns
+#' points to memory held by the 'Rust' engine, which `saveRDS()` and
+#' `save()` do not write.
+#'
+#' @section The file:
+#' The file is in a binary format of peabiru's own, the same in the 'R',
+#' 'Python' and 'JavaScript' packages and on every platform, so a network
+#' saved from one can be read in another. It holds a format version and
+#' the version of peabiru that wrote it, and it is checked when read: a
+#' file that is not a saved network, that is cut short or damaged, or that
+#' was written in another version of the format, is an error and never a
+#' network that fails later. The format may change from one release of
+#' peabiru to the next; the error then names both versions, and the
+#' network has to be built again and saved with the version in use. Keep
+#' the `.pbf` and 'GTFS' files: they remain the source of the network.
+#'
+#' The file is about as large as the network is in memory (tens of
+#' megabytes for a city with public transport). What the routing functions
+#' keep in a network to make later calls faster is not saved; a network
+#' read back makes it again when first needed, as one just built does.
+#'
+#' @param network A network built by [build_network()] (or read by
+#'   `load_network()`).
+#' @param path A string, the file to write or to read. `save_network()`
+#'   creates it, or replaces it if it exists; its directory must exist.
+#'
+#' @return `save_network()` returns `path`, invisibly. `load_network()`
+#'   returns a `peabiru_network` object, as [build_network()] does, with
+#'   the `data_path` of the network that was saved.
+#' @family network functions
+#' @export
+#' @examples
+#' data_path <- system.file("extdata/spo", package = "peabiru")
+#' network <- build_network(data_path, n_threads = 2)
+#' path <- tempfile(fileext = ".network")
+#' save_network(network, path)
+#'
+#' # in another session, or later in this one
+#' network <- load_network(path)
+#' network
+#' unlink(path)
+save_network <- function(network, path) {
+  assert_network(network)
+  cm_assert(check_string(path), "path")
+  path <- path.expand(path)
+  if (dir.exists(path)) {
+    stop("'", path, "' is a directory: `path` must name a file.", call. = FALSE)
+  }
+  rs_save_network(network$ptr, path)
+  invisible(path)
+}
+
+#' @rdname save_network
+#' @export
+load_network <- function(path) {
+  cm_assert(check_string(path), "path")
+  path <- path.expand(path)
+  if (!file.exists(path) || dir.exists(path)) {
+    stop("File '", path, "' does not exist.", call. = FALSE)
+  }
+  ptr <- rs_load_network(path)
+  info <- rs_network_info(ptr)
+  # what build_network() knew about the directory, kept with the network;
+  # a file written without them (by the engine alone) has no directory, and
+  # a raster if it has slope costs
+  data_path <- rs_network_note(ptr, "data_path")
+  has_tif <- rs_network_note(ptr, "has_tif")
+  network <- structure(
+    list(ptr = ptr,
+         data_path = if (is.null(data_path)) NA_character_ else data_path,
+         elevation = info$elevation,
+         has_tif = if (is.null(has_tif)) info$elevation != "NONE" else identical(has_tif, "true")),
+    class = "peabiru_network"
+  )
+  for (w in rs_network_build_warnings(ptr)) {
+    warning(w, call. = FALSE)
+  }
+  network
+}
+
 #' @export
 print.peabiru_network <- function(x, ...) {
   cat("<peabiru_network>\n")
   cat("  data path: ", x$data_path, "\n", sep = "")
   if (!rs_network_valid(x$ptr)) {
-    cat("  (no longer valid: networks cannot be saved and reloaded; build it again)\n")
+    cat("  (no longer valid: build it again, or keep it with save_network() ",
+        "and read it with load_network())\n", sep = "")
     return(invisible(x))
   }
   info <- rs_network_info(x$ptr)

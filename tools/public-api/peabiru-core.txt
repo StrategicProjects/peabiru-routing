@@ -1058,8 +1058,15 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::LtsLine
 pub struct peabiru_core::Network
 impl peabiru_core::Network
 pub fn peabiru_core::Network::build_warnings(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn peabiru_core::Network::note(&self, &str) -> core::option::Option<&str>
+pub fn peabiru_core::Network::set_note(&mut self, &str, &str)
 pub fn peabiru_core::Network::street(&self) -> &peabiru_core::StreetNetwork
 pub fn peabiru_core::Network::transit(&self) -> core::option::Option<&peabiru_core::TransitLayer>
+impl peabiru_core::Network
+pub fn peabiru_core::Network::from_bytes(&[u8]) -> core::result::Result<peabiru_core::Network, peabiru_core::NetworkError>
+pub fn peabiru_core::Network::load(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<peabiru_core::Network, peabiru_core::NetworkError>
+pub fn peabiru_core::Network::save(&self, impl core::convert::AsRef<std::path::Path>) -> core::result::Result<(), peabiru_core::NetworkError>
+pub fn peabiru_core::Network::to_bytes(&self) -> alloc::vec::Vec<u8>
 impl core::clone::Clone for peabiru_core::Network
 pub fn peabiru_core::Network::clone(&self) -> Self
 impl core::fmt::Debug for peabiru_core::Network

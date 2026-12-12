@@ -16,8 +16,23 @@ rs_check_output_ids <- function(ids) .Call(wrap__rs_check_output_ids, ids)
 
 #' Build a network from a directory with one `.pbf`, any GTFS zips and an
 #' optional `.tif` elevation raster (used unless `elevation` is `"NONE"`).
+#' `has_tif` (whether the directory holds a raster, as the package finds
+#' it) and the directory are kept with the network as notes, so that a
+#' saved network carries them.
 #' @noRd
-rs_build_network <- function(data_path, n_threads, elevation) .Call(wrap__rs_build_network, data_path, n_threads, elevation)
+rs_build_network <- function(data_path, n_threads, elevation, has_tif) .Call(wrap__rs_build_network, data_path, n_threads, elevation, has_tif)
+
+#' Write the network to a file.
+#' @noRd
+rs_save_network <- function(ptr, path) .Call(wrap__rs_save_network, ptr, path)
+
+#' Read a network from a file `rs_save_network()` wrote.
+#' @noRd
+rs_load_network <- function(path) .Call(wrap__rs_load_network, path)
+
+#' The note kept with the network under `key`, or `NULL`.
+#' @noRd
+rs_network_note <- function(ptr, key) .Call(wrap__rs_network_note, ptr, key)
 
 #' Whether `ptr` points to a live network.
 #' @noRd
@@ -195,7 +210,9 @@ rs_detailed_itineraries <- function(ptr, olat, olon, dlat, dlon, mode, transit, 
 rs_trip_options <- function(ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, criteria, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, scenario, fare_structure, max_fare, max_options, itineraries, drop_geometry, osm_link_ids, output, walk_resolution) .Call(wrap__rs_trip_options, ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, criteria, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, scenario, fare_structure, max_fare, max_options, itineraries, drop_geometry, osm_link_ids, output, walk_resolution)
 
 #' A budget of facilities shared among groups: `group` 0-based, `gain`,
-#' `covered` and `lowest_share` per facility, `units` per group.
+#' `covered` and `lowest_share` per facility, `units` and `priority`
+#' (0-based, -1 for a group that got none) per group. `weights`, `tiers`
+#' and `eligible` (0 or 1) have one entry per group.
 #' @noRd
 rs_allocate_budget <- function(marginal, lengths, covered, total, budget, criterion, weights, tiers, eligible) .Call(wrap__rs_allocate_budget, marginal, lengths, covered, total, budget, criterion, weights, tiers, eligible)
 

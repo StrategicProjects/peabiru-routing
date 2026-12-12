@@ -51,6 +51,7 @@ OWN = {
     "sample_points", "trip_options", "TripOptions",
     "locate_facilities", "FacilityLocation", "floating_catchment", "FloatingCatchment", "distance_matrix",
     "allocate_budget", "BudgetAllocation",
+    "save_network", "load_network",
 }
 
 

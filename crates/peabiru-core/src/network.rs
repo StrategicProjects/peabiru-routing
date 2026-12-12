@@ -46,6 +46,8 @@ pub struct Network {
     layer: TransitLayer,
     /// Made once the stops are linked, when there is at least one feed.
     data: Option<TransitData>,
+    /// The caller's notes, by key, in the order of the keys.
+    notes: Vec<(String, String)>,
 }
 
 impl std::fmt::Debug for Network {
@@ -69,7 +71,56 @@ impl Network {
             street,
             layer,
             data,
+            notes: Vec::new(),
         }
+    }
+
+    /// A network of parts read from a saved one (see `crate::saved`),
+    /// with the walking tables and the notes that were saved with them
+    /// (the notes in the order of their keys, each key once).
+    pub(crate) fn from_parts(
+        street: StreetNetwork,
+        layer: TransitLayer,
+        data: Option<TransitData>,
+        notes: Vec<(String, String)>,
+    ) -> Self {
+        // every field by name: a field added to the network and not saved
+        // does not compile here
+        Network {
+            street,
+            layer,
+            data,
+            notes,
+        }
+    }
+
+    /// The note kept with the network under `key`, if any (see
+    /// [`Network::set_note`]).
+    pub fn note(&self, key: &str) -> Option<&str> {
+        self.notes
+            .binary_search_by(|(k, _)| k.as_str().cmp(key))
+            .ok()
+            .map(|i| self.notes[i].1.as_str())
+    }
+
+    /// Keep a text with the network under `key`, in place of any note
+    /// already there. Notes are for the caller's own use: no function
+    /// reads them, and they are saved with the network and read back with
+    /// it ([`Network::save`], [`Network::to_bytes`]). The packages keep
+    /// there what they know about a network besides its data (`data_path`,
+    /// the directory it was built from, and `has_tif`, whether that
+    /// directory held an elevation raster), so that a network saved from
+    /// one of them is whole when read back, in any of them.
+    pub fn set_note(&mut self, key: &str, value: &str) {
+        match self.notes.binary_search_by(|(k, _)| k.as_str().cmp(key)) {
+            Ok(i) => self.notes[i].1 = value.to_string(),
+            Err(i) => self.notes.insert(i, (key.to_string(), value.to_string())),
+        }
+    }
+
+    /// The notes, in the order of their keys.
+    pub(crate) fn notes(&self) -> &[(String, String)] {
+        &self.notes
     }
 
     /// The street network: its size, box and elevation, as

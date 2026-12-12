@@ -1,7 +1,10 @@
 """peabiru: multimodal routing on OpenStreetMap and GTFS networks.
 
 [`build_network()`][peabiru.build_network] builds a network from an
-OpenStreetMap extract and GTFS feeds; [`travel_time_matrix()`][peabiru.travel_time_matrix],
+OpenStreetMap extract and GTFS feeds, which
+[`save_network()`][peabiru.save_network] and
+[`load_network()`][peabiru.load_network] keep in a file;
+[`travel_time_matrix()`][peabiru.travel_time_matrix],
 [`accessibility()`][peabiru.accessibility], [`expanded_travel_time_matrix()`][peabiru.expanded_travel_time_matrix],
 [`arrival_travel_time_matrix()`][peabiru.arrival_travel_time_matrix] and
 [`isochrone()`][peabiru.isochrone] compute travel times
@@ -48,7 +51,7 @@ from ._location import (
     floating_catchment,
     locate_facilities,
 )
-from ._network import Network, build_network
+from ._network import Network, build_network, load_network, save_network
 from ._options import TripOptions, trip_options
 from ._network_tools import (
     check_transit_availability,
@@ -107,11 +110,13 @@ __all__ = [
     "floating_catchment",
     "get_gtfs_errors",
     "isochrone",
+    "load_network",
     "locate_facilities",
     "pareto_frontier",
     "read_fare_structure",
     "sample_data_path",
     "sample_points",
+    "save_network",
     "setup_fare_structure",
     "street_network_bbox",
     "street_network_to_sf",

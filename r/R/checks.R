@@ -56,8 +56,9 @@ assert_network <- function(x) {
   cm_assert(check_class(x, "peabiru_network"), "network")
   if (!rs_network_valid(x$ptr)) {
     stop(
-      "This network is no longer valid (networks cannot be saved and ",
-      "reloaded). Build it again with build_network().",
+      "This network is no longer valid (a network does not survive saveRDS() ",
+      "or the end of the session). Build it again with build_network(), or ",
+      "keep it with save_network() and read it with load_network().",
       call. = FALSE
     )
   }

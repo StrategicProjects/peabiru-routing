@@ -117,6 +117,92 @@ impl EdgeIndex {
         idx
     }
 
+    /// Write the index to a section of a saved network: the grid, then
+    /// the split pairs by cell in row and column order (so that the bytes
+    /// do not depend on the order of the map).
+    pub(crate) fn save(&self, to: &mut crate::saved::io::Sink) {
+        to.i64(i64::from(self.min_lat));
+        to.i64(i64::from(self.min_lon));
+        to.len(self.n_rows);
+        to.len(self.n_cols);
+        to.vec(&self.cells);
+        to.vec(&self.offsets);
+        to.vec(&self.pairs);
+        let mut extra: Vec<(&(i64, i64), &Vec<u32>)> = self.extra.iter().collect();
+        extra.sort_unstable_by_key(|(cell, _)| **cell);
+        to.column(extra.len(), extra.iter().map(|(cell, _)| cell.0));
+        to.column(extra.len(), extra.iter().map(|(cell, _)| cell.1));
+        to.offsets(extra.len(), extra.iter().map(|(_, pairs)| pairs.len()));
+        let n = extra.iter().map(|(_, pairs)| pairs.len()).sum();
+        to.column(n, extra.iter().flat_map(|(_, pairs)| pairs.iter().copied()));
+    }
+
+    /// Read the index [`EdgeIndex::save`] wrote, of a network of `n_pairs`
+    /// edge pairs: an error for a grid larger than fixed-point degrees
+    /// allow, cells out of order or out of the grid, or a pair that does
+    /// not exist.
+    pub(crate) fn load(
+        from: &mut crate::saved::io::Source,
+        n_pairs: usize,
+    ) -> crate::saved::io::Read<Self> {
+        use crate::saved::io::all_below;
+        let fixed = |x: i64| i32::try_from(x).map_err(|_| "street index: origin out of range");
+        let min_lat = fixed(from.i64()?)?;
+        let min_lon = fixed(from.i64()?)?;
+        // the most rows or columns a grid over 32-bit coordinates has
+        let most = (1u64 << 32) / CELL as u64 + 1;
+        let (n_rows, n_cols) = (from.u64()?, from.u64()?);
+        if n_rows > most || n_cols > most || (n_rows == 0) != (n_cols == 0) {
+            return Err(format!(
+                "street index: a grid of {n_rows} by {n_cols} cells"
+            ));
+        }
+        let cells: Vec<u64> = from.vec()?;
+        if cells.windows(2).any(|w| w[0] >= w[1])
+            || cells.last().is_some_and(|&c| c >= n_rows * n_cols)
+        {
+            return Err("street index: cells out of order or out of the grid".to_string());
+        }
+        // an index of nothing has no offsets at all
+        let offsets: Vec<u32> = from.vec()?;
+        let pairs: Vec<u32> = from.vec()?;
+        let none = n_rows == 0 && cells.is_empty() && offsets.is_empty() && pairs.is_empty();
+        if !none
+            && (n_rows == 0
+                || offsets.len() != cells.len() + 1
+                || offsets[0] != 0
+                || offsets.windows(2).any(|w| w[0] > w[1])
+                || offsets[cells.len()] as usize != pairs.len())
+        {
+            return Err("street index: offsets out of order".to_string());
+        }
+        all_below(&pairs, n_pairs, "street index")?;
+        let rows: Vec<i64> = from.vec()?;
+        let cols: Vec<i64> = from.vec_of(rows.len(), "street index split cells")?;
+        let keys: Vec<(i64, i64)> = rows.into_iter().zip(cols).collect();
+        if keys.windows(2).any(|w| w[0] >= w[1]) {
+            return Err("street index: split cells out of order".to_string());
+        }
+        let off = from.offsets(keys.len(), "street index split pairs")?;
+        let split: Vec<u32> = from.vec_of(off.total(), "street index split pairs")?;
+        all_below(&split, n_pairs, "street index")?;
+        let extra = keys
+            .into_iter()
+            .enumerate()
+            .map(|(i, cell)| (cell, split[off.range(i)].to_vec()))
+            .collect();
+        Ok(EdgeIndex {
+            min_lat,
+            min_lon,
+            n_rows: n_rows as usize,
+            n_cols: n_cols as usize,
+            cells,
+            offsets,
+            pairs,
+            extra,
+        })
+    }
+
     /// Grid row and column of a fixed-point position (unbounded).
     fn cell_of(&self, lat: i64, lon: i64) -> (i64, i64) {
         (

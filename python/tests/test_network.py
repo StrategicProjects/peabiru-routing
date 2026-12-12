@@ -1,5 +1,4 @@
 import os
-import pickle
 import shutil
 import warnings
 import zipfile
@@ -82,11 +81,6 @@ def test_verbose_messages(capsys):
     err = capsys.readouterr().err
     assert 'Using elevation = "NONE"' in err
     assert "Finished building network" in err
-
-
-def test_network_cannot_be_pickled(network):
-    with pytest.raises(TypeError, match="cannot be pickled"):
-        pickle.dumps(network)
 
 
 def test_unsupported_error_is_not_implemented():

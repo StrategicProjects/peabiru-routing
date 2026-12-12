@@ -39,7 +39,13 @@ From a checkout of the repository: `cargo build --release -p peabiru-cli`
   is refused (`peabiru info DIR --gtfs-errors` lists
   them; `--ignore-gtfs-errors` builds anyway). The network is built in
   memory for each command, in about a second for a city of the size of
-  Porto Alegre.
+  Porto Alegre. `--save-network FILE`, on any command, also writes the
+  network to a file, which every command takes as its network later and
+  reads in a fraction of the time of building it (`peabiru build DIR
+  --save-network city.network`, then `peabiru matrix city.network ...`);
+  the R, Python and JavaScript packages read and write the same file. A
+  file that is incomplete, damaged or of another version of the format is
+  refused, with a message that says which.
 - **Points**: CSV files with a header and the columns `id`, `lon` and `lat`
   (WGS 84), found by name, quoted fields allowed (RFC 4180). Accessibility
   reads its opportunity columns from the destinations.

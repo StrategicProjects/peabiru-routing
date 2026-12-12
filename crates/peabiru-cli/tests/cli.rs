@@ -364,8 +364,17 @@ fn school_points(with: bool) -> String {
             out.push(l.to_string());
         }
     }
+    // several tests ask for these files at once: each writes its own copy
+    // and moves it into place, so that none reads a half-written file
+    static COPY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let f = tmp(if with { "schools.csv" } else { "others.csv" });
-    std::fs::write(&f, out.join("\n") + "\n").unwrap();
+    let copy = tmp(&format!(
+        "points-{}-{}.part",
+        std::process::id(),
+        COPY.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::write(&copy, out.join("\n") + "\n").unwrap();
+    std::fs::rename(&copy, &f).unwrap();
     f.to_str().unwrap().to_string()
 }
 
@@ -1259,4 +1268,86 @@ fn allocate_shares_a_budget() {
     );
     let no_total = file("no-total.csv", "group,covered\na,5\n");
     unusable(&rising, Some(&no_total), &[], "no 'total' column");
+}
+
+#[test]
+fn a_saved_network_stands_for_its_directory() {
+    let file = tmp("spo.network");
+    let file = file.to_str().unwrap();
+    let built = run(&["build", SPO, "--save-network", file]);
+    let info = ok(&built);
+    assert!(String::from_utf8_lossy(&built.stderr).contains("network saved in"));
+    let size = std::fs::metadata(file).unwrap().len();
+    assert!(size > 100_000, "{size} bytes");
+
+    // the same answers from the file as from the directory
+    let read = run(&["info", file]);
+    assert!(String::from_utf8_lossy(&read.stderr).contains("network read:"));
+    let lines = |s: &str| -> Vec<String> {
+        s.lines()
+            .filter(|l| !l.starts_with("network:"))
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(lines(&ok(&read)), lines(&info));
+    for mode in ["WALK", "WALK,TRANSIT"] {
+        let args = |net| {
+            let mut a = vec!["matrix", net, "--origins"];
+            let pts: &'static str = Box::leak(points().into_boxed_str());
+            a.extend([pts, "--mode", mode, "--threads", "2", "-q"]);
+            a.extend(["--departure", "2019-05-13T14:00", "--seed", "7"]);
+            a
+        };
+        let from_dir = ok(&run(&args(SPO)));
+        assert!(from_dir.lines().count() > 100);
+        assert_eq!(ok(&run(&args(file))), from_dir, "{mode}");
+    }
+    // saved again from the file: the same bytes
+    let again = tmp("spo-again.network");
+    ok(&run(&[
+        "info",
+        file,
+        "--save-network",
+        again.to_str().unwrap(),
+        "-q",
+    ]));
+    assert_eq!(std::fs::read(&again).unwrap(), std::fs::read(file).unwrap());
+
+    // what a saved network cannot take, and files that are not one
+    fails(
+        &run(&["info", file, "--elevation", "NONE"]),
+        2,
+        "--elevation goes with a network that is built",
+    );
+    fails(
+        &run(&["info", file, "--gtfs", "x.zip"]),
+        2,
+        "--gtfs goes with",
+    );
+    fails(
+        &run(&["info", file, "--gtfs-errors"]),
+        1,
+        "does not keep its GTFS feeds",
+    );
+    let bytes = std::fs::read(file).unwrap();
+    let cut = tmp("cut.network");
+    std::fs::write(&cut, &bytes[..bytes.len() / 2]).unwrap();
+    fails(
+        &run(&["info", cut.to_str().unwrap()]),
+        1,
+        "the saved network is incomplete",
+    );
+    let mut newer = bytes.clone();
+    newer[8] = 2;
+    std::fs::write(&cut, &newer).unwrap();
+    fails(
+        &run(&["info", cut.to_str().unwrap()]),
+        1,
+        "reads format 1 only: build the network again",
+    );
+    fails(
+        &run(&["info", SPO, "--save-network", "/no/such/dir/x.network"]),
+        1,
+        "/no/such/dir/x.network",
+    );
 }
