@@ -138,9 +138,22 @@ rs_transit_stops <- function(ptr) .Call(wrap__rs_transit_stops, ptr)
 rs_transit_routes <- function(ptr) .Call(wrap__rs_transit_routes, ptr)
 
 #' The tables of `transit_patterns()`, as a list of lists of columns
-#' (`stop_times` `NULL` unless asked for); `NA` where a value is missing.
+#' (`stop_times`, the last, `NULL` unless asked for); `NA` where a value
+#' is missing.
 #' @noRd
 rs_transit_patterns <- function(ptr, stop_times) .Call(wrap__rs_transit_patterns, ptr, stop_times)
+
+#' The table of `transit_supply()` as a list of columns (`pattern` and
+#' `direction_id` `NULL` when the rows are not by them); `NA` where a
+#' value is missing. `by` is `"route_direction"`, `"route"` or
+#' `"pattern"`; the bands are seconds after midnight.
+#' @noRd
+rs_transit_supply <- function(ptr, date, band_start, band_end, by, layover) .Call(wrap__rs_transit_supply, ptr, date, band_start, band_end, by, layover)
+
+#' The tables of `transit_vehicles()` as a list of lists of columns; `NA`
+#' where a value is missing.
+#' @noRd
+rs_transit_vehicles <- function(ptr, date, layover, resolution, terminal_radius) .Call(wrap__rs_transit_vehicles, ptr, date, layover, resolution, terminal_radius)
 
 #' The operating dates of the network's services (`yyyymmdd`, ascending),
 #' as `check_transit_availability()` lists them.
