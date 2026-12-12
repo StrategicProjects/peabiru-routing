@@ -20,6 +20,7 @@ import wasmInit, {
   fare_setup as rawFareSetup,
   fare_write as rawFareWrite,
   allocate_budget as rawAllocateBudget,
+  apply_transit_scenario as rawApplyTransitScenario,
   distance_pairs as rawDistancePairs,
   floating_catchment as rawFloatingCatchment,
   locate_facilities as rawLocateFacilities,
@@ -37,6 +38,7 @@ import wasmInit, {
   street_vertices as rawStreetVertices,
   transit_patterns as rawTransitPatterns,
   transit_routes as rawTransitRoutes,
+  transit_scenario_summary as rawTransitScenarioSummary,
   transit_service_dates as rawTransitServiceDates,
   transit_stops as rawTransitStops,
   transit_supply as rawTransitSupply,
@@ -68,6 +70,7 @@ const RAW = {
   fare_check: rawFareCheck,
   pareto: rawPareto,
   to_bytes: (raw) => raw.to_bytes(),
+  transit_scenario_summary: rawTransitScenarioSummary,
 };
 
 /** Version of this package. */
@@ -1512,6 +1515,32 @@ export class Network {
       if (k !== "signal") throw new TypeError(`unknown option '${k}'`);
     }
     return await this._one("to_bytes", [], o.signal);
+  }
+
+  /**
+   * @internal The network of a scenario (the encoded modifications of
+   * applyTransitScenario()): a new Network that routes as this one does,
+   * on the calling thread or on as many workers of its own.
+   */
+  async _scenario(modifications, signal) {
+    this.#alive();
+    if (signal && signal.aborted) throw abortError(signal);
+    try {
+      if (this.#raw) return new Network(PRIVATE, rawApplyTransitScenario(this.#raw, modifications), null, this._hasTif);
+      // one worker applies the scenario and hands the new network as the
+      // bytes of a saved one, which the workers of the new network read
+      const [bytes] = await this.#pool.run("transit_scenario", [{ args: [modifications] }], signal);
+      const pool = new Pool(this.#pool.size, wasmModule, { saved: shareBytes(bytes) });
+      try {
+        await pool.ready;
+      } catch (e) {
+        pool.close();
+        throw e;
+      }
+      return new Network(PRIVATE, null, pool, this._hasTif);
+    } catch (e) {
+      throw engineError(e);
+    }
   }
 
   /** @internal `[services, active]` on a yyyymmdd date. */
@@ -3383,6 +3412,108 @@ export async function transitSupply(network, options) {
     row.vehicles = orNull(c[21][i]);
     row.cycle_assumed = c[22][i] < 0 ? null : c[22][i] === 1;
     rows[i] = row;
+  }
+  return rows;
+}
+
+// ---------------------------------------------------------------------------
+// Public transport scenarios
+
+const MODIFICATION_KEYS = ["type", "routeId", "factor", "directionId", "pattern", "tripId", "start", "end", "fromStopId", "toStopId"];
+const MODIFICATION_TYPES = ["scale_frequency", "remove_trips", "adjust_speed"];
+
+/** One modification of a scenario, checked, as the array the engine takes. */
+function scenarioModification(m, where) {
+  if (m === null || typeof m !== "object" || Array.isArray(m)) {
+    throw new TypeError(`'${where}' must be an object such as { type: "scale_frequency", routeId: "10", factor: 2 }.`);
+  }
+  for (const k of Object.keys(m)) {
+    if (!MODIFICATION_KEYS.includes(k)) throw new TypeError(`'${where}': unknown key '${k}' (the keys are ${MODIFICATION_KEYS.join(", ")}).`);
+  }
+  const given = (k) => m[k] !== undefined && m[k] !== null;
+  if (!MODIFICATION_TYPES.includes(m.type)) {
+    throw new RangeError(`'${where}.type' must be "scale_frequency", "remove_trips" or "adjust_speed".`);
+  }
+  const ids = (k, required) => {
+    if (!given(k) && !required) return [];
+    const values = typeof m[k] === "string" ? [m[k]] : Array.isArray(m[k]) ? m[k] : null;
+    if (!values || values.length === 0 || !values.every((v) => typeof v === "string" && v !== "")) {
+      throw new TypeError(`'${where}.${k}' must be a string or an array of strings, the ids.`);
+    }
+    return [...new Set(values)];
+  };
+  const routes = ids("routeId", true);
+  const takesFactor = m.type !== "remove_trips";
+  if (takesFactor && !(typeof m.factor === "number" && Number.isFinite(m.factor) && m.factor > 0)) {
+    throw new RangeError(`'${where}.factor' must be a positive number.`);
+  }
+  if (!takesFactor && given("factor")) throw new TypeError(`'${where}': remove_trips takes no factor.`);
+  if (given("directionId") && m.directionId !== 0 && m.directionId !== 1) {
+    throw new RangeError(`'${where}.directionId' must be 0 or 1.`);
+  }
+  let patterns = [];
+  if (given("pattern")) {
+    patterns = typeof m.pattern === "number" ? [m.pattern] : Array.isArray(m.pattern) ? m.pattern : ArrayBuffer.isView(m.pattern) ? Array.from(m.pattern) : [];
+    if (patterns.length === 0 || !patterns.every((v) => Number.isInteger(v) && v >= 0)) {
+      throw new RangeError(`'${where}.pattern' must be a pattern number (from 0) or an array of them.`);
+    }
+    patterns = [...new Set(patterns)];
+  }
+  const time = (k) => {
+    if (!given(k)) return NaN;
+    const t = typeof m[k] === "string" ? /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?$/.exec(m[k]) : null;
+    if (!t) throw new RangeError(`'${where}.${k}' must be a time of day: a "HH:MM" or "HH:MM:SS" string (hours can pass 24).`);
+    return Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3] || 0);
+  };
+  const start = time("start");
+  const end = time("end");
+  if (start >= end) throw new RangeError(`'${where}.start' must be before its 'end'.`);
+  const stop = (k) => {
+    if (!given(k)) return "";
+    if (m.type !== "adjust_speed") throw new TypeError(`'${where}': only adjust_speed takes '${k}'.`);
+    if (typeof m[k] !== "string" || m[k] === "") throw new TypeError(`'${where}.${k}' must be a string, a stop id.`);
+    return m[k];
+  };
+  const from = stop("fromStopId");
+  const to = stop("toStopId");
+  if ((from === "") !== (to === "")) throw new RangeError(`'${where}': 'fromStopId' and 'toStopId' must be given together.`);
+  return [m.type, routes, given("directionId") ? m.directionId : NaN, patterns, ids("tripId", false), start, end, takesFactor ? m.factor : NaN, from, to];
+}
+
+/**
+ * A new network: `network` with its timetable changed by the
+ * modifications, one after the other (more or fewer departures, trips
+ * removed, faster or slower running); see index.d.ts.
+ */
+export async function applyTransitScenario(network, modifications, options) {
+  const opt = withDefaults(options, {}, []);
+  assertNetwork(network);
+  const list = Array.isArray(modifications) ? modifications : [modifications];
+  const encoded = list.map((m, i) => scenarioModification(m, Array.isArray(modifications) ? `modifications[${i}]` : "modifications"));
+  return await network._scenario(encoded, opt.signal);
+}
+
+/**
+ * What each modification of the scenarios a network came from did, as an
+ * array of rows (none for a network as built); see index.d.ts.
+ */
+export async function transitScenarioSummary(network, options) {
+  const opt = withDefaults(options, {}, []);
+  assertNetwork(network);
+  const c = await network._one("transit_scenario_summary", [], opt.signal);
+  const rows = new Array(c[0].length);
+  for (let i = 0; i < rows.length; i++) {
+    rows[i] = {
+      modification: c[0][i],
+      type: c[1][i],
+      route_id: c[2][i],
+      factor: orNull(c[3][i]),
+      patterns: c[4][i],
+      trips_before: c[5][i],
+      trips_after: c[6][i],
+      departures_before: c[7][i],
+      departures_after: c[8][i],
+    };
   }
   return rows;
 }

@@ -52,6 +52,9 @@ SECTIONS = [
         "checkTransitAvailability", "TransitAvailabilityOptions", "TransitAvailabilityTable",
         "getGtfsErrors", "GtfsErrorsTable",
     ]),
+    ("Public transport scenarios", [
+        "applyTransitScenario", "TransitModification", "transitScenarioSummary", "TransitScenarioSummaryRow",
+    ]),
     ("Points, dates, scenarios and shared options", [
         "Points", "Numbers", "DateTime", "RoutingOptions", "ScenarioTable", "GeoJsonFeatureCollection",
     ]),
