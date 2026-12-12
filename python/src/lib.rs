@@ -33,6 +33,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+mod demand;
 mod fares;
 mod inspect;
 mod itinerary;
@@ -1194,6 +1195,7 @@ fn _peabiru(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(location::floating_catchment, m)?)?;
     m.add_function(wrap_pyfunction!(location::distance_pairs, m)?)?;
     m.add_function(wrap_pyfunction!(location::allocate_budget, m)?)?;
+    m.add_function(wrap_pyfunction!(demand::assign_demand, m)?)?;
     inspect::register(m)?;
     fares::register(m)?;
     Ok(())

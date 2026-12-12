@@ -59,6 +59,14 @@ def expanded(
     max_rides: int, draws_per_minute: int, seed: Optional[int], n_threads: int,
     breakdown: bool, scenario: Scenario, output: Output,
 ) -> Dict[str, Any]: ...
+def assign_demand(
+    network: Network, olat: bytes, olon: bytes, dlat: bytes, dlon: bytes,
+    from_: bytes, to: bytes, trips: bytes, method: str, access_mode: str,
+    transit_modes: str, egress_mode: str, date: int, departure_time: int,
+    time_window: int, max_walk_time: int, max_bike_time: int, max_car_time: int,
+    max_trip_duration: int, walk_speed: float, bike_speed: float, max_rides: int,
+    max_lts: int, n_threads: int,
+) -> Dict[str, Dict[str, Any]]: ...
 def isochrone_polygons(
     network: Network, olat: bytes, olon: bytes, mode: str, transit_modes: str,
     egress_mode: str, cutoffs: List[float], zoom: int, percentiles: List[int],
