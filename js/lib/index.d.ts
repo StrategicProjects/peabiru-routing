@@ -608,6 +608,46 @@ export interface DetailedItinerariesOptions extends Omit<RoutingOptions, "drawsP
    * `dropGeometry: false`): see `ItineraryRow`.
    */
   osmLinkIds?: boolean;
+  /**
+   * Add to each row, after `route`, what its ride was made on (default
+   * false): `trip_id`, `pattern`, `direction_id`, `board_stop_id`,
+   * `alight_stop_id`, `board_stop_sequence` and `alight_stop_sequence`, all
+   * null on street legs. It needs no geometry. The rows then join to the
+   * tables of `transitPatterns()`, which gives the stops a ride passes and
+   * the time at each:
+   *
+   * ```js
+   * const legs = await peabiru.detailedItineraries(network, origins, destinations, {
+   *   mode: ["WALK", "TRANSIT"], departureDatetime, rideDetails: true, dropGeometry: true,
+   * });
+   * const tables = await peabiru.transitPatterns(network, { stopTimes: true });
+   * const ride = legs.find((leg) => leg.pattern !== null);
+   * // the stops of the ride, boarding and alighting stops included
+   * const stops = tables.pattern_stops.filter((s) => s.pattern === ride.pattern &&
+   *   s.stop_sequence >= ride.board_stop_sequence && s.stop_sequence <= ride.alight_stop_sequence);
+   * // and when the vehicle is at each (seconds after midnight)
+   * const times = tables.stop_times.filter((s) => s.pattern === ride.pattern && s.trip_id === ride.trip_id &&
+   *   s.stop_sequence >= ride.board_stop_sequence && s.stop_sequence <= ride.alight_stop_sequence);
+   * ```
+   */
+  rideDetails?: boolean;
+}
+
+/**
+ * What a ride was made on (`rideDetails`); every property is null on a
+ * street leg.
+ */
+export interface RideDetails {
+  /** The GTFS trip of the vehicle (`trip_id` of `transitPatterns()`). */
+  trip_id?: string | null;
+  /** The trip pattern of the ride, as `transitPatterns()` numbers them (from 0). */
+  pattern?: number | null;
+  /** The GTFS `direction_id` of the trip, 0 or 1; null when it has none. */
+  direction_id?: number | null;
+  /** The position of the boarding stop in the pattern, from 1 (`stop_sequence` of `transitPatterns()`). */
+  board_stop_sequence?: number | null;
+  /** The position of the alighting stop in the pattern, from 1. */
+  alight_stop_sequence?: number | null;
 }
 
 /**
@@ -615,7 +655,7 @@ export interface DetailedItinerariesOptions extends Omit<RoutingOptions, "drawsP
  * decimal, distances metres; `route` is the GTFS `route_id` of a ride,
  * empty for a street leg.
  */
-export interface ItineraryRow {
+export interface ItineraryRow extends RideDetails {
   from_id: string | null;
   from_lat: number;
   from_lon: number;
@@ -648,10 +688,15 @@ export interface ItineraryRow {
   osm_id_list?: string;
   /** With `osmLinkIds`: the indices of those edges in the street network (`edge_index` of `streetNetworkToSf()`), as `"[i1, i2, ...]"`. */
   edge_id_list?: string;
-  /** With `osmLinkIds`: a ride's boarding stop, `"<feed>:<stop_id>"`; empty for street legs. */
-  board_stop_id?: string;
-  /** With `osmLinkIds`: a ride's alighting stop, `"<feed>:<stop_id>"`; empty for street legs. */
-  alight_stop_id?: string;
+  /**
+   * With `osmLinkIds` or `rideDetails`: a ride's boarding stop,
+   * `"<feed>:<stop_id>"`, as in `transitNetworkToSf()` and
+   * `transitPatterns()`; on street legs empty with `osmLinkIds` alone, null
+   * with `rideDetails`.
+   */
+  board_stop_id?: string | null;
+  /** With `osmLinkIds` or `rideDetails`: a ride's alighting stop, as `board_stop_id`. */
+  alight_stop_id?: string | null;
 }
 
 /** A leg with its line (longitude, latitude), as a GeoJSON feature. */
@@ -732,6 +777,13 @@ export interface TripOptionsOptions extends RoutingOptions {
   dropGeometry?: boolean;
   /** Add the `osm_link_ids` properties to each leg (default false), as in `detailedItineraries()`. */
   osmLinkIds?: boolean;
+  /**
+   * Add the trip, pattern, direction and stops of each ride to the legs
+   * (default false), as in `detailedItineraries()`; they join to the
+   * tables of `transitPatterns()`. A ride on a frequency-based route names
+   * the trip of `frequencies.txt` it follows.
+   */
+  rideDetails?: boolean;
 }
 
 /**
@@ -770,7 +822,7 @@ export interface TripDepartureRow {
 }
 
 /** One leg of an option, keyed by `from_id`, `to_id` and `option`, in the format of `detailedItineraries()`. */
-export interface TripLegRow {
+export interface TripLegRow extends RideDetails {
   from_id: string | null;
   to_id: string | null;
   option: number;
@@ -784,8 +836,8 @@ export interface TripLegRow {
   route: string;
   osm_id_list?: string;
   edge_id_list?: string;
-  board_stop_id?: string;
-  alight_stop_id?: string;
+  board_stop_id?: string | null;
+  alight_stop_id?: string | null;
 }
 
 /** A leg of an option with its line (longitude, latitude), as a GeoJSON feature. */
@@ -1565,6 +1617,103 @@ export interface TransitRouteProperties {
 export declare function transitNetworkToSf(network: Network, options?: InspectOptions): Promise<{
   stops: FeatureCollection<Point | null, TransitStopProperties>;
   routes: FeatureCollection<LineString | Point, TransitRouteProperties>;
+}>;
+
+/** Options of `transitPatterns()`. */
+export interface TransitPatternsOptions extends InspectOptions {
+  /** Add the table `stop_times`, one row per trip and stop (default false; large on a metropolitan network). */
+  stopTimes?: boolean;
+}
+
+/** One trip pattern: the trips of a route that call at the same stops in the same order with the same boarding and alighting rules. */
+export interface PatternRow {
+  /** The number of the pattern, from 0: the patterns are numbered as the network holds them. */
+  pattern: number;
+  /** As in the feed. */
+  route_id: string;
+  /** The GTFS `direction_id` of its trips, 0 or 1; null when they have none or do not agree. */
+  direction_id: number | null;
+  /** As the rides of itineraries name it: `"BUS"`, `"RAIL"`, `"SUBWAY"`, ... */
+  mode: string;
+  n_stops: number;
+  n_trips: number;
+  /** The GTFS shape its rides are drawn along; null without one. */
+  shape_id: string | null;
+}
+
+/** One stop of a pattern. */
+export interface PatternStopRow {
+  pattern: number;
+  /**
+   * The position of the stop in the pattern, from 1. It is not the
+   * `stop_sequence` of the feed, whose numbers can differ between the trips
+   * of a pattern.
+   */
+  stop_sequence: number;
+  /** `"<feed>:<stop_id>"`, as in `transitNetworkToSf()` and in the `board_stop_id` of itineraries. */
+  stop_id: string;
+  /** Whether vehicles can be boarded there. */
+  pickup: boolean;
+  /** Whether vehicles can be left there. */
+  dropoff: boolean;
+  /**
+   * Metres from the first stop of the pattern along the line itineraries
+   * draw for its rides: the difference between two stops is the `distance`
+   * of a ride between them, before rounding. null for the stops of a
+   * pattern whose line cannot be drawn, such as one without a shape with a
+   * stop that is not linked to the streets.
+   */
+  shape_dist: number | null;
+}
+
+/** One trip of a pattern. */
+export interface PatternTripRow {
+  /** As in the feed; with feeds that share trip ids, a trip is named by `pattern` and `trip_id` together. */
+  trip_id: string;
+  pattern: number;
+  service_id: string;
+  direction_id: number | null;
+  /** Seconds after midnight of the service day (above 86400 past midnight). */
+  first_departure: number;
+  /** Seconds, as `first_departure`. */
+  last_arrival: number;
+  /** A trip of `frequencies.txt`: its times are a template counted from the start of each vehicle. */
+  frequency: boolean;
+}
+
+/** The time of one trip at one stop. */
+export interface PatternStopTimeRow {
+  trip_id: string;
+  pattern: number;
+  /** As in `pattern_stops`. */
+  stop_sequence: number;
+  /** Seconds, as in `trips`. */
+  arrival: number;
+  departure: number;
+}
+
+/**
+ * The trip patterns and timetables of the network as tables: the
+ * patterns, the stops of each in order, the trips (by pattern and first
+ * departure) and, with `stopTimes`, the time of every trip at every stop
+ * (`stop_times`, null without). They are the timetable the network routes
+ * on: trips left out when it was built and on-demand trips are not there,
+ * and a stop time without a time has the one routing uses (interpolated
+ * between the timed stops). A network without public transport gives
+ * empty tables. With `rideDetails`, the legs of `detailedItineraries()`
+ * and `tripOptions()` name the pattern, the trip and the stops of each
+ * ride, and join to these tables (see the option `rideDetails` of `detailedItineraries()`).
+ *
+ * ```js
+ * const { patterns, pattern_stops, trips } = await peabiru.transitPatterns(network);
+ * console.log(patterns.length, "patterns,", trips.length, "trips;", pattern_stops[0]);
+ * ```
+ */
+export declare function transitPatterns(network: Network, options?: TransitPatternsOptions): Promise<{
+  patterns: PatternRow[];
+  pattern_stops: PatternStopRow[];
+  trips: PatternTripRow[];
+  stop_times: PatternStopTimeRow[] | null;
 }>;
 
 /** Options of `checkTransitAvailability()`: none (discovery), `dates`, or `startDate` and `endDate`. */

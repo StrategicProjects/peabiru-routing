@@ -66,6 +66,46 @@ test("transitNetworkToSf: stops and pattern routes", async () => {
   assert.ok(routes.features.every((f) => f.properties.agency_name === "SPTRANS"));
 });
 
+test("transitPatterns: the patterns, their stops, the trips and the stop times", async () => {
+  const net = await sampleNetwork();
+  const x = await peabiru.transitPatterns(net);
+  assert.deepEqual(Object.keys(x), ["patterns", "pattern_stops", "trips", "stop_times"]);
+  assert.equal(x.stop_times, null);
+  assert.equal(x.patterns.length, net.info().patterns);
+  assert.deepEqual(Object.keys(x.patterns[0]), ["pattern", "route_id", "direction_id", "mode", "n_stops", "n_trips", "shape_id"]);
+  assert.deepEqual(Object.keys(x.pattern_stops[0]), ["pattern", "stop_sequence", "stop_id", "pickup", "dropoff", "shape_dist"]);
+  assert.deepEqual(Object.keys(x.trips[0]), ["trip_id", "pattern", "service_id", "direction_id", "first_departure", "last_arrival", "frequency"]);
+  // patterns are numbered from 0, their stops from 1, and the counts agree
+  let at = 0;
+  for (const [i, p] of x.patterns.entries()) {
+    assert.equal(p.pattern, i);
+    assert.ok(p.direction_id === null || p.direction_id === 0 || p.direction_id === 1);
+    for (let k = 1; k <= p.n_stops; k++, at++) {
+      assert.equal(x.pattern_stops[at].pattern, i);
+      assert.equal(x.pattern_stops[at].stop_sequence, k);
+    }
+    assert.equal(x.trips.filter((t) => t.pattern === i).length, p.n_trips);
+  }
+  assert.equal(at, x.pattern_stops.length);
+  // the stop ids are those of transitNetworkToSf()
+  const { stops } = await peabiru.transitNetworkToSf(net);
+  const ids = new Set(stops.features.map((f) => f.properties.stop_id));
+  assert.ok(x.pattern_stops.every((s) => ids.has(s.stop_id)));
+  assert.ok(x.pattern_stops.every((s) => typeof s.pickup === "boolean" && (s.shape_dist === null || s.shape_dist >= 0)));
+  // the sample is frequency-based: templates that start at 0
+  assert.ok(x.trips.every((t) => t.frequency && t.first_departure === 0));
+
+  const y = await peabiru.transitPatterns(net, { stopTimes: true });
+  assert.deepEqual({ ...y, stop_times: null }, x);
+  assert.deepEqual(Object.keys(y.stop_times[0]), ["trip_id", "pattern", "stop_sequence", "arrival", "departure"]);
+  assert.equal(y.stop_times.length, x.patterns.reduce((n, p) => n + p.n_stops * p.n_trips, 0));
+  assert.ok(y.stop_times.every((s) => s.departure >= s.arrival));
+
+  await assert.rejects(peabiru.transitPatterns(net, { stopTimes: "yes" }), /stopTimes/);
+  await assert.rejects(peabiru.transitPatterns(net, { stop_times: true }), /unknown option/);
+  await assert.rejects(peabiru.transitPatterns({}), /network/i);
+});
+
 test("checkTransitAvailability discovers dates and counts services", async () => {
   const net = await sampleNetwork();
   const d = await peabiru.checkTransitAvailability(net);
@@ -133,6 +173,7 @@ test("the same results on workers", async () => {
     assert.deepEqual(await peabiru.findSnap(net, pts), await peabiru.findSnap(one, pts));
     assert.deepEqual(await peabiru.streetNetworkToSf(net), await peabiru.streetNetworkToSf(one));
     assert.deepEqual(await peabiru.transitNetworkToSf(net), await peabiru.transitNetworkToSf(one));
+    assert.deepEqual(await peabiru.transitPatterns(net, { stopTimes: true }), await peabiru.transitPatterns(one, { stopTimes: true }));
     assert.deepEqual(await peabiru.checkTransitAvailability(net), await peabiru.checkTransitAvailability(one));
     assert.deepEqual(await peabiru.streetNetworkBbox(net, "vector"), await peabiru.streetNetworkBbox(one, "vector"));
   } finally {

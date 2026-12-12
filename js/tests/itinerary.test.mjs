@@ -74,3 +74,20 @@ test("scenarios slow the car, the same with workers", async () => {
   assert.ok(slow.some((r, i) => r.total_duration > base[i].total_duration));
   assert.deepEqual(await peabiru.detailedItineraries(pool, o, d, { ...opts, carspeedScale: 0.5 }), slow);
 });
+
+test("rideDetails adds its properties after route, null on street legs", async () => {
+  const ride = ["trip_id", "pattern", "direction_id", "board_stop_id", "alight_stop_id", "board_stop_sequence", "alight_stop_sequence"];
+  const base = { mode: "WALK", departureDatetime: DEPARTURE, dropGeometry: true };
+  const plain = await peabiru.detailedItineraries(net, o, d, base);
+  const rows = await peabiru.detailedItineraries(net, o, d, { ...base, rideDetails: true });
+  assert.ok(rows.length > 0);
+  for (const [k, r] of rows.entries()) {
+    assert.deepEqual(Object.keys(r), [...COLS, ...ride]);
+    for (const c of ride) assert.equal(r[c], null);
+    assert.deepEqual(Object.fromEntries(COLS.map((c) => [c, r[c]])), plain[k]);
+  }
+  assert.deepEqual(await peabiru.detailedItineraries(pool, o, d, { ...base, rideDetails: true }), rows);
+  const both = await peabiru.detailedItineraries(net, o, d, { mode: "WALK", departureDatetime: DEPARTURE, rideDetails: true, osmLinkIds: true });
+  assert.deepEqual(Object.keys(both.features[0].properties), [...COLS, ...ride, "osm_id_list", "edge_id_list"]);
+  await assert.rejects(peabiru.detailedItineraries(net, o, d, { ...base, rideDetails: "yes" }), /rideDetails/);
+});

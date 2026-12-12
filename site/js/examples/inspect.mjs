@@ -1,5 +1,6 @@
 // Inspecting a network: where points snap, the bounding box, the street
-// and public transport networks as GeoJSON, and the dates with service.
+// and public transport networks as GeoJSON, the dates with service, and
+// the trip patterns and timetables as tables.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as peabiru from "peabiru";
@@ -51,7 +52,27 @@ const all = await peabiru.checkTransitAvailability(network);
 console.log(all.date.length, "dates, from", all.date[0], "to", all.date[all.date.length - 1]);
 // ANCHOR_END: availability
 
+// ANCHOR: patterns
+const tables = await peabiru.transitPatterns(network, { stopTimes: true });
+console.log(tables.patterns.length, "patterns,", tables.pattern_stops.length, "stops of patterns,", tables.trips.length, "trips");
+console.log(tables.patterns[0]);
+// the stops a ride passes, and the time at each
+const trips = await peabiru.tripOptions(network, { id: ["a"], lon: [points.lon[10]], lat: [points.lat[10]] },
+  { id: ["b"], lon: [points.lon[12]], lat: [points.lat[12]] },
+  { departureDatetime: "2019-05-13 14:00:00", dropGeometry: true, rideDetails: true });
+const ride = trips.itineraries.find((leg) => leg.pattern !== null);
+console.log(ride.mode, ride.route, ride.trip_id, "pattern", ride.pattern, "stops", ride.board_stop_sequence, "to", ride.alight_stop_sequence);
+const passed = tables.stop_times.filter((s) => s.pattern === ride.pattern && s.trip_id === ride.trip_id &&
+  s.stop_sequence >= ride.board_stop_sequence && s.stop_sequence <= ride.alight_stop_sequence);
+for (const s of passed) {
+  const stop = tables.pattern_stops.find((p) => p.pattern === s.pattern && p.stop_sequence === s.stop_sequence);
+  console.log(s.stop_sequence, stop.stop_id, s.arrival, s.departure, `${stop.shape_dist.toFixed(0)} m`);
+}
+// ANCHOR_END: patterns
+
 network.free();
 
 // checks, not shown in the documentation
+assert.equal(passed.length, ride.alight_stop_sequence - ride.board_stop_sequence + 1);
+assert.equal(tables.pattern_stops.find((p) => p.pattern === ride.pattern && p.stop_sequence === ride.board_stop_sequence).stop_id, ride.board_stop_id);
 assert.ok(snap.found.every(Boolean));
