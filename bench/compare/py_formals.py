@@ -54,6 +54,8 @@ OWN = {
     "allocate_budget", "BudgetAllocation", "transit_patterns",
     "transit_supply", "transit_vehicles",
     "save_network", "load_network",
+    "apply_transit_scenario", "transit_scenario_summary", "TransitModification",
+    "scale_frequency", "remove_trips", "adjust_speed",
 }
 
 

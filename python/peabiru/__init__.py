@@ -23,6 +23,10 @@ travel time against fare;
 [`transit_vehicles()`][peabiru.transit_vehicles],
 [`check_transit_availability()`][peabiru.check_transit_availability] and
 [`get_gtfs_errors()`][peabiru.get_gtfs_errors] inspect a network;
+[`apply_transit_scenario()`][peabiru.apply_transit_scenario] gives a network
+with the timetable changed ([`scale_frequency()`][peabiru.scale_frequency],
+[`remove_trips()`][peabiru.remove_trips],
+[`adjust_speed()`][peabiru.adjust_speed]);
 [`locate_facilities()`][peabiru.locate_facilities] chooses where to open
 facilities and [`floating_catchment()`][peabiru.floating_catchment] compares
 supply with demand around each place. The routing engine is
@@ -66,6 +70,14 @@ from ._network_tools import (
     transit_patterns,
 )
 from ._supply import transit_supply, transit_vehicles
+from ._transit_scenario import (
+    TransitModification,
+    adjust_speed,
+    apply_transit_scenario,
+    remove_trips,
+    scale_frequency,
+    transit_scenario_summary,
+)
 from ._peabiru import __version__
 from ._peabiru import core_version as _core_version
 from ._routing import (
@@ -133,4 +145,10 @@ __all__ = [
     "travel_time_matrix",
     "trip_options",
     "write_fare_structure",
+    "TransitModification",
+    "adjust_speed",
+    "apply_transit_scenario",
+    "remove_trips",
+    "scale_frequency",
+    "transit_scenario_summary",
 ]
