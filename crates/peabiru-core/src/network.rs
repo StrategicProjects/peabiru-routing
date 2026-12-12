@@ -8,10 +8,12 @@ use crate::{
     Accessibility, AccessibilityParams, BuildOptions, Destinations, ExpandedMatrix, FareStructure,
     Itinerary, ItineraryNotes, ItineraryParams, Mode, NetworkError, ParetoFrontier, RouteError,
     RouteParams, Snap, StreetEdges, StreetMatrix, StreetNetwork, StreetVertices, SupplyParams,
-    TransitMatrix, TransitParams, TransitPatterns, TransitRoutes, TransitStops, TransitSupply,
-    TransitVehicles, TravelTimeSurface, VehiclesParams,
+    TransitMatrix, TransitModification, TransitParams, TransitPatterns, TransitRoutes,
+    TransitScenarioSummary, TransitStops, TransitSupply, TransitVehicles, TravelTimeSurface,
+    VehiclesParams,
 };
 use std::path::Path;
+use std::sync::Arc;
 
 /// A routable network: the street network built from an OpenStreetMap
 /// extract and, when GTFS feeds were given, the public transport layer
@@ -42,13 +44,20 @@ use std::path::Path;
 /// ```
 #[derive(Clone)]
 pub struct Network {
-    street: StreetNetwork,
+    /// Held by reference count, as the walking tables and the large
+    /// tables of the layer are: a clone, and a network derived from this
+    /// one ([`apply_transit_scenario`](crate::apply_transit_scenario)),
+    /// hold the same streets, not a copy.
+    street: Arc<StreetNetwork>,
     /// Empty without feeds.
     layer: TransitLayer,
     /// Made once the stops are linked, when there is at least one feed.
-    data: Option<TransitData>,
+    data: Option<Arc<TransitData>>,
     /// The caller's notes, by key, in the order of the keys.
     notes: Vec<(String, String)>,
+    /// What the modifications of the scenarios it was derived with did
+    /// (see `crate::transit_scenario`); no rows for a network as built.
+    scenario: TransitScenarioSummary,
 }
 
 impl std::fmt::Debug for Network {
@@ -67,32 +76,69 @@ impl Network {
     /// A network of `street` and `layer`, whose stops are already linked to
     /// those streets.
     pub(crate) fn new(street: StreetNetwork, layer: TransitLayer) -> Self {
-        let data = (!layer.feed_ids().is_empty()).then(|| TransitData::new(&street, &layer));
+        let data =
+            (!layer.feed_ids().is_empty()).then(|| Arc::new(TransitData::new(&street, &layer)));
         Network {
-            street,
+            street: Arc::new(street),
             layer,
             data,
             notes: Vec::new(),
+            scenario: TransitScenarioSummary::default(),
         }
     }
 
     /// A network of parts read from a saved one (see `crate::saved`),
-    /// with the walking tables and the notes that were saved with them
-    /// (the notes in the order of their keys, each key once).
+    /// with the walking tables, the notes (in the order of their keys,
+    /// each key once) and the summary of its scenarios that were saved
+    /// with them.
     pub(crate) fn from_parts(
         street: StreetNetwork,
         layer: TransitLayer,
         data: Option<TransitData>,
         notes: Vec<(String, String)>,
+        scenario: TransitScenarioSummary,
     ) -> Self {
         // every field by name: a field added to the network and not saved
         // does not compile here
         Network {
-            street,
+            street: Arc::new(street),
             layer,
-            data,
+            data: data.map(Arc::new),
             notes,
+            scenario,
         }
+    }
+
+    /// This network with another timetable: `layer`, a copy of this
+    /// network's layer whose patterns were changed (same stops, same
+    /// links to the streets), and the summary of the scenarios that made
+    /// it. The streets and the walking tables are this network's, by
+    /// reference count.
+    pub(crate) fn derived(&self, layer: TransitLayer, scenario: TransitScenarioSummary) -> Self {
+        Network {
+            street: Arc::clone(&self.street),
+            layer,
+            data: self.data.clone(),
+            notes: self.notes.clone(),
+            scenario,
+        }
+    }
+
+    /// The summary of the scenarios the network was derived with.
+    pub(crate) fn scenario(&self) -> &TransitScenarioSummary {
+        &self.scenario
+    }
+
+    /// Whether the two networks hold the same streets and the same
+    /// walking tables in memory (not copies of them).
+    #[cfg(test)]
+    pub(crate) fn shares_streets_with(&self, other: &Network) -> bool {
+        let tables = match (&self.data, &other.data) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        Arc::ptr_eq(&self.street, &other.street) && tables
     }
 
     /// The note kept with the network under `key`, if any (see
@@ -158,7 +204,7 @@ impl Network {
 
     /// The layer and its data, `None` without feeds.
     pub(crate) fn transit_pair(&self) -> Option<(&TransitLayer, &TransitData)> {
-        self.data.as_ref().map(|d| (&self.layer, d))
+        self.data.as_deref().map(|d| (&self.layer, d))
     }
 
     /// The layer and its data, an error without feeds.
@@ -769,4 +815,66 @@ pub fn setup_fare_structure(
     by: &str,
 ) -> Result<FareStructure, RouteError> {
     crate::fares::setup_fare_structure(network.layer(), base_fare, by)
+}
+
+/// A public transport scenario: a network derived from `network` by
+/// applying `modifications` to its timetable, one after the other, each
+/// to the trips it selects (see [`TransitModification`] and, for what
+/// each change does, [`TransitChange`](crate::TransitChange)). A later
+/// modification sees what the earlier ones did.
+///
+/// The result is a network like any other: every function takes it, it
+/// can be saved and read back, and a scenario can be applied to it in
+/// turn. `network` is not changed. The two hold the same streets, stops
+/// and walking tables in memory, and every trip pattern the scenario
+/// leaves alone; only the patterns it changes are copied, so that a
+/// scenario costs little time and memory, whatever the size of the
+/// network. Patterns keep their indices, stops and lines: the tables of
+/// [`transit_patterns`] and [`transit_supply`] of the two networks show
+/// what changed, and [`transit_scenario_summary`] counts it per
+/// modification.
+///
+/// The derived network gives the results of a network built from GTFS
+/// feeds with the same changes written into them (the trips of
+/// `trips.txt`, `stop_times.txt` and `frequencies.txt` removed, added or
+/// re-timed), except for what a build takes from the first trip of each
+/// pattern: there the pattern numbers follow the trips that are left,
+/// and a pattern is drawn along the shape of its first trip.
+///
+/// [`RouteError::Invalid`] when the network has no public transport, and
+/// when a modification cannot be applied, naming it by its position
+/// (from 1) and saying why: no `route_id` given, an id that names no
+/// route, pattern, trip or stop of the network, a selection that holds
+/// no trip (and at which step it became empty), a factor that is not
+/// positive and finite, a time of day that ends before it starts. With
+/// no modifications the result is `network` again.
+///
+/// ```no_run
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use peabiru_core::TransitModification;
+/// let network = peabiru_core::build_from_dir("r/inst/extdata/spo", &Default::default())?;
+/// // twice the departures of a metro line in the morning peak
+/// let mut peak = TransitModification::scale_frequency(["METRO-1"], 2.0);
+/// peak.start = Some(6 * 3600);
+/// peak.end = Some(9 * 3600);
+/// let scenario = peabiru_core::apply_transit_scenario(&network, &[peak])?;
+/// let summary = peabiru_core::transit_scenario_summary(&scenario);
+/// println!("{} -> {} departures", summary.departures_before[0], summary.departures_after[0]);
+/// # Ok(())
+/// # }
+/// ```
+pub fn apply_transit_scenario(
+    network: &Network,
+    modifications: &[TransitModification],
+) -> Result<Network, RouteError> {
+    crate::transit_scenario::apply(network, modifications)
+}
+
+/// What each modification of the scenarios `network` was derived with
+/// did (see [`TransitScenarioSummary`]): one row per modification, in
+/// the order they were applied, along every [`apply_transit_scenario`]
+/// that led to this network; no rows for a network as built. The summary
+/// is saved with the network.
+pub fn transit_scenario_summary(network: &Network) -> TransitScenarioSummary {
+    network.scenario().clone()
 }

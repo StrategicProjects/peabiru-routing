@@ -452,11 +452,14 @@ pub(crate) mod tests {
                     fare_type: Some(t.into()),
                 });
             }
-            layer.patterns.push(Pattern {
-                route_id: route,
-                route_type: 3,
-                ..Pattern::default()
-            });
+            layer.patterns.push(
+                Pattern {
+                    route_id: route,
+                    route_type: 3,
+                    ..Pattern::default()
+                }
+                .into(),
+            );
             layer.pattern_route.push((p / 2) as u32);
         }
         (layer, s)

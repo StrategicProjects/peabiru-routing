@@ -70,12 +70,12 @@ fn hand_checked_expected_wait() {
     use super::search::{Config, Network, Search, StopLeg};
     use crate::transit::layer::{Pattern, TripSchedule};
     let layer = TransitLayer {
-        stop_ids: vec!["f:A".into(), "f:B".into()],
-        stop_lat: vec![0.0; 2],
-        stop_lon: vec![0.0; 2],
-        stop_vertex: vec![-1; 2],
-        patterns_for_stop: vec![vec![0], vec![0]],
-        services: vec![Default::default()],
+        stop_ids: vec!["f:A".into(), "f:B".into()].into(),
+        stop_lat: vec![0.0; 2].into(),
+        stop_lon: vec![0.0; 2].into(),
+        stop_vertex: vec![-1; 2].into(),
+        patterns_for_stop: vec![vec![0], vec![0]].into(),
+        services: vec![Default::default()].into(),
         patterns: vec![Pattern {
             route_id: "R".into(),
             route_type: 3,
@@ -99,7 +99,8 @@ fn hand_checked_expected_wait() {
             services: vec![0],
             has_frequencies: true,
             has_schedules: false,
-        }],
+        }
+        .into()],
         has_frequencies: true,
         ..TransitLayer::default()
     };

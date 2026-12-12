@@ -238,10 +238,12 @@ mod osm;
 mod output;
 mod patterns;
 mod saved;
+mod shared;
 mod street;
 mod supply;
 mod sys;
 mod transit;
+mod transit_scenario;
 
 #[cfg(test)]
 mod review_tests;
@@ -271,11 +273,12 @@ pub use location::{
     FloatingCatchment, FloatingCatchmentParams, LocationModel, LocationParams, LocationSolution,
 };
 pub use network::{
-    arrival_travel_time_matrix, build_from_bytes, build_from_bytes_with_elevation, build_from_dir,
-    build_network, detailed_itineraries, detailed_itineraries_noted, expanded_travel_time_matrix,
-    find_snap, pareto_frontier, setup_fare_structure, street_accessibility, street_edges,
-    street_travel_time_matrix, street_travel_time_surface, street_vertices, transit_accessibility,
-    transit_patterns, transit_routes, transit_service_dates, transit_stops, transit_supply,
+    apply_transit_scenario, arrival_travel_time_matrix, build_from_bytes,
+    build_from_bytes_with_elevation, build_from_dir, build_network, detailed_itineraries,
+    detailed_itineraries_noted, expanded_travel_time_matrix, find_snap, pareto_frontier,
+    setup_fare_structure, street_accessibility, street_edges, street_travel_time_matrix,
+    street_travel_time_surface, street_vertices, transit_accessibility, transit_patterns,
+    transit_routes, transit_scenario_summary, transit_service_dates, transit_stops, transit_supply,
     transit_travel_time_matrix, transit_travel_time_surface, transit_vehicles, Network,
 };
 pub use options::{
@@ -303,6 +306,7 @@ pub use transit::layer::{gtfs_files_in_dir, DroppedTrips, FeedReport, TransitLay
 pub use transit::matrix::{validate_date, validate_percentiles, TransitMatrix, TransitParams};
 pub use transit::pareto::{ParetoFrontier, ParetoRow};
 pub use transit::raptor::TransitMode;
+pub use transit_scenario::{TransitChange, TransitModification, TransitScenarioSummary};
 
 /// Version of this crate, as published.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

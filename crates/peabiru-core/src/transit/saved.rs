@@ -14,6 +14,7 @@ use super::layer::{
 };
 use super::matrix::TransitData;
 use crate::saved::io::{all_below, Read, Sink, Source};
+use crate::shared::Shared;
 
 /// A list of (stop or vertex, time or distance) pairs for each stop.
 pub(crate) type Lists = Vec<Vec<(u32, i32)>>;
@@ -576,25 +577,25 @@ pub(crate) fn load_layer(
     // not compile here.
     Ok(TransitLayer {
         feed_ids: feeds.feed_ids,
-        stop_ids: stops.stop_ids,
-        stop_lat: stops.stop_lat,
-        stop_lon: stops.stop_lon,
-        stop_vertex: stops.stop_vertex,
-        services: services.services,
-        patterns: patterns.patterns,
-        patterns_for_stop,
+        stop_ids: stops.stop_ids.into(),
+        stop_lat: stops.stop_lat.into(),
+        stop_lon: stops.stop_lon.into(),
+        stop_vertex: stops.stop_vertex.into(),
+        services: services.services.into(),
+        patterns: patterns.patterns.into_iter().map(Shared::from).collect(),
+        patterns_for_stop: patterns_for_stop.into(),
         has_frequencies: patterns.has_frequencies,
         has_schedules: patterns.has_schedules,
         dropped_trips: feeds.dropped_trips,
         feed_reports: feeds.feed_reports,
-        stop_names: stops.stop_names,
-        service_ids: services.service_ids,
-        routes: patterns.routes,
+        stop_names: stops.stop_names.into(),
+        service_ids: services.service_ids.into(),
+        routes: patterns.routes.into(),
         pattern_route: patterns.pattern_route,
         pattern_shape,
-        pattern_shape_cuts,
-        shapes,
-        shape_ids,
+        pattern_shape_cuts: pattern_shape_cuts.into(),
+        shapes: shapes.into(),
+        shape_ids: shape_ids.into(),
     })
 }
 
@@ -659,6 +660,67 @@ pub(crate) fn load_data(
         return Err("walking tables: there without feeds, or missing with them".to_string());
     }
     Ok(transfers.map(|transfers| TransitData { transfers, trees }))
+}
+
+/// The section of the summary of the scenarios a network was derived
+/// with (`crate::transit_scenario`): its columns, one after the other.
+pub(crate) fn save_scenario(t: &crate::TransitScenarioSummary, to: &mut Sink) {
+    let n = t.len();
+    to.strings(n, t.kind.iter().map(String::as_str));
+    to.strings(n, t.route_id.iter().map(String::as_str));
+    to.bools(n, t.factor.iter().map(Option::is_some));
+    to.column(n, t.factor.iter().map(|f| f.unwrap_or(0.0)));
+    to.column(n, t.patterns.iter().copied());
+    to.column(n, t.trips_before.iter().copied());
+    to.column(n, t.trips_after.iter().copied());
+    to.column(n, t.departures_before.iter().copied());
+    to.column(n, t.departures_after.iter().copied());
+}
+
+/// Read the section of the summary of the scenarios. An error unless
+/// each row names a modification this version makes, with a factor
+/// where it has one.
+pub(crate) fn load_scenario(from: &mut Source) -> Read<crate::TransitScenarioSummary> {
+    let kind = from.strings_any("scenario")?;
+    let n = kind.len();
+    let route_id = from.strings(n, "scenario")?;
+    let has_factor = from.bools(n, "scenario")?;
+    let factor: Vec<f64> = from.vec_of(n, "scenario")?;
+    let patterns: Vec<u32> = from.vec_of(n, "scenario")?;
+    let trips_before: Vec<u32> = from.vec_of(n, "scenario")?;
+    let trips_after: Vec<u32> = from.vec_of(n, "scenario")?;
+    let departures_before: Vec<u64> = from.vec_of(n, "scenario")?;
+    let departures_after: Vec<u64> = from.vec_of(n, "scenario")?;
+    from.end()?;
+    for (k, name) in kind.iter().enumerate() {
+        let with_factor = match name.as_str() {
+            "scale_frequency" | "adjust_speed" => true,
+            "remove_trips" => false,
+            other => return Err(format!("scenario: a modification named '{other}'")),
+        };
+        let valid = factor[k].is_finite() && factor[k] > 0.0;
+        if has_factor[k] != with_factor
+            || (with_factor && !valid)
+            || (!with_factor && factor[k] != 0.0)
+        {
+            return Err("scenario: a factor that is not that of its modification".to_string());
+        }
+    }
+    Ok(crate::TransitScenarioSummary {
+        modification: (1..=n as u32).collect(),
+        kind,
+        route_id,
+        factor: factor
+            .into_iter()
+            .zip(has_factor)
+            .map(|(f, has)| has.then_some(f))
+            .collect(),
+        patterns,
+        trips_before,
+        trips_after,
+        departures_before,
+        departures_after,
+    })
 }
 
 /// Whether two layers hold the same data, for the tests of saving.

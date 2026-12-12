@@ -1534,7 +1534,7 @@ mod tests {
         let (mut layer, fares) = random_structure(seed, n_patterns);
         let n_stops = 5 + rng.below(8);
         layer.stop_ids = (0..n_stops).map(|s| s.to_string()).collect();
-        layer.patterns_for_stop = vec![Vec::new(); n_stops];
+        layer.patterns_for_stop = vec![Vec::new(); n_stops].into();
         for (pi, p) in layer.patterns.iter_mut().enumerate() {
             let len = 2 + rng.below(6);
             let mut stops: Vec<u32> = Vec::new();
