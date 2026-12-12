@@ -226,7 +226,8 @@ largest potential: 89a8100c033ffff (5764 residents)
 ```
 
 On the command line, the same is `peabiru locate` and `peabiru catchment`
-(see [The command line](cli.md)).
+(on a network, or on a table with `--travel-times`), `peabiru distance`
+and `peabiru allocate` (see [The command line](cli.md)).
 
 ## References
 

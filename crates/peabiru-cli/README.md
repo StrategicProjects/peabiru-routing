@@ -125,8 +125,10 @@ The other commands:
 | `itineraries` | trips leg by leg, with their lines; alternatives with `--shortest-path false` | `detailed_itineraries()` |
 | `pareto` | travel time against fare at each of `--fare-cutoffs` | `pareto_frontier()` |
 | `options` | the trips not dominated on time, fare, transfers and walking (`--legs`, `--departures`) | `trip_options()` |
-| `locate` | where to open new facilities: maximal covering, set covering, p-median or p-center (`--model`, `--n-facilities`, `--cutoff`, `--existing`, `--capacity`, `--coverage`; `--table flows` for who serves whom) | `locate_facilities()` |
+| `locate` | where to open new facilities: maximal covering, set covering, p-median or p-center (`--model`, `--n-facilities`, `--cutoff`, `--existing`, `--capacity` (a number or a column of the sites), `--coverage`; `--table flows` for who serves whom) | `locate_facilities()` |
 | `catchment` | supply against demand around each place: the two-step floating catchment area | `floating_catchment()` |
+| `distance` | the pairs of points at most `--max-distance` metres apart in a straight line, with the distance; no network | `distance_matrix()` |
+| `allocate` | a budget of facilities shared among groups from what each further facility adds in each (`--curves`, `--groups`, `--budget`, `--criterion utilitarian\|maximin`, `--weights`, `--tiers`, `--eligible`; `--table steps\|groups`); no network | `allocate_budget()` |
 | `snap` | where points meet the streets | `find_snap()` |
 | `network` | `--layer edges`, `vertices`, `stops`, `routes` or `bbox` | `street_network_to_sf()`, `transit_network_to_sf()`, `street_network_bbox()` |
 | `fares setup`, `fares read`, `fares write` | fare structures (`.zip` files of five CSV tables) | `setup_fare_structure()`, `read_fare_structure()`, `write_fare_structure()` |
@@ -140,6 +142,18 @@ $ peabiru pareto data/poa --origins o.csv --destinations d.csv \
     --departure 2019-05-13T14:00 --fare-structure fares.zip --fare-cutoffs 0,4.8,9.6
 $ peabiru matrix data/poa --origins points.csv --mode CAR \
     --new-carspeeds congestion.csv --carspeed-scale 0.8
+```
+
+`locate` and `catchment` take a table instead of a network with
+`--travel-times FILE.csv` (`from_id`, `to_id` and `travel_time_pXX`,
+`travel_time` or `distance`: what `peabiru matrix` and `peabiru distance`
+write). The points then need only their `id`, and the options of the
+network and of routing are refused:
+
+```console
+$ peabiru distance --origins homes.csv --destinations wells.csv --max-distance 1000 -o near.csv
+$ peabiru locate --travel-times near.csv --demand homes.csv --candidates wells.csv \
+    --n-facilities 5 --cutoff 1000
 ```
 
 Scenarios (`--new-carspeeds`, `--carspeed-scale`, `--new-lts`) take CSV

@@ -3,6 +3,28 @@
 Changes of the Rust crate `peabiru-core`, the command-line tool, and the
 Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
+## Development version
+
+### Command line
+
+- `peabiru distance`: the pairs of points at most `--max-distance` metres
+  apart in a straight line (`distance_matrix()` of the packages), with no
+  network.
+- `peabiru allocate`: a budget of facilities shared among groups
+  (`allocate_budget()`), from a table of curves (`--curves`: `group`,
+  `marginal`, optionally `order`) and a table of groups (`--groups`:
+  `group`, `total`, optionally `covered`), with `--criterion`,
+  `--weights`, `--tiers` and `--eligible`; `--table steps|groups`.
+- `peabiru locate` and `peabiru catchment` take `--travel-times FILE.csv`
+  instead of a network: `from_id`, `to_id` and `travel_time_pXX`,
+  `travel_time` or `distance`, as `peabiru matrix` and `peabiru distance`
+  write them and as the packages' `travel_times`. The points then need
+  only their `id`; the network and the routing options are refused with
+  it.
+- `--capacity` of `peabiru locate` also takes the name of a column of the
+  candidates (and of the existing facilities) with the capacity at each
+  site.
+
 ## 0.1.7
 
 ### Facility location (all packages)

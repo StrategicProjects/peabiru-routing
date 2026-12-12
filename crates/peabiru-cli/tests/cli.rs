@@ -62,6 +62,8 @@ fn help_and_version() {
         "isochrone",
         "locate",
         "catchment",
+        "distance",
+        "allocate",
         "itineraries",
         "pareto",
         "options",
@@ -571,4 +573,690 @@ fn locate_and_catchment() {
         2,
         "--cutoff is required",
     );
+}
+
+/// A file of the test directory with this text.
+fn file(name: &str, text: &str) -> String {
+    let f = tmp(name);
+    std::fs::write(&f, text).unwrap();
+    f.to_str().unwrap().to_string()
+}
+
+/// The sample points without their coordinates: `id` and the other columns.
+fn without_coords(path: &str, name: &str) -> String {
+    let text = std::fs::read_to_string(path).unwrap();
+    let header: Vec<&str> = text.lines().next().unwrap().split(',').collect();
+    let keep: Vec<usize> = (0..header.len())
+        .filter(|&k| header[k] != "lon" && header[k] != "lat")
+        .collect();
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| {
+            let f: Vec<&str> = l.split(',').collect();
+            keep.iter().map(|&k| f[k]).collect::<Vec<_>>().join(",")
+        })
+        .collect();
+    file(name, &(lines.join("\n") + "\n"))
+}
+
+/// The tests of the commands that need no network still read the sample
+/// points: without them (a crate outside the repository) they are skipped.
+fn no_sample() -> bool {
+    let absent = !std::path::Path::new(&points()).exists();
+    if absent {
+        eprintln!("skipped: the sample points are not there");
+    }
+    absent
+}
+
+#[test]
+fn distance_is_the_core_s() {
+    if no_sample() {
+        return;
+    }
+    let p = points();
+    let schools = school_points(true);
+    // the pairs the core gives for the same points
+    let read = |path: &str| -> (Vec<String>, Vec<(f64, f64)>) {
+        let text = std::fs::read_to_string(path).unwrap();
+        text.lines()
+            .skip(1)
+            .map(|l| {
+                let f: Vec<&str> = l.split(',').collect();
+                (
+                    f[0].to_string(),
+                    (f[1].parse::<f64>().unwrap(), f[2].parse::<f64>().unwrap()),
+                )
+            })
+            .unzip()
+    };
+    let ((from_ids, from), (to_ids, to)) = (read(&schools), read(&p));
+    let pairs =
+        peabiru_core::distance_pairs(&from, &to, 750.5, &peabiru_core::CancelToken::default())
+            .unwrap();
+    let mut want = String::from("from_id,to_id,distance\n");
+    for ((&i, &j), metres) in pairs.from.iter().zip(&pairs.to).zip(&pairs.metres) {
+        want.push_str(&format!(
+            "{},{},{metres}\n",
+            from_ids[i as usize], to_ids[j as usize]
+        ));
+    }
+    assert!(pairs.from.len() > 6);
+    let args = [
+        "distance",
+        "--origins",
+        &schools,
+        "--destinations",
+        &p,
+        "--max-distance",
+        "750.5",
+    ];
+    let out = run(&args);
+    assert_eq!(ok(&out), want);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("6 origins, 27 destinations"));
+    // the destinations default to the origins, and a pair at 0 m is a pair
+    let own = ok(&run(&[
+        "distance",
+        "--origins",
+        &schools,
+        "--max-distance",
+        "0",
+        "-q",
+    ]));
+    assert_eq!(own.lines().count(), 1 + 6);
+    assert!(own.lines().skip(1).all(|l| l.ends_with(",0")));
+
+    fails(&run(&["distance", "--origins", &p]), 2, "--max-distance");
+    for bad in ["-1", "Inf", "far"] {
+        fails(
+            &run(&["distance", "--origins", &p, "--max-distance", bad]),
+            2,
+            "--max-distance must be",
+        );
+    }
+    let off = file("off.csv", "id,lon,lat\na,-46.6,-23.5\nb,-46.6,-93\n");
+    fails(
+        &run(&["distance", "--origins", &off, "--max-distance", "10"]),
+        1,
+        "off.csv:3: point \"b\" has no valid coordinates",
+    );
+    let twice = file("twice.csv", "id,lon,lat\na,-46.6,-23.5\na,-46.6,-23.6\n");
+    fails(
+        &run(&["distance", "--origins", &twice, "--max-distance", "10"]),
+        1,
+        "duplicated ids",
+    );
+}
+
+#[test]
+fn travel_times_from_a_table() {
+    let p = points();
+    let (schools, others) = (school_points(true), school_points(false));
+    let ttm = tmp("walk12.csv");
+    let ttm = ttm.to_str().unwrap();
+    ok(&run(&[
+        "matrix",
+        SPO,
+        "--origins",
+        &p,
+        "--mode",
+        "WALK",
+        "--max-trip-duration",
+        "12",
+        "-q",
+        "-o",
+        ttm,
+    ]));
+    let model = [
+        "--demand",
+        &p,
+        "--demand-column",
+        "population",
+        "--candidates",
+        &others,
+        "--existing",
+        &schools,
+        "--n-facilities",
+        "2",
+        "--cutoff",
+        "12",
+        "-q",
+    ];
+    // the table gives what the command gives when it routes by itself
+    for table in ["sites", "candidates", "demand"] {
+        let mut routed = vec!["locate", SPO];
+        routed.extend(model);
+        routed.extend(["--table", table]);
+        let mut read = vec!["locate", "--travel-times", ttm];
+        read.extend(model);
+        read.extend(["--table", table]);
+        let (a, b) = (ok(&run(&routed)), ok(&run(&read)));
+        assert!(a.lines().count() > 2);
+        assert_eq!(a, b, "--table {table}");
+    }
+    // from the demand points to the facilities, as the command routes them
+    // (with more origins than destinations a walking matrix is routed
+    // from the destinations, and the two directions can differ)
+    let to_schools = tmp("walk12-schools.csv");
+    let to_schools = to_schools.to_str().unwrap();
+    ok(&run(&[
+        "matrix",
+        SPO,
+        "--origins",
+        &p,
+        "--destinations",
+        &schools,
+        "--max-trip-duration",
+        "12",
+        "-q",
+        "-o",
+        to_schools,
+    ]));
+    let supply = ["--supply", &schools, "--supply-column", "schools"];
+    for table in ["demand", "supply"] {
+        let rest = [
+            "--demand",
+            &p,
+            "--demand-column",
+            "population",
+            "--cutoff",
+            "12",
+            "-q",
+            "--table",
+            table,
+        ];
+        let mut routed = vec!["catchment", SPO];
+        routed.extend(supply);
+        routed.extend(rest);
+        let mut read = vec!["catchment", "--travel-times", to_schools];
+        read.extend(supply);
+        read.extend(rest);
+        assert_eq!(ok(&run(&routed)), ok(&run(&read)), "--table {table}");
+    }
+
+    // the points need only their id: the tables then have no lon and lat
+    let (p_ids, o_ids, s_ids) = (
+        without_coords(&p, "points-ids.csv"),
+        without_coords(&others, "others-ids.csv"),
+        without_coords(&schools, "schools-ids.csv"),
+    );
+    let ids = [
+        "locate",
+        "--travel-times",
+        ttm,
+        "--demand",
+        &p_ids,
+        "--demand-column",
+        "population",
+        "--candidates",
+        &o_ids,
+        "--existing",
+        &s_ids,
+        "--n-facilities",
+        "2",
+        "--cutoff",
+        "12",
+        "-q",
+    ];
+    let sites = ok(&run(&ids));
+    assert_eq!(
+        sites,
+        "id,order,marginal,cumulative\n89a8100c03bffff,1,5658,43534\n89a8100c383ffff,2,2683,46217\n"
+    );
+    let mut args = ids.to_vec();
+    args.extend(["--table", "demand"]);
+    assert!(ok(&run(&args)).starts_with("id,demand,facility_id,travel_time,covered\n"));
+    fails(
+        &run(&[
+            "locate",
+            SPO,
+            "--demand",
+            &p_ids,
+            "--candidates",
+            &o_ids,
+            "--cutoff",
+            "12",
+        ]),
+        1,
+        "no 'lon' column",
+    );
+
+    // a table of distances, from `peabiru distance`
+    let near = tmp("near.csv");
+    let near = near.to_str().unwrap();
+    ok(&run(&[
+        "distance",
+        "--origins",
+        &p,
+        "--max-distance",
+        "800",
+        "-q",
+        "-o",
+        near,
+    ]));
+    let by_distance = ok(&run(&[
+        "locate",
+        "--travel-times",
+        near,
+        "--demand",
+        &p_ids,
+        "--demand-column",
+        "population",
+        "--candidates",
+        &p_ids,
+        "--n-facilities",
+        "2",
+        "--cutoff",
+        "800",
+        "-q",
+    ]));
+    assert_eq!(by_distance.lines().count(), 1 + 2, "{by_distance}");
+
+    // a capacity per site: the same number in a column is the number
+    let with_places = |path: &str, name: &str, places: &str| {
+        let text = std::fs::read_to_string(path).unwrap();
+        let lines: Vec<String> = text
+            .lines()
+            .enumerate()
+            .map(|(k, l)| format!("{l},{}", if k == 0 { "places" } else { places }))
+            .collect();
+        file(name, &(lines.join("\n") + "\n"))
+    };
+    let (o_cap, s_cap) = (
+        with_places(&others, "others-places.csv", "3000"),
+        with_places(&schools, "schools-places.csv", "3000"),
+    );
+    for table in ["sites", "candidates", "demand", "flows"] {
+        let run_with = |candidates: &str, existing: &str, capacity: &str| {
+            ok(&run(&[
+                "locate",
+                "--travel-times",
+                ttm,
+                "--demand",
+                &p,
+                "--demand-column",
+                "population",
+                "--candidates",
+                candidates,
+                "--existing",
+                existing,
+                "--n-facilities",
+                "4",
+                "--cutoff",
+                "12",
+                "--capacity",
+                capacity,
+                "--table",
+                table,
+                "-q",
+            ]))
+        };
+        let number = run_with(&others, &schools, "3000");
+        assert!(number.lines().count() > 4);
+        assert_eq!(number, run_with(&o_cap, &s_cap, "places"), "{table}");
+    }
+    let none = with_places(&others, "others-no-places.csv", "0");
+    let capacity = |candidates: &str, existing: &str| {
+        run(&[
+            "locate",
+            "--travel-times",
+            ttm,
+            "--demand",
+            &p,
+            "--candidates",
+            candidates,
+            "--existing",
+            existing,
+            "--cutoff",
+            "12",
+            "--capacity",
+            "places",
+        ])
+    };
+    fails(
+        &capacity(&none, &s_cap),
+        1,
+        "others-no-places.csv:2: places must be greater than 0",
+    );
+    fails(&capacity(&o_cap, &schools), 1, "no 'places' column");
+
+    // a table and a network, or routing options, or neither: status 2
+    let table = ["--demand", &p, "--candidates", &others, "--cutoff", "12"];
+    let bad = |first: &[&str], extra: &[&str], needle: &str| {
+        let mut args = first.to_vec();
+        args.extend(table);
+        args.extend(extra);
+        fails(&run(&args), 2, needle);
+    };
+    bad(
+        &["locate", SPO, "--travel-times", ttm],
+        &[],
+        "cannot be used with",
+    );
+    for option in [
+        ["--mode", "WALK"],
+        ["--departure", "2019-05-13T14:00"],
+        ["--max-trip-duration", "30"],
+        ["--walk-speed", "4"],
+        ["--street-engine", "search"],
+        ["--carspeed-scale", "0.8"],
+    ] {
+        bad(
+            &["locate", "--travel-times", ttm],
+            &option,
+            &format!(
+                "'--travel-times <FILE.csv>' cannot be used with '{}",
+                option[0]
+            ),
+        );
+    }
+    bad(
+        &["locate"],
+        &[],
+        "a NETWORK to route on, or a table of --travel-times",
+    );
+    let catchment = ["--demand", &p, "--supply", &schools, "--cutoff", "12"];
+    let mut args = vec!["catchment"];
+    args.extend(catchment);
+    fails(
+        &run(&args),
+        2,
+        "a NETWORK to route on, or a table of --travel-times",
+    );
+    let mut args = vec!["catchment", "--travel-times", ttm, "--threads", "2"];
+    args.extend(catchment);
+    fails(
+        &run(&args),
+        2,
+        "--threads must not be given with --travel-times",
+    );
+    let mut args = vec!["catchment", "--travel-times", ttm, "--time-window", "5"];
+    args.extend(catchment);
+    fails(&run(&args), 2, "cannot be used with '--time-window");
+
+    // tables that cannot be used: status 1
+    let unusable = |name: &str, text: &str, extra: &[&str], needle: &str| {
+        let f = file(name, text);
+        let mut args = vec!["locate", "--travel-times", &f];
+        args.extend(table);
+        args.extend(extra);
+        fails(&run(&args), 1, needle);
+    };
+    unusable(
+        "no-time.csv",
+        "from_id,to_id,minutes\na,b,3\n",
+        &[],
+        "from_id, to_id and travel_time_p50 (or travel_time, or distance); missing: travel_time_p50",
+    );
+    unusable(
+        "p75.csv",
+        "from_id,travel_time_p50\na,3\n",
+        &["--percentile", "75"],
+        "missing: to_id, travel_time_p75",
+    );
+    unusable(
+        "strangers.csv",
+        "from_id,to_id,travel_time\na,b,3\n",
+        &[],
+        "no row joins a demand point (from_id) to a site (to_id)",
+    );
+    unusable(
+        "text.csv",
+        "from_id,to_id,travel_time\n89a8100c00fffff,89a8100c007ffff,soon\n",
+        &[],
+        "text.csv:2: travel_time 'soon' is not a number",
+    );
+    unusable(
+        "twice-pair.csv",
+        "from_id,to_id,travel_time\n89a8100c00fffff,89a8100c007ffff,3\n89a8100c00fffff,89a8100c007ffff,4\n",
+        &[],
+        "twice-pair.csv: ",
+    );
+    // travel_time_pXX of the percentile wins over travel_time, and an
+    // empty time is a pair that is not reached
+    let both = file(
+        "both.csv",
+        "from_id,to_id,travel_time,travel_time_p75\n\
+         89a8100c00fffff,89a8100c007ffff,50,3\n\
+         89a8100c007ffff,89a8100c007ffff,2,\n\
+         89a8100c077ffff,89a8100c007ffff,2,NA\n\
+         elsewhere,89a8100c007ffff,1,1\n",
+    );
+    let one = file("one.csv", "id\n89a8100c007ffff\n");
+    let d = ok(&run(&[
+        "locate",
+        "--travel-times",
+        &both,
+        "--demand",
+        &p_ids,
+        "--candidates",
+        &one,
+        "--cutoff",
+        "12",
+        "--percentile",
+        "75",
+        "--table",
+        "demand",
+        "-q",
+    ]));
+    assert_eq!(d.lines().filter(|l| l.ends_with(",true")).count(), 1, "{d}");
+    assert!(
+        d.contains("89a8100c00fffff,1,89a8100c007ffff,3,true\n"),
+        "{d}"
+    );
+}
+
+#[test]
+fn allocate_shares_a_budget() {
+    let curves = file(
+        "curves.csv",
+        "group,marginal\nnorth,500\nnorth,200\nnorth,50\nsouth,400\nsouth,300\n",
+    );
+    let groups = file(
+        "groups.csv",
+        "group,covered,total,weight,tier,open\nnorth,1000,2000,1,0,TRUE\nsouth,0,1000,2,1,false\n\
+         west,10,40,1,1,true\n",
+    );
+    let base = ["allocate", "--curves", &curves, "--budget", "3", "-q"];
+    let with = |extra: &[&str]| {
+        let mut args = base.to_vec();
+        args.extend(extra);
+        ok(&run(&args))
+    };
+    // the second column of the steps: who gets each facility
+    let order = |steps: &str| -> Vec<String> {
+        steps
+            .lines()
+            .skip(1)
+            .map(|l| l.split(',').nth(1).unwrap().to_string())
+            .collect()
+    };
+    let g = ["--groups", &groups];
+    let plain = with(&[]);
+    assert_eq!(
+        plain,
+        "order,group,marginal,covered,lowest_share\n1,north,500,500,\n2,south,400,900,\n\
+         3,south,300,1200,\n"
+    );
+    assert_eq!(
+        with(&["--table", "groups"]),
+        "group,units,gained,covered,share,priority\nnorth,1,500,500,,1\nsouth,2,700,700,,2\n"
+    );
+    assert_eq!(
+        with(&[g[0], g[1]]),
+        "order,group,marginal,covered,lowest_share\n1,north,500,1510,0\n2,south,400,1910,0.25\n\
+         3,south,300,2210,0.25\n"
+    );
+    assert_eq!(
+        order(&with(&[g[0], g[1], "--criterion", "maximin"])),
+        ["south", "south", "north"]
+    );
+    assert_eq!(
+        order(&with(&[g[0], g[1], "--weights", "weight"])),
+        ["south", "south", "north"]
+    );
+    assert_eq!(
+        order(&with(&[g[0], g[1], "--tiers", "tier"])),
+        ["north", "north", "north"]
+    );
+    assert_eq!(
+        with(&[g[0], g[1], "--eligible", "open", "--table", "groups"]),
+        "group,units,gained,covered,share,priority\nnorth,3,750,1750,0.875,1\nsouth,0,0,0,0,\n\
+         west,0,0,10,0.25,\n"
+    );
+    // the rows of a group in the order of the column `order`
+    let shuffled = file(
+        "shuffled.csv",
+        "order,group,marginal\n2,south,300\n3,north,50\n1,south,400\n2,north,200\n1,north,500\n",
+    );
+    assert_eq!(
+        ok(&run(&[
+            "allocate", "--curves", &shuffled, "--budget", "3", "-q"
+        ])),
+        plain
+    );
+    // what the core gives, with every rule at once
+    let (north, south) = ([500.0, 200.0, 50.0], [400.0, 300.0]);
+    let list = [
+        peabiru_core::BudgetGroup {
+            marginal: &north,
+            covered: 1000.0,
+            total: 2000.0,
+        },
+        peabiru_core::BudgetGroup {
+            marginal: &south,
+            covered: 0.0,
+            total: 1000.0,
+        },
+        peabiru_core::BudgetGroup {
+            marginal: &[],
+            covered: 10.0,
+            total: 40.0,
+        },
+    ];
+    let mut rules = peabiru_core::BudgetRules::default();
+    rules.weights = Some(&[1.0, 2.0, 1.0]);
+    rules.tiers = Some(&[0, 1, 1]);
+    let r = peabiru_core::allocate_budget_with(
+        &list,
+        4,
+        peabiru_core::BudgetCriterion::Maximin,
+        &rules,
+    )
+    .unwrap();
+    let mut want = String::from("order,group,marginal,covered,lowest_share\n");
+    for (k, &g) in r.group.iter().enumerate() {
+        want.push_str(&format!(
+            "{},{},{},{},{}\n",
+            k + 1,
+            ["north", "south", "west"][g],
+            r.gain[k],
+            r.covered[k],
+            r.lowest_share[k]
+        ));
+    }
+    assert_eq!(r.group.len(), 4);
+    let out = run(&[
+        "allocate",
+        "--curves",
+        &curves,
+        "--groups",
+        &groups,
+        "--budget",
+        "4",
+        "--criterion",
+        "maximin",
+        "--weights",
+        "weight",
+        "--tiers",
+        "tier",
+    ]);
+    assert_eq!(ok(&out), want);
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("maximin: 4 of 4 facilities given to 2 of 3 groups"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // bad arguments: status 2
+    let bad = |extra: &[&str], needle: &str| {
+        let mut args = vec!["allocate", "--curves", &curves];
+        args.extend(extra);
+        fails(&run(&args), 2, needle);
+    };
+    bad(&[], "--budget");
+    bad(&["--budget", "0"], "--budget must be a whole number from 1");
+    bad(
+        &["--budget", "2", "--criterion", "fair"],
+        "--criterion must be utilitarian or maximin",
+    );
+    bad(
+        &["--budget", "2", "--criterion", "maximin"],
+        "--groups is required with --criterion maximin",
+    );
+    bad(
+        &["--budget", "2", "--tiers", "tier"],
+        "--tiers names a column of --groups",
+    );
+    // tables that cannot be used: status 1
+    let unusable = |curves: &str, groups: Option<&str>, extra: &[&str], needle: &str| {
+        let mut args = vec!["allocate", "--curves", curves, "--budget", "2"];
+        if let Some(g) = groups {
+            args.extend(["--groups", g]);
+        }
+        args.extend(extra);
+        fails(&run(&args), 1, needle);
+    };
+    let rising = file("rising.csv", "group,marginal\na,5\na,6\n");
+    unusable(
+        &rising,
+        None,
+        &[],
+        "in group \"a\" a facility adds 6 after one that adds 5",
+    );
+    let negative = file("negative.csv", "group,marginal\na,5\na,-1\n");
+    unusable(
+        &negative,
+        None,
+        &[],
+        "negative.csv:3: marginal must be finite and not negative",
+    );
+    let empty = file("empty-gain.csv", "group,marginal\na,5\na,\n");
+    unusable(&empty, None, &[], "empty-gain.csv:3: marginal is missing");
+    let east = file("east.csv", "group,marginal\neast,5\n");
+    unusable(&east, Some(&groups), &[], "does not: \"east\"");
+    unusable(
+        &curves,
+        Some(&groups),
+        &["--weights", "urgency"],
+        "no 'urgency' column",
+    );
+    unusable(
+        &curves,
+        Some(&groups),
+        &["--eligible", "tier"],
+        "groups.csv:2: tier must be true or false, got '0'",
+    );
+    unusable(
+        &curves,
+        Some(&groups),
+        &["--weights", "covered"],
+        "groups.csv:3: covered must be finite and greater than 0, got '0'",
+    );
+    unusable(
+        &curves,
+        Some(&groups),
+        &["--tiers", "open"],
+        "groups.csv:2: open 'TRUE' is not a number",
+    );
+    let repeated = file("repeated.csv", "group,total\na,5\na,6\n");
+    unusable(
+        &rising,
+        Some(&repeated),
+        &[],
+        "must not be duplicated (\"a\")",
+    );
+    let no_total = file("no-total.csv", "group,covered\na,5\n");
+    unusable(&rising, Some(&no_total), &[], "no 'total' column");
 }
