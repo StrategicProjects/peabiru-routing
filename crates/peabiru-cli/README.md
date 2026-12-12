@@ -128,7 +128,7 @@ The other commands:
 | `arrival` | the latest departure arriving by `--arrival` | `arrival_travel_time_matrix()` |
 | `accessibility` | opportunities reached, with five decay functions | `accessibility()` |
 | `isochrone` | polygons or street segments by cutoff | `isochrone()` |
-| `itineraries` | trips leg by leg, with their lines; alternatives with `--shortest-path false`; the trip, pattern and stops of each ride with `--ride-details` | `detailed_itineraries()` |
+| `itineraries` | trips leg by leg, with their lines; alternatives with `--shortest-path false`; the trip, pattern and stops of each ride with `--ride-details`; on a network with frequency-based trips, expected waits (column `expected_wait`, and a note on stderr) | `detailed_itineraries()` |
 | `pareto` | travel time against fare at each of `--fare-cutoffs` | `pareto_frontier()` |
 | `options` | the trips not dominated on time, fare, transfers and walking (`--legs`, `--departures`) | `trip_options()` |
 | `locate` | where to open new facilities: maximal covering, set covering, p-median or p-center (`--model`, `--n-facilities`, `--cutoff`, `--existing`, `--capacity` (a number or a column of the sites), `--coverage`; `--table flows` for who serves whom) | `locate_facilities()` |

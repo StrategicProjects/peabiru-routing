@@ -579,6 +579,35 @@ fn sao_paulo_against_trip_options_and_bounds() {
     let mut q = p.clone();
     q.shortest_path = false;
     let alts = net.run(&o[..60], &d[..60], &q).unwrap();
+    // the trip by the street mode alone, as a call without public
+    // transport gives it: the first of the alternatives, always, and the
+    // itinerary of shortest_path when nothing is faster
+    let mut w = p.clone();
+    w.transit_modes.clear();
+    let street = net.run(&o[..60], &d[..60], &w).unwrap();
+    let same = |x: &Itinerary, y: &Itinerary| {
+        x.total_duration_s == y.total_duration_s
+            && x.total_distance == y.total_distance
+            && x.legs.len() == 1
+            && y.legs.len() == 1
+            && x.legs[0].geometry == y.legs[0].geometry
+    };
+    let mut walked = 0;
+    for (k, a) in alts.iter().enumerate() {
+        match street[k].first() {
+            Some(st) => {
+                assert!(same(&a[0], st), "pair {k}");
+                assert_eq!(a[0].departure_time, st.departure_time, "pair {k}");
+                assert!(a[1..].iter().all(|it| !rides(it).is_empty()), "pair {k}");
+            }
+            None => assert!(a.iter().all(|it| !rides(it).is_empty()), "pair {k}"),
+        }
+        if let Some(best) = its[k].first().filter(|it| rides(it).is_empty()) {
+            assert!(same(best, &street[k][0]), "pair {k}");
+            walked += 1;
+        }
+    }
+    assert!(walked > 3, "{walked} pairs walk");
     for (k, a) in alts.iter().enumerate() {
         let fastest = a.iter().map(|it| it.total_duration_s).min();
         assert_eq!(

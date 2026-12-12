@@ -549,9 +549,10 @@ pub fn street_edges(network: &Network) -> StreetEdges {
 /// as those of any scheduled trip. With `shortest_path` the itinerary is
 /// the fastest option of [`trip_options`](crate::trip_options) on total time over the departure
 /// minutes of the window (within `max_fare` with a fare structure);
-/// without it, the fastest trip of each departure minute (with a fare
-/// structure, the trips of each minute not dominated on time and fare),
-/// one per sequence of routes, and `suboptimal_minutes` must be 0. Turn
+/// without it, the trip by the street mode alone and the fastest trip of
+/// each departure minute (with a fare structure, the trips of each minute
+/// not dominated on time and fare), one per sequence of routes, and
+/// `suboptimal_minutes` must be 0. Turn
 /// restrictions are read there as OpenStreetMap states them. The rides
 /// boarded at an expected time are marked
 /// ([`ItineraryLeg::expected_wait`](crate::ItineraryLeg::expected_wait)),

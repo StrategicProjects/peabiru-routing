@@ -341,8 +341,9 @@ pub(crate) fn trip_options_impl(
 /// `max_fare` with a fare structure). Without it, the alternatives: the
 /// fastest trip of each departure minute (with a fare structure, the trips
 /// of each minute not dominated on time and fare), one per sequence of
-/// routes (the fastest of each), in the order of the alternatives of a
-/// scheduled network (the street trip first, then by legs and duration).
+/// routes (the fastest of each), after the trip by the street mode alone
+/// (as a call without public transport gives it), in the order of the
+/// alternatives of a scheduled network (then by legs and duration).
 /// `suboptimal_minutes` above 0 is refused: the search keeps no trips
 /// slower than the best.
 pub(crate) fn expected_wait_itineraries(
@@ -390,22 +391,38 @@ pub(crate) fn expected_wait_itineraries(
         ..TripOptionsParams::default()
     };
     let options = trip_options_impl(net, Some(transit), origins, destinations, &tp)?;
+    if p.shortest_path {
+        return Ok(options
+            .into_iter()
+            .map(|opts| opts.into_iter().filter_map(|x| x.itinerary).collect())
+            .collect());
+    }
+    // the alternatives list the trip by the street mode alone, as on any
+    // network: at the departure time, whether or not it is the fastest of
+    // some minute
+    let street = ItineraryParams {
+        transit_modes: Vec::new(),
+        ..p.clone()
+    };
+    let (street, _) =
+        super::detailed_itineraries_noted(net, Some(transit), origins, destinations, &street)?;
     Ok(options
         .into_iter()
-        .map(|opts| {
+        .zip(street)
+        .map(|(opts, street)| {
             // one per sequence of routes: the options come fastest first
             let mut keys: Vec<Vec<String>> = Vec::new();
-            let mut its: Vec<super::Itinerary> = Vec::new();
+            let mut its: Vec<super::Itinerary> = street;
             for it in opts.into_iter().filter_map(|x| x.itinerary) {
+                if it.legs.iter().all(|l| l.pattern.is_none()) {
+                    continue;
+                }
                 let key: Vec<String> = it
                     .legs
                     .iter()
-                    .filter(|l| l.pattern.is_some() && !l.route.is_empty())
+                    .filter(|l| l.pattern.is_some())
                     .map(|l| l.route.clone())
                     .collect();
-                let direct = it.legs.iter().all(|l| l.pattern.is_none());
-                // the street trip has a key of its own
-                let key = if direct { vec![String::new()] } else { key };
                 if !keys.contains(&key) {
                     keys.push(key);
                     its.push(it);

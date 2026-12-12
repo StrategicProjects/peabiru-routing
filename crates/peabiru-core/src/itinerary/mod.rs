@@ -625,8 +625,8 @@ impl ItineraryNotes {
         self.expected_waits.then(|| {
             "The network has frequency-based trips: a ride on one of them is boarded at its \
              expected time, so its wait is an expected value (the minimum time to board plus \
-             half the headway), not the wait for a timetabled departure. These rides have \
-             expected_wait = TRUE; the result is the same on every call."
+             half the headway), not the wait for a timetabled departure. The column \
+             expected_wait marks these rides; the result is the same on every call."
                 .to_string()
         })
     }
