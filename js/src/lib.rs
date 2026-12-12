@@ -40,6 +40,7 @@ mod itinerary;
 mod location;
 mod options;
 mod scenario;
+mod transit_scenario;
 
 /// Missing value in the `i32` columns handed to JavaScript.
 const NA_I32: i32 = i32::MIN;

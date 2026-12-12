@@ -119,6 +119,13 @@ reference:
     per stop, and totals per route.
   contents:
   - assign_demand
+- title: Public transport scenarios
+  desc: >
+    A network with the timetable changed (more or fewer departures, trips
+    removed, faster or slower running), to compare with the one it came from.
+  contents:
+  - apply_transit_scenario
+  - scale_frequency
 - title: Inspecting a network
   desc: >
     Where points snap, the street and transit networks as `sf`, the dates with

@@ -1581,25 +1581,25 @@ mod tests {
         let pattern = |route: &str, stops: [u32; 2], t: [i32; 2]| Pattern {
             route_id: route.into(),
             route_type: 3,
-            stops: stops.to_vec(),
-            pickups: vec![true; 2],
-            dropoffs: vec![true; 2],
-            trips: vec![trip(t)],
+            stops: stops.to_vec().into(),
+            pickups: vec![true; 2].into(),
+            dropoffs: vec![true; 2].into(),
+            trips: vec![trip(t)].into(),
             services: vec![0],
             has_frequencies: false,
             has_schedules: true,
         };
         TransitLayer {
             stop_ids: (0..4).map(|s| format!("f:{s}")).collect(),
-            stop_lat: vec![0.0; 4],
-            stop_lon: vec![0.0; 4],
-            stop_vertex: vec![0; 4],
+            stop_lat: vec![0.0; 4].into(),
+            stop_lon: vec![0.0; 4].into(),
+            stop_vertex: vec![0; 4].into(),
             patterns: vec![
                 pattern("A", [0, 1], [200, 300]),
                 pattern("B", [2, 3], [450, 550]),
                 pattern("C", [1, 3], [900, 950]),
             ],
-            patterns_for_stop: vec![vec![0], vec![0, 2], vec![1], vec![1, 2]],
+            patterns_for_stop: vec![vec![0], vec![0, 2], vec![1], vec![1, 2]].into(),
             has_schedules: true,
             ..TransitLayer::default()
         }
@@ -1700,15 +1700,15 @@ mod tests {
     fn boards_the_only_vehicle_one_second_early() {
         let layer = TransitLayer {
             stop_ids: (0..2).map(|s| format!("f:{s}")).collect(),
-            stop_lat: vec![0.0; 2],
-            stop_lon: vec![0.0; 2],
-            stop_vertex: vec![0; 2],
+            stop_lat: vec![0.0; 2].into(),
+            stop_lon: vec![0.0; 2].into(),
+            stop_vertex: vec![0; 2].into(),
             patterns: vec![Pattern {
                 route_id: "F".into(),
                 route_type: 3,
-                stops: vec![0, 1],
-                pickups: vec![true; 2],
-                dropoffs: vec![true; 2],
+                stops: vec![0, 1].into(),
+                pickups: vec![true; 2].into(),
+                dropoffs: vec![true; 2].into(),
                 trips: vec![TripSchedule {
                     direction_id: None,
                     block_id: None,
@@ -1723,12 +1723,13 @@ mod tests {
                         headway: 1,
                         exact: false,
                     }],
-                }],
+                }]
+                .into(),
                 services: vec![0],
                 has_frequencies: true,
                 has_schedules: false,
             }],
-            patterns_for_stop: vec![vec![0], vec![0]],
+            patterns_for_stop: vec![vec![0], vec![0]].into(),
             has_frequencies: true,
             ..TransitLayer::default()
         };
@@ -1819,15 +1820,15 @@ mod tests {
         // One trip 0 -> 1 -> 2; stop 1 is closer to the origin than stop 0.
         let layer = TransitLayer {
             stop_ids: (0..3).map(|s| format!("f:{s}")).collect(),
-            stop_lat: vec![0.0; 3],
-            stop_lon: vec![0.0; 3],
-            stop_vertex: vec![0; 3],
+            stop_lat: vec![0.0; 3].into(),
+            stop_lon: vec![0.0; 3].into(),
+            stop_vertex: vec![0; 3].into(),
             patterns: vec![Pattern {
                 route_id: "R".into(),
                 route_type: 3,
-                stops: vec![0, 1, 2],
-                pickups: vec![true; 3],
-                dropoffs: vec![true; 3],
+                stops: vec![0, 1, 2].into(),
+                pickups: vec![true; 3].into(),
+                dropoffs: vec![true; 3].into(),
                 trips: vec![TripSchedule {
                     direction_id: None,
                     block_id: None,
@@ -1836,12 +1837,13 @@ mod tests {
                     arrivals: vec![200, 300, 400],
                     departures: vec![200, 300, 400],
                     frequencies: Vec::new(),
-                }],
+                }]
+                .into(),
                 services: vec![0],
                 has_frequencies: false,
                 has_schedules: true,
             }],
-            patterns_for_stop: vec![vec![0], vec![0], vec![0]],
+            patterns_for_stop: vec![vec![0], vec![0], vec![0]].into(),
             has_schedules: true,
             ..TransitLayer::default()
         };

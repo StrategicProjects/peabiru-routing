@@ -2249,6 +2249,171 @@ export declare function assignDemand(
   options: AssignDemandOptions,
 ): Promise<DemandAssignment>;
 
+/**
+ * One change to the timetable of a network, for `applyTransitScenario()`:
+ * a plain object. `type` says what changes and `routeId` on which routes;
+ * `directionId`, `pattern`, `tripId` and the time of day from `start` to
+ * `end` narrow the trips down, one after the other.
+ *
+ * A scheduled trip is in the period from `start` to `end` when it leaves
+ * its first stop in it. Of a trip of `frequencies.txt`, the part of its
+ * periods inside it is: an entry from 06:00 to 10:00 with `start: "07:00"`
+ * and `end: "09:00"` is changed from 07:00 to 09:00 and stays as it was
+ * before and after. The trips are those of every service of the feed:
+ * weekdays, Saturdays and Sundays alike.
+ *
+ * `"scale_frequency"` multiplies the departures by `factor`. For trips of
+ * `frequencies.txt` the headway of each period is divided by `factor` and
+ * rounded to the second (halves up, at least 1 second). Scheduled trips
+ * are taken group by group, the selected trips of one pattern and one
+ * service in order of departure: a group of n trips becomes one of
+ * m = round(n * factor) trips (halves up, at least 1; a group of a single
+ * trip is left as it is). The first and the last departure of the group
+ * stay, and the new departures in between are spread along the old ones:
+ * new trip j (from 0) stands at position j * (n - 1) / (m - 1) of the old
+ * sequence, and leaves at the time in that proportion between the two old
+ * departures around it (to the second, halves up); with m = 1 the single
+ * trip stands in the middle. Where the old trips were evenly spaced so
+ * are the new ones, and where they were denser (a peak) the new ones are
+ * denser too. Each new trip runs with the times between stops of the old
+ * trip nearest to it in departure time (the earlier of two equally near).
+ * Of the new trips that follow the same old trip, the nearest to it keeps
+ * its `trip_id` and `block_id`; the others are named `"[trip_id]:s1"`,
+ * `"[trip_id]:s2"`, ... and have no block. A factor of 1 changes nothing.
+ *
+ * `"remove_trips"` takes the selected scheduled trips out; of a trip of
+ * `frequencies.txt`, the selected part of its periods, and the trip when
+ * no period is left. A pattern left without trips stays in the tables of
+ * `transitPatterns()` (with `n_trips` 0 and `direction_id` null), so that
+ * the pattern numbers of the scenario are those of the network it came
+ * from.
+ *
+ * `"adjust_speed"` divides the running time of the selected trips by
+ * `factor`: the time from the departure from the first stop of the stretch
+ * to the arrival at each stop after it, rounded to the second (halves up).
+ * The time a trip stands at each stop and its departure from the first
+ * stop are kept, so every stop after the start of the stretch is reached
+ * earlier (`factor` above 1) or later. Without `fromStopId` and
+ * `toStopId` the stretch is the whole trip. With them it goes from the
+ * first time the pattern calls at `fromStopId` to the next time it calls
+ * at `toStopId`, and the stops after the stretch are shifted by the time
+ * gained or lost in it; patterns that do not call at the two stops in that
+ * order are not selected. A trip of `frequencies.txt` whose periods are
+ * only in part inside `start` and `end` is split in two: the trip itself
+ * keeps the periods outside, with the old times, and a trip named
+ * `"[trip_id]:a1"` has the periods inside, with the new ones.
+ */
+export interface TransitModification {
+  /** What changes. */
+  type: "scale_frequency" | "remove_trips" | "adjust_speed";
+  /** The GTFS `route_id` of the routes (as in `transitPatterns()`). An id that two feeds share names the routes of both. */
+  routeId: string | string[];
+  /**
+   * A positive number. For `"scale_frequency"`, what the number of
+   * departures is multiplied by (2: twice the departures, half the
+   * headway); for `"adjust_speed"`, what the speed is multiplied by (1.2:
+   * 20% faster). Not for `"remove_trips"`.
+   */
+  factor?: number;
+  /** Only the trips with this GTFS `direction_id`. */
+  directionId?: 0 | 1;
+  /** Only the trips of these patterns (numbered from 0, as in `transitPatterns()`), which must be patterns of the routes. */
+  pattern?: number | number[];
+  /** Only the trips with these GTFS `trip_id`s, as in the feed. */
+  tripId?: string | string[];
+  /** A time of day, `"HH:MM"` or `"HH:MM:SS"` (hours can pass 24): the modification is for trips from it on. */
+  start?: string;
+  /** A time of day: the modification is for trips before it. */
+  end?: string;
+  /** For `"adjust_speed"`: the stop (as `"feed:stop_id"`, the `stop_id` of `transitPatterns()`) where the stretch with the new speed starts. With `toStopId`. */
+  fromStopId?: string;
+  /** For `"adjust_speed"`: the stop where the stretch ends. */
+  toStopId?: string;
+}
+
+/** What one modification of a scenario did. */
+export interface TransitScenarioSummaryRow {
+  /** Its position, from 1, along every scenario that led to the network. */
+  modification: number;
+  /** `"scale_frequency"`, `"remove_trips"` or `"adjust_speed"`. */
+  type: string;
+  /** The routes, separated by `|`. */
+  route_id: string;
+  /** null for `"remove_trips"`. */
+  factor: number | null;
+  /** Patterns with selected trips. */
+  patterns: number;
+  /** Scheduled trips selected. */
+  trips_before: number;
+  /** The trips in their place afterwards. */
+  trips_after: number;
+  /** Departures of the selected parts of the periods of trips of `frequencies.txt` (one at the start of each period and every headway after it, before its end). */
+  departures_before: number;
+  /** Departures of the periods in their place afterwards. */
+  departures_after: number;
+}
+
+/**
+ * Apply a public transport scenario: resolves to a new network,
+ * `network` with the timetable changed by the modifications, one after
+ * the other (each one sees the timetable the ones before it left). The
+ * new network is used like any other, by every function, and `network`
+ * stays as it was, so results before and after are two calls with two
+ * networks. Each of the two is freed on its own (`free()`).
+ *
+ * On a network that routes on the calling thread, the streets, the stops
+ * and the walking times between them are the same in memory for the two
+ * networks, and only the timetables of the patterns that change are
+ * copied: a scenario takes a fraction of a second and little memory. On a
+ * network with workers the new network has as many workers of its own,
+ * each with its copy of the whole network, as `loadNetwork()` would give.
+ *
+ * Patterns keep their numbers, stops and lines, so the tables of
+ * `transitPatterns()` and `transitSupply()` of the two networks can be
+ * compared row by row. The results are those of a network built from GTFS
+ * feeds with the same changes written into them, except for what a build
+ * takes from the first trip of each pattern (the pattern numbers, and the
+ * line of a pattern, drawn along the shape of its first trip).
+ *
+ * Rejects when a modification cannot be applied, naming it by its
+ * position (from 1) and saying why: an id that names no route, pattern,
+ * trip or stop of the network, or a selection that holds no trip (and at
+ * which step it became empty). A scenario can be applied to a scenario,
+ * and is kept by `toBytes()`.
+ *
+ * ```js
+ * const scenario = await peabiru.applyTransitScenario(network, [
+ *   { type: "scale_frequency", routeId: "CPTM L07", factor: 2, start: "06:00", end: "10:00" },
+ *   { type: "adjust_speed", routeId: "CPTM L10", factor: 1.2 },
+ *   { type: "remove_trips", routeId: "CPTM L11", directionId: 1 },
+ * ]);
+ * console.table(await peabiru.transitScenarioSummary(scenario));
+ * scenario.free();
+ * ```
+ */
+export declare function applyTransitScenario(
+  network: Network,
+  modifications: TransitModification | TransitModification[],
+  options?: InspectOptions,
+): Promise<Network>;
+
+/**
+ * What each modification of the scenarios a network came from did: one
+ * row per modification, in the order they were applied; no rows for a
+ * network as built. The counts are over every service of the feeds, not
+ * those of one date: for a date, compare `transitSupply()` of the two
+ * networks.
+ *
+ * ```js
+ * const faster = await peabiru.applyTransitScenario(network, { type: "adjust_speed", routeId: "CPTM L07", factor: 1.2 });
+ * const [row] = await peabiru.transitScenarioSummary(faster);
+ * console.log(row.type, row.route_id, row.patterns, "patterns");
+ * console.log((await peabiru.transitScenarioSummary(network)).length, "rows for the network as built");
+ * faster.free();
+ * ```
+ */
+export declare function transitScenarioSummary(network: Network, options?: InspectOptions): Promise<TransitScenarioSummaryRow[]>;
+
 /** Options of `checkTransitAvailability()`: none (discovery), `dates`, or `startDate` and `endDate`. */
 export interface TransitAvailabilityOptions {
   /** Dates to check: `"YYYY-MM-DD"` strings or Dates (their local date). */

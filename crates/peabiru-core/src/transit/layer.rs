@@ -6,11 +6,13 @@
 use crate::gtfs::feed::{Feed, StopTime};
 use crate::gtfs::zip::{Limits, ZipError};
 use crate::gtfs::GtfsError;
+use crate::shared::Shared;
 use crate::street::geom::{haversine_m, java_int, FIXED_FACTOR};
 use crate::street::{parkride, Mode, StreetNetwork};
 use crate::transit::matrix::weekday;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 /// The path and the bytes of a GTFS zip file on disk, for
 /// [`TransitLayer::from_feeds`]; an error naming the file when it cannot
@@ -63,18 +65,23 @@ impl TripSchedule {
 }
 
 /// Trips sharing route, stop sequence and pickup/drop-off types.
+///
+/// The stops and the trips are held by reference count: a clone of a
+/// pattern holds the same ones, and a network derived from another (see
+/// `crate::transit_scenario`) copies the trips of the patterns it
+/// changes and nothing else.
 #[derive(Debug, Clone, Default)]
 pub struct Pattern {
     /// GTFS `route_id`, unscoped (R5 `RouteInfo.route_id`, what the results
     /// report in `routes`).
     pub route_id: String,
     pub route_type: i32,
-    pub stops: Vec<u32>,
+    pub stops: Arc<[u32]>,
     /// Boarding / alighting allowed at each stop (only GTFS type 1 forbids).
-    pub pickups: Vec<bool>,
-    pub dropoffs: Vec<bool>,
+    pub pickups: Arc<[bool]>,
+    pub dropoffs: Arc<[bool]>,
     /// In R5 order: a stable sort by first departure.
-    pub trips: Vec<TripSchedule>,
+    pub trips: Shared<Vec<TripSchedule>>,
     /// Service codes of the trips, sorted.
     pub services: Vec<u32>,
     pub has_frequencies: bool,
@@ -129,14 +136,17 @@ pub(crate) enum FeedCheck {
 pub struct TransitLayer {
     pub(crate) feed_ids: Vec<String>,
     /// `feed_id:stop_id`, in stop index order.
-    pub(crate) stop_ids: Vec<String>,
-    pub(crate) stop_lat: Vec<f64>,
-    pub(crate) stop_lon: Vec<f64>,
+    pub(crate) stop_ids: Shared<Vec<String>>,
+    pub(crate) stop_lat: Shared<Vec<f64>>,
+    pub(crate) stop_lon: Shared<Vec<f64>>,
     /// Street vertex created for each stop, or -1 when unlinked.
-    pub(crate) stop_vertex: Vec<i32>,
-    pub(crate) services: Vec<Service>,
+    pub(crate) stop_vertex: Shared<Vec<i32>>,
+    pub(crate) services: Shared<Vec<Service>>,
+    /// In one block of memory, as the searches read them; what each
+    /// holds apart (its stops, its trips) is held by reference count
+    /// (see [`Pattern`]).
     pub(crate) patterns: Vec<Pattern>,
-    pub(crate) patterns_for_stop: Vec<Vec<u32>>,
+    pub(crate) patterns_for_stop: Shared<Vec<Vec<u32>>>,
     pub(crate) has_frequencies: bool,
     pub(crate) has_schedules: bool,
     /// Trips of all feeds left out of the timetable, by reason.
@@ -148,10 +158,10 @@ pub struct TransitLayer {
     /// `crate::inspect`): the `stop_name` of each stop (`None` when blank),
     /// R5's `RouteInfo` list, and per pattern its index in it and the
     /// shape of the trip that made the pattern (into `shapes`).
-    pub(crate) stop_names: Vec<Option<String>>,
+    pub(crate) stop_names: Shared<Vec<Option<String>>>,
     /// `service_id` of each service.
-    pub(crate) service_ids: Vec<String>,
-    pub(crate) routes: Vec<RouteInfo>,
+    pub(crate) service_ids: Shared<Vec<String>>,
+    pub(crate) routes: Shared<Vec<RouteInfo>>,
     pub(crate) pattern_route: Vec<u32>,
     pub(crate) pattern_shape: Vec<Option<u32>>,
     /// Per pattern with a shape whose points and whose first trip's stop
@@ -159,11 +169,11 @@ pub struct TransitLayer {
     /// along the shape found from those distances (`(segment, fraction as
     /// float)`, `TransitLayer.loadFromGtfs`). `None` when R5 projects the
     /// stops on the shape instead.
-    pub(crate) pattern_shape_cuts: Vec<Option<ShapeCuts>>,
+    pub(crate) pattern_shape_cuts: Shared<Vec<Option<ShapeCuts>>>,
     /// Shapes of `shapes.txt` as `[lon, lat]` points, in sequence order.
-    pub(crate) shapes: Vec<Vec<[f64; 2]>>,
+    pub(crate) shapes: Shared<Vec<Vec<[f64; 2]>>>,
     /// `shape_id` of each shape of `shapes`, as in its feed.
-    pub(crate) shape_ids: Vec<String>,
+    pub(crate) shape_ids: Shared<Vec<String>>,
 }
 
 /// R5's `RouteInfo`: a GTFS route as it is reported, `None` for a blank
@@ -722,9 +732,9 @@ impl TransitLayer {
         if !refused.is_empty() {
             return Err(GtfsError::HighPriority(refused));
         }
-        layer.patterns_for_stop = vec![Vec::new(); layer.stop_ids.len()];
+        layer.patterns_for_stop = vec![Vec::new(); layer.stop_ids.len()].into();
         for (pi, p) in layer.patterns.iter().enumerate() {
-            for &s in &p.stops {
+            for &s in p.stops.iter() {
                 let list = &mut layer.patterns_for_stop[s as usize];
                 if !list.contains(&(pi as u32)) {
                     list.push(pi as u32);
@@ -979,7 +989,7 @@ impl TransitLayer {
                     self.patterns.push(Pattern {
                         route_id: route_id.to_string(),
                         route_type: rtype,
-                        stops: stop_seq.clone(),
+                        stops: stop_seq.clone().into(),
                         pickups: rows.iter().map(|r| r.pickup_type != 1).collect(),
                         dropoffs: rows.iter().map(|r| r.drop_off_type != 1).collect(),
                         ..Pattern::default()
@@ -1678,7 +1688,7 @@ A network is built from this feed only because GTFS errors are ignored."
                 path.display()
             )
         );
-        assert_eq!(ok.stop_ids, ["feed:A"]);
+        assert_eq!(*ok.stop_ids, ["feed:A"]);
     }
 
     #[test]

@@ -38,6 +38,47 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   pair that appears twice and trips that are negative or not finite are
   errors.
 - The existing functions give the same results as before.
+### Public transport scenarios (all packages)
+
+- `apply_transit_scenario(network, modifications)` (`applyTransitScenario()`
+  in JavaScript, `--transit-scenario FILE.json` on every command of the
+  command line) gives a new network with the timetable changed, which
+  every function takes like any other network; the network it came from
+  stays as it was. The two share the streets, the stops and the walking
+  tables in memory, and only the trips of the patterns that change are
+  copied: applying a scenario takes microseconds to milliseconds. Three
+  kinds of modification, applied in order, each on the trips of one or
+  several `route_id`s, optionally narrowed by `direction_id`, `pattern`,
+  `trip_id` and a time of day from `start` to `end`:
+  - `scale_frequency(factor)`: the headways of frequency-based trips are
+    divided by the factor (an entry partly inside the period is split);
+    scheduled trips are multiplied in number, group by group (a pattern
+    and a service), the first and last departure kept and the others
+    spread along the old ones, each with the running times of the nearest
+    old trip;
+  - `remove_trips()`: the trips, or the part of the frequency periods
+    inside the period, are taken out;
+  - `adjust_speed(factor, from_stop_id, to_stop_id)`: running times are
+    divided by the factor, on the whole trip or between two stops, dwell
+    times kept.
+  A modification that selects no trip is an error that names it and the
+  step at which the selection became empty.
+- In Python and R the modifications are made by `scale_frequency()`,
+  `remove_trips()` and `adjust_speed()`; in JavaScript they are plain
+  objects (`{ type: "scale_frequency", routeId: "T9", factor: 2 }`); on the
+  command line, a JSON list of objects with the keys of the Python
+  arguments.
+- `transit_scenario_summary(network)` (`transitScenarioSummary()`, `peabiru
+  scenario`): one row per modification, with the patterns touched and the
+  scheduled trips and frequency departures before and after.
+- A scenario network is saved and loaded like any other and keeps its
+  summary. The saved format has one more section for it: files written by
+  earlier development versions are refused (the format version is still
+  1, as no release has written it).
+- In the core: `apply_transit_scenario()`, `transit_scenario_summary()`,
+  `TransitModification`, `TransitChange`, `TransitScenarioSummary`. A
+  `Network` now holds its streets and the tables of its public transport
+  by reference count.
 
 ### Itineraries on frequency-based feeds (all packages)
 

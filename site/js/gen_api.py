@@ -56,6 +56,9 @@ SECTIONS = [
         "assignDemand", "Demand", "AssignDemandOptions", "DemandAssignment", "AssignedSegmentRow",
         "AssignedStopRow", "AssignedRouteRow", "AssignedPairRow",
     ]),
+    ("Public transport scenarios", [
+        "applyTransitScenario", "TransitModification", "transitScenarioSummary", "TransitScenarioSummaryRow",
+    ]),
     ("Points, dates, scenarios and shared options", [
         "Points", "Numbers", "DateTime", "RoutingOptions", "ScenarioTable", "GeoJsonFeatureCollection",
     ]),

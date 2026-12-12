@@ -314,6 +314,31 @@ impl core::marker::Unpin for peabiru_core::SupplyBy
 impl core::marker::UnsafeUnpin for peabiru_core::SupplyBy
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::SupplyBy
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::SupplyBy
+#[non_exhaustive] pub enum peabiru_core::TransitChange
+pub peabiru_core::TransitChange::AdjustSpeed
+pub peabiru_core::TransitChange::AdjustSpeed::factor: f64
+pub peabiru_core::TransitChange::AdjustSpeed::from_stop_id: core::option::Option<alloc::string::String>
+pub peabiru_core::TransitChange::AdjustSpeed::to_stop_id: core::option::Option<alloc::string::String>
+pub peabiru_core::TransitChange::RemoveTrips
+pub peabiru_core::TransitChange::ScaleFrequency
+pub peabiru_core::TransitChange::ScaleFrequency::factor: f64
+impl peabiru_core::TransitChange
+pub fn peabiru_core::TransitChange::name(&self) -> &'static str
+impl core::clone::Clone for peabiru_core::TransitChange
+pub fn peabiru_core::TransitChange::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::TransitChange
+pub fn peabiru_core::TransitChange::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::TransitChange
+pub fn peabiru_core::TransitChange::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::TransitChange
+impl core::marker::Forget for peabiru_core::TransitChange
+impl core::marker::Freeze for peabiru_core::TransitChange
+impl core::marker::Send for peabiru_core::TransitChange
+impl core::marker::Sync for peabiru_core::TransitChange
+impl core::marker::Unpin for peabiru_core::TransitChange
+impl core::marker::UnsafeUnpin for peabiru_core::TransitChange
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitChange
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitChange
 #[non_exhaustive] pub enum peabiru_core::TransitMode
 pub peabiru_core::TransitMode::Bus
 pub peabiru_core::TransitMode::CableCar
@@ -1305,7 +1330,7 @@ pub fn peabiru_core::Network::clone(&self) -> Self
 impl core::fmt::Debug for peabiru_core::Network
 pub fn peabiru_core::Network::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Forget for peabiru_core::Network
-impl !core::marker::Freeze for peabiru_core::Network
+impl core::marker::Freeze for peabiru_core::Network
 impl core::marker::Send for peabiru_core::Network
 impl core::marker::Sync for peabiru_core::Network
 impl core::marker::Unpin for peabiru_core::Network
@@ -1754,6 +1779,34 @@ impl core::marker::Unpin for peabiru_core::TransitMatrix
 impl core::marker::UnsafeUnpin for peabiru_core::TransitMatrix
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitMatrix
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitMatrix
+#[non_exhaustive] pub struct peabiru_core::TransitModification
+pub peabiru_core::TransitModification::change: peabiru_core::TransitChange
+pub peabiru_core::TransitModification::direction_id: core::option::Option<u8>
+pub peabiru_core::TransitModification::end: core::option::Option<i32>
+pub peabiru_core::TransitModification::patterns: alloc::vec::Vec<u32>
+pub peabiru_core::TransitModification::route_ids: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::TransitModification::start: core::option::Option<i32>
+pub peabiru_core::TransitModification::trip_ids: alloc::vec::Vec<alloc::string::String>
+impl peabiru_core::TransitModification
+pub fn peabiru_core::TransitModification::adjust_speed<S: core::convert::Into<alloc::string::String>>(impl core::iter::traits::collect::IntoIterator<Item = S>, f64) -> Self
+pub fn peabiru_core::TransitModification::new<S: core::convert::Into<alloc::string::String>>(peabiru_core::TransitChange, impl core::iter::traits::collect::IntoIterator<Item = S>) -> Self
+pub fn peabiru_core::TransitModification::remove_trips<S: core::convert::Into<alloc::string::String>>(impl core::iter::traits::collect::IntoIterator<Item = S>) -> Self
+pub fn peabiru_core::TransitModification::scale_frequency<S: core::convert::Into<alloc::string::String>>(impl core::iter::traits::collect::IntoIterator<Item = S>, f64) -> Self
+impl core::clone::Clone for peabiru_core::TransitModification
+pub fn peabiru_core::TransitModification::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::TransitModification
+pub fn peabiru_core::TransitModification::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::TransitModification
+pub fn peabiru_core::TransitModification::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::TransitModification
+impl core::marker::Forget for peabiru_core::TransitModification
+impl core::marker::Freeze for peabiru_core::TransitModification
+impl core::marker::Send for peabiru_core::TransitModification
+impl core::marker::Sync for peabiru_core::TransitModification
+impl core::marker::Unpin for peabiru_core::TransitModification
+impl core::marker::UnsafeUnpin for peabiru_core::TransitModification
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitModification
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitModification
 #[non_exhaustive] pub struct peabiru_core::TransitParams
 pub peabiru_core::TransitParams::bike_speed: f64
 pub peabiru_core::TransitParams::cancel: peabiru_core::CancelToken
@@ -1844,6 +1897,36 @@ impl core::marker::Unpin for peabiru_core::TransitRoutes
 impl core::marker::UnsafeUnpin for peabiru_core::TransitRoutes
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitRoutes
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitRoutes
+#[non_exhaustive] pub struct peabiru_core::TransitScenarioSummary
+pub peabiru_core::TransitScenarioSummary::departures_after: alloc::vec::Vec<u64>
+pub peabiru_core::TransitScenarioSummary::departures_before: alloc::vec::Vec<u64>
+pub peabiru_core::TransitScenarioSummary::factor: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::TransitScenarioSummary::kind: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::TransitScenarioSummary::modification: alloc::vec::Vec<u32>
+pub peabiru_core::TransitScenarioSummary::patterns: alloc::vec::Vec<u32>
+pub peabiru_core::TransitScenarioSummary::route_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::TransitScenarioSummary::trips_after: alloc::vec::Vec<u32>
+pub peabiru_core::TransitScenarioSummary::trips_before: alloc::vec::Vec<u32>
+impl peabiru_core::TransitScenarioSummary
+pub fn peabiru_core::TransitScenarioSummary::is_empty(&self) -> bool
+pub fn peabiru_core::TransitScenarioSummary::len(&self) -> usize
+impl core::clone::Clone for peabiru_core::TransitScenarioSummary
+pub fn peabiru_core::TransitScenarioSummary::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::TransitScenarioSummary
+pub fn peabiru_core::TransitScenarioSummary::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::TransitScenarioSummary
+pub fn peabiru_core::TransitScenarioSummary::default() -> Self
+impl core::fmt::Debug for peabiru_core::TransitScenarioSummary
+pub fn peabiru_core::TransitScenarioSummary::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::TransitScenarioSummary
+impl core::marker::Forget for peabiru_core::TransitScenarioSummary
+impl core::marker::Freeze for peabiru_core::TransitScenarioSummary
+impl core::marker::Send for peabiru_core::TransitScenarioSummary
+impl core::marker::Sync for peabiru_core::TransitScenarioSummary
+impl core::marker::Unpin for peabiru_core::TransitScenarioSummary
+impl core::marker::UnsafeUnpin for peabiru_core::TransitScenarioSummary
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitScenarioSummary
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitScenarioSummary
 #[non_exhaustive] pub struct peabiru_core::TransitStops
 pub peabiru_core::TransitStops::lat: alloc::vec::Vec<core::option::Option<f64>>
 pub peabiru_core::TransitStops::linked_to_street: alloc::vec::Vec<bool>
@@ -2155,6 +2238,7 @@ pub const peabiru_core::VERSION: &str
 pub fn peabiru_core::accessibility_trip_limits(&peabiru_core::DecayFunction, core::option::Option<&[i32]>, i32, core::option::Option<i32>, bool) -> core::result::Result<(i32, i32), peabiru_core::RouteError>
 pub fn peabiru_core::allocate_budget(&[peabiru_core::BudgetGroup<'_>], usize, peabiru_core::BudgetCriterion) -> core::result::Result<peabiru_core::BudgetAllocation, peabiru_core::RouteError>
 pub fn peabiru_core::allocate_budget_with(&[peabiru_core::BudgetGroup<'_>], usize, peabiru_core::BudgetCriterion, &peabiru_core::BudgetRules<'_>) -> core::result::Result<peabiru_core::BudgetAllocation, peabiru_core::RouteError>
+pub fn peabiru_core::apply_transit_scenario(&peabiru_core::Network, &[peabiru_core::TransitModification]) -> core::result::Result<peabiru_core::Network, peabiru_core::RouteError>
 pub fn peabiru_core::arrival_departure(u32, i32, i32) -> core::result::Result<(u32, i32), peabiru_core::RouteError>
 pub fn peabiru_core::arrival_travel_time_matrix(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::TransitParams) -> core::result::Result<peabiru_core::ExpandedMatrix, peabiru_core::RouteError>
 pub fn peabiru_core::assign_demand(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &[(u32, u32, f64)], &peabiru_core::AssignParams) -> core::result::Result<peabiru_core::DemandAssignment, peabiru_core::RouteError>
@@ -2186,6 +2270,7 @@ pub fn peabiru_core::street_vertices(&peabiru_core::Network) -> peabiru_core::St
 pub fn peabiru_core::transit_accessibility(&peabiru_core::Network, &[(f64, f64)], &peabiru_core::Destinations<'_>, &peabiru_core::TransitParams, &peabiru_core::AccessibilityParams) -> core::result::Result<peabiru_core::Accessibility, peabiru_core::RouteError>
 pub fn peabiru_core::transit_patterns(&peabiru_core::Network, bool) -> core::result::Result<peabiru_core::TransitPatterns, peabiru_core::RouteError>
 pub fn peabiru_core::transit_routes(&peabiru_core::Network) -> core::result::Result<peabiru_core::TransitRoutes, peabiru_core::RouteError>
+pub fn peabiru_core::transit_scenario_summary(&peabiru_core::Network) -> peabiru_core::TransitScenarioSummary
 pub fn peabiru_core::transit_service_dates(&peabiru_core::Network) -> core::result::Result<alloc::vec::Vec<u32>, peabiru_core::RouteError>
 pub fn peabiru_core::transit_stops(&peabiru_core::Network) -> peabiru_core::TransitStops
 pub fn peabiru_core::transit_supply(&peabiru_core::Network, u32, &peabiru_core::SupplyParams) -> core::result::Result<peabiru_core::TransitSupply, peabiru_core::RouteError>

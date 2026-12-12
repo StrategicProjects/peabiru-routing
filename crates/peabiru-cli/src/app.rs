@@ -119,6 +119,12 @@ pub enum Command {
     /// route, or what became of each pair (assign_demand())
     #[command(after_help = ASSIGN_EXAMPLES)]
     Assign(AssignArgs),
+    /// Apply a public transport scenario (more or fewer trips, trips
+    /// removed, trips faster or slower) and write what each modification
+    /// did; with --save-network, keep the scenario network
+    /// (apply_transit_scenario(), transit_scenario_summary())
+    #[command(after_help = SCENARIO_HELP)]
+    Scenario(ScenarioCommandArgs),
     /// Fare structures: set one up for a network, read or check one
     #[command(subcommand)]
     Fares(FaresCommand),
@@ -240,6 +246,37 @@ Examples:
   peabiru assign data/poa --origins zones.csv --demand demand.csv \\
       --departure 2019-05-13T14:00 --time-window 60 --table pairs -o pairs.csv";
 
+const SCENARIO_HELP: &str = "\
+The scenario file is a JSON list of modifications, applied in order. Each
+is an object with \"type\" (\"scale_frequency\", \"remove_trips\" or
+\"adjust_speed\") and \"route_id\" (one id or a list, as in the feed), and
+may narrow the trips of those routes with \"direction_id\" (0 or 1),
+\"pattern\" (one number or a list, as `peabiru patterns` shows them),
+\"trip_id\" (one id or a list) and a time of day \"start\" and \"end\"
+(\"HH:MM\" or \"HH:MM:SS\", the end not included; a trip is in it when it
+leaves its first stop then, a frequency period for the part inside it).
+\"scale_frequency\" and \"adjust_speed\" take a \"factor\" above 0;
+\"adjust_speed\" may take \"from_stop_id\" and \"to_stop_id\" (feed_id:stop_id)
+to change the running times between those two stops only.
+
+  [
+    {\"type\": \"scale_frequency\", \"route_id\": \"T9\", \"factor\": 2,
+     \"start\": \"06:00\", \"end\": \"09:00\"},
+    {\"type\": \"remove_trips\", \"route_id\": [\"A141\", \"A142\"], \"direction_id\": 1},
+    {\"type\": \"adjust_speed\", \"route_id\": \"T9\", \"factor\": 1.2}
+  ]
+
+Every command takes the same file with --transit-scenario and runs on the
+scenario network. A network saved with a scenario keeps its summary: this
+command without --transit-scenario prints it.
+
+Examples:
+  peabiru scenario data/poa --transit-scenario peak.json -o summary.csv
+  peabiru scenario data/poa --transit-scenario peak.json --save-network peak.network
+  peabiru supply peak.network --date 2019-05-13 -o supply.csv
+  peabiru matrix data/poa --origins points.csv --mode WALK,TRANSIT \\
+      --departure 2019-05-13T14:00 --transit-scenario peak.json -o ttm.csv";
+
 /// How the network is built.
 #[derive(Args, Clone)]
 pub struct NetworkArgs {
@@ -267,6 +304,12 @@ pub struct NetworkArgs {
     /// and skip the build
     #[arg(long, value_name = "FILE", help_heading = "Network")]
     pub save_network: Option<PathBuf>,
+    /// Apply a public transport scenario to the network: a JSON file with
+    /// a list of modifications (see `peabiru scenario --help`); the
+    /// command then runs on the scenario network, and --save-network
+    /// saves it
+    #[arg(long, value_name = "FILE.json", help_heading = "Network")]
+    pub transit_scenario: Option<PathBuf>,
     /// Worker threads; 0 uses every core
     #[arg(long, value_name = "N", default_value_t = 0, help_heading = "Network")]
     pub threads: usize,
@@ -296,7 +339,8 @@ pub struct TimesOrNetworkArgs {
         value_name = "FILE.csv",
         help_heading = "Points",
         conflicts_with_all = [
-            "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "save_network", "mode",
+            "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "save_network",
+            "transit_scenario", "mode",
             "mode_egress",
             "departure", "time_window", "max_rides", "max_walk_time", "max_bike_time",
             "max_car_time", "max_trip_duration", "walk_speed", "bike_speed", "max_lts",
@@ -324,6 +368,12 @@ pub struct TimesOrNetworkArgs {
     /// and skip the build
     #[arg(long, value_name = "FILE", help_heading = "Network")]
     pub save_network: Option<PathBuf>,
+    /// Apply a public transport scenario to the network: a JSON file with
+    /// a list of modifications (see `peabiru scenario --help`); the
+    /// command then runs on the scenario network, and --save-network
+    /// saves it
+    #[arg(long, value_name = "FILE.json", help_heading = "Network")]
+    pub transit_scenario: Option<PathBuf>,
     /// Worker threads; 0 uses every core
     #[arg(long, value_name = "N", default_value_t = 0, help_heading = "Network")]
     pub threads: usize,
@@ -342,6 +392,7 @@ impl TimesOrNetworkArgs {
             elevation: self.elevation,
             ignore_gtfs_errors: self.ignore_gtfs_errors,
             save_network: self.save_network.clone(),
+            transit_scenario: self.transit_scenario.clone(),
             threads: self.threads,
             quiet: self.quiet,
         })
@@ -1368,6 +1419,14 @@ pub struct VehiclesArgs {
     /// The table to write (CSV; times in seconds after midnight)
     #[arg(long, value_enum, default_value = "summary")]
     pub table: VehicleTable,
+    #[command(flatten)]
+    pub out: OutputArgs,
+}
+
+#[derive(Args)]
+pub struct ScenarioCommandArgs {
+    #[command(flatten)]
+    pub net: NetworkArgs,
     #[command(flatten)]
     pub out: OutputArgs,
 }

@@ -49,6 +49,7 @@ package's documentation is at
 | `transit_patterns()` | the trip patterns, their stops, the trips, the periods of the frequency trips and the stop times of a network, as tables |
 | `transit_supply()` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band, with a planning estimate of the cycle time and of the vehicles |
 | `transit_vehicles()` | the vehicles that run the trips of a date: the trips of each vehicle, the vehicles in service along the day and a summary per route |
+| `apply_transit_scenario()`, with `scale_frequency()`, `remove_trips()` and `adjust_speed()` | a new network with the timetable changed (more or fewer departures, trips removed, faster or slower running), to compare with the one it came from; `transit_scenario_summary()` counts what changed |
 | `check_transit_availability()`, `get_gtfs_errors()` | the dates with service, and the errors in the GTFS feeds |
 | `assign_demand()` | a table of demand loaded on public transport: passengers per route segment, boardings and transfers per stop, totals per route (all or nothing per departure minute, without capacity) |
 | `trip_options()` | the trips not dominated on time, fare, transfers and walking |

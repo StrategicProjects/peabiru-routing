@@ -17,6 +17,18 @@
   expected ones, as in `trip_options()`, and nothing is drawn at random.
   The tables do not depend on `n_threads`. See
   `vignette("demand-assignment")`.
+* New function `apply_transit_scenario()`: a new network with the timetable
+  of public transport changed, which every function takes like any other
+  network, while the one it came from stays as it was. The modifications
+  are made by `scale_frequency()` (more or fewer departures),
+  `remove_trips()` and `adjust_speed()` (faster or slower running, on the
+  whole trip or between two stops), each for the trips of one or several
+  routes, optionally narrowed by `direction_id`, `pattern`, `trip_id` and
+  a time of day; they are applied in order, and one that selects no trip
+  is an error that says why. The two networks share the streets and the
+  stops in memory, so a scenario takes a fraction of a second.
+  `transit_scenario_summary()` gives one row per modification with what
+  it changed, and `save_network()` keeps a scenario with its summary.
 * `detailed_itineraries()` now routes public transport on a network whose
   'GTFS' has frequency-based trips (`frequencies.txt`), which used to be
   an error. Such trips have no timetabled departure, so the itineraries

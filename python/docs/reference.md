@@ -93,6 +93,21 @@ Where to open facilities, and supply against demand around each place.
 ## Demand on public transport
 
 ::: peabiru.assign_demand
+## Public transport scenarios
+
+A network with the timetable changed, to compare with the one it came from.
+
+::: peabiru.apply_transit_scenario
+
+::: peabiru.transit_scenario_summary
+
+::: peabiru.scale_frequency
+
+::: peabiru.remove_trips
+
+::: peabiru.adjust_speed
+
+::: peabiru.TransitModification
 
 ## Sample data
 

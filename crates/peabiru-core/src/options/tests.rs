@@ -55,11 +55,11 @@ fn instance(seed: u64) -> Instance {
     let n_routes = 1 + rng.below(n_patterns);
     let mut layer = TransitLayer {
         stop_ids: (0..n_stops).map(|s| format!("f:{s}")).collect(),
-        stop_lat: vec![0.0; n_stops],
-        stop_lon: vec![0.0; n_stops],
-        stop_vertex: vec![-1; n_stops],
-        patterns_for_stop: vec![Vec::new(); n_stops],
-        services: vec![Default::default()],
+        stop_lat: vec![0.0; n_stops].into(),
+        stop_lon: vec![0.0; n_stops].into(),
+        stop_vertex: vec![-1; n_stops].into(),
+        patterns_for_stop: vec![Vec::new(); n_stops].into(),
+        services: vec![Default::default()].into(),
         ..TransitLayer::default()
     };
     for r in 0..n_routes {
@@ -139,8 +139,8 @@ fn instance(seed: u64) -> Instance {
             route_type: layer.routes[route].route_type,
             pickups: (0..len).map(|_| !rng.chance(1, 8)).collect(),
             dropoffs: (0..len).map(|_| !rng.chance(1, 8)).collect(),
-            stops,
-            trips,
+            stops: stops.into(),
+            trips: trips.into(),
             services: vec![0],
             has_frequencies: has_f,
             has_schedules: has_s,

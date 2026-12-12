@@ -40,6 +40,7 @@ mod itinerary;
 mod location;
 mod options;
 mod scenario;
+mod transit_scenario;
 
 /// Missing value in the `i32` columns handed to Python.
 const NA_I32: i32 = i32::MIN;
@@ -1198,5 +1199,6 @@ fn _peabiru(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(demand::assign_demand, m)?)?;
     inspect::register(m)?;
     fares::register(m)?;
+    transit_scenario::register(m)?;
     Ok(())
 }

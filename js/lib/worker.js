@@ -13,6 +13,7 @@ import {
   Network,
   accessibility,
   assign_demand,
+  apply_transit_scenario,
   expanded,
   fare_check,
   fare_setup,
@@ -26,6 +27,7 @@ import {
   street_vertices,
   transit_patterns,
   transit_routes,
+  transit_scenario_summary,
   transit_service_dates,
   transit_stops,
   transit_supply,
@@ -58,6 +60,17 @@ const FUNCTIONS = {
   fare_check,
   pareto,
   to_bytes: (net) => net.to_bytes(),
+  transit_scenario_summary,
+  // the network of a scenario, as the bytes of a saved network: the
+  // calling side starts workers of its own for it
+  transit_scenario: (net, modifications) => {
+    const scenario = apply_transit_scenario(net, modifications);
+    try {
+      return scenario.to_bytes();
+    } finally {
+      scenario.free();
+    }
+  },
 };
 
 let network = null;

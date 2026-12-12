@@ -34,6 +34,7 @@
 //! | `XFER` | transfers between stops |
 //! | `TREE` | the streets reached on foot from each stop |
 //! | `NOTE` | the caller's notes ([`Network::set_note`]) |
+//! | `SCEN` | the summary of the scenarios the network was derived with |
 //!
 //! A table of numbers is its length (`u64`) and its values in bulk,
 //! padded with zeros to a multiple of 8 bytes; lists of lists are a table
@@ -68,9 +69,9 @@ const SECTION_HEADER: usize = 16;
 const VERSION_BYTES: usize = 32;
 
 /// The sections, in the order of the file.
-const TAGS: [[u8; 4]; 11] = [
+const TAGS: [[u8; 4]; 12] = [
     *b"STRT", *b"SIDX", *b"RULE", *b"FEED", *b"STOP", *b"SERV", *b"PATT", *b"SHAP", *b"XFER",
-    *b"TREE", *b"NOTE",
+    *b"TREE", *b"NOTE", *b"SCEN",
 ];
 
 /// The header of a file whose sections take `payload` bytes, without its
@@ -120,7 +121,8 @@ fn section(net: &Network, i: usize, to: &mut Sink) {
             to.strings(notes.len(), notes.iter().map(|n| n.0.as_str()));
             to.strings(notes.len(), notes.iter().map(|n| n.1.as_str()));
         }
-        _ => unreachable!("eleven sections"),
+        11 => transit::save_scenario(net.scenario(), to),
+        _ => unreachable!("twelve sections"),
     }
 }
 
@@ -211,6 +213,7 @@ struct Loader {
     layer: Option<crate::TransitLayer>,
     transfers: Option<Option<transit::Lists>>,
     data: Option<Option<crate::transit::matrix::TransitData>>,
+    notes: Option<Vec<(String, String)>>,
     network: Option<Network>,
 }
 
@@ -287,11 +290,15 @@ impl Loader {
                 if keys.windows(2).any(|w| w[0] >= w[1]) {
                     return Err("notes: keys out of order".to_string());
                 }
+                self.notes = Some(keys.into_iter().zip(values).collect());
+            }
+            11 => {
+                let scenario = transit::load_scenario(from)?;
                 let street = self.street.take().ok_or_else(missing)?;
                 let layer = self.layer.take().ok_or_else(missing)?;
                 let data = self.data.take().ok_or_else(missing)?;
-                let notes = keys.into_iter().zip(values).collect();
-                self.network = Some(Network::from_parts(street, layer, data, notes));
+                let notes = self.notes.take().ok_or_else(missing)?;
+                self.network = Some(Network::from_parts(street, layer, data, notes, scenario));
             }
             _ => return Err(cut_short()),
         }

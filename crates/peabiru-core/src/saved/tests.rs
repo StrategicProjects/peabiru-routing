@@ -253,6 +253,7 @@ fn same(a: &Network, b: &Network) {
         _ => panic!("walking tables in one network only"),
     }
     assert_eq!(a.notes(), b.notes());
+    assert_eq!(a.scenario(), b.scenario());
 }
 
 /// Save and read back, checking the bytes on the way.
