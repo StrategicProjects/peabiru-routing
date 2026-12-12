@@ -5,6 +5,7 @@
 mod access;
 mod allocate;
 mod app;
+mod assign;
 mod common;
 mod inspect;
 mod legacy;
@@ -56,6 +57,7 @@ fn main() {
         Command::Patterns(a) => ("patterns", inspect::patterns(a)),
         Command::Supply(a) => ("supply", supply::supply(a)),
         Command::Vehicles(a) => ("vehicles", supply::vehicles(a)),
+        Command::Assign(a) => ("assign", assign::assign(a)),
         Command::Fares(c) => ("fares", inspect::fares(c)),
         Command::Completions { shell } => {
             clap_complete::generate(
