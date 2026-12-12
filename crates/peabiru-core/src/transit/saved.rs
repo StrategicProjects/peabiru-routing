@@ -158,6 +158,8 @@ pub(crate) fn save_patterns(layer: &TransitLayer, to: &mut Sink) {
     let n = trips().count();
     to.strings(n, trips().map(|t| t.trip_id.as_str()));
     to.column(n, trips().map(|t| t.service));
+    // -1 for a trip without a direction
+    to.column(n, trips().map(|t| t.direction_id.map_or(-1i32, i32::from)));
     let arr = trips().flat_map(|t| t.arrivals.iter().copied());
     to.column(arr.clone().count(), arr);
     let dep = trips().flat_map(|t| t.departures.iter().copied());
@@ -180,6 +182,7 @@ pub(crate) fn save_shapes(layer: &TransitLayer, to: &mut Sink) {
     let n = points().count();
     to.column(n, points().map(|p| p[0]));
     to.column(n, points().map(|p| p[1]));
+    to.strings(s.len(), layer.shape_ids.iter().map(String::as_str));
     let of = &layer.pattern_shape;
     to.column(of.len(), of.iter().map(|s| s.map_or(-1, i64::from)));
     let cuts = &layer.pattern_shape_cuts;
@@ -410,6 +413,10 @@ pub(crate) fn load_patterns(
     let mut trip_ids = from.strings(n_trips, "trips")?.into_iter();
     let trip_service: Vec<u32> = from.vec_of(n_trips, "trip services")?;
     all_below(&trip_service, n_services, "trip services")?;
+    let trip_direction: Vec<i32> = from.vec_of(n_trips, "trip directions")?;
+    if let Some(d) = trip_direction.iter().find(|d| !(-1..=1).contains(*d)) {
+        return Err(format!("trip directions: {d} is not 0, 1 or none"));
+    }
     let arrivals: Vec<i32> = from.vec()?;
     let departures: Vec<i32> = from.vec_of(arrivals.len(), "stop times")?;
     let freq_off = from.offsets(n_trips, "frequencies")?;
@@ -439,6 +446,7 @@ pub(crate) fn load_patterns(
             trips.push(TripSchedule {
                 trip_id: trip_ids.next().ok_or("trips: an id missing")?,
                 service: trip_service[t],
+                direction_id: u8::try_from(trip_direction[t]).ok(),
                 arrivals: arrivals[at.clone()].to_vec(),
                 departures: departures[at].to_vec(),
                 frequencies: freq_off
@@ -508,6 +516,7 @@ pub(crate) fn load_layer(
     let shapes: Vec<Vec<[f64; 2]>> = (0..off.n())
         .map(|i| off.range(i).map(|k| [lon[k], lat[k]]).collect())
         .collect();
+    let shape_ids = from.strings(off.n(), "shape ids")?;
     let n = patterns.patterns.len();
     let of: Vec<i64> = from.vec_of(n, "pattern shapes")?;
     let mut pattern_shape = Vec::with_capacity(n);
@@ -582,6 +591,7 @@ pub(crate) fn load_layer(
         pattern_shape,
         pattern_shape_cuts,
         shapes,
+        shape_ids,
     })
 }
 
@@ -671,7 +681,8 @@ pub(crate) fn same(a: &TransitLayer, b: &TransitLayer) -> Result<(), &'static st
         service_ids,
         routes,
         pattern_route,
-        pattern_shape
+        pattern_shape,
+        shape_ids
     );
     let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
     if bits(&a.stop_lat) != bits(&b.stop_lat) || bits(&a.stop_lon) != bits(&b.stop_lon) {

@@ -46,3 +46,18 @@ Polygon 5 points
 2019-05-17 3 of 6 services 0.5
 2019-05-18 4 of 6 services 0.6666666666666666
 4505 dates, from 2008-01-01 to 2020-05-01
+36 patterns, 860 stops of patterns, 36 trips
+{
+  pattern: 0,
+  route_id: '2002-10',
+  direction_id: 0,
+  mode: 'BUS',
+  n_stops: 22,
+  n_trips: 1,
+  shape_id: null
+}
+BUS 2002-10 2002-10-0 pattern 0 stops 18 to 21
+18 spo_gtfs:6714596 2210 2210 3951 m
+19 spo_gtfs:8010197 2340 2340 4601 m
+20 spo_gtfs:8010157 2470 2470 4619 m
+21 spo_gtfs:800016949 2600 2600 4964 m

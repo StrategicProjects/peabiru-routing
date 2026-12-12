@@ -34,6 +34,7 @@ import wasmInit, {
   street_edges as rawStreetEdges,
   street_ttm as rawStreetTtm,
   street_vertices as rawStreetVertices,
+  transit_patterns as rawTransitPatterns,
   transit_routes as rawTransitRoutes,
   transit_service_dates as rawTransitServiceDates,
   transit_stops as rawTransitStops,
@@ -56,6 +57,7 @@ const RAW = {
   street_vertices: rawStreetVertices,
   transit_stops: rawTransitStops,
   transit_routes: rawTransitRoutes,
+  transit_patterns: rawTransitPatterns,
   transit_service_dates: rawTransitServiceDates,
   fare_setup: rawFareSetup,
   fare_check: rawFareCheck,
@@ -1089,7 +1091,7 @@ const snakeCase = (s) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 function engineError(e) {
   if (!(e instanceof Error) || e.name === "AbortError") return e;
   const options = new Set([...Object.keys(DEFAULTS), "fareStructure", "maxFare", "fareCutoffs", "suboptimalMinutes",
-    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "opportunitiesColnames", "decayFunction", "decayValue",
+    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
     "cutoffs", "breakdown", "arrivalDatetime", "zoom", "polygonOutput", "radius", "baseFare", "nFacilities", "minGain",
     "unreachableTime"].map(snakeCase));
   let message = e.message.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, (w) => {
@@ -2635,13 +2637,42 @@ function pick(p, idx) {
 }
 
 /**
+ * The optional properties of leg `k`, after `route`: with `rideDetails` the
+ * trip, pattern, direction and stops of a ride (null on street legs), then
+ * with `osmLinkIds` the ids of the streets; with `osmLinkIds` alone, its
+ * four properties (the stop ids empty on street legs).
+ */
+function addLegIds(row, k, opt, osmIds, edgeIds, boardStop, alightStop, ride) {
+  if (opt.rideDetails) {
+    const [tripId, pattern, direction, boardSequence, alightSequence] = ride;
+    const isRide = pattern[k] >= 0;
+    row.trip_id = tripId[k] === "" ? null : tripId[k];
+    row.pattern = isRide ? pattern[k] : null;
+    row.direction_id = direction[k] >= 0 ? direction[k] : null;
+    row.board_stop_id = isRide ? boardStop[k] : null;
+    row.alight_stop_id = isRide ? alightStop[k] : null;
+    row.board_stop_sequence = isRide ? boardSequence[k] : null;
+    row.alight_stop_sequence = isRide ? alightSequence[k] : null;
+    if (opt.osmLinkIds) {
+      row.osm_id_list = osmIds[k];
+      row.edge_id_list = edgeIds[k];
+    }
+  } else if (opt.osmLinkIds) {
+    row.osm_id_list = osmIds[k];
+    row.edge_id_list = edgeIds[k];
+    row.board_stop_id = boardStop[k];
+    row.alight_stop_id = alightStop[k];
+  }
+}
+
+/**
  * Detailed itineraries between origin-destination pairs. Rows (one per leg) as objects, or
  * GeoJSON features with `dropGeometry: false` (the default).
  */
 export async function detailedItineraries(network, origins, destinations, options) {
   const opt = withDefaults(
     options,
-    { suboptimalMinutes: 0, shortestPath: true, allToAll: false, fareStructure: null, maxFare: Infinity, dropGeometry: false, osmLinkIds: false },
+    { suboptimalMinutes: 0, shortestPath: true, allToAll: false, fareStructure: null, maxFare: Infinity, dropGeometry: false, osmLinkIds: false, rideDetails: false },
     // no drawsPerMinute or seed here
     [...COMMON.filter((k) => k !== "drawsPerMinute" && k !== "seed"), "departureDatetime", "timeWindow"],
   );
@@ -2667,6 +2698,7 @@ export async function detailedItineraries(network, origins, destinations, option
   assertFlag(opt.shortestPath, "shortestPath");
   assertFlag(opt.dropGeometry, "dropGeometry");
   assertFlag(opt.osmLinkIds, "osmLinkIds");
+  assertFlag(opt.rideDetails, "rideDetails");
   if (opt.dropGeometry && opt.osmLinkIds) {
     throw new RangeError("To set osmLinkIds to `true`, the parameter 'dropGeometry' must also be `false`");
   }
@@ -2698,7 +2730,7 @@ export async function detailedItineraries(network, origins, destinations, option
         modeList.directModes, modeList.transitMode, modeList.egressMode, departure.yyyymmdd, departure.seconds,
         Math.round(opt.timeWindow), lim.walk, lim.bike, lim.car, lim.trip, opt.walkSpeed, opt.bikeSpeed,
         Math.round(opt.maxRides), Math.round(opt.maxLts), opt.shortestPath, scenario, opt.osmLinkIds,
-        Math.round(opt.suboptimalMinutes), fares, opt.maxFare,
+        Math.round(opt.suboptimalMinutes), fares, opt.maxFare, opt.rideDetails,
       ];
     },
     opt.nThreads, opt.signal,
@@ -2711,7 +2743,7 @@ export async function detailedItineraries(network, origins, destinations, option
   for (const w of rawItineraryWarnings(Int32Array.from(dependent), o.length)) warn(w);
   for (const { offset, result } of parts) {
     const [pair, option, totalDistance, segment, distance, nPoints, totalDuration, segmentDuration, wait, x, y, dep, mode, route,
-      osmIds, edgeIds, boardStop, alightStop, totalFare, cumulativeFare] = result;
+      osmIds, edgeIds, boardStop, alightStop, totalFare, cumulativeFare, , ride] = result;
     let at = 0;
     for (let k = 0; k < pair.length; k++) {
       const i = pair[k] + offset;
@@ -2725,12 +2757,7 @@ export async function detailedItineraries(network, origins, destinations, option
         ...(fares !== null ? { cumulative_fare: cumulativeFare[k] } : {}),
         segment_duration: segmentDuration[k], wait: wait[k], distance: distance[k], route: route[k],
       };
-      if (opt.osmLinkIds) {
-        row.osm_id_list = osmIds[k];
-        row.edge_id_list = edgeIds[k];
-        row.board_stop_id = boardStop[k];
-        row.alight_stop_id = alightStop[k];
-      }
+      addLegIds(row, k, opt, osmIds, edgeIds, boardStop, alightStop, ride);
       const n = nPoints[k];
       if (opt.dropGeometry) {
         rows.push(row);
@@ -2784,7 +2811,7 @@ export async function tripOptions(network, origins, destinations, options) {
     {
       mode: ["WALK", "TRANSIT"], criteria: null, maxOptions: Infinity, walkResolution: 60, allToAll: false,
       itineraries: true, byDeparture: false, fareStructure: null, maxFare: Infinity,
-      dropGeometry: false, osmLinkIds: false,
+      dropGeometry: false, osmLinkIds: false, rideDetails: false,
     },
     [
       "modeEgress", "maxWalkTime", "maxBikeTime", "maxCarTime", "maxTripDuration", "walkSpeed",
@@ -2813,7 +2840,7 @@ export async function tripOptions(network, origins, destinations, options) {
   assertNumber(opt.maxOptions, "maxOptions", { lower: 1 });
   if (Number.isFinite(opt.maxOptions)) assertCount(opt.maxOptions, "maxOptions", true);
   assertCount(opt.walkResolution, "walkResolution", true);
-  for (const name of ["itineraries", "byDeparture", "dropGeometry", "osmLinkIds"]) assertFlag(opt[name], name);
+  for (const name of ["itineraries", "byDeparture", "dropGeometry", "osmLinkIds", "rideDetails"]) assertFlag(opt[name], name);
   if (opt.dropGeometry && opt.osmLinkIds) {
     throw new RangeError("To set osmLinkIds to `true`, the parameter 'dropGeometry' must also be `false`");
   }
@@ -2833,7 +2860,7 @@ export async function tripOptions(network, origins, destinations, options) {
         Math.round(opt.timeWindow), criteria, lim.walk, lim.bike, lim.car, lim.trip, opt.walkSpeed, opt.bikeSpeed,
         Math.round(opt.maxRides), Math.round(opt.maxLts), scenario, fares, opt.maxFare,
         Number.isFinite(opt.maxOptions) ? Math.round(opt.maxOptions) : 0, opt.itineraries, opt.osmLinkIds,
-        Math.round(opt.walkResolution),
+        Math.round(opt.walkResolution), opt.rideDetails,
       ];
     },
     opt.nThreads, opt.signal,
@@ -2846,7 +2873,7 @@ export async function tripOptions(network, origins, destinations, options) {
     const [[pair, option, transfers, nDep, total, fare, walk, dep, arr, first, last, desc],
       [dPair, dOption, dTotal, dDep, dArr],
       [lPair, lOption, segment, distance, nPoints, cum, segDur, wait, x, y, mode, route,
-        osmIds, edgeIds, boardStop, alightStop]] = result;
+        osmIds, edgeIds, boardStop, alightStop, ride]] = result;
     for (let k = 0; k < pair.length; k++) {
       rows.push({
         ...key(pair[k] + offset), option: option[k], total_time: total[k],
@@ -2870,12 +2897,7 @@ export async function tripOptions(network, origins, destinations, options) {
         ...(fares !== null ? { cumulative_fare: cum[k] } : {}),
         segment_duration: segDur[k], wait: wait[k], distance: distance[k], route: route[k],
       };
-      if (opt.osmLinkIds) {
-        row.osm_id_list = osmIds[k];
-        row.edge_id_list = edgeIds[k];
-        row.board_stop_id = boardStop[k];
-        row.alight_stop_id = alightStop[k];
-      }
+      addLegIds(row, k, opt, osmIds, edgeIds, boardStop, alightStop, ride);
       const n = nPoints[k];
       if (opt.dropGeometry) {
         legs.push(row);
@@ -3218,6 +3240,48 @@ export async function transitNetworkToSf(network, options) {
     stops: { type: "FeatureCollection", features: stops },
     routes: { type: "FeatureCollection", features: routes },
   };
+}
+
+/**
+ * The trip patterns and timetables of the network as tables (arrays of
+ * rows): `patterns`, `pattern_stops`, `trips` and, with `stopTimes`,
+ * `stop_times` (null without); see index.d.ts.
+ */
+export async function transitPatterns(network, options) {
+  const opt = withDefaults(options, { stopTimes: false }, []);
+  assertNetwork(network);
+  assertFlag(opt.stopTimes, "stopTimes");
+  const [p, s, t, st] = await network._one("transit_patterns", [opt.stopTimes], opt.signal);
+  const direction = (d) => (d >= 0 ? d : null);
+  const patterns = new Array(p[0].length);
+  for (let i = 0; i < patterns.length; i++) {
+    patterns[i] = {
+      pattern: p[0][i], route_id: p[1][i], direction_id: direction(p[2][i]), mode: p[3][i],
+      n_stops: p[4][i], n_trips: p[5][i], shape_id: p[6][i],
+    };
+  }
+  const patternStops = new Array(s[0].length);
+  for (let i = 0; i < patternStops.length; i++) {
+    patternStops[i] = {
+      pattern: s[0][i], stop_sequence: s[1][i], stop_id: s[2][i], pickup: s[3][i] === 1, dropoff: s[4][i] === 1,
+      shape_dist: Number.isNaN(s[5][i]) ? null : s[5][i],
+    };
+  }
+  const trips = new Array(t[0].length);
+  for (let i = 0; i < trips.length; i++) {
+    trips[i] = {
+      trip_id: t[0][i], pattern: t[1][i], service_id: t[2][i], direction_id: direction(t[3][i]),
+      first_departure: t[4][i], last_arrival: t[5][i], frequency: t[6][i] === 1,
+    };
+  }
+  let stopTimes = null;
+  if (st) {
+    stopTimes = new Array(st[0].length);
+    for (let i = 0; i < stopTimes.length; i++) {
+      stopTimes[i] = { trip_id: st[0][i], pattern: st[1][i], stop_sequence: st[2][i], arrival: st[3][i], departure: st[4][i] };
+    }
+  }
+  return { patterns, pattern_stops: patternStops, trips, stop_times: stopTimes };
 }
 
 /** Dates: "YYYY-MM-DD" strings or Dates (their local date). */

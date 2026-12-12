@@ -1,5 +1,6 @@
 //! The `osm_link_ids = TRUE` columns: the OpenStreetMap ways and the
-//! street edges of each street leg, and the stops of each ride.
+//! street edges of each street leg (the stops of each ride, reported with
+//! them, are always known: see `RideRef`).
 //!
 //! A street leg's ids come from R5's `StreetSegment.streetEdges` (direct
 //! trips, access legs and walks between stops) or from
@@ -21,13 +22,11 @@ use crate::street::flags::ROUNDABOUT;
 use crate::street::p2p::Router;
 use crate::street::{Mode, StreetNetwork};
 
-/// The ids of one leg (empty lists and stop ids for most legs).
+/// The ids of one street leg (empty lists for most legs).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Links {
     pub(crate) osm: Vec<i64>,
     pub(crate) edges: Vec<u32>,
-    pub(crate) board_stop: String,
-    pub(crate) alight_stop: String,
 }
 
 /// The edges of the path ending at state `last`, with the mode each was

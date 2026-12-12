@@ -117,6 +117,9 @@ pub struct Trip {
     pub service_id: Option<String>,
     /// Empty when blank.
     pub shape_id: String,
+    /// `direction_id`: 0 or 1; `None` when blank, unreadable or any other
+    /// number (reported by `transit_patterns()`, never routed on).
+    pub direction_id: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -337,6 +340,11 @@ impl Feed {
                 route_id: f.opt("route_id").map(str::to_string),
                 service_id: f.opt("service_id").map(str::to_string),
                 shape_id: f.string("shape_id"),
+                direction_id: f
+                    .opt("direction_id")
+                    .and_then(parse_int)
+                    .and_then(|d| u8::try_from(d).ok())
+                    .filter(|&d| d <= 1),
             });
         })?;
 
@@ -526,6 +534,40 @@ mod tests {
             gtfs_time("596524:00:00"),
             Some(596_524i32.wrapping_mul(3600))
         );
+    }
+
+    #[test]
+    fn direction_id_is_kept_when_it_is_0_or_1() {
+        let z = make_zip(
+            &[
+                ("stops.txt", b"stop_id,stop_lat,stop_lon\nA,-30.0,-51.2\n"),
+                ("routes.txt", b"route_id,route_type\nR,3\n"),
+                (
+                    "trips.txt",
+                    b"route_id,service_id,trip_id,direction_id\nR,S,T0,0\nR,S,T1,1\nR,S,T2,\nR,S,T3,2\nR,S,T4,x\nR,S,T5,-1\n",
+                ),
+                ("stop_times.txt", b"trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"),
+            ],
+            true,
+        );
+        let f = Feed::from_archive(&Archive::from_bytes(z).unwrap()).unwrap();
+        let d: Vec<Option<u8>> = f.trips.iter().map(|t| t.direction_id).collect();
+        assert_eq!(d, [Some(0), Some(1), None, None, None, None]);
+        // no column: none
+        let z = make_zip(
+            &[
+                ("stops.txt", b"stop_id,stop_lat,stop_lon\nA,-30.0,-51.2\n"),
+                ("routes.txt", b"route_id,route_type\nR,3\n"),
+                ("trips.txt", b"route_id,service_id,trip_id\nR,S,T0\n"),
+                (
+                    "stop_times.txt",
+                    b"trip_id,arrival_time,departure_time,stop_id,stop_sequence\n",
+                ),
+            ],
+            true,
+        );
+        let f = Feed::from_archive(&Archive::from_bytes(z).unwrap()).unwrap();
+        assert_eq!(f.trips[0].direction_id, None);
     }
 
     #[test]

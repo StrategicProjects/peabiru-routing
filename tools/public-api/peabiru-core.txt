@@ -881,18 +881,46 @@ impl core::marker::Unpin for peabiru_core::Itinerary
 impl core::marker::UnsafeUnpin for peabiru_core::Itinerary
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::Itinerary
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::Itinerary
+#[non_exhaustive] pub struct peabiru_core::ItineraryColumns
+pub peabiru_core::ItineraryColumns::drop_geometry: bool
+pub peabiru_core::ItineraryColumns::osm_link_ids: bool
+pub peabiru_core::ItineraryColumns::ride_details: bool
+impl core::clone::Clone for peabiru_core::ItineraryColumns
+pub fn peabiru_core::ItineraryColumns::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::ItineraryColumns
+impl core::cmp::PartialEq for peabiru_core::ItineraryColumns
+pub fn peabiru_core::ItineraryColumns::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::ItineraryColumns
+pub fn peabiru_core::ItineraryColumns::default() -> Self
+impl core::fmt::Debug for peabiru_core::ItineraryColumns
+pub fn peabiru_core::ItineraryColumns::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for peabiru_core::ItineraryColumns
+impl core::marker::StructuralPartialEq for peabiru_core::ItineraryColumns
+impl core::marker::Forget for peabiru_core::ItineraryColumns
+impl core::marker::Freeze for peabiru_core::ItineraryColumns
+impl core::marker::Send for peabiru_core::ItineraryColumns
+impl core::marker::Sync for peabiru_core::ItineraryColumns
+impl core::marker::Unpin for peabiru_core::ItineraryColumns
+impl core::marker::UnsafeUnpin for peabiru_core::ItineraryColumns
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::ItineraryColumns
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::ItineraryColumns
 #[non_exhaustive] pub struct peabiru_core::ItineraryLeg
 pub peabiru_core::ItineraryLeg::alight_stop_id: alloc::string::String
+pub peabiru_core::ItineraryLeg::alight_stop_sequence: core::option::Option<u32>
 pub peabiru_core::ItineraryLeg::board_stop_id: alloc::string::String
+pub peabiru_core::ItineraryLeg::board_stop_sequence: core::option::Option<u32>
 pub peabiru_core::ItineraryLeg::cumulative_fare: core::option::Option<f64>
+pub peabiru_core::ItineraryLeg::direction_id: core::option::Option<u8>
 pub peabiru_core::ItineraryLeg::distance: i32
 pub peabiru_core::ItineraryLeg::duration_s: i32
 pub peabiru_core::ItineraryLeg::edge_ids: alloc::vec::Vec<u32>
 pub peabiru_core::ItineraryLeg::geometry: alloc::vec::Vec<[f64; 2]>
 pub peabiru_core::ItineraryLeg::mode: alloc::string::String
 pub peabiru_core::ItineraryLeg::osm_ids: alloc::vec::Vec<i64>
+pub peabiru_core::ItineraryLeg::pattern: core::option::Option<u32>
 pub peabiru_core::ItineraryLeg::route: alloc::string::String
 pub peabiru_core::ItineraryLeg::segment_duration: f64
+pub peabiru_core::ItineraryLeg::trip_id: alloc::string::String
 pub peabiru_core::ItineraryLeg::wait: f64
 pub peabiru_core::ItineraryLeg::wait_s: i32
 impl peabiru_core::ItineraryLeg
@@ -1134,6 +1162,103 @@ impl core::marker::Unpin for peabiru_core::ParetoRow
 impl core::marker::UnsafeUnpin for peabiru_core::ParetoRow
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::ParetoRow
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::ParetoRow
+#[non_exhaustive] pub struct peabiru_core::PatternRows
+pub peabiru_core::PatternRows::direction_id: alloc::vec::Vec<core::option::Option<u8>>
+pub peabiru_core::PatternRows::mode: alloc::vec::Vec<&'static str>
+pub peabiru_core::PatternRows::n_stops: alloc::vec::Vec<u32>
+pub peabiru_core::PatternRows::n_trips: alloc::vec::Vec<u32>
+pub peabiru_core::PatternRows::pattern: alloc::vec::Vec<u32>
+pub peabiru_core::PatternRows::route_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::PatternRows::shape_id: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+impl core::clone::Clone for peabiru_core::PatternRows
+pub fn peabiru_core::PatternRows::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::PatternRows
+pub fn peabiru_core::PatternRows::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::PatternRows
+pub fn peabiru_core::PatternRows::default() -> Self
+impl core::fmt::Debug for peabiru_core::PatternRows
+pub fn peabiru_core::PatternRows::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::PatternRows
+impl core::marker::Forget for peabiru_core::PatternRows
+impl core::marker::Freeze for peabiru_core::PatternRows
+impl core::marker::Send for peabiru_core::PatternRows
+impl core::marker::Sync for peabiru_core::PatternRows
+impl core::marker::Unpin for peabiru_core::PatternRows
+impl core::marker::UnsafeUnpin for peabiru_core::PatternRows
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::PatternRows
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::PatternRows
+#[non_exhaustive] pub struct peabiru_core::PatternStopTimes
+pub peabiru_core::PatternStopTimes::arrival: alloc::vec::Vec<i32>
+pub peabiru_core::PatternStopTimes::departure: alloc::vec::Vec<i32>
+pub peabiru_core::PatternStopTimes::pattern: alloc::vec::Vec<u32>
+pub peabiru_core::PatternStopTimes::stop_sequence: alloc::vec::Vec<u32>
+pub peabiru_core::PatternStopTimes::trip_id: alloc::vec::Vec<alloc::string::String>
+impl core::clone::Clone for peabiru_core::PatternStopTimes
+pub fn peabiru_core::PatternStopTimes::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::PatternStopTimes
+pub fn peabiru_core::PatternStopTimes::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::PatternStopTimes
+pub fn peabiru_core::PatternStopTimes::default() -> Self
+impl core::fmt::Debug for peabiru_core::PatternStopTimes
+pub fn peabiru_core::PatternStopTimes::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::PatternStopTimes
+impl core::marker::Forget for peabiru_core::PatternStopTimes
+impl core::marker::Freeze for peabiru_core::PatternStopTimes
+impl core::marker::Send for peabiru_core::PatternStopTimes
+impl core::marker::Sync for peabiru_core::PatternStopTimes
+impl core::marker::Unpin for peabiru_core::PatternStopTimes
+impl core::marker::UnsafeUnpin for peabiru_core::PatternStopTimes
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::PatternStopTimes
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::PatternStopTimes
+#[non_exhaustive] pub struct peabiru_core::PatternStops
+pub peabiru_core::PatternStops::dropoff: alloc::vec::Vec<bool>
+pub peabiru_core::PatternStops::pattern: alloc::vec::Vec<u32>
+pub peabiru_core::PatternStops::pickup: alloc::vec::Vec<bool>
+pub peabiru_core::PatternStops::shape_dist: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::PatternStops::stop_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::PatternStops::stop_sequence: alloc::vec::Vec<u32>
+impl core::clone::Clone for peabiru_core::PatternStops
+pub fn peabiru_core::PatternStops::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::PatternStops
+pub fn peabiru_core::PatternStops::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::PatternStops
+pub fn peabiru_core::PatternStops::default() -> Self
+impl core::fmt::Debug for peabiru_core::PatternStops
+pub fn peabiru_core::PatternStops::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::PatternStops
+impl core::marker::Forget for peabiru_core::PatternStops
+impl core::marker::Freeze for peabiru_core::PatternStops
+impl core::marker::Send for peabiru_core::PatternStops
+impl core::marker::Sync for peabiru_core::PatternStops
+impl core::marker::Unpin for peabiru_core::PatternStops
+impl core::marker::UnsafeUnpin for peabiru_core::PatternStops
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::PatternStops
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::PatternStops
+#[non_exhaustive] pub struct peabiru_core::PatternTrips
+pub peabiru_core::PatternTrips::direction_id: alloc::vec::Vec<core::option::Option<u8>>
+pub peabiru_core::PatternTrips::first_departure: alloc::vec::Vec<i32>
+pub peabiru_core::PatternTrips::frequency: alloc::vec::Vec<bool>
+pub peabiru_core::PatternTrips::last_arrival: alloc::vec::Vec<i32>
+pub peabiru_core::PatternTrips::pattern: alloc::vec::Vec<u32>
+pub peabiru_core::PatternTrips::service_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::PatternTrips::trip_id: alloc::vec::Vec<alloc::string::String>
+impl core::clone::Clone for peabiru_core::PatternTrips
+pub fn peabiru_core::PatternTrips::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::PatternTrips
+pub fn peabiru_core::PatternTrips::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::PatternTrips
+pub fn peabiru_core::PatternTrips::default() -> Self
+impl core::fmt::Debug for peabiru_core::PatternTrips
+pub fn peabiru_core::PatternTrips::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::PatternTrips
+impl core::marker::Forget for peabiru_core::PatternTrips
+impl core::marker::Freeze for peabiru_core::PatternTrips
+impl core::marker::Send for peabiru_core::PatternTrips
+impl core::marker::Sync for peabiru_core::PatternTrips
+impl core::marker::Unpin for peabiru_core::PatternTrips
+impl core::marker::UnsafeUnpin for peabiru_core::PatternTrips
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::PatternTrips
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::PatternTrips
 #[non_exhaustive] pub struct peabiru_core::RouteParams
 pub peabiru_core::RouteParams::bike_speed: f64
 pub peabiru_core::RouteParams::cancel: peabiru_core::CancelToken
@@ -1418,6 +1543,28 @@ impl core::marker::Unpin for peabiru_core::TransitParams
 impl core::marker::UnsafeUnpin for peabiru_core::TransitParams
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitParams
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitParams
+#[non_exhaustive] pub struct peabiru_core::TransitPatterns
+pub peabiru_core::TransitPatterns::pattern_stops: peabiru_core::PatternStops
+pub peabiru_core::TransitPatterns::patterns: peabiru_core::PatternRows
+pub peabiru_core::TransitPatterns::stop_times: core::option::Option<peabiru_core::PatternStopTimes>
+pub peabiru_core::TransitPatterns::trips: peabiru_core::PatternTrips
+impl core::clone::Clone for peabiru_core::TransitPatterns
+pub fn peabiru_core::TransitPatterns::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::TransitPatterns
+pub fn peabiru_core::TransitPatterns::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::TransitPatterns
+pub fn peabiru_core::TransitPatterns::default() -> Self
+impl core::fmt::Debug for peabiru_core::TransitPatterns
+pub fn peabiru_core::TransitPatterns::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::TransitPatterns
+impl core::marker::Forget for peabiru_core::TransitPatterns
+impl core::marker::Freeze for peabiru_core::TransitPatterns
+impl core::marker::Send for peabiru_core::TransitPatterns
+impl core::marker::Sync for peabiru_core::TransitPatterns
+impl core::marker::Unpin for peabiru_core::TransitPatterns
+impl core::marker::UnsafeUnpin for peabiru_core::TransitPatterns
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitPatterns
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitPatterns
 #[non_exhaustive] pub struct peabiru_core::TransitRoutes
 pub peabiru_core::TransitRoutes::agency_id: alloc::vec::Vec<core::option::Option<alloc::string::String>>
 pub peabiru_core::TransitRoutes::agency_name: alloc::vec::Vec<core::option::Option<alloc::string::String>>
@@ -1627,6 +1774,7 @@ pub fn peabiru_core::street_travel_time_matrix(&peabiru_core::Network, &[(f64, f
 pub fn peabiru_core::street_travel_time_surface(&peabiru_core::Network, &[(f64, f64)], peabiru_core::Mode, &peabiru_core::RouteParams, &[i32], i32) -> core::result::Result<peabiru_core::TravelTimeSurface, peabiru_core::RouteError>
 pub fn peabiru_core::street_vertices(&peabiru_core::Network) -> peabiru_core::StreetVertices
 pub fn peabiru_core::transit_accessibility(&peabiru_core::Network, &[(f64, f64)], &peabiru_core::Destinations<'_>, &peabiru_core::TransitParams, &peabiru_core::AccessibilityParams) -> core::result::Result<peabiru_core::Accessibility, peabiru_core::RouteError>
+pub fn peabiru_core::transit_patterns(&peabiru_core::Network, bool) -> core::result::Result<peabiru_core::TransitPatterns, peabiru_core::RouteError>
 pub fn peabiru_core::transit_routes(&peabiru_core::Network) -> core::result::Result<peabiru_core::TransitRoutes, peabiru_core::RouteError>
 pub fn peabiru_core::transit_service_dates(&peabiru_core::Network) -> core::result::Result<alloc::vec::Vec<u32>, peabiru_core::RouteError>
 pub fn peabiru_core::transit_stops(&peabiru_core::Network) -> peabiru_core::TransitStops
@@ -1637,5 +1785,7 @@ pub fn peabiru_core::validate_date(u32) -> core::result::Result<(), peabiru_core
 pub fn peabiru_core::validate_percentiles(&[i32]) -> core::result::Result<(), peabiru_core::RouteError>
 pub fn peabiru_core::write_fare_structure(&peabiru_core::FareStructure) -> core::result::Result<alloc::vec::Vec<u8>, peabiru_core::RouteError>
 pub fn peabiru_core::write_itineraries_csv(&str, &[(alloc::string::String, alloc::string::String)], &[((f64, f64), (f64, f64))], &[alloc::vec::Vec<peabiru_core::Itinerary>], bool, bool) -> core::io::error::Result<()>
+pub fn peabiru_core::write_itineraries_csv_with(&str, &[(alloc::string::String, alloc::string::String)], &[((f64, f64), (f64, f64))], &[alloc::vec::Vec<peabiru_core::Itinerary>], &peabiru_core::ItineraryColumns) -> core::io::error::Result<()>
 pub fn peabiru_core::write_trip_options_csv(&str, &[(alloc::string::String, alloc::string::String)], &[((f64, f64), (f64, f64))], &[alloc::vec::Vec<peabiru_core::TripOption>], bool, bool) -> core::io::error::Result<()>
+pub fn peabiru_core::write_trip_options_csv_with(&str, &[(alloc::string::String, alloc::string::String)], &[((f64, f64), (f64, f64))], &[alloc::vec::Vec<peabiru_core::TripOption>], &peabiru_core::ItineraryColumns) -> core::io::error::Result<()>
 pub type peabiru_core::Polygon = alloc::vec::Vec<alloc::vec::Vec<[f64; 2]>>

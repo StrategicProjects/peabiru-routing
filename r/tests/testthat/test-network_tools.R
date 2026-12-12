@@ -149,3 +149,70 @@ test_that("get_gtfs_errors lists gtfs-lib's errors, for a network or a directory
   expect_error(get_gtfs_errors(1), "peabiru_network")
 })
 
+
+test_that("transit_patterns gives the tables of the network", {
+  net <- fixture_network()
+  x <- transit_patterns(net)
+  expect_identical(names(x), c("patterns", "pattern_stops", "trips"))
+  for (t in x) expect_identical(class(t), c("tbl_df", "tbl", "data.frame"))
+  expect_identical(names(x$patterns), c("pattern", "route_id", "direction_id", "mode",
+                                        "n_stops", "n_trips", "shape_id"))
+  expect_identical(names(x$pattern_stops), c("pattern", "stop_sequence", "stop_id",
+                                             "pickup", "dropoff", "shape_dist"))
+  expect_identical(names(x$trips), c("trip_id", "pattern", "service_id", "direction_id",
+                                     "first_departure", "last_arrival", "frequency"))
+  expect_identical(vapply(x$patterns, typeof, ""),
+                   c(pattern = "integer", route_id = "character", direction_id = "integer",
+                     mode = "character", n_stops = "integer", n_trips = "integer",
+                     shape_id = "character"))
+  expect_identical(vapply(x$pattern_stops, typeof, ""),
+                   c(pattern = "integer", stop_sequence = "integer", stop_id = "character",
+                     pickup = "logical", dropoff = "logical", shape_dist = "double"))
+  # patterns are numbered from 0, their stops from 1, and the counts agree
+  p <- x$patterns
+  expect_identical(p$pattern, seq_len(nrow(p)) - 1L)
+  expect_identical(as.integer(table(x$pattern_stops$pattern)), p$n_stops)
+  expect_identical(as.integer(table(factor(x$trips$pattern, p$pattern))), p$n_trips)
+  expect_identical(x$pattern_stops$stop_sequence, sequence(p$n_stops))
+  expect_true(all(p$mode %in% c("BUS", "SUBWAY", "RAIL")))
+  expect_true(all(p$direction_id %in% c(0L, 1L, NA)))
+  # the fixture is frequency-based: templates that start at 0
+  expect_true(all(x$trips$frequency))
+  expect_true(all(x$trips$first_departure == 0L))
+  # distances along the line start at 0 and do not go back
+  d <- x$pattern_stops
+  expect_true(all(d$shape_dist[d$stop_sequence == 1L] == 0, na.rm = TRUE))
+  same <- d$pattern[-1] == d$pattern[-nrow(d)]
+  expect_true(all(diff(d$shape_dist)[same] >= 0, na.rm = TRUE))
+
+  # stop_times: one row per trip and stop, in the order of pattern_stops
+  y <- transit_patterns(net, stop_times = TRUE)
+  expect_identical(names(y), c("patterns", "pattern_stops", "trips", "stop_times"))
+  expect_identical(y[1:3], x)
+  st <- y$stop_times
+  expect_identical(names(st), c("trip_id", "pattern", "stop_sequence", "arrival", "departure"))
+  expect_identical(nrow(st), sum(p$n_stops * p$n_trips))
+  expect_true(all(st$departure >= st$arrival))
+  first <- st[st$stop_sequence == 1L, ]
+  expect_identical(first$departure, x$trips$first_departure[match(first$trip_id, x$trips$trip_id)])
+
+  expect_error(transit_patterns(net, stop_times = NA), "stop_times")
+  expect_error(transit_patterns(list()), "peabiru_network")
+})
+
+test_that("the stop ids of transit_patterns are those of transit_network_to_sf", {
+  skip_if_not_installed("sf")
+  net <- fixture_network()
+  stops <- transit_network_to_sf(net)$stops
+  expect_true(all(transit_patterns(net)$pattern_stops$stop_id %in% stops$stop_id))
+})
+
+test_that("transit_patterns honours peabiru.output", {
+  local_output("data.frame")
+  x <- transit_patterns(fixture_network(), stop_times = TRUE)
+  for (t in x) expect_identical(class(t), "data.frame")
+  skip_if_not_installed("data.table")
+  local_output("data.table")
+  x <- transit_patterns(fixture_network())
+  for (t in x) expect_s3_class(t, "data.table")
+})

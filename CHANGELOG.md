@@ -50,6 +50,26 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   candidates (and of the existing facilities) with the capacity at each
   site.
 
+### Itineraries and timetables (all packages)
+
+- `transit_patterns()` (`transitPatterns()` in JavaScript, `peabiru
+  patterns` on the command line): the trip patterns of a network, the stops
+  of each (with the distance along the line of its rides), its trips and,
+  when asked, the time of every trip at every stop, as tables.
+- `detailed_itineraries()` and `trip_options()` take `ride_details`
+  (`rideDetails`, `--ride-details`): the trip, pattern, direction and stops
+  of each ride (`trip_id`, `pattern`, `direction_id`, `board_stop_id`,
+  `alight_stop_id`, `board_stop_sequence`, `alight_stop_sequence`), with or
+  without geometry and in the files of `output_dir`. Joined to the tables
+  of `transit_patterns()` they give the stops a ride passes and the time at
+  each. Results without the option are unchanged.
+- In the core: `transit_patterns`, `TransitPatterns` and its four tables;
+  every ride of an `ItineraryLeg` has its stop ids (before, only with
+  `osm_link_ids`), `trip_id`, `pattern`, `direction_id` and the positions
+  of its stops in the pattern; `ItineraryColumns` with
+  `write_itineraries_csv_with` and `write_trip_options_csv_with` choose the
+  optional columns of the files. `direction_id` is read from `trips.txt`.
+
 ## 0.1.7
 
 ### Facility location (all packages)

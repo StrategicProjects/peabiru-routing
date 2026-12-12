@@ -7,8 +7,9 @@
 use super::{f64_bytes, i32_bytes, points, runtime_err, street_mode, value_err, Network};
 use peabiru_core::{
     find_snap as find_snap_core, gtfs_errors as gtfs_errors_core, gtfs_files_in_dir,
-    street_vertices as street_vertices_core, transit_routes as transit_routes_core,
-    transit_service_dates as transit_service_dates_core, transit_stops as transit_stops_core,
+    street_vertices as street_vertices_core, transit_patterns as transit_patterns_core,
+    transit_routes as transit_routes_core, transit_service_dates as transit_service_dates_core,
+    transit_stops as transit_stops_core,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
@@ -119,6 +120,63 @@ fn transit_routes<'py>(py: Python<'py>, network: &Network) -> PyResult<Bound<'py
     Ok(d)
 }
 
+/// The tables of `transit_patterns()` as dicts of columns: integers as
+/// int32 bytes, `shape_dist` as float64 bytes (NaN where missing), flags
+/// as bool bytes, and lists for text and `direction_id` (`None` where
+/// missing). `stop_times` only when asked.
+#[pyfunction]
+fn transit_patterns<'py>(
+    py: Python<'py>,
+    network: &Network,
+    stop_times: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let t = py
+        .detach(|| transit_patterns_core(&network.net, stop_times))
+        .map_err(|e| value_err(e.to_string()))?;
+    let int = |v: &[u32]| -> PyResult<Bound<'py, PyBytes>> {
+        i32_bytes(py, &v.iter().map(|&i| i as i32).collect::<Vec<_>>())
+    };
+    let (p, s, r) = (&t.patterns, &t.pattern_stops, &t.trips);
+    let patterns = PyDict::new(py);
+    patterns.set_item("pattern", int(&p.pattern)?)?;
+    patterns.set_item("route_id", p.route_id.clone())?;
+    patterns.set_item("direction_id", p.direction_id.clone())?;
+    patterns.set_item("mode", p.mode.clone())?;
+    patterns.set_item("n_stops", int(&p.n_stops)?)?;
+    patterns.set_item("n_trips", int(&p.n_trips)?)?;
+    patterns.set_item("shape_id", p.shape_id.clone())?;
+    let stops = PyDict::new(py);
+    let dist: Vec<f64> = s.shape_dist.iter().map(|d| d.unwrap_or(f64::NAN)).collect();
+    stops.set_item("pattern", int(&s.pattern)?)?;
+    stops.set_item("stop_sequence", int(&s.stop_sequence)?)?;
+    stops.set_item("stop_id", s.stop_id.clone())?;
+    stops.set_item("pickup", bool_bytes(py, &s.pickup))?;
+    stops.set_item("dropoff", bool_bytes(py, &s.dropoff))?;
+    stops.set_item("shape_dist", f64_bytes(py, &dist)?)?;
+    let trips = PyDict::new(py);
+    trips.set_item("trip_id", r.trip_id.clone())?;
+    trips.set_item("pattern", int(&r.pattern)?)?;
+    trips.set_item("service_id", r.service_id.clone())?;
+    trips.set_item("direction_id", r.direction_id.clone())?;
+    trips.set_item("first_departure", i32_bytes(py, &r.first_departure)?)?;
+    trips.set_item("last_arrival", i32_bytes(py, &r.last_arrival)?)?;
+    trips.set_item("frequency", bool_bytes(py, &r.frequency))?;
+    let out = PyDict::new(py);
+    out.set_item("patterns", patterns)?;
+    out.set_item("pattern_stops", stops)?;
+    out.set_item("trips", trips)?;
+    if let Some(st) = &t.stop_times {
+        let times = PyDict::new(py);
+        times.set_item("trip_id", st.trip_id.clone())?;
+        times.set_item("pattern", int(&st.pattern)?)?;
+        times.set_item("stop_sequence", int(&st.stop_sequence)?)?;
+        times.set_item("arrival", i32_bytes(py, &st.arrival)?)?;
+        times.set_item("departure", i32_bytes(py, &st.departure)?)?;
+        out.set_item("stop_times", times)?;
+    }
+    Ok(out)
+}
+
 /// The operating dates of the network's services (`yyyymmdd`, ascending),
 /// as `check_transit_availability()` discovers them.
 #[pyfunction]
@@ -192,6 +250,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(street_vertices, m)?)?;
     m.add_function(wrap_pyfunction!(transit_stops, m)?)?;
     m.add_function(wrap_pyfunction!(transit_routes, m)?)?;
+    m.add_function(wrap_pyfunction!(transit_patterns, m)?)?;
     m.add_function(wrap_pyfunction!(transit_service_dates, m)?)?;
     m.add_function(wrap_pyfunction!(feed_paths, m)?)?;
     m.add_function(wrap_pyfunction!(gtfs_files, m)?)?;

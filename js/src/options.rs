@@ -25,7 +25,8 @@ fn clock(s: i32) -> String {
 /// `n_points` (Int32Array), `cumulative_fare`, `segment_duration`, `wait`,
 /// `x`, `y` (Float64Array), `mode`, `route` and, with `osm_link_ids`,
 /// `osm_id_list`, `edge_id_list`, `board_stop_id`, `alight_stop_id`
-/// (strings).
+/// (strings; the two stop ids also with `ride_details`), and last the
+/// columns of `RideColumns` (empty without `ride_details`).
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn trip_options_js(
@@ -56,6 +57,7 @@ pub fn trip_options_js(
     itineraries: bool,
     osm_link_ids: bool,
     walk_resolution: i32,
+    ride_details: bool,
 ) -> Result<Array, JsError> {
     let (o, d) = (points(olat, olon)?, points(dlat, dlon)?);
     if o.len() != d.len() {
@@ -100,6 +102,7 @@ pub fn trip_options_js(
     let mut li: [Vec<i32>; 5] = Default::default();
     let mut lf: [Vec<f64>; 5] = Default::default();
     let mut ls: [Vec<String>; 6] = Default::default();
+    let mut ride = super::itinerary::RideColumns::default();
     for (k, options) in res.iter().enumerate() {
         let pk = k as i32;
         for t in options {
@@ -149,8 +152,13 @@ pub fn trip_options_js(
                     if osm_link_ids {
                         ls[2].push(l.osm_id_list());
                         ls[3].push(l.edge_id_list());
+                    }
+                    if osm_link_ids || ride_details {
                         ls[4].push(l.board_stop_id.clone());
                         ls[5].push(l.alight_stop_id.clone());
+                    }
+                    if ride_details {
+                        ride.push(l);
                     }
                 }
             }
@@ -184,6 +192,7 @@ pub fn trip_options_js(
     ls.iter().for_each(|c| {
         legs.push(&strings(c));
     });
+    legs.push(&ride.into_array());
     let out = Array::new();
     out.push(&options);
     out.push(&departures);

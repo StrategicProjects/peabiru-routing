@@ -6,7 +6,7 @@ use super::{
     f64_bytes, i32_bytes, interruptible, parse_transit_modes, points, street_mode,
     transit_street_mode, value_err, Network,
 };
-use peabiru_core::{trip_options, write_trip_options_csv, Criterion, TripOptionsParams};
+use peabiru_core::{trip_options, write_trip_options_csv_with, Criterion, TripOptionsParams};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -24,14 +24,16 @@ fn clock(s: i32) -> String {
 /// lists) and, with `itineraries`, `legs` (`pair`, `option`, `segment`,
 /// `distance`, `n_points` int32; `cumulative_fare`, `segment_duration`,
 /// `wait`, `x`, `y` float64; `mode`, `route` lists, and with
-/// `osm_link_ids` the four id lists). With `output` (`(dir, from ids, to
+/// `osm_link_ids` the four id lists, with `ride_details` the dict `ride`
+/// of the seven columns as lists). With `output` (`(dir, from ids, to
 /// ids)`) the files are written instead and `None` returned.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (network, olat, olon, dlat, dlon, mode, transit_modes, egress_mode, date,
     departure_time, time_window, criteria, max_walk_time, max_bike_time, max_car_time,
     max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, scenario, fare,
-    max_fare, max_options, itineraries, drop_geometry, osm_link_ids, output, walk_resolution=60))]
+    max_fare, max_options, itineraries, drop_geometry, osm_link_ids, output, walk_resolution=60,
+    ride_details=false))]
 pub(crate) fn trip_options_py<'py>(
     py: Python<'py>,
     network: &Bound<'py, Network>,
@@ -64,6 +66,7 @@ pub(crate) fn trip_options_py<'py>(
     osm_link_ids: bool,
     output: Option<(String, Vec<String>, Vec<String>)>,
     walk_resolution: i32,
+    ride_details: bool,
 ) -> PyResult<Option<Bound<'py, PyDict>>> {
     let n = network.get();
     let (o, d) = (points(olat, olon)?, points(dlat, dlon)?);
@@ -102,7 +105,8 @@ pub(crate) fn trip_options_py<'py>(
     if let Some((dir, from, to)) = output {
         let ids: Vec<(String, String)> = from.into_iter().zip(to).collect();
         let pts: Vec<_> = o.iter().copied().zip(d.iter().copied()).collect();
-        write_trip_options_csv(&dir, &ids, &pts, &res, drop_geometry, osm_link_ids)
+        let columns = super::itinerary::leg_columns(drop_geometry, osm_link_ids, ride_details);
+        write_trip_options_csv_with(&dir, &ids, &pts, &res, &columns)
             .map_err(|e| value_err(format!("cannot write {dir}: {e}")))?;
         return Ok(None);
     }
@@ -117,6 +121,7 @@ pub(crate) fn trip_options_py<'py>(
     let (mut cum, mut seg_dur, mut wait, mut x, mut y) = (vec![], vec![], vec![], vec![], vec![]);
     let (mut lmode, mut route) = (vec![], vec![]);
     let mut links: [Vec<String>; 4] = Default::default();
+    let mut ride = super::itinerary::RideColumns::default();
     for (k, options) in res.iter().enumerate() {
         let pk = k as i32;
         for t in options {
@@ -162,6 +167,9 @@ pub(crate) fn trip_options_py<'py>(
                         links[1].push(l.edge_id_list());
                         links[2].push(l.board_stop_id.clone());
                         links[3].push(l.alight_stop_id.clone());
+                    }
+                    if ride_details {
+                        ride.push(l);
                     }
                 }
             }
@@ -209,6 +217,11 @@ pub(crate) fn trip_options_py<'py>(
             legs.set_item("edge_id_list", b)?;
             legs.set_item("board_stop_id", c)?;
             legs.set_item("alight_stop_id", e)?;
+        }
+        if ride_details {
+            let columns = PyDict::new(py);
+            ride.set(&columns)?;
+            legs.set_item("ride", columns)?;
         }
         out.set_item("legs", legs)?;
     }

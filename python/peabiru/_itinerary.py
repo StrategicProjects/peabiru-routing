@@ -35,6 +35,27 @@ Number = Union[int, float]
 PathArg = Union[str, "os.PathLike[str]"]
 
 
+RIDE_COLUMNS = ["trip_id", "pattern", "direction_id", "board_stop_id", "alight_stop_id",
+                "board_stop_sequence", "alight_stop_sequence"]
+
+
+def _with_ride_details(legs: pd.DataFrame, ride: Optional[dict]) -> pd.DataFrame:
+    """The legs with the columns of ``ride_details`` after ``route``: text
+    of object dtype and nullable ``Int32``, missing on street legs. The two
+    stop columns of ``osm_link_ids``, which they have too, are left out."""
+    if ride is None:
+        return legs
+    legs = legs.drop(columns=[c for c in RIDE_COLUMNS if c in legs.columns])
+    at = legs.columns.get_loc("route") + 1
+    for k, c in enumerate(RIDE_COLUMNS):
+        if c in ("trip_id", "board_stop_id", "alight_stop_id"):
+            col: Any = _strings(np.array(ride[c], dtype=object))
+        else:
+            col = pd.array(ride[c], dtype="Int32")
+        legs.insert(at + k, c, col)
+    return legs
+
+
 def _expand_od_pairs(o: Points, d: Points, all_to_all: Any) -> tuple:
     """The pairs to route: all to all, or row by row."""
     assert_flag(all_to_all, "all_to_all")
@@ -90,6 +111,7 @@ def detailed_itineraries(
     drop_geometry: bool = False,
     osm_link_ids: bool = False,
     output_dir: Optional[PathArg] = None,
+    ride_details: bool = False,
 ) -> Any:
     """Detailed itineraries between origin-destination pairs.
 
@@ -157,6 +179,21 @@ def detailed_itineraries(
         column, unless ``drop_geometry``, as WKT text), and return
         ``output_dir``. Pairs must then be unique, and ids cannot contain
         characters that file names do not allow.
+    ride_details : bool, default False
+        Whether to add, after ``route``, what each ride was made on:
+        ``trip_id`` (the GTFS trip of the vehicle), ``pattern`` (its trip
+        pattern, as [`transit_patterns()`][peabiru.transit_patterns]
+        numbers them), ``direction_id`` (the trip's, 0 or 1),
+        ``board_stop_id``, ``alight_stop_id`` (``"<feed>:<stop_id>"``, as
+        in [`transit_network_to_sf()`][peabiru.transit_network_to_sf] and
+        ``transit_patterns()``) and ``board_stop_sequence``,
+        ``alight_stop_sequence`` (the positions of the two stops in the
+        pattern, from 1). All are missing on street legs (``None`` in the
+        text columns, ``<NA>`` in the others, which are ``Int32``), and
+        ``direction_id`` when the trip has none. It needs no geometry (it
+        works with ``drop_geometry=True`` and with ``output_dir``); with
+        ``osm_link_ids=True`` as well the two stop columns appear once,
+        with ``osm_id_list`` and ``edge_id_list`` after the seven.
 
     Returns
     -------
@@ -170,13 +207,36 @@ def detailed_itineraries(
         ``LineString`` in EPSG:4326); with a ``fare_structure``,
         ``total_fare`` after ``total_distance`` and ``cumulative_fare``
         after ``mode``; with ``osm_link_ids``, the four columns above at
-        the end, before ``geometry``. Integer columns are ``int32``; text
+        the end, before ``geometry``; with ``ride_details``, its seven
+        columns after ``route``. Integer columns are ``int32``; text
         columns are of object dtype. With ``output_dir``, ``output_dir``
         itself.
 
     Notes
     -----
     With ``drop_geometry=True`` the result is a DataFrame.
+
+    A leg says where its ride boards and alights. The stops in between,
+    and the time at each, come from joining the legs to the tables of
+    [`transit_patterns()`][peabiru.transit_patterns]: with
+    ``ride_details=True``, the rows of ``pattern_stops`` of the leg's
+    ``pattern`` whose ``stop_sequence`` is from ``board_stop_sequence`` to
+    ``alight_stop_sequence`` are the stops of the ride, in order, and the
+    rows of ``stop_times`` of the same ``pattern``, ``trip_id`` and
+    ``stop_sequence`` say when the vehicle is at each::
+
+        legs = peabiru.detailed_itineraries(
+            network, origins, destinations, mode=["WALK", "TRANSIT"],
+            departure_datetime=departure, ride_details=True, drop_geometry=True,
+        )
+        tables = peabiru.transit_patterns(network, stop_times=True)
+        rides = legs[legs["pattern"].notna()]
+        # one row per stop of each ride, boarding and alighting stops included
+        stops = rides.merge(tables["pattern_stops"], on="pattern")
+        stops = stops[stops["stop_sequence"].between(
+            stops["board_stop_sequence"], stops["alight_stop_sequence"])]
+        # and when the vehicle is at each (seconds after midnight)
+        stops = stops.merge(tables["stop_times"], on=["pattern", "trip_id", "stop_sequence"])
 
     Examples
     --------
@@ -227,6 +287,7 @@ def detailed_itineraries(
     assert_flag(shortest_path, "shortest_path")
     assert_flag(drop_geometry, "drop_geometry")
     assert_flag(osm_link_ids, "osm_link_ids")
+    assert_flag(ride_details, "ride_details")
     if drop_geometry and osm_link_ids:
         raise ValueError(
             "To set osm_link_ids to `True`, the parameter 'drop_geometry' must also be `False`"
@@ -274,7 +335,7 @@ def detailed_itineraries(
             float(walk_speed), float(bike_speed), int(max_rides), int(max_lts),
             bool(shortest_path), threads, scenario, bool(drop_geometry), bool(osm_link_ids),
             None if out_dir is None else (out_dir, [str(i) for i in o.ids], [str(i) for i in d.ids]),
-            int(suboptimal_minutes), fares, float(max_fare),
+            int(suboptimal_minutes), fares, float(max_fare), bool(ride_details),
         )
     for w in r["warnings"]:
         warnings.warn(w, stacklevel=2)
@@ -304,6 +365,7 @@ def detailed_itineraries(
     if osm_link_ids:
         for c in ["osm_id_list", "edge_id_list", "board_stop_id", "alight_stop_id"]:
             df[c] = _strings(np.array(r[c], dtype=object))
+    df = _with_ride_details(df, r.get("ride"))
     if drop_geometry:
         return df
     n_points = _i32(r["n_points"])

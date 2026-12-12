@@ -12,7 +12,7 @@ use super::hops::ride_line;
 use super::links::{self, Links};
 use super::transit::{egress_line, Planner};
 use super::via::ViaOrders;
-use super::{street_path_line, Leg, Trip};
+use super::{street_path_line, Leg, RideRef, Trip};
 use crate::fares::FareCalculator;
 use crate::jcompat::{string_hash, JavaHashMap, TroveIntKeys};
 use crate::street::link::{find_split, Split};
@@ -31,11 +31,16 @@ pub(super) enum RawLeg {
         duration: i32,
         fare: i32,
     },
-    /// A ride (`newTransitLeg` with `setPatternData`).
+    /// A ride (`newTransitLeg` with `setPatternData`). The fields are
+    /// narrow so that the leg did not grow when it gained its trip (a
+    /// search with `suboptimal_minutes` holds many of these at once).
     Ride {
-        pattern: usize,
-        board_pos: usize,
-        alight_pos: usize,
+        pattern: u32,
+        board_pos: u32,
+        alight_pos: u32,
+        /// The vehicle, as an index into the pattern's trips (negative
+        /// when the search does not say).
+        trip: i32,
         duration: i32,
         wait: i32,
         fare: i32,
@@ -97,9 +102,10 @@ fn raw_trip(
                 let pattern = st.pattern as usize;
                 routes.push(layer.patterns[pattern].route_id.clone());
                 legs.push(RawLeg::Ride {
-                    pattern,
-                    board_pos: st.board_pos as usize,
-                    alight_pos: st.alight_pos as usize,
+                    pattern: pattern as u32,
+                    board_pos: st.board_pos as u32,
+                    alight_pos: st.alight_pos as u32,
+                    trip: st.trip,
                     duration: st.time - st.board_time,
                     wait: st.board_time - back.time,
                     fare,
@@ -370,10 +376,14 @@ impl Planner<'_> {
                     pattern,
                     board_pos,
                     alight_pos,
+                    trip,
                     duration,
                     wait,
                     fare,
                 } => {
+                    let (pattern, board_pos, alight_pos) =
+                        (pattern as usize, board_pos as usize, alight_pos as usize);
+                    let trip = usize::try_from(trip).ok();
                     let pat = &layer.patterns[pattern];
                     let mode = match route_type_mode(pat.route_type) {
                         Some(Some(m)) => m.name().to_string(),
@@ -388,11 +398,6 @@ impl Planner<'_> {
                     let line = ride_line(net, layer, pattern, board_pos, alight_pos)
                         .map_err(|why| RouteError::Invalid(format!("not supported: {why}")))?;
                     let distance = line_length_m(&line);
-                    let mut links = Links::default();
-                    if p.osm_link_ids {
-                        links.board_stop = layer.stop_ids[pat.stops[board_pos] as usize].clone();
-                        links.alight_stop = layer.stop_ids[pat.stops[alight_pos] as usize].clone();
-                    }
                     out.push(Leg {
                         mode,
                         duration,
@@ -400,7 +405,8 @@ impl Planner<'_> {
                         route: pat.route_id.clone(),
                         line,
                         distance,
-                        links,
+                        links: Links::default(),
+                        ride: Some(RideRef::new(layer, pattern, board_pos, alight_pos, trip)),
                     });
                     fares.push(fare);
                     if first_board.is_none() {
@@ -431,6 +437,7 @@ impl Planner<'_> {
                         line,
                         distance,
                         links,
+                        ride: None,
                     },
                 );
                 fares.insert(0, 0);
@@ -455,6 +462,7 @@ impl Planner<'_> {
                             line,
                             distance,
                             links,
+                            ride: None,
                         });
                         fares.push(last_fare);
                     }

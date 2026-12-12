@@ -62,6 +62,7 @@ Other network functions:
 \code{\link[=save_network]{save_network()}},
 \code{\link[=street_network_bbox]{street_network_bbox()}},
 \code{\link[=street_network_to_sf]{street_network_to_sf()}},
-\code{\link[=transit_network_to_sf]{transit_network_to_sf()}}
+\code{\link[=transit_network_to_sf]{transit_network_to_sf()}},
+\code{\link[=transit_patterns]{transit_patterns()}}
 }
 \concept{network functions}

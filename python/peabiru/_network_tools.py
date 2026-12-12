@@ -1,6 +1,6 @@
 """Inspecting a network: find_snap(), street_network_bbox(),
-street_network_to_sf(), transit_network_to_sf(), check_transit_availability()
-and get_gtfs_errors()."""
+street_network_to_sf(), transit_network_to_sf(), transit_patterns(),
+check_transit_availability() and get_gtfs_errors()."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import pandas as pd
 from . import _checkmate as cm
 from . import _peabiru
 from ._assign import assign_points_input
-from ._checks import assert_string, core_errors, fail_assert, is_number, scalar
+from ._checks import assert_flag, assert_string, core_errors, fail_assert, is_number, scalar
 from ._network import Network, PathLike, assert_network
 from ._routing import _f64, _i32, _strings
 
@@ -301,6 +301,158 @@ def transit_network_to_sf(network: Network) -> Dict[str, Any]:
         geometry=gpd.GeoSeries(_points_or_empty(shapely, _f64(s["lon"]), _f64(s["lat"])), crs="EPSG:4326"),
     )
     return {"stops": stops, "routes": routes}
+
+
+def transit_patterns(network: Network, stop_times: bool = False) -> Dict[str, pd.DataFrame]:
+    """Trip patterns and timetables of the transit network, as tables.
+
+    The public transport of a network: its trip patterns, the stops of
+    each, its trips and, if asked, the times of every trip at every stop.
+    A *trip pattern* is the trips of one route that call at the same stops
+    in the same order with the same boarding and alighting rules; it is
+    what the routing functions ride, and what a ride of an itinerary names
+    with ``ride_details=True`` (see
+    [`detailed_itineraries()`][peabiru.detailed_itineraries]). The tables
+    are the timetable the network routes on, so they answer questions
+    about the supply (headways, cycle times, which routes serve a stop)
+    without reading the GTFS a second time, and they give the stops a ride
+    passes between boarding and alighting.
+
+    Trips left out when the network was built (without stop times, or
+    with times that go backwards, for instance) and on-demand trips are
+    not in the tables, and a stop time without a time has the one the
+    routing functions use (interpolated between the timed stops).
+
+    Parameters
+    ----------
+    network : Network
+        A network built with [`build_network()`][peabiru.build_network].
+    stop_times : bool, default False
+        Whether to add the table ``"stop_times"``, one row per trip and
+        stop (large: on a metropolitan network, millions of rows).
+
+    Returns
+    -------
+    dict
+        Tables (``pandas.DataFrame``) by name:
+
+        - ``"patterns"``, one row per trip pattern: ``pattern`` (its
+          number, from 0: the patterns are numbered as the network holds
+          them, like ``stop_index`` in
+          [`transit_network_to_sf()`][peabiru.transit_network_to_sf]),
+          ``route_id`` (as in the feed), ``direction_id`` (the GTFS
+          ``direction_id`` of its trips, 0 or 1; missing when they have
+          none or do not agree), ``mode`` (as the rides of itineraries
+          name it: ``"BUS"``, ``"RAIL"``, ``"SUBWAY"``, ...), ``n_stops``,
+          ``n_trips`` and ``shape_id`` (the GTFS shape its rides are drawn
+          along, ``None`` without one).
+        - ``"pattern_stops"``, one row per stop of each pattern, in order:
+          ``pattern``, ``stop_sequence`` (the position of the stop in the
+          pattern, from 1; it is not the ``stop_sequence`` of the feed,
+          whose numbers can differ between the trips of a pattern),
+          ``stop_id`` (``"<feed>:<stop_id>"``, as in
+          ``transit_network_to_sf()`` and in the ``board_stop_id`` of
+          itineraries), ``pickup`` and ``dropoff`` (whether vehicles can be
+          boarded and left there) and ``shape_dist`` (metres from the first
+          stop of the pattern along the line itineraries draw for its
+          rides, so that the difference between two stops is the
+          ``distance`` of a ride between them, before rounding; NaN for
+          the stops of a pattern whose line cannot be drawn, such as one
+          without a shape with a stop that is not linked to the streets).
+        - ``"trips"``, one row per trip, by pattern and first departure:
+          ``trip_id`` (as in the feed; with feeds that share trip ids, a
+          trip is named by ``pattern`` and ``trip_id`` together),
+          ``pattern``, ``service_id``, ``direction_id``,
+          ``first_departure`` and ``last_arrival`` (seconds after midnight
+          of the service day, above 86400 past midnight) and ``frequency``
+          (True for a trip of ``frequencies.txt``, whose times are a
+          template counted from the start of each vehicle).
+        - ``"stop_times"`` (with ``stop_times=True``), one row per trip and
+          stop: ``trip_id``, ``pattern``, ``stop_sequence`` (as in
+          ``"pattern_stops"``), ``arrival`` and ``departure`` (seconds, as
+          in ``"trips"``).
+
+        Integer columns are ``int32`` (``direction_id``, which can be
+        missing, is the nullable ``Int32``); text columns are of object
+        dtype. A network without public transport gives tables without
+        rows.
+
+    Notes
+    -----
+    With ``ride_details=True``, each ride of ``detailed_itineraries()``
+    and of [`trip_options()`][peabiru.trip_options] has ``pattern``,
+    ``trip_id``, ``board_stop_sequence`` and ``alight_stop_sequence``. The
+    stops of the ride are the rows of ``pattern_stops`` of that pattern
+    from one sequence to the other, and their times those of
+    ``stop_times`` for the same ``pattern`` and ``trip_id``::
+
+        tables = peabiru.transit_patterns(network, stop_times=True)
+        rides = legs[legs["pattern"].notna()]
+        stops = rides.merge(tables["pattern_stops"], on="pattern")
+        stops = stops[stops["stop_sequence"].between(
+            stops["board_stop_sequence"], stops["alight_stop_sequence"])]
+        stops = stops.merge(tables["stop_times"], on=["pattern", "trip_id", "stop_sequence"])
+
+    Examples
+    --------
+    >>> import peabiru
+    >>> network = peabiru.build_network(peabiru.sample_data_path(), n_threads=2)
+    >>> tables = peabiru.transit_patterns(network)
+    >>> list(tables)
+    ['patterns', 'pattern_stops', 'trips']
+    >>> list(tables["pattern_stops"].columns)
+    ['pattern', 'stop_sequence', 'stop_id', 'pickup', 'dropoff', 'shape_dist']
+    """
+    assert_network(network)
+    assert_flag(stop_times, "stop_times")
+    with core_errors("transit_patterns"):
+        r = _peabiru.transit_patterns(network._core, bool(stop_times))
+
+    def text(v: list) -> Any:
+        return _strings(np.array(v, dtype=object))
+
+    def nullable(v: list) -> Any:
+        return pd.array(v, dtype="Int32")
+
+    p, s, t = r["patterns"], r["pattern_stops"], r["trips"]
+    out = {
+        "patterns": pd.DataFrame({
+            "pattern": _i32(p["pattern"]).copy(),
+            "route_id": text(p["route_id"]),
+            "direction_id": nullable(p["direction_id"]),
+            "mode": text(p["mode"]),
+            "n_stops": _i32(p["n_stops"]).copy(),
+            "n_trips": _i32(p["n_trips"]).copy(),
+            "shape_id": text(p["shape_id"]),
+        }),
+        "pattern_stops": pd.DataFrame({
+            "pattern": _i32(s["pattern"]).copy(),
+            "stop_sequence": _i32(s["stop_sequence"]).copy(),
+            "stop_id": text(s["stop_id"]),
+            "pickup": _bools(s["pickup"]),
+            "dropoff": _bools(s["dropoff"]),
+            "shape_dist": _f64(s["shape_dist"]).copy(),
+        }),
+        "trips": pd.DataFrame({
+            "trip_id": text(t["trip_id"]),
+            "pattern": _i32(t["pattern"]).copy(),
+            "service_id": text(t["service_id"]),
+            "direction_id": nullable(t["direction_id"]),
+            "first_departure": _i32(t["first_departure"]).copy(),
+            "last_arrival": _i32(t["last_arrival"]).copy(),
+            "frequency": _bools(t["frequency"]),
+        }),
+    }
+    if stop_times:
+        st = r["stop_times"]
+        out["stop_times"] = pd.DataFrame({
+            "trip_id": text(st["trip_id"]),
+            "pattern": _i32(st["pattern"]).copy(),
+            "stop_sequence": _i32(st["stop_sequence"]).copy(),
+            "arrival": _i32(st["arrival"]).copy(),
+            "departure": _i32(st["departure"]).copy(),
+        })
+    return out
 
 
 def _points_or_empty(shapely: Any, x: np.ndarray, y: np.ndarray) -> Any:

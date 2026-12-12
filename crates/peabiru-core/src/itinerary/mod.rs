@@ -21,6 +21,7 @@ mod transit;
 mod via;
 mod wkt;
 
+pub(crate) use hops::stop_distances;
 pub(crate) use options::trip_options_impl;
 
 use crate::street::link::find_split;
@@ -92,9 +93,10 @@ pub struct ItineraryParams {
     pub n_threads: usize,
     /// Stops the computation when cancelled.
     pub cancel: CancelToken,
-    /// Whether to fill in (default false) each leg's
-    /// [`osm_ids`](ItineraryLeg::osm_ids), [`edge_ids`](ItineraryLeg::edge_ids)
-    /// and stop ids.
+    /// Whether to fill in (default false) each street leg's
+    /// [`osm_ids`](ItineraryLeg::osm_ids) and
+    /// [`edge_ids`](ItineraryLeg::edge_ids). (The stops, trip and pattern
+    /// of a ride are always filled in.)
     pub osm_link_ids: bool,
     /// Car speeds and levels of traffic stress changed for this call
     /// (see [`Scenario`](crate::Scenario)); the default changes nothing.
@@ -243,12 +245,40 @@ pub struct ItineraryLeg {
     pub osm_ids: Vec<i64>,
     #[allow(missing_docs)]
     pub edge_ids: Vec<u32>,
-    /// With [`ItineraryParams::osm_link_ids`]: the stops a ride is boarded
-    /// and left at, `feed_id:stop_id` (`board_stop_id`,
-    /// `alight_stop_id`); empty for street legs and otherwise.
+    /// The stops a ride is boarded and left at, `feed_id:stop_id`
+    /// (`board_stop_id`, `alight_stop_id`), as
+    /// [`TransitStops::stop_id`](crate::TransitStops::stop_id) and
+    /// [`PatternStops::stop_id`](crate::PatternStops::stop_id) give them;
+    /// empty for street legs.
     pub board_stop_id: String,
     #[allow(missing_docs)]
     pub alight_stop_id: String,
+    /// GTFS `trip_id` of the vehicle of a ride, as in its feed; with
+    /// [`pattern`](Self::pattern) it names one row of
+    /// [`PatternTrips`](crate::PatternTrips). Empty for street legs, and
+    /// for a ride whose vehicle cannot be told from the search's path (no
+    /// trip of the pattern running on the date leaves the boarding stop and
+    /// reaches the alighting stop at the ride's times). For a ride of a
+    /// frequency-based trip ([`trip_options`](crate::trip_options) only) it
+    /// is the trip of `frequencies.txt` whose period the ride falls in.
+    pub trip_id: String,
+    /// The trip pattern of a ride: its row in
+    /// [`TransitPatterns`](crate::TransitPatterns) (and in
+    /// [`TransitRoutes`](crate::TransitRoutes)), from 0. `None` for street
+    /// legs.
+    pub pattern: Option<u32>,
+    /// GTFS `direction_id` (0 or 1) of the ride's trip; `None` for street
+    /// legs, when the trip has none, and when [`trip_id`](Self::trip_id)
+    /// is empty.
+    pub direction_id: Option<u8>,
+    /// Where in its pattern a ride is boarded and left: the positions of
+    /// the two stops in the pattern, from 1, the `stop_sequence` of
+    /// [`PatternStops`](crate::PatternStops) (not GTFS's `stop_sequence`).
+    /// The stops the ride passes are the rows of the pattern in between.
+    /// `None` for street legs.
+    pub board_stop_sequence: Option<u32>,
+    #[allow(missing_docs)]
+    pub alight_stop_sequence: Option<u32>,
 }
 
 impl ItineraryLeg {
@@ -313,6 +343,80 @@ struct Leg {
     distance: i32,
     /// `osm_link_ids`.
     links: links::Links,
+    /// Of a ride: its stops, trip and pattern.
+    ride: Option<RideRef>,
+}
+
+/// What a ride leg says about its vehicle (see the fields of
+/// [`ItineraryLeg`] of the same names).
+#[derive(Debug, Clone, PartialEq)]
+struct RideRef {
+    board_stop_id: String,
+    alight_stop_id: String,
+    trip_id: String,
+    pattern: u32,
+    direction_id: Option<u8>,
+    board_stop_sequence: u32,
+    alight_stop_sequence: u32,
+}
+
+impl RideRef {
+    /// The ride of `pattern` from position `board_pos` to `alight_pos`
+    /// (from 0) on its trip `trip` (an index into the pattern's trips;
+    /// `None` when unknown).
+    fn new(
+        layer: &TransitLayer,
+        pattern: usize,
+        board_pos: usize,
+        alight_pos: usize,
+        trip: Option<usize>,
+    ) -> RideRef {
+        let pat = &layer.patterns[pattern];
+        let trip = trip.and_then(|t| pat.trips.get(t));
+        RideRef {
+            board_stop_id: layer.stop_ids[pat.stops[board_pos] as usize].clone(),
+            alight_stop_id: layer.stop_ids[pat.stops[alight_pos] as usize].clone(),
+            trip_id: trip.map_or_else(String::new, |t| t.trip_id.clone()),
+            pattern: pattern as u32,
+            direction_id: trip.and_then(|t| t.direction_id),
+            board_stop_sequence: board_pos as u32 + 1,
+            alight_stop_sequence: alight_pos as u32 + 1,
+        }
+    }
+}
+
+/// The trip of `pattern` a ride boarded at position `board_pos` at
+/// `board_time` and left at `alight_pos` at `alight_time` is on: the first
+/// of the pattern's trips running (`active`, by service) with those times
+/// at those stops or, for a frequency-based trip, with that ride time and
+/// a period in which a vehicle is at the boarding stop at `board_time`.
+/// `None` when there is none.
+fn trip_of_ride(
+    layer: &TransitLayer,
+    active: &[bool],
+    pattern: usize,
+    (board_pos, alight_pos): (usize, usize),
+    (board_time, alight_time): (i32, i32),
+) -> Option<usize> {
+    layer.patterns[pattern].trips.iter().position(|t| {
+        if !active.get(t.service as usize).copied().unwrap_or(false) {
+            return false;
+        }
+        let (Some(&dep), Some(&arr)) = (t.departures.get(board_pos), t.arrivals.get(alight_pos))
+        else {
+            return false;
+        };
+        if t.is_frequency() {
+            // the template's times count from the vehicle's start
+            let start = board_time.wrapping_sub(dep);
+            start.wrapping_add(arr) == alight_time
+                && t.frequencies
+                    .iter()
+                    .any(|e| e.start <= start && start <= e.end)
+        } else {
+            dep == board_time && arr == alight_time
+        }
+    })
 }
 
 impl Leg {
@@ -322,6 +426,15 @@ impl Leg {
             .iter()
             .map(|&[x, y]| [wkt::ordinate_value(x), wkt::ordinate_value(y)])
             .collect();
+        let mut ride = self.ride;
+        let mut take = |f: fn(&mut RideRef) -> &mut String| {
+            ride.as_mut()
+                .map(|r| std::mem::take(f(r)))
+                .unwrap_or_default()
+        };
+        let board_stop_id = take(|r| &mut r.board_stop_id);
+        let alight_stop_id = take(|r| &mut r.alight_stop_id);
+        let trip_id = take(|r| &mut r.trip_id);
         ItineraryLeg {
             mode: self.mode,
             duration_s: self.duration,
@@ -335,8 +448,13 @@ impl Leg {
             raw,
             osm_ids: self.links.osm,
             edge_ids: self.links.edges,
-            board_stop_id: self.links.board_stop,
-            alight_stop_id: self.links.alight_stop,
+            board_stop_id,
+            alight_stop_id,
+            trip_id,
+            pattern: ride.as_ref().map(|r| r.pattern),
+            direction_id: ride.as_ref().and_then(|r| r.direction_id),
+            board_stop_sequence: ride.as_ref().map(|r| r.board_stop_sequence),
+            alight_stop_sequence: ride.as_ref().map(|r| r.alight_stop_sequence),
         }
     }
 }
@@ -426,6 +544,7 @@ fn direct_trip(
             line,
             distance,
             links,
+            ride: None,
         }],
         fares: None,
     })
@@ -680,6 +799,82 @@ fn finish(pair: usize, trips: Vec<Trip>) -> Vec<Itinerary> {
         .collect()
 }
 
+/// The optional columns of the legs in the files of
+/// [`write_itineraries_csv_with`] and
+/// [`write_trip_options_csv_with`](crate::write_trip_options_csv_with), all
+/// off by default. Fill it in by changing the fields of
+/// `ItineraryColumns::default()`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ItineraryColumns {
+    /// Leave out the `geometry` column (the WKT text of
+    /// [`ItineraryLeg::wkt`], last).
+    pub drop_geometry: bool,
+    /// `osm_id_list`, `edge_id_list`, `board_stop_id` and `alight_stop_id`
+    /// after `route` (for itineraries routed with
+    /// [`ItineraryParams::osm_link_ids`]).
+    pub osm_link_ids: bool,
+    /// The ride of each leg after `route`: `trip_id`, `pattern`,
+    /// `direction_id`, `board_stop_id`, `alight_stop_id`,
+    /// `board_stop_sequence` and `alight_stop_sequence` (see the fields of
+    /// [`ItineraryLeg`]; `pattern` from 0, the sequences from 1), empty on
+    /// street legs. With `osm_link_ids` as well, `osm_id_list` and
+    /// `edge_id_list` follow them, and the two stop columns are written
+    /// once.
+    pub ride_details: bool,
+}
+
+impl ItineraryColumns {
+    /// The names of the columns after `route`, each after a comma.
+    pub(crate) fn header(&self, s: &mut String) {
+        if self.ride_details {
+            s.push_str(
+                ",trip_id,pattern,direction_id,board_stop_id,alight_stop_id,\
+                 board_stop_sequence,alight_stop_sequence",
+            );
+            if self.osm_link_ids {
+                s.push_str(",osm_id_list,edge_id_list");
+            }
+        } else if self.osm_link_ids {
+            s.push_str(",osm_id_list,edge_id_list,board_stop_id,alight_stop_id");
+        }
+        if !self.drop_geometry {
+            s.push_str(",geometry");
+        }
+    }
+
+    /// The values of leg `l` in those columns, each after a comma.
+    pub(crate) fn row(&self, l: &ItineraryLeg, s: &mut String) {
+        use crate::output::csv_field;
+        let mut text = |v: &str| {
+            s.push(',');
+            csv_field(v, s);
+        };
+        let number = |v: Option<u32>| v.map_or_else(String::new, |v| v.to_string());
+        if self.ride_details {
+            text(&l.trip_id);
+            text(&number(l.pattern));
+            text(&number(l.direction_id.map(u32::from)));
+            text(&l.board_stop_id);
+            text(&l.alight_stop_id);
+            text(&number(l.board_stop_sequence));
+            text(&number(l.alight_stop_sequence));
+            if self.osm_link_ids {
+                text(&l.osm_id_list());
+                text(&l.edge_id_list());
+            }
+        } else if self.osm_link_ids {
+            text(&l.osm_id_list());
+            text(&l.edge_id_list());
+            text(&l.board_stop_id);
+            text(&l.alight_stop_id);
+        }
+        if !self.drop_geometry {
+            text(&l.wkt());
+        }
+    }
+}
+
 /// Write itineraries to CSV files (`output_dir`): one file per pair with
 /// itineraries, `<dir>/from_<origin id>_to_<destination id>.csv`, with
 /// the number formats of [`CsvOutput`](crate::CsvOutput): with `osm_link_ids` (the
@@ -702,6 +897,24 @@ pub fn write_itineraries_csv(
     drop_geometry: bool,
     osm_link_ids: bool,
 ) -> std::io::Result<()> {
+    let columns = ItineraryColumns {
+        drop_geometry,
+        osm_link_ids,
+        ride_details: false,
+    };
+    write_itineraries_csv_with(dir, ids, points, itineraries, &columns)
+}
+
+/// [`write_itineraries_csv`] with the optional columns of `columns`, the
+/// ride of each leg among them ([`ItineraryColumns::ride_details`]).
+#[allow(clippy::type_complexity)]
+pub fn write_itineraries_csv_with(
+    dir: &str,
+    ids: &[(String, String)],
+    points: &[((f64, f64), (f64, f64))],
+    itineraries: &[Vec<Itinerary>],
+    columns: &ItineraryColumns,
+) -> std::io::Result<()> {
     use crate::output::{csv_field, java_double, LINE_END};
     crate::output::check_file_ids(ids.iter().flat_map(|(a, b)| [a.as_str(), b.as_str()]))
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()))?;
@@ -720,12 +933,7 @@ pub fn write_itineraries_csv(
             "from_id,from_lat,from_lon,to_id,to_lat,to_lon,option,departure_time,\
              total_duration,total_distance,segment,mode,segment_duration,wait,distance,route"
         });
-        if osm_link_ids {
-            s.push_str(",osm_id_list,edge_id_list,board_stop_id,alight_stop_id");
-        }
-        if !drop_geometry {
-            s.push_str(",geometry");
-        }
+        columns.header(&mut s);
         s.push_str(LINE_END);
         for it in its {
             for (j, l) in it.legs.iter().enumerate() {
@@ -761,21 +969,7 @@ pub fn write_itineraries_csv(
                 }
                 s.push_str(&format!(",{},", l.distance));
                 csv_field(&l.route, &mut s);
-                if osm_link_ids {
-                    for v in [
-                        l.osm_id_list(),
-                        l.edge_id_list(),
-                        l.board_stop_id.clone(),
-                        l.alight_stop_id.clone(),
-                    ] {
-                        s.push(',');
-                        csv_field(&v, &mut s);
-                    }
-                }
-                if !drop_geometry {
-                    s.push(',');
-                    csv_field(&l.wkt(), &mut s);
-                }
+                columns.row(l, &mut s);
                 s.push_str(LINE_END);
             }
         }

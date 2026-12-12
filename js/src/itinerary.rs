@@ -6,8 +6,42 @@ use super::{
     Network,
 };
 use js_sys::Array;
-use peabiru_core::{detailed_itineraries_noted, ItineraryNotes, ItineraryParams};
+use peabiru_core::{detailed_itineraries_noted, ItineraryLeg, ItineraryNotes, ItineraryParams};
 use wasm_bindgen::prelude::*;
+
+/// The `rideDetails` columns that are not the two stop ids, one element
+/// per leg: `trip_id` (strings, empty where there is none), `pattern`,
+/// `direction_id` (Int32Array, -1 where there is none),
+/// `board_stop_sequence`, `alight_stop_sequence` (Int32Array, 0 on street
+/// legs).
+#[derive(Default)]
+pub(crate) struct RideColumns {
+    trip_id: Vec<String>,
+    ints: [Vec<i32>; 4],
+}
+
+impl RideColumns {
+    pub(crate) fn push(&mut self, l: &ItineraryLeg) {
+        self.trip_id.push(l.trip_id.clone());
+        for (c, v) in self.ints.iter_mut().zip([
+            l.pattern.map_or(-1, |v| v as i32),
+            l.direction_id.map_or(-1, i32::from),
+            l.board_stop_sequence.map_or(0, |v| v as i32),
+            l.alight_stop_sequence.map_or(0, |v| v as i32),
+        ]) {
+            c.push(v);
+        }
+    }
+
+    pub(crate) fn into_array(self) -> Array {
+        let out = Array::new();
+        out.push(&strings(&self.trip_id));
+        for c in &self.ints {
+            out.push(&i32_array(c));
+        }
+        out
+    }
+}
 
 /// Itineraries between `o[i]` and `d[i]` as an array of columns: `pair`
 /// (0-based), `option`, `total_distance`, `segment`, `distance`,
@@ -16,10 +50,11 @@ use wasm_bindgen::prelude::*;
 /// `mode`, `route` (arrays of strings). The lines' points are `x`, `y`,
 /// leg after leg, `n_points` per leg. With `osm_link_ids`, four more
 /// arrays of strings: `osm_id_list`, `edge_id_list`, `board_stop_id`,
-/// `alight_stop_id` (empty without), then `total_fare` and
-/// `cumulative_fare` (Float64Array), and last the pairs (0-based,
-/// Int32Array) whose itineraries in R5 depend on what ran before (see
-/// [`itinerary_warnings`]).
+/// `alight_stop_id` (empty without; the two stop ids also with
+/// `ride_details`), then `total_fare` and `cumulative_fare`
+/// (Float64Array), the pairs (0-based, Int32Array) whose itineraries in
+/// R5 depend on what ran before (see [`itinerary_warnings`]), and last
+/// the columns of [`RideColumns`] (empty without `ride_details`).
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn itineraries(
@@ -48,6 +83,7 @@ pub fn itineraries(
     suboptimal_minutes: i32,
     fare: JsValue,
     max_fare: f64,
+    ride_details: bool,
 ) -> Result<Array, JsError> {
     let (o, d) = (points(olat, olon)?, points(dlat, dlon)?);
     if o.len() != d.len() {
@@ -82,6 +118,7 @@ pub fn itineraries(
     let mut nums: [Vec<f64>; 5] = Default::default();
     let mut fare_cols: [Vec<f64>; 2] = Default::default();
     let mut texts: [Vec<String>; 7] = Default::default();
+    let mut ride = RideColumns::default();
     for (k, its) in res.iter().enumerate() {
         for it in its {
             for (j, l) in it.legs.iter().enumerate() {
@@ -110,8 +147,13 @@ pub fn itineraries(
                 if osm_link_ids {
                     texts[3].push(l.osm_id_list());
                     texts[4].push(l.edge_id_list());
+                }
+                if osm_link_ids || ride_details {
                     texts[5].push(l.board_stop_id.clone());
                     texts[6].push(l.alight_stop_id.clone());
+                }
+                if ride_details {
+                    ride.push(l);
                 }
             }
         }
@@ -133,6 +175,7 @@ pub fn itineraries(
     }
     let dependent: Vec<i32> = notes.history_dependent.iter().map(|&i| i as i32).collect();
     out.push(&i32_array(&dependent));
+    out.push(&ride.into_array());
     Ok(out)
 }
 

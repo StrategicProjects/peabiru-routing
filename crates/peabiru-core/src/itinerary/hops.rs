@@ -221,6 +221,30 @@ fn stop_locations(
         .collect()
 }
 
+/// The hops of a pattern with a GTFS shape: the shape cut at each pair of
+/// consecutive stops. `Err` with a reason when R5 would fail on this
+/// pattern.
+fn shape_hops(layer: &TransitLayer, pattern: usize, s: u32) -> Result<Vec<Line>, &'static str> {
+    let shape = &layer.shapes[s as usize];
+    let locs = match layer
+        .pattern_shape_cuts
+        .get(pattern)
+        .and_then(Option::as_ref)
+    {
+        Some(cuts) => cuts.iter().map(|&(seg, f)| (seg as usize, f)).collect(),
+        None => stop_locations(layer, pattern, shape)
+            .ok_or("a GTFS shape with fewer than two points")?,
+    };
+    // R5 cuts every hop of the pattern, and fails if any one fails
+    let mut hops = Vec::with_capacity(locs.len().saturating_sub(1));
+    for w in locs.windows(2) {
+        let a = Loc::new(w[0].0 as i64, f64::from(w[0].1));
+        let b = Loc::new(w[1].0 as i64, f64::from(w[1].1));
+        hops.push(extract(shape, a, b).ok_or("a GTFS shape that cannot be cut at its stops")?);
+    }
+    Ok(hops)
+}
+
 /// The line of a ride from stop position `from` to `to` of a pattern:
 /// its hops' points one after the other (the shared stop repeated, as
 /// `TripLeg.augmentTransitLeg` adds them). `Err` with a reason when R5
@@ -236,25 +260,7 @@ pub(crate) fn ride_line(
     let mut out: Line = Vec::new();
     match layer.pattern_shape.get(pattern).copied().flatten() {
         Some(s) => {
-            let shape = &layer.shapes[s as usize];
-            let locs = match layer
-                .pattern_shape_cuts
-                .get(pattern)
-                .and_then(Option::as_ref)
-            {
-                Some(cuts) => cuts.iter().map(|&(seg, f)| (seg as usize, f)).collect(),
-                None => stop_locations(layer, pattern, shape)
-                    .ok_or("a GTFS shape with fewer than two points")?,
-            };
-            // R5 cuts every hop of the pattern, and fails if any one fails
-            let mut hops = Vec::with_capacity(locs.len().saturating_sub(1));
-            for w in locs.windows(2) {
-                let a = Loc::new(w[0].0 as i64, f64::from(w[0].1));
-                let b = Loc::new(w[1].0 as i64, f64::from(w[1].1));
-                hops.push(
-                    extract(shape, a, b).ok_or("a GTFS shape that cannot be cut at its stops")?,
-                );
-            }
+            let hops = shape_hops(layer, pattern, s)?;
             for hop in &hops[from..to] {
                 out.extend_from_slice(hop);
             }
@@ -271,6 +277,48 @@ pub(crate) fn ride_line(
         }
     }
     Ok(out)
+}
+
+/// Metres along the lines [`ride_line`] draws from the first stop of a
+/// pattern to each of its stops (0 for the first): the lengths of the hops
+/// added up, each measured as the legs of itineraries measure their lines
+/// (haversine, not rounded). `None` when the lines cannot be drawn (the
+/// shape cannot be cut at the stops) or would not say where the vehicle
+/// goes (a pattern without a shape with a stop that is not linked to the
+/// streets, whose position the lines do not have).
+pub(crate) fn stop_distances(
+    net: &StreetNetwork,
+    layer: &TransitLayer,
+    pattern: usize,
+) -> Option<Vec<f64>> {
+    let pat = &layer.patterns[pattern];
+    let length = |line: &[[f64; 2]]| -> f64 {
+        line.windows(2)
+            .map(|w| crate::fastmath_trig::haversine_m(w[0][1], w[0][0], w[1][1], w[1][0]))
+            .sum()
+    };
+    let mut out = Vec::with_capacity(pat.stops.len());
+    let mut acc = 0.0f64;
+    out.push(acc);
+    match layer.pattern_shape.get(pattern).copied().flatten() {
+        Some(s) => {
+            for hop in shape_hops(layer, pattern, s).ok()? {
+                acc += length(&hop);
+                out.push(acc);
+            }
+        }
+        None => {
+            let point = |stop: u32| {
+                let v = usize::try_from(layer.stop_vertex[stop as usize]).ok()?;
+                Some([f64::from(net.v_lon[v]) / 1e7, f64::from(net.v_lat[v]) / 1e7])
+            };
+            for w in pat.stops.windows(2) {
+                acc += length(&[point(w[0])?, point(w[1])?]);
+                out.push(acc);
+            }
+        }
+    }
+    (out.len() == pat.stops.len().max(1)).then_some(out)
 }
 
 #[cfg(test)]

@@ -97,6 +97,13 @@
 #'   departure minute (`FALSE`, the default).
 #' @param drop_geometry A logical. Whether to leave the geometry of the legs
 #'   out (and return them as a table without geometry).
+#' @param ride_details A logical. Whether to add to the itineraries the
+#'   trip, pattern and stops of each ride (`trip_id`, `pattern`,
+#'   `direction_id`, `board_stop_id`, `alight_stop_id`,
+#'   `board_stop_sequence`, `alight_stop_sequence`), as in
+#'   [detailed_itineraries()]; they join to the tables of
+#'   [transit_patterns()]. A ride on a frequency-based route names the trip
+#'   of `frequencies.txt` it follows. Defaults to `FALSE`.
 #' @param output_dir `NULL` or a directory: write one CSV file per pair with
 #'   options, `from_<origin id>_to_<destination id>.csv`, one row per leg (or
 #'   per option, with `itineraries = FALSE`) with the option's and the leg's
@@ -115,7 +122,8 @@
 #'     its best minute, in the format of [detailed_itineraries()] and keyed
 #'     by `from_id`, `to_id` and `option`: `segment`, `mode`,
 #'     `cumulative_fare` (with a `fare_structure`), `segment_duration`,
-#'     `wait`, `distance`, `route`, the four id columns with `osm_link_ids`,
+#'     `wait`, `distance`, `route`, the seven columns of the ride with
+#'     `ride_details`, the four id columns with `osm_link_ids`,
 #'     and the geometry: an `sf` of `LINESTRING`s in EPSG:4326, or a
 #'     table without geometry with `drop_geometry = TRUE`;
 #'   * `departures` (with `by_departure = TRUE`), a table: for every
@@ -168,7 +176,8 @@ trip_options <- function(network,
                          progress = TRUE,
                          drop_geometry = FALSE,
                          osm_link_ids = FALSE,
-                         output_dir = NULL) {
+                         output_dir = NULL,
+                         ride_details = FALSE) {
   kind <- output_class()
   assert_network(network)
   origins <- assign_points_input(origins, "origins", unique_ids = all_to_all)
@@ -214,6 +223,7 @@ trip_options <- function(network,
   assert_flag(by_departure, "by_departure")
   assert_flag(drop_geometry, "drop_geometry")
   assert_flag(osm_link_ids, "osm_link_ids")
+  assert_flag(ride_details, "ride_details")
   if (isTRUE(drop_geometry) && isTRUE(osm_link_ids)) {
     cli_abort_text(paste("To set osm_link_ids to `TRUE`, the parameter 'drop_geometry'",
                          "must also be `FALSE`"))
@@ -241,7 +251,8 @@ trip_options <- function(network,
     as.double(walk_speed), as.double(bike_speed), as.integer(max_rides),
     as.integer(max_lts), threads, scenario, fare_structure, as.double(max_fare),
     if (is.finite(max_options)) as.integer(max_options) else 0L,
-    itineraries, drop_geometry, osm_link_ids, output, as.integer(walk_resolution)
+    itineraries, drop_geometry, osm_link_ids, output, as.integer(walk_resolution),
+    ride_details
   ))
   if (!is.null(output_dir)) return(output_dir)
 
@@ -256,7 +267,9 @@ trip_options <- function(network,
     legs <- res$legs
     geometry <- legs$geometry
     legs$geometry <- NULL
-    legs <- ids(legs)
+    ride <- legs$ride
+    legs$ride <- NULL
+    legs <- with_ride_details(ids(legs), ride)
     if (!drop_geometry) {
       # as detailed_itineraries() builds its sf: WKT read by sf, EPSG:4326
       legs$geometry <- if (nrow(legs) > 0) {

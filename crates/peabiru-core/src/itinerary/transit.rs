@@ -10,7 +10,7 @@ use super::geom::{edge_line, line_length_m, Line};
 use super::hops::ride_line;
 use super::links::{self, Links};
 use super::mc::McFares;
-use super::{street_path_line, via::ViaOrders, ItineraryParams, Leg, Trip};
+use super::{street_path_line, trip_of_ride, via::ViaOrders, ItineraryParams, Leg, RideRef, Trip};
 use crate::street::link::{find_split, Split};
 use crate::street::p2p::{Router, NONE};
 use crate::street::{Mode, StreetNetwork};
@@ -282,6 +282,16 @@ impl<'a> Planner<'a> {
                 l.ride_time,
             )
             .ok_or_else(|| fallback("its ride stops are not in its pattern"))?;
+            // the vehicle: a trip running on the date with the ride's times
+            // at those positions (none when the positions are only the
+            // shortest span between the two stops)
+            let trip = trip_of_ride(
+                layer,
+                &self.mc_active,
+                pattern,
+                (from_pos, to_pos),
+                (l.board_time, l.board_time + l.ride_time),
+            );
             let pat = &layer.patterns[pattern];
             let mode = match route_type_mode(pat.route_type) {
                 Some(Some(m)) => m.name().to_string(),
@@ -290,11 +300,6 @@ impl<'a> Planner<'a> {
             let line = ride_line(net, layer, pattern, from_pos, to_pos)
                 .map_err(|why| RouteError::Invalid(format!("not supported: {why}")))?;
             let distance = line_length_m(&line);
-            let mut links = Links::default();
-            if p.osm_link_ids {
-                links.board_stop = layer.stop_ids[l.board_stop as usize].clone();
-                links.alight_stop = layer.stop_ids[l.alight_stop as usize].clone();
-            }
             out.push(Leg {
                 mode,
                 duration: l.ride_time,
@@ -302,7 +307,8 @@ impl<'a> Planner<'a> {
                 route: pat.route_id.clone(),
                 line,
                 distance,
-                links,
+                links: Links::default(),
+                ride: Some(RideRef::new(layer, pattern, from_pos, to_pos, trip)),
             });
             ready = l.board_time + l.ride_time;
         }
@@ -335,6 +341,7 @@ impl<'a> Planner<'a> {
                     line,
                     distance,
                     links,
+                    ride: None,
                 },
             );
         }
@@ -357,6 +364,7 @@ impl<'a> Planner<'a> {
                         line,
                         distance,
                         links,
+                        ride: None,
                     });
                 }
                 // EgressPath.InvalidOriginException: the trip is skipped
@@ -405,6 +413,7 @@ impl<'a> Planner<'a> {
             line,
             distance: planar as i32,
             links: Links::default(),
+            ride: None,
         }
     }
 

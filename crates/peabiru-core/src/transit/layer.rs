@@ -42,6 +42,9 @@ pub struct FrequencyEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TripSchedule {
     pub trip_id: String,
+    /// GTFS `direction_id` of the trip (0 or 1), `None` when blank or
+    /// anything else. Reported, not routed on.
+    pub direction_id: Option<u8>,
     pub service: u32,
     pub arrivals: Vec<i32>,
     pub departures: Vec<i32>,
@@ -155,6 +158,8 @@ pub struct TransitLayer {
     pub(crate) pattern_shape_cuts: Vec<Option<ShapeCuts>>,
     /// Shapes of `shapes.txt` as `[lon, lat]` points, in sequence order.
     pub(crate) shapes: Vec<Vec<[f64; 2]>>,
+    /// `shape_id` of each shape of `shapes`, as in its feed.
+    pub(crate) shape_ids: Vec<String>,
 }
 
 /// R5's `RouteInfo`: a GTFS route as it is reported, `None` for a blank
@@ -959,6 +964,7 @@ impl TransitLayer {
                                     self.shapes.push(
                                         points.values().map(|&(lon, lat)| [lon, lat]).collect(),
                                     );
+                                    self.shape_ids.push(id.to_string());
                                     (self.shapes.len() - 1) as u32
                                 });
                                 shape_index.insert(id, s);
@@ -1067,6 +1073,7 @@ impl TransitLayer {
             }
             p.trips.push(TripSchedule {
                 trip_id: trip_id.to_string(),
+                direction_id: trip.direction_id,
                 service,
                 arrivals,
                 departures,

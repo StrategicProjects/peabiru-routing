@@ -160,6 +160,46 @@ fn other_tables() {
         "-q",
     ]));
     assert!(it.lines().next().unwrap().ends_with(",route,geometry"));
+    // the ride of each leg: nothing on street legs, and nothing else changes
+    let mut a = vec!["itineraries", SPO, "--origins", &p, "--mode", "CAR", "-q"];
+    a.extend(["--ride-details", "--drop-geometry"]);
+    let rd = ok(&run(&a));
+    assert!(rd.lines().next().unwrap().ends_with(
+        ",route,trip_id,pattern,direction_id,board_stop_id,alight_stop_id,\
+         board_stop_sequence,alight_stop_sequence"
+    ));
+    assert!(rd.lines().skip(1).all(|l| l.ends_with(",,,,,,,")));
+    let mut a = vec!["options", SPO, "--origins", &p, "--mode", "WALK,TRANSIT"];
+    let legs = tmp("ride-legs.csv");
+    a.extend(DEP);
+    a.extend([
+        "--ride-details",
+        "--drop-geometry",
+        "-q",
+        "--legs",
+        legs.to_str().unwrap(),
+    ]);
+    a.extend(["--all-to-all", "--time-window", "2"]);
+    ok(&run(&a));
+    let legs = std::fs::read_to_string(&legs).unwrap();
+    let head: Vec<&str> = legs.lines().next().unwrap().split(',').collect();
+    let at = |name: &str| head.iter().position(|&c| c == name).unwrap();
+    let (route, trip, pattern, board) = (
+        at("route"),
+        at("trip_id"),
+        at("pattern"),
+        at("board_stop_sequence"),
+    );
+    let mut rides = 0;
+    for l in legs.lines().skip(1) {
+        let f: Vec<&str> = l.split(',').collect();
+        let ride = !f[route].is_empty();
+        rides += usize::from(ride);
+        for c in [trip, pattern, board] {
+            assert_eq!(f[c].is_empty(), !ride, "{l}");
+        }
+    }
+    assert!(rides > 0);
 }
 
 #[test]
@@ -176,6 +216,25 @@ fn geometries_and_the_network() {
     assert!(b.starts_with("xmin,ymin,xmax,ymax\n-46.6"));
     let r = ok(&run(&["network", SPO, "--layer", "routes", "-q"]));
     assert!(r.contains("\"LineString\""));
+    // the pattern tables
+    let pt = ok(&run(&["patterns", SPO, "-q"]));
+    assert!(pt.starts_with("pattern,route_id,direction_id,mode,n_stops,n_trips,shape_id\n0,"));
+    let n_stops: usize = pt
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').nth(4).unwrap().parse::<usize>().unwrap())
+        .sum();
+    let ps = ok(&run(&["patterns", SPO, "--table", "stops", "-q"]));
+    assert!(ps.starts_with("pattern,stop_sequence,stop_id,pickup,dropoff,shape_dist\n0,1,"));
+    assert_eq!(ps.lines().count(), n_stops + 1);
+    let tr = ok(&run(&["patterns", SPO, "--table", "trips", "-q"]));
+    assert!(tr.starts_with(
+        "trip_id,pattern,service_id,direction_id,first_departure,last_arrival,frequency\n"
+    ));
+    assert!(tr.lines().skip(1).all(|l| l.ends_with(",true")));
+    let st = ok(&run(&["patterns", SPO, "--table", "stop_times", "-q"]));
+    assert!(st.starts_with("trip_id,pattern,stop_sequence,arrival,departure\n"));
+    assert_eq!(st.lines().count(), n_stops + 1); // one trip per pattern in the sample
     let i = ok(&run(&["info", SPO, "-q"]));
     assert!(i.contains("feeds: spo_gtfs") && i.contains("frequency-based trips: yes"));
     let e = ok(&run(&["info", SPO, "--gtfs-errors", "-q"]));

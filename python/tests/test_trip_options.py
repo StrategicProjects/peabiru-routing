@@ -144,3 +144,66 @@ def test_street_only_and_output_dir(network, points, departure, tmp_path):
     assert len(files) == 2
     x = pd.read_csv(tmp_path / files[0])
     assert {"option", "total_time", "segment", "mode"} <= set(x.columns)
+
+
+RIDE_COLUMNS = ["trip_id", "pattern", "direction_id", "board_stop_id", "alight_stop_id",
+                "board_stop_sequence", "alight_stop_sequence"]
+
+
+def test_ride_details_join_the_tables_of_transit_patterns(network, points, departure, tmp_path):
+    def run(**kw):
+        return peabiru.trip_options(
+            network, points.iloc[:6], points.iloc[11:17], departure_datetime=departure,
+            time_window=5, n_threads=2, **kw)
+
+    plain = run(drop_geometry=True)
+    x = run(drop_geometry=True, ride_details=True)
+    legs = x.itineraries
+    at = list(legs.columns).index("route")
+    assert list(legs.columns[at + 1:at + 8]) == RIDE_COLUMNS
+    # nothing else changes
+    pd.testing.assert_frame_equal(x.options, plain.options)
+    pd.testing.assert_frame_equal(legs.drop(columns=RIDE_COLUMNS), plain.itineraries)
+    assert [str(legs[c].dtype) for c in RIDE_COLUMNS] == [
+        "object", "Int32", "Int32", "object", "object", "Int32", "Int32"]
+    ride = ~legs["mode"].isin(["WALK", "BICYCLE", "CAR"])
+    assert ride.any()
+    assert legs.loc[~ride, RIDE_COLUMNS].isna().all().all()
+    assert legs.loc[ride, [c for c in RIDE_COLUMNS if c != "direction_id"]].notna().all().all()
+
+    # the join of the documentation: the stops of each ride and their times
+    tables = peabiru.transit_patterns(network, stop_times=True)
+    rides = legs[legs["pattern"].notna()].reset_index(drop=True)
+    rides["ride"] = range(len(rides))
+    stops = rides.merge(tables["pattern_stops"], on="pattern")
+    stops = stops[stops["stop_sequence"].between(
+        stops["board_stop_sequence"], stops["alight_stop_sequence"])]
+    stops = stops.merge(tables["stop_times"], on=["pattern", "trip_id", "stop_sequence"])
+    stops = stops.sort_values(["ride", "stop_sequence"])
+    assert len(stops) == int((rides["alight_stop_sequence"] - rides["board_stop_sequence"] + 1).sum())
+    first = stops.groupby("ride").first()
+    last = stops.groupby("ride").last()
+    assert list(first["stop_id"]) == list(rides["board_stop_id"])
+    assert list(last["stop_id"]) == list(rides["alight_stop_id"])
+    seconds = (last["arrival"] - first["departure"]).to_numpy()
+    assert (abs(rides["segment_duration"].to_numpy() * 60 - seconds) <= 3.001).all()
+    along = (last["shape_dist"] - first["shape_dist"]).to_numpy()
+    known = ~np.isnan(along)
+    assert known.sum() > 5
+    assert (abs(rides["distance"].to_numpy()[known] - along[known]) <= 0.501).all()
+    routes = tables["patterns"].set_index("pattern")["route_id"]
+    assert list(routes.loc[rides["pattern"].astype(int)]) == list(rides["route"])
+
+    # with the link ids too, the stop columns appear once
+    both = run(ride_details=True, osm_link_ids=True).itineraries
+    assert list(both.columns[at + 1:]) == RIDE_COLUMNS + ["osm_id_list", "edge_id_list", "geometry"]
+    pd.testing.assert_frame_equal(pd.DataFrame(both[list(legs.columns)]), legs)
+
+    # and the files of output_dir have the columns
+    run(drop_geometry=True, ride_details=True, output_dir=tmp_path)
+    rows = pd.concat([pd.read_csv(f, dtype=str, keep_default_na=False)
+                      for f in sorted(tmp_path.glob("*.csv"))])
+    assert set(RIDE_COLUMNS) <= set(rows.columns)
+    assert sorted(rows["trip_id"][rows["trip_id"] != ""]) == sorted(legs["trip_id"].dropna())
+    with pytest.raises(Exception, match="ride_details"):
+        run(ride_details=None)

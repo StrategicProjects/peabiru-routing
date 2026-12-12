@@ -2,7 +2,8 @@
 
 These functions read a network without routing on it: where points snap to
 the streets, the area the streets cover, the street and public transport
-networks as GeoJSON, and the dates with service. Each returns a Promise.
+networks as GeoJSON, the dates with service, and the trip patterns and
+timetables as tables. Each returns a Promise.
 
 ```js
 {{#include ../examples/inspect.mjs:setup}}
@@ -120,11 +121,39 @@ active is an error, fewer than 20% a warning.
 ```
 
 ```text
-{{#include ../examples/output/inspect.txt:41:}}
+{{#include ../examples/output/inspect.txt:41:48}}
 ```
 
 `await network.transitAvailability(date)` gives the same two counts for one
 date.
+
+## Trip patterns and timetables
+
+[`transitPatterns()`](api.md#transitPatterns) gives the timetable the
+network routes on as tables (arrays of rows): `patterns` (a trip pattern is
+the trips of a route that call at the same stops in the same order),
+`pattern_stops` (the stops of each pattern, with `shape_dist`, the metres
+from its first stop along the line of its rides), `trips` and, with
+`stopTimes: true`, `stop_times`, the time of every trip at every stop in
+seconds. Patterns are numbered from 0, as the network holds them; the stops
+of a pattern from 1.
+
+With `rideDetails: true`, the legs of
+[`detailedItineraries()`](api.md#detailedItineraries) and
+[`tripOptions()`](api.md#tripOptions) name the `pattern` and the `trip_id`
+of each ride and the positions of the stops where it boards and alights
+(`board_stop_sequence`, `alight_stop_sequence`). Joined to the tables, a
+ride gives the stops it passes and the time at each (counted from the
+start of the vehicle on the frequency-based routes of the sample, from
+midnight on scheduled ones):
+
+```js
+{{#include ../examples/inspect.mjs:patterns}}
+```
+
+```text
+{{#include ../examples/output/inspect.txt:49:}}
+```
 
 ## GTFS errors
 

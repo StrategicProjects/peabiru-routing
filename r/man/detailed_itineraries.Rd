@@ -33,7 +33,8 @@ detailed_itineraries(
   progress = TRUE,
   drop_geometry = FALSE,
   osm_link_ids = FALSE,
-  output_dir = NULL
+  output_dir = NULL,
+  ride_details = FALSE
 )
 }
 \arguments{
@@ -167,6 +168,20 @@ a decimal point (\code{2.0}, \code{1.0E-4}); an origin with no row has no file, 
 origins even when there are fewer destinations, ids must not be
 missing, and trips over \code{max_trip_duration} are not blanked out as in
 the returned result.}
+
+\item{ride_details}{A logical. Whether to add, after \code{route}, what each
+ride was made on: \code{trip_id} (the 'GTFS' trip of the vehicle), \code{pattern}
+(its trip pattern, as \code{\link[=transit_patterns]{transit_patterns()}} numbers them),
+\code{direction_id} (the trip's, 0 or 1), \code{board_stop_id}, \code{alight_stop_id}
+(\code{"<feed>:<stop_id>"}, as in \code{\link[=transit_network_to_sf]{transit_network_to_sf()}} and
+\code{\link[=transit_patterns]{transit_patterns()}}), and \code{board_stop_sequence},
+\code{alight_stop_sequence} (the positions of the two stops in the
+pattern, from 1). All are \code{NA} on street legs; \code{direction_id} is \code{NA}
+when the trip has none. It needs no geometry (it works with
+\code{drop_geometry = TRUE} and with \code{output_dir}), and with
+\code{osm_link_ids = TRUE} as well the two stop columns appear once, with
+\code{osm_id_list} and \code{edge_id_list} after the seven. Defaults to \code{FALSE}.
+See "The stops a ride passes".}
 }
 \value{
 With \code{drop_geometry = FALSE}, an \code{sf} of \code{LINESTRING}s in
@@ -175,7 +190,8 @@ each itinerary (\code{option}), with \code{from_id}, \code{from_lat}, \code{from
 \code{to_id}, \code{to_lat}, \code{to_lon}, \code{option}, \code{departure_time},
 \code{total_duration} (minutes), \code{total_distance} (metres), \code{segment},
 \code{mode}, \code{segment_duration}, \code{wait} (minutes), \code{distance} (metres),
-\code{route} and, with \code{osm_link_ids}, the four id columns; with a
+\code{route} and, with \code{ride_details}, the seven columns of the ride and,
+with \code{osm_link_ids}, the four id columns; with a
 \code{fare_structure}, also \code{total_fare} (after \code{total_distance}) and
 \code{cumulative_fare} (after \code{mode}), the fare paid up to the end of the
 leg. Pairs without an itinerary have no rows. With \code{output_dir},
@@ -218,6 +234,32 @@ whatever the other pairs, the threads or the earlier calls, and a
 warning, once per call, names the pairs whose itineraries the other
 order of those via ways would change (on Porto Alegre, about 1 pair in
 200).
+}
+
+\section{The stops a ride passes}{
+
+A leg says where its ride boards and alights. The stops in between, and
+the times at each, come from joining the legs to the tables of
+\code{\link[=transit_patterns]{transit_patterns()}}: with \code{ride_details = TRUE}, the rows of
+\code{pattern_stops} of the leg's \code{pattern} whose \code{stop_sequence} is from
+\code{board_stop_sequence} to \code{alight_stop_sequence} are the stops of the
+ride, in order, and the rows of \code{stop_times} of the same \code{pattern},
+\code{trip_id} and \code{stop_sequence} give when the vehicle is at each.
+
+\if{html}{\out{<div class="sourceCode r">}}\preformatted{legs <- detailed_itineraries(network, origins, destinations,
+                             mode = c("WALK", "TRANSIT"),
+                             departure_datetime = departure,
+                             ride_details = TRUE, drop_geometry = TRUE)
+tables <- transit_patterns(network, stop_times = TRUE)
+rides <- legs[!is.na(legs$pattern), ]
+# one row per stop of each ride, boarding and alighting stops included
+stops <- merge(rides, tables$pattern_stops, by = "pattern")
+stops <- stops[stops$stop_sequence >= stops$board_stop_sequence &
+               stops$stop_sequence <= stops$alight_stop_sequence, ]
+# and when the vehicle is at each (seconds after midnight)
+stops <- merge(stops, tables$stop_times,
+               by = c("pattern", "trip_id", "stop_sequence"))
+}\if{html}{\out{</div>}}
 }
 
 \examples{

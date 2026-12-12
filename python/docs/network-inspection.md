@@ -1,9 +1,9 @@
 # Inspecting a network
 
-Five functions look into a network instead of routing on it: where points
+Six functions look into a network instead of routing on it: where points
 snap to the streets, the extent of the street network, the streets
-themselves, the public transport stops and routes, and the dates when
-public transport runs. The functions that return geometries need geopandas
+themselves, the public transport stops and routes, its trip patterns and
+timetables, and the dates when public transport runs. The functions that return geometries need geopandas
 (`pip install "peabiru[geo]"`). The examples use the sample network:
 
 ```python
@@ -146,6 +146,70 @@ print(routes.geometry.geom_type.value_counts().to_dict())
 
 ```text
 {'LineString': 22, 'Point': 6}
+```
+
+## Trip patterns and timetables
+
+[`transit_patterns()`][peabiru.transit_patterns] gives the timetable the
+network routes on as tables: the trip patterns (the trips of a route that
+call at the same stops in the same order), the stops of each pattern, the
+trips and, with `stop_times=True`, the time of every trip at every stop.
+Patterns are numbered from 0, as the network holds them; the stops of a
+pattern from 1:
+
+```python
+import datetime as dt
+
+tables = peabiru.transit_patterns(network, stop_times=True)
+print({name: len(table) for name, table in tables.items()})
+print(tables["patterns"].head(3).to_string())
+print(tables["pattern_stops"].head(3).to_string())
+```
+
+```text
+{'patterns': 36, 'pattern_stops': 860, 'trips': 36, 'stop_times': 860}
+   pattern route_id  direction_id mode  n_stops  n_trips shape_id
+0        0  2002-10             0  BUS       22        1     None
+1        1  2105-10             0  BUS       60        1     None
+2        2  2105-10             1  BUS       52        1     None
+   pattern  stop_sequence             stop_id  pickup  dropoff  shape_dist
+0        0              1  spo_gtfs:800016549    True     True    0.000000
+1        0              2  spo_gtfs:800016589    True     True  355.556802
+2        0              3  spo_gtfs:800016590    True     True  659.862464
+```
+
+The rides of an itinerary name their pattern, their trip and the positions
+of the stops where they board and alight when asked with
+`ride_details=True`, in
+[`detailed_itineraries()`][peabiru.detailed_itineraries] and
+[`trip_options()`][peabiru.trip_options]. Joined to these tables, a ride
+gives the stops it passes and the time at each (seconds counted from the
+start of the vehicle on the frequency-based routes of the sample, from
+midnight on scheduled ones):
+
+```python
+trips = peabiru.trip_options(
+    network, points.iloc[[10]], points.iloc[[12]],
+    departure_datetime=dt.datetime(2019, 5, 13, 14, 0),
+    drop_geometry=True, ride_details=True, n_threads=2,
+)
+legs = trips.itineraries
+rides = legs[legs["pattern"].notna()].head(1)
+print(rides[["mode", "route", "trip_id", "pattern", "board_stop_sequence", "alight_stop_sequence"]].to_string())
+stops = rides.merge(tables["pattern_stops"], on="pattern")
+stops = stops[stops["stop_sequence"].between(stops["board_stop_sequence"], stops["alight_stop_sequence"])]
+stops = stops.merge(tables["stop_times"], on=["pattern", "trip_id", "stop_sequence"])
+print(stops[["stop_sequence", "stop_id", "arrival", "departure", "shape_dist"]].to_string())
+```
+
+```text
+  mode    route    trip_id  pattern  board_stop_sequence  alight_stop_sequence
+1  BUS  2002-10  2002-10-0        0                   18                    21
+   stop_sequence             stop_id  arrival  departure   shape_dist
+0             18    spo_gtfs:6714596     2210       2210  3951.091579
+1             19    spo_gtfs:8010197     2340       2340  4600.827333
+2             20    spo_gtfs:8010157     2470       2470  4619.459354
+3             21  spo_gtfs:800016949     2600       2600  4964.353634
 ```
 
 ## When public transport runs

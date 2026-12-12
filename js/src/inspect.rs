@@ -8,8 +8,9 @@ use super::{err, f64_array, i32_array, points, route_err, street_mode, Network};
 use js_sys::{Array, Uint8Array};
 use peabiru_core::{
     find_snap as find_snap_core, gtfs_errors as gtfs_errors_core,
-    street_vertices as street_vertices_core, transit_routes as transit_routes_core,
-    transit_service_dates as transit_service_dates_core, transit_stops as transit_stops_core,
+    street_vertices as street_vertices_core, transit_patterns as transit_patterns_core,
+    transit_routes as transit_routes_core, transit_service_dates as transit_service_dates_core,
+    transit_stops as transit_stops_core,
 };
 use wasm_bindgen::prelude::*;
 
@@ -112,6 +113,75 @@ pub fn transit_stops(network: &Network) -> Array {
     ]
     .into_iter()
     .collect()
+}
+
+/// The tables of `transitPatterns()`, each an array of columns in the
+/// order of its table: `[patterns, pattern_stops, trips, stop_times]`
+/// (`stop_times` null unless asked). Integers as Int32Array
+/// (`direction_id` -1 where missing), `shape_dist` as Float64Array (NaN
+/// where missing), flags as Uint8Array, text as arrays (`shape_id` null
+/// where missing).
+#[wasm_bindgen]
+pub fn transit_patterns(network: &Network, stop_times: bool) -> Result<Array, JsError> {
+    let t = transit_patterns_core(&network.net, stop_times).map_err(route_err)?;
+    let int = |v: &[u32]| i32_array(&v.iter().map(|&i| i as i32).collect::<Vec<_>>());
+    let dir = |v: &[Option<u8>]| {
+        i32_array(
+            &v.iter()
+                .map(|d| d.map_or(-1, i32::from))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let (p, s, r) = (&t.patterns, &t.pattern_stops, &t.trips);
+    let patterns: Array = [
+        int(&p.pattern),
+        str_array(&p.route_id),
+        dir(&p.direction_id),
+        str_array(&p.mode),
+        int(&p.n_stops),
+        int(&p.n_trips),
+        opt_strings(&p.shape_id),
+    ]
+    .into_iter()
+    .collect();
+    let dist: Vec<f64> = s.shape_dist.iter().map(|d| d.unwrap_or(f64::NAN)).collect();
+    let stops: Array = [
+        int(&s.pattern),
+        int(&s.stop_sequence),
+        str_array(&s.stop_id),
+        bools(&s.pickup),
+        bools(&s.dropoff),
+        f64_array(&dist),
+    ]
+    .into_iter()
+    .collect();
+    let trips: Array = [
+        str_array(&r.trip_id),
+        int(&r.pattern),
+        str_array(&r.service_id),
+        dir(&r.direction_id),
+        i32_array(&r.first_departure),
+        i32_array(&r.last_arrival),
+        bools(&r.frequency),
+    ]
+    .into_iter()
+    .collect();
+    let times: JsValue = match &t.stop_times {
+        Some(st) => [
+            str_array(&st.trip_id),
+            int(&st.pattern),
+            int(&st.stop_sequence),
+            i32_array(&st.arrival),
+            i32_array(&st.departure),
+        ]
+        .into_iter()
+        .collect::<Array>()
+        .into(),
+        None => JsValue::NULL,
+    };
+    Ok([patterns.into(), stops.into(), trips.into(), times]
+        .into_iter()
+        .collect())
 }
 
 /// The routes of `transitNetworkToSf()`: `[agency_id,

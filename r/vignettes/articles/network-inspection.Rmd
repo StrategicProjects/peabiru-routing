@@ -66,6 +66,43 @@ head(transit$stops)
 head(sf::st_drop_geometry(transit$routes))
 ```
 
+## Trip patterns and timetables
+
+`transit_patterns()` gives the timetable the network routes on as tables:
+the trip patterns (the trips of a route that call at the same stops in the
+same order), the stops of each pattern, the trips and, with
+`stop_times = TRUE`, the time of every trip at every stop. Patterns are
+numbered from 0, as the network holds them; the stops of a pattern from 1:
+
+```{r patterns}
+tables <- transit_patterns(network, stop_times = TRUE)
+vapply(tables, nrow, integer(1))
+head(tables$patterns, 3)
+head(tables$pattern_stops, 3)
+```
+
+With `ride_details = TRUE`, the rides of `detailed_itineraries()` and of
+`trip_options()` name their pattern, their trip and the positions of the
+stops where they board and alight. Joined to these tables, a ride gives
+the stops it passes and the time at each (seconds counted from the start
+of the vehicle on the frequency-based routes of the sample, from midnight
+on scheduled ones):
+
+```{r ride-stops}
+trips <- trip_options(network, points[11, ], points[13, ],
+                      departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+                                                      tz = "America/Sao_Paulo"),
+                      drop_geometry = TRUE, ride_details = TRUE, n_threads = 2)
+legs <- trips$itineraries
+ride <- legs[!is.na(legs$pattern), ][1, ]
+ride[c("mode", "route", "trip_id", "pattern", "board_stop_sequence", "alight_stop_sequence")]
+stops <- merge(ride, tables$pattern_stops, by = "pattern")
+stops <- stops[stops$stop_sequence >= stops$board_stop_sequence &
+                 stops$stop_sequence <= stops$alight_stop_sequence, ]
+stops <- merge(stops, tables$stop_times, by = c("pattern", "trip_id", "stop_sequence"))
+stops[c("stop_sequence", "stop_id", "arrival", "departure", "shape_dist")]
+```
+
 ## Dates with service
 
 Public transport is only routed on dates when services run.

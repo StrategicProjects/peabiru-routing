@@ -7,6 +7,15 @@
   shared with the 'Python' and 'JavaScript' packages; it is checked when
   read, and a file that is incomplete, damaged or of another version of the
   format is an error that says so.
+* New function `transit_patterns()`: the trip patterns of a network, the
+  stops of each, its trips and, with `stop_times = TRUE`, the time of
+  every trip at every stop, as tables.
+* `detailed_itineraries()` and `trip_options()` gain `ride_details`: the
+  trip, pattern, direction and stops of each ride (`trip_id`, `pattern`,
+  `direction_id`, `board_stop_id`, `alight_stop_id`, `board_stop_sequence`,
+  `alight_stop_sequence`), with or without geometry. Joined to the tables
+  of `transit_patterns()` they give the stops a ride passes and the time
+  at each.
 
 # peabiru 0.1.7
 

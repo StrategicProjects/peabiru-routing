@@ -147,3 +147,50 @@ def test_get_gtfs_errors_of_a_feed_gtfs_lib_fails_on(tmp_path):
             z.writestr("calendar_dates.txt", "service_id,date,exception_type\nUSD,20190230,1\n")
     with pytest.raises(RuntimeError, match="is not a date written YYYYMMDD, and the feed cannot be read"):
         peabiru.get_gtfs_errors(tmp_path)
+
+
+def test_transit_patterns_tables(network):
+    x = peabiru.transit_patterns(network)
+    assert list(x) == ["patterns", "pattern_stops", "trips"]
+    p, s, t = x["patterns"], x["pattern_stops"], x["trips"]
+    assert list(p.columns) == ["pattern", "route_id", "direction_id", "mode", "n_stops",
+                               "n_trips", "shape_id"]
+    assert list(s.columns) == ["pattern", "stop_sequence", "stop_id", "pickup", "dropoff",
+                               "shape_dist"]
+    assert list(t.columns) == ["trip_id", "pattern", "service_id", "direction_id",
+                               "first_departure", "last_arrival", "frequency"]
+    assert [str(d) for d in p.dtypes] == ["int32", "object", "Int32", "object", "int32",
+                                          "int32", "object"]
+    assert [str(d) for d in s.dtypes] == ["int32", "int32", "object", "bool", "bool", "float64"]
+    assert [str(d) for d in t.dtypes] == ["object", "int32", "object", "Int32", "int32",
+                                          "int32", "bool"]
+    # patterns are numbered from 0, their stops from 1, and the counts agree
+    assert list(p["pattern"]) == list(range(len(p)))
+    assert list(s.groupby("pattern").size()) == list(p["n_stops"])
+    assert list(t.groupby("pattern").size().reindex(p["pattern"], fill_value=0)) == list(p["n_trips"])
+    assert list(s["stop_sequence"]) == [k + 1 for n in p["n_stops"] for k in range(n)]
+    assert set(p["direction_id"].dropna()) <= {0, 1}
+    # the sample is frequency-based: templates that start at 0
+    assert t["frequency"].all() and (t["first_departure"] == 0).all()
+    first = s[s["stop_sequence"] == 1]
+    assert (first["shape_dist"].dropna() == 0).all()
+
+    y = peabiru.transit_patterns(network, stop_times=True)
+    assert list(y) == ["patterns", "pattern_stops", "trips", "stop_times"]
+    for name in x:
+        pd.testing.assert_frame_equal(x[name], y[name])
+    st = y["stop_times"]
+    assert list(st.columns) == ["trip_id", "pattern", "stop_sequence", "arrival", "departure"]
+    assert [str(d) for d in st.dtypes] == ["object", "int32", "int32", "int32", "int32"]
+    assert len(st) == int((p["n_stops"] * p["n_trips"]).sum())
+    assert (st["departure"] >= st["arrival"]).all()
+
+    with pytest.raises(Exception, match="stop_times"):
+        peabiru.transit_patterns(network, stop_times=None)
+    with pytest.raises(Exception, match="[Nn]etwork"):
+        peabiru.transit_patterns(object())
+
+
+def test_transit_patterns_stop_ids_are_the_networks(network):
+    stops = peabiru.transit_network_to_sf(network)["stops"]
+    assert set(peabiru.transit_patterns(network)["pattern_stops"]["stop_id"]) <= set(stops["stop_id"])

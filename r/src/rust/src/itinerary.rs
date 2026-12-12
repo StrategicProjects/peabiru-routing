@@ -6,15 +6,72 @@ use super::{err, interruptible, network, points, street_mode, transit_modes, Out
 use extendr_api::prelude::*;
 use extendr_api::Result;
 use peabiru_core::{
-    detailed_itineraries_noted, write_itineraries_csv, ItineraryParams, RouteError,
+    detailed_itineraries_noted, write_itineraries_csv_with, ItineraryColumns, ItineraryLeg,
+    ItineraryParams, RouteError,
 };
+
+/// The optional leg columns of the files of `output_dir`.
+pub(crate) fn leg_columns(
+    drop_geometry: bool,
+    osm_link_ids: bool,
+    ride_details: bool,
+) -> ItineraryColumns {
+    let mut c = ItineraryColumns::default();
+    c.drop_geometry = drop_geometry;
+    c.osm_link_ids = osm_link_ids;
+    c.ride_details = ride_details;
+    c
+}
+
+/// The `ride_details` columns, one element per leg: `NA` on street legs
+/// (and a `trip_id` of `NA` for a ride whose trip is not known).
+#[derive(Default)]
+pub(crate) struct RideColumns {
+    trip_id: Vec<Option<String>>,
+    pattern: Vec<Option<i32>>,
+    direction_id: Vec<Option<i32>>,
+    board_stop_id: Vec<Option<String>>,
+    alight_stop_id: Vec<Option<String>>,
+    board_stop_sequence: Vec<Option<i32>>,
+    alight_stop_sequence: Vec<Option<i32>>,
+}
+
+impl RideColumns {
+    pub(crate) fn push(&mut self, l: &ItineraryLeg) {
+        let text = |s: &String| (!s.is_empty()).then(|| s.clone());
+        self.trip_id.push(text(&l.trip_id));
+        self.pattern.push(l.pattern.map(|v| v as i32));
+        self.direction_id.push(l.direction_id.map(i32::from));
+        self.board_stop_id.push(text(&l.board_stop_id));
+        self.alight_stop_id.push(text(&l.alight_stop_id));
+        self.board_stop_sequence
+            .push(l.board_stop_sequence.map(|v| v as i32));
+        self.alight_stop_sequence
+            .push(l.alight_stop_sequence.map(|v| v as i32));
+    }
+
+    /// The columns as a named list, in their order in the result.
+    pub(crate) fn into_robj(self) -> Robj {
+        list!(
+            trip_id = self.trip_id,
+            pattern = self.pattern,
+            direction_id = self.direction_id,
+            board_stop_id = self.board_stop_id,
+            alight_stop_id = self.alight_stop_id,
+            board_stop_sequence = self.board_stop_sequence,
+            alight_stop_sequence = self.alight_stop_sequence
+        )
+        .into()
+    }
+}
 
 /// Itineraries between `origins[i]` and `destinations[i]`, as
 /// `list(pair, option, departure_time, total_duration, total_distance,
 /// segment, mode, segment_duration, wait, distance, route, osm_id_list,
-/// edge_id_list, board_stop_id, alight_stop_id, geometry)` (`pair` 1-based;
-/// the four id columns `NULL` without `osm_link_ids`, `geometry` `NULL`
-/// with `drop_geometry`). With `output`
+/// edge_id_list, board_stop_id, alight_stop_id, ride, geometry)` (`pair`
+/// 1-based; the four id columns `NULL` without `osm_link_ids`, `ride` (the
+/// list of the seven `ride_details` columns) `NULL` without `ride_details`,
+/// `geometry` `NULL` with `drop_geometry`). With `output`
 /// (`list(dir, from_ids, to_ids)`) the files are written instead and
 /// only `list(warnings)` returned. `warnings`: the texts R shows as
 /// warnings. `fail_fast_raptor`: a test switch that makes the first router
@@ -52,6 +109,7 @@ fn rs_detailed_itineraries(
     fare_structure: Robj,
     max_fare: f64,
     fail_fast_raptor: bool,
+    ride_details: bool,
 ) -> Result<Robj> {
     let n = network(&ptr)?;
     let (o, d) = (points(olat, olon), points(dlat, dlon));
@@ -97,7 +155,8 @@ fn rs_detailed_itineraries(
         let dir = get("dir")?.pop().unwrap_or_default();
         let ids: Vec<(String, String)> = get("from_ids")?.into_iter().zip(get("to_ids")?).collect();
         let pts: Vec<_> = o.iter().copied().zip(d.iter().copied()).collect();
-        write_itineraries_csv(&dir, &ids, &pts, &res, drop_geometry, osm_link_ids)
+        let columns = leg_columns(drop_geometry, osm_link_ids, ride_details);
+        write_itineraries_csv_with(&dir, &ids, &pts, &res, &columns)
             .map_err(|e| err(RouteError::Invalid(format!("cannot write {dir}: {e}"))))?;
         return Ok(list!(warnings = warnings).into());
     }
@@ -117,6 +176,7 @@ fn rs_detailed_itineraries(
     let mut total_fare = Vec::new();
     let mut cumulative_fare = Vec::new();
     let mut links: [Vec<String>; 4] = Default::default();
+    let mut ride = RideColumns::default();
     for (k, its) in res.iter().enumerate() {
         for it in its {
             for (j, l) in it.legs.iter().enumerate() {
@@ -140,6 +200,9 @@ fn rs_detailed_itineraries(
                     links[1].push(l.edge_id_list());
                     links[2].push(l.board_stop_id.clone());
                     links[3].push(l.alight_stop_id.clone());
+                }
+                if ride_details {
+                    ride.push(l);
                 }
                 if !drop_geometry {
                     geometry.push(l.wkt());
@@ -184,6 +247,11 @@ fn rs_detailed_itineraries(
         edge_id_list = edges,
         board_stop_id = board,
         alight_stop_id = alight,
+        ride = if ride_details {
+            ride.into_robj()
+        } else {
+            ().into()
+        },
         geometry = geometry,
         warnings = warnings
     )

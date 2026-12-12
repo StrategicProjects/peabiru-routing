@@ -30,3 +30,25 @@ pub fn spo() -> Option<&'static str> {
     let _ = std::io::stderr().write_all(line.as_bytes());
     None
 }
+
+/// A directory with the Porto Alegre sample (the `.pbf` and the two GTFS
+/// `.zip` files of scheduled trips; the repository does not carry it),
+/// named by the environment variable `PEABIRU_POA`, or `None` when it is
+/// not set: the calling test then returns at once, after printing that it
+/// was skipped and why.
+#[allow(dead_code)]
+pub fn poa() -> Option<String> {
+    match std::env::var("PEABIRU_POA") {
+        Ok(dir) if std::path::Path::new(&dir).is_dir() => Some(dir),
+        _ => {
+            let thread = std::thread::current();
+            let test = thread.name().unwrap_or("test");
+            let line = format!(
+                "skipped {test}: PEABIRU_POA does not name a directory with the Porto Alegre \
+                 sample (an OpenStreetMap .pbf and scheduled GTFS feeds)\n"
+            );
+            let _ = std::io::stderr().write_all(line.as_bytes());
+            None
+        }
+    }
+}

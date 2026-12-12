@@ -9,7 +9,7 @@ use super::geom::minutes_1dp;
 use super::mc::{RawLeg, RawTrip};
 use super::transit::{egress_line, Planner};
 use super::via::ViaOrders;
-use super::{direct_trip, ItineraryParams, Trip};
+use super::{direct_trip, trip_of_ride, ItineraryParams, Trip};
 use crate::fares::incremental::FareModel;
 use crate::fares::FareCalculator;
 use crate::options::search::{self, Arrival, Search, Step, StopLeg, NONE};
@@ -656,9 +656,17 @@ fn build_trip(
                 n_rides += 1;
                 fare_now = sh.calc.map_or(0, |c| c.fare(&rides[..n_rides]).paid);
                 legs.push(RawLeg::Ride {
-                    pattern: pattern as usize,
-                    board_pos: board_pos as usize,
-                    alight_pos: alight_pos as usize,
+                    pattern,
+                    board_pos,
+                    alight_pos,
+                    trip: trip_of_ride(
+                        planner.layer,
+                        &planner.mc_active,
+                        pattern as usize,
+                        (board_pos as usize, alight_pos as usize),
+                        (board_time, alight_time),
+                    )
+                    .map_or(-1, |t| t as i32),
                     duration: alight_time - board_time,
                     wait,
                     fare: fare_now,

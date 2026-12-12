@@ -117,3 +117,63 @@ def test_scenarios_slow_the_car(network, points, departure):
     slow = di(carspeed_scale=0.5)
     assert (slow["total_duration"].to_numpy() >= base["total_duration"].to_numpy()).all()
     assert (slow["total_duration"].to_numpy() > base["total_duration"].to_numpy()).any()
+
+
+def test_ride_details_adds_its_columns_after_route(network, points, departure):
+    def run(**kw):
+        return peabiru.detailed_itineraries(
+            network, points.iloc[:5], points.iloc[5:10], mode="WALK",
+            departure_datetime=departure, n_threads=2, **kw)
+
+    columns = ["trip_id", "pattern", "direction_id", "board_stop_id", "alight_stop_id",
+               "board_stop_sequence", "alight_stop_sequence"]
+    plain = run(drop_geometry=True)
+    x = run(drop_geometry=True, ride_details=True)
+    at = list(x.columns).index("route")
+    assert list(x.columns[at + 1:at + 8]) == columns
+    pd.testing.assert_frame_equal(x.drop(columns=columns), plain)
+    assert x[columns].isna().all().all()
+    assert [str(x[c].dtype) for c in columns] == [
+        "object", "Int32", "Int32", "object", "object", "Int32", "Int32"]
+    both = run(ride_details=True, osm_link_ids=True)
+    assert list(both.columns[at + 1:]) == columns + ["osm_id_list", "edge_id_list", "geometry"]
+    with pytest.raises(Exception, match="ride_details"):
+        run(ride_details="yes")
+
+
+def test_rides_of_scheduled_itineraries_join_the_tables(departure):
+    import os
+
+    path = os.environ.get("PEABIRU_POA")
+    if not path:
+        pytest.skip("PEABIRU_POA is not set")
+    network = peabiru.build_network(path, n_threads=2)
+    box = peabiru.street_network_bbox(network, output="vector")
+    xmin, ymin, xmax, ymax = (box[k] for k in ("xmin", "ymin", "xmax", "ymax"))
+    k = np.arange(1, 241)
+    pts = pd.DataFrame({
+        "id": k.astype(str),
+        "lon": xmin + (0.3 + 0.4 * ((k * 0.6180339887) % 1)) * (xmax - xmin),
+        "lat": ymin + (0.3 + 0.4 * ((k * 0.7548776662) % 1)) * (ymax - ymin),
+    })
+    legs = peabiru.detailed_itineraries(
+        network, pts.iloc[:120], pts.iloc[120:], mode=["WALK", "TRANSIT"],
+        departure_datetime=departure, n_threads=2, drop_geometry=True, ride_details=True)
+    rides = legs[legs["pattern"].notna()].reset_index(drop=True)
+    assert len(rides) > 50
+    assert rides["trip_id"].notna().all()
+    rides["ride"] = range(len(rides))
+    tables = peabiru.transit_patterns(network, stop_times=True)
+    stops = rides.merge(tables["pattern_stops"], on="pattern")
+    stops = stops[stops["stop_sequence"].between(
+        stops["board_stop_sequence"], stops["alight_stop_sequence"])]
+    stops = stops.merge(tables["stop_times"], on=["pattern", "trip_id", "stop_sequence"])
+    stops = stops.sort_values(["ride", "stop_sequence"])
+    assert len(stops) == int((rides["alight_stop_sequence"] - rides["board_stop_sequence"] + 1).sum())
+    first, last = stops.groupby("ride").first(), stops.groupby("ride").last()
+    assert list(first["stop_id"]) == list(rides["board_stop_id"])
+    assert list(last["stop_id"]) == list(rides["alight_stop_id"])
+    seconds = (last["arrival"] - first["departure"]).to_numpy()
+    assert (abs(rides["segment_duration"].to_numpy() * 60 - seconds) <= 3.001).all()
+    along = (last["shape_dist"] - first["shape_dist"]).to_numpy()
+    assert (abs(rides["distance"].to_numpy() - along) <= 0.501).all()

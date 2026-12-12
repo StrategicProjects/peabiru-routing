@@ -99,6 +99,11 @@ pub enum Command {
     /// transit_network_to_sf(), street_network_bbox())
     #[command(after_help = NETWORK_EXAMPLES)]
     Network(NetworkExportArgs),
+    /// The trip patterns and timetables of the network as tables: the
+    /// patterns, the stops of each, the trips or their stop times
+    /// (transit_patterns())
+    #[command(after_help = PATTERNS_EXAMPLES)]
+    Patterns(PatternsArgs),
     /// Fare structures: set one up for a network, read or check one
     #[command(subcommand)]
     Fares(FaresCommand),
@@ -197,6 +202,11 @@ Examples:
   peabiru network data/poa --layer edges -o edges.geojson
   peabiru network data/poa --layer stops --format csv
   peabiru network data/poa --layer bbox";
+const PATTERNS_EXAMPLES: &str = "\
+Examples:
+  peabiru patterns data/poa -o patterns.csv
+  peabiru patterns data/poa --table stops -o pattern_stops.csv
+  peabiru patterns data/poa --table stop_times -o stop_times.csv";
 
 /// How the network is built.
 #[derive(Args, Clone)]
@@ -1038,6 +1048,10 @@ pub struct ItinerariesArgs {
     /// Add the OSM ways, street edges and stops of each leg
     #[arg(long, help_heading = "Output")]
     pub osm_link_ids: bool,
+    /// Add the trip, pattern and stops of each ride (they join to the
+    /// tables of `peabiru patterns`)
+    #[arg(long, help_heading = "Output")]
+    pub ride_details: bool,
     /// CSV (lines as WKT) or GeoJSON
     #[arg(long, value_enum, default_value = "csv", help_heading = "Output")]
     pub format: Format,
@@ -1180,6 +1194,10 @@ pub struct OptionsArgs {
     /// Add the OSM ways, street edges and stops of each leg
     #[arg(long, help_heading = "Output")]
     pub osm_link_ids: bool,
+    /// Add the trip, pattern and stops of each ride (they join to the
+    /// tables of `peabiru patterns`)
+    #[arg(long, help_heading = "Output")]
+    pub ride_details: bool,
     /// Format of --legs: CSV (lines as WKT) or GeoJSON
     #[arg(long, value_enum, default_value = "csv", help_heading = "Output")]
     pub format: Format,
@@ -1234,6 +1252,31 @@ pub struct NetworkExportArgs {
     /// GeoJSON, or CSV (lines as WKT, points as lon/lat)
     #[arg(long, value_enum, default_value = "geojson")]
     pub format: Format,
+    #[command(flatten)]
+    pub out: OutputArgs,
+}
+
+/// A table of `peabiru patterns`.
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+pub enum PatternTable {
+    /// One row per trip pattern: route, direction, mode, stops, trips
+    Patterns,
+    /// The stops of each pattern in order, with the distance along it
+    Stops,
+    /// The trips of each pattern: service, first departure, last arrival
+    Trips,
+    /// The times of each trip at each stop of its pattern
+    #[value(name = "stop_times")]
+    StopTimes,
+}
+
+#[derive(Args)]
+pub struct PatternsArgs {
+    #[command(flatten)]
+    pub net: NetworkArgs,
+    /// The table to write (CSV; times in seconds after midnight)
+    #[arg(long, value_enum, default_value = "patterns")]
+    pub table: PatternTable,
     #[command(flatten)]
     pub out: OutputArgs,
 }
