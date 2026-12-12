@@ -68,6 +68,11 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   objects (`{ type: "scale_frequency", routeId: "T9", factor: 2 }`); on the
   command line, a JSON list of objects with the keys of the Python
   arguments.
+- JavaScript also takes the keys as that JSON file spells them (`route_id`,
+  `direction_id`, `trip_id`, `from_stop_id`, `to_stop_id`), so a scenario
+  file of the command line, read with `JSON.parse`, goes to
+  `applyTransitScenario()` as it is; the two spellings of a key in one
+  object are an error.
 - `transit_scenario_summary(network)` (`transitScenarioSummary()`, `peabiru
   scenario`): one row per modification, with the patterns touched and the
   scheduled trips and frequency departures before and after.
@@ -207,6 +212,37 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   of its stops in the pattern; `ItineraryColumns` with
   `write_itineraries_csv_with` and `write_trip_options_csv_with` choose the
   optional columns of the files. `direction_id` is read from `trips.txt`.
+
+### Notes about what a result leaves out (all packages)
+
+- Fares and frequency-based trips. With a fare structure,
+  `travel_time_matrix()`, `accessibility()` and `pareto_frontier()` (and
+  `peabiru matrix`, `accessibility`, `pareto`, `locate` and `catchment`)
+  board a trip of `frequencies.txt` only in the last period it has in the
+  day: earlier in the day those trips are not ridden, and the travel times
+  are those of the timetabled trips, or of the street mode alone where no
+  timetabled trip runs (as on the São Paulo sample, where the times with
+  fares are the walking times). This was so and was not said; now a note
+  says it once per call, when a fare structure is given, public transport
+  is asked for and frequency-based trips of the modes run on the date: a
+  message of class `peabiru_fare_frequency` in R,
+  `peabiru.FareFrequencyWarning` (a `UserWarning`) in Python, `onWarning`
+  in JavaScript (once, whatever the workers), a `note:` line on standard
+  error on the command line (not with `--quiet`). The results do not
+  change. `detailed_itineraries()` and `trip_options()` ride those trips
+  with fares, at their expected times, and have no such note.
+- `transit_supply()` by route and direction (the default) says how many
+  routes of the result have trips without GTFS `direction_id`: their rows
+  hold both directions together, so `headway_mean` and `headway_max` are
+  about half and `vehicles` about twice those of one direction. A message
+  of class `peabiru_supply_direction` in R,
+  `peabiru.SupplyDirectionWarning` in Python, `onWarning` in JavaScript
+  (`transitSupply()` now takes it), a `note:` line of `peabiru supply`.
+  Rows by pattern (`by = "pattern"`) and `transit_vehicles()` tell the
+  directions apart. The table does not change.
+- In the core: `fare_frequency_note()`,
+  `TransitSupply::routes_without_direction` and
+  `TransitSupply::direction_note()`.
 
 ## 0.1.7
 
