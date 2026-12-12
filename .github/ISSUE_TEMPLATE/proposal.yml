@@ -1,0 +1,27 @@
+name: Proposal
+description: A new function, argument, output column or option, or a change to public API or to a default.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Changes to public API, command-line options, output columns and defaults are discussed here before they are written
+        (see [CONTRIBUTING.md](https://github.com/StrategicProjects/peabiru-routing/blob/main/CONTRIBUTING.md)). A fix needs no proposal: send the pull request.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: The analysis or workflow this is for, and what has to be written outside peabiru today.
+    validations:
+      required: true
+  - type: textarea
+    id: shape
+    attributes:
+      label: What it could look like
+      description: The function, arguments and output tables you have in mind, and how other tools handle it, if they do.
+  - type: checkboxes
+    id: pr
+    attributes:
+      label: Pull request
+      options:
+        - label: I would like to write this myself once the shape is agreed.

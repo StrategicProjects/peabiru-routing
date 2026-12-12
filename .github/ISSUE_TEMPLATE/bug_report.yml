@@ -1,0 +1,37 @@
+name: Bug or wrong result
+description: peabiru fails, hangs, or returns a result you believe is wrong.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The error message or the wrong result, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: call
+    attributes:
+      label: The call
+      description: The smallest code that shows it, complete enough to run as it is. Use the sample networks shipped with the packages if it can be shown there; otherwise say where the .pbf and the GTFS feeds can be downloaded.
+      render: r
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Package and version
+      description: Which package you ran, its version and the operating system.
+      placeholder: "R peabiru 0.1.7 on Windows, PyPI peabiru 0.1.7, npm peabiru 0.1.7, crate peabiru-core 0.1.7, the peabiru CLI…"
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: What another engine returns for the same call
+      description: Optional, but it usually settles the question. r5r 2.5.0 is the reference peabiru is checked against; say which engine and version.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Options you tried, a workaround you found.

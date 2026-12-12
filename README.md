@@ -273,6 +273,12 @@ site/build.sh                                       # documentation sites, into 
 - `python-release.yml` and `npm-release.yml` build, test and publish the
   releases.
 
+## Contributing
+
+Bug reports, fixes and examples are welcome: [`CONTRIBUTING.md`](CONTRIBUTING.md)
+says how, and the [code of conduct](CODE_OF_CONDUCT.md) says how the project
+is run. Vulnerabilities are reported privately ([`SECURITY.md`](SECURITY.md)).
+
 ## Licence and credits
 
 peabiru is distributed under the MIT licence ([`LICENSE-MIT`](LICENSE-MIT)).
