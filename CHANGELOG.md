@@ -3,6 +3,30 @@
 Changes of the Rust crate `peabiru-core`, the command-line tool, and the
 Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
+## Development version
+
+### Saving a network (all packages)
+
+- A built network can be kept and read back in a fraction of the time of
+  building it, with the same results in every function: `save_network()`
+  and `load_network()` in Python (a `Network` can also be pickled, and so
+  be sent to the workers of a `multiprocessing` pool), `network.toBytes()`
+  and `loadNetwork(bytes, { nThreads, useWorkers })` in JavaScript, and
+  `Network::save`, `Network::load`, `Network::to_bytes` and
+  `Network::from_bytes` in the core.
+- The file is in a binary format of peabiru's own (version 1), the same
+  in every package and on every platform. It holds the streets, the
+  public transport and the walking tables between the stops; contraction
+  hierarchies and the grid links of isochrones are not saved, and are
+  made again when first needed.
+- Reading checks the signature, the format version, the length, a
+  checksum and every table: a file that is not a saved network, is
+  incomplete or damaged, or is of another version of the format, is an
+  error that says so. The format may change between releases; a network
+  is then built again from its `.pbf` and GTFS files.
+- In the core, `Network::note` and `Network::set_note` keep short texts
+  with a network, which are saved with it.
+
 ## 0.1.7
 
 ### Facility location (all packages)

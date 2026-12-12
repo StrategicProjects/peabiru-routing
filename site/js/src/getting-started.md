@@ -68,6 +68,46 @@ or routes on a network returns a Promise. A matrix is an object of columns (`fro
 `Int32Array` per percentile), one row per origin and destination reached,
 in the order of the origins: see [Routing functions](routing.md).
 
+## Keeping a network
+
+Building is most of the waiting with a large network.
+[`network.toBytes()`](api.md#Network) gives a network as bytes, to keep
+wherever bytes are kept (a file, IndexedDB, the Cache API, a server), and
+[`loadNetwork()`](api.md#loadNetwork) reads them back in a fraction of the
+time of building it, with the same results in every function:
+
+```js
+{{#include ../examples/saved.mjs:all}}
+```
+
+```text
+{{#include ../examples/output/saved.txt:1}}
+```
+
+`loadNetwork()` takes the same `nThreads` and `useWorkers` as
+`buildNetwork()`: with workers, each reads its own copy of the network
+from the same bytes. The bytes are also the way to hand a network to a
+Worker of your own (`postMessage` them, and call `loadNetwork()` there).
+
+The bytes are in a format of peabiru's own, the same in the R and Python
+packages (`save_network()`, `load_network()`), so a network saved from one
+can be read in another. They are about as many as the network takes in
+memory, and are checked as they are read: bytes that are not a saved
+network, or are incomplete or damaged, are an error.
+
+```js
+{{#include ../examples/saved.mjs:refused}}
+```
+
+```text
+{{#include ../examples/output/saved.txt:2}}
+```
+
+A release of peabiru may change the format; bytes of another version are
+then refused with an error that names both versions, and the network is
+built again from the `.pbf` and GTFS files. Keep those: they remain the
+source of the network.
+
 ## In a browser
 
 The same code runs in a page, with `fetch()` instead of `readFile()`. With

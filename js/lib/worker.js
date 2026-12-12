@@ -2,7 +2,7 @@
 //
 // Each worker holds its own WebAssembly instance and its own copy of the
 // network, built from the same bytes in the same feed order as every other
-// worker of the pool. lib/index.js sends it a share of the origins of a
+// worker of the pool (or read from the same bytes of a saved network). lib/index.js sends it a share of the origins of a
 // call and gets back the result columns as typed arrays, which it moves
 // (transfers) instead of copying. It runs as a module Web Worker in
 // browsers and as a worker_threads Worker in Node; it is not meant to be
@@ -49,6 +49,7 @@ const FUNCTIONS = {
   fare_setup,
   fare_check,
   pareto,
+  to_bytes: (net) => net.to_bytes(),
 };
 
 let network = null;
@@ -69,7 +70,8 @@ function handle(data, post) {
   if (data.type === "build") {
     try {
       initSync({ module: data.module });
-      network = Network.build(data.pbf, data.feeds, data.tif, data.elevation);
+      // from the bytes of a saved network (loadNetwork()), or of the files
+      network = data.saved ? Network.from_saved(data.saved) : Network.build(data.pbf, data.feeds, data.tif, data.elevation);
       // the sizes and warnings, which the calling side keeps
       const [stops, patterns, services, frequencies] = network.transit_sizes();
       post({
@@ -85,6 +87,7 @@ function handle(data, post) {
           frequencies: frequencies === 1,
         },
         warnings: Array.from(network.build_warnings()),
+        hasTif: network.has_tif(),
       });
     } catch (e) {
       post({ type: "failed", error: errorOf(e) });

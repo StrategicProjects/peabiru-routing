@@ -151,8 +151,33 @@ impl Network {
             Some(t) => build_from_bytes_with_elevation(pbf, &feeds, t, &opts),
             None => build_from_bytes(pbf, &feeds, &opts),
         };
-        let net = built.map_err(|e| err(build_error(&e, "getGtfsErrors() on the same feeds")))?;
+        let mut net =
+            built.map_err(|e| err(build_error(&e, "getGtfsErrors() on the same feeds")))?;
+        // kept with the network, so that a saved one carries it
+        net.set_note("has_tif", if tif.is_some() { "true" } else { "false" });
         Ok(Network { net })
+    }
+
+    /// The network as the bytes of a saved network, which `from_saved`
+    /// and the other packages of peabiru read.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.net.to_bytes()
+    }
+
+    /// The network that `to_bytes` (or another package of peabiru) saved.
+    pub fn from_saved(bytes: &[u8]) -> Result<Network, JsError> {
+        let net = peabiru_core::Network::from_bytes(bytes).map_err(err)?;
+        Ok(Network { net })
+    }
+
+    /// Whether the network was built with an elevation raster at hand (it
+    /// changes how walking matrices are routed): as the build noted it,
+    /// or, in a file that does not say, whether it has slope costs.
+    pub fn has_tif(&self) -> bool {
+        match self.net.note("has_tif") {
+            Some(noted) => noted == "true",
+            None => self.net.street().elevation().name() != "NONE",
+        }
     }
 
     /// Vertices of the street network.

@@ -60,6 +60,7 @@ const RAW = {
   fare_setup: rawFareSetup,
   fare_check: rawFareCheck,
   pareto: rawPareto,
+  to_bytes: (raw) => raw.to_bytes(),
 };
 
 /** Version of this package. */
@@ -1166,7 +1167,8 @@ async function spawnWorker() {
 class Pool {
   constructor(size, module, input) {
     this.module = module;
-    // { pbf, feeds, tif, elevation }: what every worker builds its network from
+    // { pbf, feeds, tif, elevation }, what every worker builds its network
+    // from, or { saved }, the bytes of a saved network that each reads
     this.input = input;
     this.queue = [];
     // key -> the slot that last ran a task with that key (see pump())
@@ -1203,8 +1205,8 @@ class Pool {
           (e) => this.crash(slot, e),
         );
         this.refs();
-        const { pbf, feeds, tif, elevation } = this.input;
-        worker.post({ type: "build", module: this.module, pbf, feeds, tif, elevation }, []);
+        const { saved, pbf, feeds, tif, elevation } = this.input;
+        worker.post({ type: "build", module: this.module, saved, pbf, feeds, tif, elevation }, []);
       },
       (e) => this.failed(slot, e),
     );
@@ -1227,6 +1229,7 @@ class Pool {
       slot.initial = false;
       slot.info = msg.info;
       slot.warnings = msg.warnings;
+      slot.hasTif = msg.hasTif;
       slot.onBuilt();
       this.pump();
     } else if (msg.type === "failed") {
@@ -1425,9 +1428,9 @@ export class Network {
   #warnings;
   #freed = false;
 
-  /** @internal use buildNetwork() */
+  /** @internal use buildNetwork() or loadNetwork() */
   constructor(token, raw, pool, hasTif = false) {
-    if (token !== PRIVATE) throw new TypeError("use buildNetwork() to build a Network");
+    if (token !== PRIVATE) throw new TypeError("use buildNetwork() to build a Network, or loadNetwork() to read a saved one");
     this._hasTif = hasTif;
     if (raw) {
       this.#raw = raw;
@@ -1489,6 +1492,19 @@ export class Network {
   buildWarnings() {
     this.#alive();
     return [...this.#warnings];
+  }
+
+  /**
+   * The network as bytes, to keep (in a file, in IndexedDB, on a server)
+   * and give to `loadNetwork()` later instead of building it again.
+   */
+  async toBytes(options) {
+    this.#alive();
+    const o = optionsObject(options);
+    for (const k of Object.keys(o)) {
+      if (k !== "signal") throw new TypeError(`unknown option '${k}'`);
+    }
+    return await this._one("to_bytes", [], o.signal);
   }
 
   /** @internal `[services, active]` on a yyyymmdd date. */
@@ -1626,6 +1642,41 @@ export async function buildNetwork(input) {
       throw e;
     }
     network = new Network(PRIVATE, null, pool, tif !== undefined);
+  }
+  for (const w of network.buildWarnings()) warn(w);
+  return network;
+}
+
+/**
+ * Read a network from the bytes that `network.toBytes()` gave (or that
+ * another package of peabiru saved), in a fraction of the time of
+ * building it.
+ */
+export async function loadNetwork(bytes, options) {
+  const saved = bytesOf(bytes, "bytes");
+  const o = optionsObject(options);
+  for (const k of Object.keys(o)) {
+    if (!["onWarning", "nThreads", "useWorkers"].includes(k)) throw new TypeError(`unknown option '${k}'`);
+  }
+  const warn = warner(o);
+  const threads = await buildThreads(o);
+  const useWorkers = o.useWorkers === undefined ? o.nThreads !== undefined && o.nThreads !== 1 : o.useWorkers;
+  assertFlag(useWorkers, "useWorkers");
+  if (!useWorkers && threads > 1) fail("useWorkers", "Must be true when nThreads is not 1");
+  await init();
+  let network;
+  if (!useWorkers) {
+    const raw = RawNetwork.from_saved(saved);
+    network = new Network(PRIVATE, raw, null, raw.has_tif());
+  } else {
+    const pool = new Pool(threads, wasmModule, { saved: shareBytes(saved) });
+    try {
+      await pool.ready;
+    } catch (e) {
+      pool.close();
+      throw e;
+    }
+    network = new Network(PRIVATE, null, pool, pool.slots[0].hasTif);
   }
   for (const w of network.buildWarnings()) warn(w);
   return network;

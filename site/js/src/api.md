@@ -28,7 +28,7 @@ package (`node site/js/run_examples.mjs` runs each of them after it):
 | Points, dates, scenarios and shared options | [`Points`](#Points), [`Numbers`](#Numbers), [`DateTime`](#DateTime), [`RoutingOptions`](#RoutingOptions), [`ScenarioTable`](#ScenarioTable), [`GeoJsonFeatureCollection`](#GeoJsonFeatureCollection) |
 | Missing values and errors | [`NA_INT32`](#NA_INT32), [`UnsupportedError`](#UnsupportedError) |
 | Loading the module and versions | [`init`](#init), [`initSync`](#initSync), [`InitInput`](#InitInput), [`coreVersion`](#coreVersion), [`version`](#version) |
-| Other declarations | [`TripCriterion`](#TripCriterion), [`TripOptionsOptions`](#TripOptionsOptions), [`TripOptionRow`](#TripOptionRow), [`TripDepartureRow`](#TripDepartureRow), [`TripLegRow`](#TripLegRow), [`TripLegFeature`](#TripLegFeature), [`TripOptions`](#TripOptions), [`tripOptions`](#tripOptions) |
+| Other declarations | [`LoadNetworkOptions`](#LoadNetworkOptions), [`loadNetwork`](#loadNetwork), [`TripCriterion`](#TripCriterion), [`TripOptionsOptions`](#TripOptionsOptions), [`TripOptionRow`](#TripOptionRow), [`TripDepartureRow`](#TripDepartureRow), [`TripLegRow`](#TripLegRow), [`TripLegFeature`](#TripLegFeature), [`TripOptions`](#TripOptions), [`tripOptions`](#tripOptions) |
 
 ## Networks
 
@@ -109,7 +109,7 @@ Receives each warning, as a string; by default `console.warn`.
 export declare class Network
 ```
 
-A transport network: the street network and, when GTFS feeds were given, the public transport layer, held in the memory of the WebAssembly module (or, for a network with workers, in each worker) until `free()`. Built by `buildNetwork()`; it cannot be sent to another Worker (build it there).
+A transport network: the street network and, when GTFS feeds were given, the public transport layer, held in the memory of the WebAssembly module (or, for a network with workers, in each worker) until `free()`. Built by `buildNetwork()` or read by `loadNetwork()`; to send it to another Worker or keep it between sessions, send or keep its bytes (`toBytes()`).
 
 ```js
 console.log(network.info().stops, "stops,", network.workers, "workers");
@@ -122,6 +122,12 @@ network.free();
 - `info(): NetworkInfo`: The sizes of the network (see [`NetworkInfo`](#NetworkInfo)).
 - `transitAvailability(date: Date | string): Promise<{ services: number; active: number }>`: The number of services in the network and of those running on `date` (a Date, read in local time, or a string `"YYYY-MM-DD"`): the check the routing functions make on their departure date.
 - `buildWarnings(): string[]`: The warnings of the build, which `buildNetwork()` also hands to `onWarning`: those about the elevation raster (samples stored wrapped around, beyond +/-3276.7 m, such as SRTM's -32768 voids, or equal to the raster's no-data value; street points near a pixel boundary of a projected raster).
+- `toBytes(options?: { signal?: AbortSignal }): Promise<Uint8Array>`: The network as bytes, to keep (in a file, in IndexedDB, on a server) and give to `loadNetwork()` later, in a fraction of the time of building the network again: the streets, the public transport and the walking tables between the stops, in peabiru's own format, which the R and Python packages read and write too (`save_network()`, `load_network()`). The bytes are about as many as the network takes in memory, and the same each time for the same network. What the routing functions keep in a network to make later calls faster is not among them. `signal` gives the call up.
+
+```js
+const bytes = await network.toBytes();
+await writeFile("city.network", bytes); // Node, from "node:fs/promises"
+```
 
 ### NetworkInfo {#NetworkInfo}
 
@@ -1512,6 +1518,39 @@ console.log(peabiru.version);
 ```
 
 ## Other declarations
+
+### LoadNetworkOptions {#LoadNetworkOptions}
+
+*interface*
+
+```typescript
+export interface LoadNetworkOptions
+```
+
+The options of `loadNetwork()`.
+
+- `onWarning?: WarningHandler`: Receives the warnings of the build of the network that was saved (default: `console.warn`); see `Network.buildWarnings()`.
+- `nThreads?: number | null`: As in `buildNetwork()`: the workers to route on, each with its copy of the network (default 1).
+- `useWorkers?: boolean`: As in `buildNetwork()` (default: `true` when `nThreads` is given and is not 1).
+
+### loadNetwork {#loadNetwork}
+
+*function*
+
+```typescript
+export declare function loadNetwork(bytes: Bytes, options?: LoadNetworkOptions): Promise<Network>;
+```
+
+Read a network from the bytes `Network.toBytes()` gave (or a file the R or Python package saved), instead of building it again. Loads the WebAssembly module first if needed. The network gives the same results as the one that was saved, in every function. With workers, each reads its own copy from the same bytes, which the network keeps to start a worker again after an aborted call.
+
+The bytes are checked as they are read: rejects with an `Error` when they are not a saved network, are incomplete or damaged, or were written in another version of the format (which a release of peabiru may change; the message names both versions, and the network is then built again and saved with the version in use).
+
+```js
+const bytes = await network.toBytes(); // kept in a file, in IndexedDB, on a server
+const net = await peabiru.loadNetwork(bytes, { nThreads: 2 });
+console.log(net.info(), net.workers);
+net.free();
+```
 
 ### TripCriterion {#TripCriterion}
 

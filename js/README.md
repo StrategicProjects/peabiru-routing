@@ -68,6 +68,7 @@ route on several threads, build the network with workers:
 | Function | What it computes |
 |---|---|
 | `buildNetwork({ pbf, gtfs, tif, elevation, nThreads })` | a network from an OpenStreetMap extract, any GTFS feeds and an optional elevation raster |
+| `network.toBytes()`, `loadNetwork(bytes, { nThreads })` | a built network as bytes to keep, and read back in a fraction of the time of building it |
 | `travelTimeMatrix(network, origins, destinations, options)` | travel times between every origin and destination |
 | `accessibility(network, origins, destinations, options)` | cumulative or decay-weighted access to opportunities |
 | `expandedTravelTimeMatrix(network, origins, destinations, options)` | travel times minute by minute, with a breakdown of each trip |
@@ -334,7 +335,8 @@ a form that Vite and webpack 5 recognise and emit with the bundle; in plain
 ES modules in a browser it is fetched next to `lib/index.js`. The workers
 receive the module already compiled by `init()`, so they do not fetch the
 `.wasm` file again. A `Network` cannot be sent to another Worker: to use
-peabiru inside a Worker of your own, build the network there.
+peabiru inside a Worker of your own, build the network there, or send it
+the bytes of one (`network.toBytes()`) to read with `loadNetwork()`.
 
 ## Loading the WebAssembly module
 
