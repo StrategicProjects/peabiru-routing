@@ -199,7 +199,12 @@ trip at a stop taking a later trip of the route that leaves from the same
 stop. For that way of chaining the count is exact: no assignment of the
 trips to vehicles that only leave from where they arrived uses fewer.
 Vehicles are not moved empty between terminals nor lent between routes,
-so a schedule with deadheading or interlining can need fewer. `summary`
+so a schedule with deadheading or interlining can need fewer. The count
+depends much on `terminalRadius`, the distance within which two terminals
+of a route are one place: with 0 (the default) it is an upper bound, which
+can be far above what runs when the two directions of a route end at
+different stops of a terminal, and `peak_vehicles`, the most vehicles on a
+trip at one time, is the lower bound. `summary`
 has one row per route and a last one for all of them; `in_service` has the
 vehicles on a trip every `resolution` seconds, for a chart of the day:
 

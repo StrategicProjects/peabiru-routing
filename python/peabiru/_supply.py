@@ -276,6 +276,16 @@ def transit_vehicles(
     and a block whose trips overlap in time takes as many vehicles as it
     needs.
 
+    Read the count between two numbers. It is an upper bound: with
+    ``terminal_radius`` 0 a vehicle is only chained where it arrived, and the
+    two directions of a route often end at different stops of one terminal, so
+    a feed without ``block_id`` can ask for many more vehicles than its
+    operator runs. And ``peak_vehicles``, the most vehicles on a trip at one
+    time, is a lower bound that no chaining goes under. The count falls as
+    ``terminal_radius`` grows, with no value that suits every network: choose
+    it from how far apart the terminals of the routes are, and look at how the
+    count moves around the value chosen.
+
     As in [`transit_supply()`][peabiru.transit_supply], the trips are
     those whose service runs on ``date``, and a trip of
     ``frequencies.txt`` counts as its departures (which are chained,

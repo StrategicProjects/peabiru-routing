@@ -290,7 +290,16 @@ print(fleet["blocks"][["vehicle", "route_id", "trip_id", "departure", "arrival",
 `in_service` has the vehicles on a trip every `resolution` seconds, for a
 chart of the day. Terminals of a route that are a few metres apart (the
 two sides of a street) are one place with `terminal_radius`, and
-`layover` is the time a vehicle needs between two trips:
+`layover` is the time a vehicle needs between two trips.
+
+The count depends much on that distance: with 0 (the default) a vehicle only
+leaves from the very stop it arrived at, which is an upper bound and can be
+far above what runs when the two directions of a route end at different
+stops of a terminal; `peak_vehicles`, the most vehicles on a trip at one
+time, is the lower bound. Try a few values around the distance between the
+terminals of the network.
+
+For instance:
 
 ```python
 near = peabiru.transit_vehicles(network, "2019-05-13", layover=120, terminal_radius=300)

@@ -81,6 +81,16 @@ deadheading or interlining: a schedule with either can need fewer. A
 block of the feed that has trips of two routes counts once in each, and
 a block whose trips overlap in time takes as many vehicles as it needs.
 
+Read the count between two numbers. It is an upper bound: with
+\code{terminal_radius} 0 a vehicle is only chained where it arrived, and the two
+directions of a route often end at different stops of one terminal, so a
+feed without \code{block_id} can ask for many more vehicles than its operator
+runs. And \code{peak_vehicles}, the most vehicles on a trip at one time, is a
+lower bound that no chaining goes under. The count falls as
+\code{terminal_radius} grows, with no value that suits every network: choose it
+from how far apart the terminals of the routes are, and look at how the
+count moves around the value chosen.
+
 As in \code{\link[=transit_supply]{transit_supply()}}, the trips are those whose service runs on
 \code{date}, and a trip of \code{frequencies.txt} counts as its departures (which
 are chained, whatever its \code{block_id}). The count of this function is

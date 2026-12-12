@@ -199,6 +199,15 @@ impl Default for VehiclesParams {
 /// fewest vehicles such a chaining can do with. Vehicles are never moved
 /// empty between terminals, nor between routes, so a schedule with
 /// deadheading or interlining can need fewer.
+///
+/// Read the count between two numbers. It is an upper bound: with
+/// [`VehiclesParams::terminal_radius`] 0 a vehicle is only chained where it
+/// arrived, and the two directions of a route often end at different stops of
+/// one terminal, so a feed without `block_id` can ask for many more vehicles
+/// than its operator runs. And the peak of [`VehiclesSummary`], the most
+/// vehicles on a trip at one time, is a lower bound that no chaining goes
+/// under. The count falls as the radius grows, with no value that suits every
+/// network.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct TransitVehicles {
