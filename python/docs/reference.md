@@ -76,6 +76,8 @@ Where to open facilities, and supply against demand around each place.
 
 ::: peabiru.transit_network_to_sf
 
+::: peabiru.transit_patterns
+
 ::: peabiru.check_transit_availability
 
 ::: peabiru.get_gtfs_errors

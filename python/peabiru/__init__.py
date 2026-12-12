@@ -15,6 +15,7 @@ travel time against fare;
 [`find_snap()`][peabiru.find_snap], [`street_network_bbox()`][peabiru.street_network_bbox],
 [`street_network_to_sf()`][peabiru.street_network_to_sf],
 [`transit_network_to_sf()`][peabiru.transit_network_to_sf],
+[`transit_patterns()`][peabiru.transit_patterns],
 [`check_transit_availability()`][peabiru.check_transit_availability] and
 [`get_gtfs_errors()`][peabiru.get_gtfs_errors] inspect a network;
 [`locate_facilities()`][peabiru.locate_facilities] chooses where to open
@@ -57,6 +58,7 @@ from ._network_tools import (
     street_network_bbox,
     street_network_to_sf,
     transit_network_to_sf,
+    transit_patterns,
 )
 from ._peabiru import __version__
 from ._peabiru import core_version as _core_version
@@ -116,6 +118,7 @@ __all__ = [
     "street_network_bbox",
     "street_network_to_sf",
     "transit_network_to_sf",
+    "transit_patterns",
     "travel_time_matrix",
     "trip_options",
     "write_fare_structure",

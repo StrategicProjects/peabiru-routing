@@ -23,7 +23,7 @@ from ._assign import (
 )
 from ._checks import assert_count, assert_flag, assert_number, core_errors
 from ._fares import fare_arg
-from ._itinerary import _expand_od_pairs
+from ._itinerary import _expand_od_pairs, _with_ride_details
 from ._network import Network, assert_network
 from ._routing import _f64, _i32, _street_limits, _strings
 from ._scenario import scenario_spec
@@ -107,6 +107,7 @@ def trip_options(
     drop_geometry: bool = False,
     osm_link_ids: bool = False,
     output_dir: Optional[PathArg] = None,
+    ride_details: bool = False,
 ) -> Any:
     """Trip options between origin-destination pairs.
 
@@ -172,6 +173,15 @@ def trip_options(
         ``from_<origin id>_to_<destination id>.csv`` (one row per leg, or per
         option without itineraries, the geometry as WKT), and return
         ``output_dir``.
+    ride_details : bool, default False
+        Whether to add to the itineraries the trip, pattern and stops of
+        each ride (``trip_id``, ``pattern``, ``direction_id``,
+        ``board_stop_id``, ``alight_stop_id``, ``board_stop_sequence``,
+        ``alight_stop_sequence``), as in
+        [`detailed_itineraries()`][peabiru.detailed_itineraries]; they join
+        to the tables of [`transit_patterns()`][peabiru.transit_patterns].
+        A ride on a frequency-based route names the trip of
+        ``frequencies.txt`` it follows.
 
     Returns
     -------
@@ -235,7 +245,8 @@ def trip_options(
         assert_count(max_options, "max_options", positive=True)
     assert_count(walk_resolution, "walk_resolution", positive=True)
     for name, v in [("itineraries", itineraries), ("by_departure", by_departure),
-                    ("drop_geometry", drop_geometry), ("osm_link_ids", osm_link_ids)]:
+                    ("drop_geometry", drop_geometry), ("osm_link_ids", osm_link_ids),
+                    ("ride_details", ride_details)]:
         assert_flag(v, name)
     if drop_geometry and osm_link_ids:
         raise ValueError(
@@ -270,7 +281,7 @@ def trip_options(
             int(max_options) if math.isfinite(float(max_options)) else 0,
             bool(itineraries), bool(drop_geometry), bool(osm_link_ids),
             None if out_dir is None else (out_dir, [str(i) for i in o.ids], [str(i) for i in d.ids]),
-            int(walk_resolution),
+            int(walk_resolution), bool(ride_details),
         )
     if r is None:
         return output_dir
@@ -313,6 +324,7 @@ def trip_options(
         if osm_link_ids:
             for c in ["osm_id_list", "edge_id_list", "board_stop_id", "alight_stop_id"]:
                 legs[c] = text(t[c])
+        legs = _with_ride_details(legs, t.get("ride"))
         if lines:
             n_points = _i32(t["n_points"])
             xy = np.column_stack([_f64(t["x"]), _f64(t["y"])])
