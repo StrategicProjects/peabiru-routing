@@ -120,7 +120,9 @@
 //! ([`Network::street`], [`StreetNetwork::bbox`]), its vertices and edges ([`street_vertices`],
 //! [`street_edges`]), the transit stops and the routes of each trip
 //! pattern ([`transit_stops`], [`transit_routes`]), the patterns and their
-//! timetables as tables ([`transit_patterns`]), the dates with service
+//! timetables as tables ([`transit_patterns`]), what the timetable offers
+//! on a date per route and time band and the vehicles that run it
+//! ([`transit_supply`], [`transit_vehicles`]), the dates with service
 //! ([`transit_service_dates`], [`TransitLayer::n_services_active_on`]) and
 //! the errors gtfs-lib reports loading a feed ([`gtfs_errors`]).
 //!
@@ -237,6 +239,7 @@ mod output;
 mod patterns;
 mod saved;
 mod street;
+mod supply;
 mod sys;
 mod transit;
 
@@ -272,18 +275,24 @@ pub use network::{
     build_network, detailed_itineraries, detailed_itineraries_noted, expanded_travel_time_matrix,
     find_snap, pareto_frontier, setup_fare_structure, street_accessibility, street_edges,
     street_travel_time_matrix, street_travel_time_surface, street_vertices, transit_accessibility,
-    transit_patterns, transit_routes, transit_service_dates, transit_stops,
-    transit_travel_time_matrix, transit_travel_time_surface, Network,
+    transit_patterns, transit_routes, transit_service_dates, transit_stops, transit_supply,
+    transit_travel_time_matrix, transit_travel_time_surface, transit_vehicles, Network,
 };
 pub use options::{
     trip_options, write_trip_options_csv, write_trip_options_csv_with, Criterion, TripOption,
     TripOptionsParams,
 };
 pub use output::CsvOutput;
-pub use patterns::{PatternRows, PatternStopTimes, PatternStops, PatternTrips, TransitPatterns};
+pub use patterns::{
+    PatternFrequencies, PatternRows, PatternStopTimes, PatternStops, PatternTrips, TransitPatterns,
+};
 pub use street::{
     BuildOptions, CarSpeeds, LtsChange, LtsLine, Mode, RouteParams, Scenario, SpeedPolygon,
     StreetEngine, StreetMatrix, StreetNetwork,
+};
+pub use supply::{
+    SupplyBy, SupplyParams, TransitSupply, TransitVehicles, VehicleBlocks, VehiclesInService,
+    VehiclesParams, VehiclesSummary,
 };
 pub use transit::accessibility::{
     accessibility_trip_limits, Accessibility, AccessibilityParams, Destinations,

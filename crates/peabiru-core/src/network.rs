@@ -7,8 +7,9 @@ use crate::transit::matrix::TransitData;
 use crate::{
     Accessibility, AccessibilityParams, BuildOptions, Destinations, ExpandedMatrix, FareStructure,
     Itinerary, ItineraryNotes, ItineraryParams, Mode, NetworkError, ParetoFrontier, RouteError,
-    RouteParams, Snap, StreetEdges, StreetMatrix, StreetNetwork, StreetVertices, TransitMatrix,
-    TransitParams, TransitPatterns, TransitRoutes, TransitStops, TravelTimeSurface,
+    RouteParams, Snap, StreetEdges, StreetMatrix, StreetNetwork, StreetVertices, SupplyParams,
+    TransitMatrix, TransitParams, TransitPatterns, TransitRoutes, TransitStops, TransitSupply,
+    TransitVehicles, TravelTimeSurface, VehiclesParams,
 };
 use std::path::Path;
 
@@ -674,6 +675,49 @@ pub fn transit_patterns(
             ..Default::default()
         }),
     }
+}
+
+/// What the timetable offers on `date` (`yyyymmdd`), per route and
+/// direction, route or trip pattern ([`SupplyParams::by`]) and time band
+/// ([`SupplyParams::time_bands`]): trips, headways, running times, the
+/// distance and speed of the line, vehicle-hours and vehicle-kilometres,
+/// and a planning estimate of the cycle time and of the vehicles that keep
+/// the headway (see [`TransitSupply`] for each column). It reads the trips
+/// whose service runs on the date; a frequency trip counts as its
+/// departures, one at the start of each of its periods and every headway
+/// after it, before the period's end.
+///
+/// No rows for a network without public transport or a date without
+/// service. [`RouteError::Invalid`] when `date` is not a calendar date
+/// (see [`validate_date`](crate::validate_date)), when a band ends at or
+/// before its start or two bands overlap, when the layover is negative,
+/// and when a frequency trip has a headway that is not positive.
+pub fn transit_supply(
+    network: &Network,
+    date: u32,
+    params: &SupplyParams,
+) -> Result<TransitSupply, RouteError> {
+    crate::supply::transit_supply(&network.street, network.layer(), date, params)
+}
+
+/// The vehicles that run the trips of `date` (`yyyymmdd`), trip by trip:
+/// the blocks of the feed (GTFS `block_id`) where the trips have them, and
+/// otherwise the fewest vehicles that run the trips of each route when a
+/// vehicle can only start a trip where it ended one (see
+/// [`TransitVehicles`] for the rules). With them, the vehicles on a trip
+/// along the day and, per route, the vehicles used, the peak, the hours on
+/// trips and the hours standing between trips.
+///
+/// Empty tables for a network without public transport or a date without
+/// service. [`RouteError::Invalid`] when `date` is not a calendar date,
+/// when a parameter is out of range (see [`VehiclesParams`]) and when a
+/// frequency trip has a headway that is not positive.
+pub fn transit_vehicles(
+    network: &Network,
+    date: u32,
+    params: &VehiclesParams,
+) -> Result<TransitVehicles, RouteError> {
+    crate::supply::transit_vehicles(network.layer(), date, params)
 }
 
 /// The dates (`yyyymmdd`, ascending) on which some service of a trip in
