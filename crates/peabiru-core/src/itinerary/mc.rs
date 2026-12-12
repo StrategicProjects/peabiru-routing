@@ -31,14 +31,16 @@ pub(super) enum RawLeg {
         duration: i32,
         fare: i32,
     },
-    /// A ride (`newTransitLeg` with `setPatternData`).
+    /// A ride (`newTransitLeg` with `setPatternData`). The fields are
+    /// narrow so that the leg did not grow when it gained its trip (a
+    /// search with `suboptimal_minutes` holds many of these at once).
     Ride {
-        pattern: usize,
-        board_pos: usize,
-        alight_pos: usize,
-        /// The vehicle, as an index into the pattern's trips (`None` when
-        /// the search does not say).
-        trip: Option<usize>,
+        pattern: u32,
+        board_pos: u32,
+        alight_pos: u32,
+        /// The vehicle, as an index into the pattern's trips (negative
+        /// when the search does not say).
+        trip: i32,
         duration: i32,
         wait: i32,
         fare: i32,
@@ -100,10 +102,10 @@ fn raw_trip(
                 let pattern = st.pattern as usize;
                 routes.push(layer.patterns[pattern].route_id.clone());
                 legs.push(RawLeg::Ride {
-                    pattern,
-                    board_pos: st.board_pos as usize,
-                    alight_pos: st.alight_pos as usize,
-                    trip: usize::try_from(st.trip).ok(),
+                    pattern: pattern as u32,
+                    board_pos: st.board_pos as u32,
+                    alight_pos: st.alight_pos as u32,
+                    trip: st.trip,
                     duration: st.time - st.board_time,
                     wait: st.board_time - back.time,
                     fare,
@@ -379,6 +381,9 @@ impl Planner<'_> {
                     wait,
                     fare,
                 } => {
+                    let (pattern, board_pos, alight_pos) =
+                        (pattern as usize, board_pos as usize, alight_pos as usize);
+                    let trip = usize::try_from(trip).ok();
                     let pat = &layer.patterns[pattern];
                     let mode = match route_type_mode(pat.route_type) {
                         Some(Some(m)) => m.name().to_string(),
