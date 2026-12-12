@@ -83,6 +83,16 @@ crossed South America from the Atlantic to the Andes.
   facilities among areas (since 0.1.7 with weights, priority tiers and
   areas left out) and `distance_matrix()` serves the standards that are
   distances. These are peabiru's own, not part of R5 or r5r.
+- **Timetables as tables** (development version): `transit_patterns()`
+  gives the trip patterns of a network, the stops of each, its trips and
+  the time of every trip at every stop, and `ride_details = TRUE` in
+  `detailed_itineraries()` and `trip_options()` adds the trip, pattern and
+  stops of each ride, with or without lines; joined, they give the stops a
+  ride passes.
+- **Saved networks** (development version): `save_network()` and
+  `load_network()` keep a built network in a file and read it back in a
+  fraction of the time of building it, with the same results; the file is
+  the same in R, Python, JavaScript and on the command line.
 
 Public transport can be any subset of the transit modes (`"BUS"`,
 `"RAIL"`, ...), reached by walking, bicycle or car and left the same ways.
