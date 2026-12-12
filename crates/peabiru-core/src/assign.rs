@@ -39,6 +39,21 @@ pub enum AssignMethod {
     /// loads.
     #[default]
     Shortest,
+    /// Optimal strategies on the service of the window seen as lines with
+    /// frequencies: each pattern with departures in the window is a line
+    /// with a frequency (its departures over the length of the window)
+    /// and the mean times of those departures between its stops. At each
+    /// stop a traveller boards the first vehicle to come of a set of
+    /// attractive lines, the set that makes the expected time to the
+    /// destination least, and the passengers at the stop are shared among
+    /// those lines in proportion to their frequencies. All the trips of a
+    /// pair follow one strategy; vehicles have no capacity, and travel
+    /// times do not depend on the loads.
+    ///
+    /// H. Spiess and M. Florian (1989), "Optimal strategies: a new
+    /// assignment model for transit networks", Transportation Research
+    /// Part B 23(2), 83-102, <https://doi.org/10.1016/0191-2615(89)90034-9>.
+    FrequencyShare,
 }
 
 /// Parameters of [`assign_demand`](crate::assign_demand): those of the
@@ -81,8 +96,17 @@ pub struct AssignParams {
     pub max_bike_time: i32,
     /// Longest car access or egress in minutes (default 120).
     pub max_car_time: i32,
-    /// Most vehicles boarded in one trip (default 3).
+    /// Most vehicles boarded in one trip (default 3). With
+    /// [`AssignMethod::FrequencyShare`] at most 8.
     pub max_rides: usize,
+    /// Of [`AssignMethod::FrequencyShare`]: the expected wait for the
+    /// first vehicle of lines that together pass every `h` seconds is
+    /// `wait_factor * h` (after the 60 s of every boarding). The default
+    /// 0.5 is that of vehicles evenly spaced and travellers who reach the
+    /// stop at any moment; 1 is that of vehicles that come at random. It
+    /// must be positive, and must be left at 0.5 with
+    /// [`AssignMethod::Shortest`], which reads the timetable.
+    pub wait_factor: f64,
     /// The public transport modes to ride (default: all of them); it must
     /// not be empty.
     pub transit_modes: Vec<TransitMode>,
@@ -110,6 +134,7 @@ impl Default for AssignParams {
             max_bike_time: t.max_bike_time,
             max_car_time: t.max_car_time,
             max_rides: t.max_rides,
+            wait_factor: 0.5,
             transit_modes: t.transit_modes,
             n_threads: t.n_threads,
             cancel: CancelToken::default(),
@@ -254,7 +279,10 @@ pub struct AssignedPairs {
     /// The demand of the pair, as given.
     pub trips: Vec<f64>,
     /// The trips loaded on public transport: those of the departure
-    /// minutes whose fastest trip rides at least one vehicle.
+    /// minutes whose fastest trip rides at least one vehicle. With
+    /// [`AssignMethod::FrequencyShare`] the trips of a pair are not
+    /// spread over minutes: all of them are assigned, direct or
+    /// unassigned.
     pub assigned: Vec<f64>,
     /// The trips of the minutes whose fastest trip uses no public
     /// transport (the access mode all the way): they load nothing.
@@ -262,7 +290,9 @@ pub struct AssignedPairs {
     /// The trips of the minutes without a trip within the limits.
     pub unassigned: Vec<f64>,
     /// Mean door-to-door minutes of the assigned trips; `None` when none
-    /// is assigned, as the four columns after it.
+    /// is assigned, as the four columns after it. With
+    /// [`AssignMethod::FrequencyShare`] this and the four columns after
+    /// it are the expected values of the strategy of the pair.
     pub travel_time: Vec<Option<f64>>,
     /// Mean number of vehicles boarded.
     pub rides: Vec<Option<f64>>,
@@ -666,6 +696,9 @@ struct Totals {
     /// Passengers times seconds on board.
     pattern_seconds: Vec<f64>,
     pairs: Vec<PairSums>,
+    /// What became of each pair when the method does not add up minutes
+    /// (`pairs` is then not read).
+    outcomes: Option<Vec<strategy::Outcome>>,
 }
 
 impl Totals {
@@ -693,6 +726,7 @@ impl Totals {
                     ..PairSums::default()
                 })
                 .collect(),
+            outcomes: None,
         }
     }
 
@@ -842,6 +876,33 @@ impl Totals {
         }
 
         let pr = &mut out.pairs;
+        if let Some(outcomes) = &self.outcomes {
+            for (outcome, &(o, d, trips)) in outcomes.iter().zip(demand) {
+                pr.origin.push(o);
+                pr.destination.push(d);
+                pr.trips.push(trips);
+                let part = |is: bool| if is { trips } else { 0.0 };
+                let times = match *outcome {
+                    strategy::Outcome::Assigned {
+                        time,
+                        wait,
+                        walk,
+                        rides,
+                    } if trips > 0.0 => Some((time, wait, walk, rides)),
+                    _ => None,
+                };
+                pr.assigned.push(part(times.is_some()));
+                pr.direct.push(part(*outcome == strategy::Outcome::Direct));
+                pr.unassigned
+                    .push(part(*outcome == strategy::Outcome::Unassigned));
+                pr.travel_time.push(times.map(|t| t.0 / 60.0));
+                pr.rides.push(times.map(|t| t.3));
+                pr.wait_time.push(times.map(|t| t.1 / 60.0));
+                pr.walk_time.push(times.map(|t| t.2 / 60.0));
+                pr.ride_time.push(times.map(|t| (t.0 - t.1 - t.2) / 60.0));
+            }
+            return out;
+        }
         for (s, &(o, d, trips)) in self.pairs.iter().zip(demand) {
             pr.origin.push(o);
             pr.destination.push(d);
@@ -896,6 +957,19 @@ pub(crate) fn assign_demand(
     demand: &[(u32, u32, f64)],
     p: &AssignParams,
 ) -> Result<DemandAssignment, RouteError> {
+    match p.method {
+        AssignMethod::Shortest => {}
+        AssignMethod::FrequencyShare => {
+            return strategy::assign(net, layer, data, origins, destinations, demand, p)
+        }
+    }
+    if p.wait_factor != 0.5 {
+        return Err(RouteError::Invalid(format!(
+            "wait_factor is a parameter of the method frequency_share: leave it at 0.5 with \
+             the method shortest, got {}",
+            p.wait_factor
+        )));
+    }
     let tp = p.transit();
     tp.validate()?;
     let plan = Plan::new(origins.len(), destinations.len(), demand)?;
@@ -977,5 +1051,6 @@ pub(crate) fn minute_choices(
     Ok(out)
 }
 
+mod strategy;
 #[cfg(test)]
 mod tests;

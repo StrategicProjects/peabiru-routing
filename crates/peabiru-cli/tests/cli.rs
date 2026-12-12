@@ -1743,14 +1743,59 @@ fn assign_loads_a_table_of_demand() {
     let d = file("assign-columns.csv", "from,to,trips\n");
     fails(&bad(&d, &[]), 1, "no 'from_id' column");
     fails(
-        &bad(&demand, &["--method", "frequency_share"]),
-        2,
-        "--method must be shortest",
-    );
-    fails(
         &bad(&demand, &["--mode", "WALK"]),
         2,
         "needs public transport",
+    );
+    // by strategies: the same columns and the same sums, other loads
+    let fs = ["--method", "frequency_share"];
+    let seg_fs = table("segments", &fs);
+    assert_eq!(seg_fs.lines().next(), seg.lines().next());
+    assert_ne!(seg_fs, seg);
+    let (stops_fs, pairs_fs) = (table("stops", &fs), table("pairs", &fs));
+    assert_eq!(pairs_fs.lines().next(), pairs.lines().next());
+    let assigned = column(&pairs_fs, 3);
+    assert!(assigned > 0.0);
+    assert!(near(column(&stops_fs, 4), assigned));
+    assert!(near(column(&stops_fs, 1), column(&stops_fs, 2)));
+    assert!(near(column(&stops_fs, 1), column(&table("routes", &fs), 2)));
+    assert_eq!(
+        table(
+            "segments",
+            &["--method", "frequency_share", "--threads", "1"]
+        ),
+        seg_fs
+    );
+    let slower = table(
+        "pairs",
+        &["--method", "frequency_share", "--wait-factor", "1"],
+    );
+    assert!(column(&slower, 8) > column(&pairs_fs, 8), "longer waits");
+    fails(
+        &bad(&demand, &["--method", "capacity"]),
+        2,
+        "--method must be shortest or frequency_share",
+    );
+    fails(
+        &bad(&demand, &["--wait-factor", "1"]),
+        2,
+        "--wait-factor is an option of --method frequency_share",
+    );
+    fails(
+        &bad(
+            &demand,
+            &["--method", "frequency_share", "--wait-factor", "0"],
+        ),
+        2,
+        "wait_factor must be a positive number",
+    );
+    fails(
+        &bad(
+            &demand,
+            &["--method", "frequency_share", "--max-rides", "9"],
+        ),
+        2,
+        "max_rides must be at most 8",
     );
     let mut a = vec!["assign", SPO, "--origins", &p, "--demand", &demand, "-q"];
     a.extend(["--departure", "2019-05-13T14:00", "--table", "loads"]);
