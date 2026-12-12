@@ -1,0 +1,138 @@
+---
+title: "Loading demand on public transport"
+description: >
+  A table of demand between zones loaded on the public transport network:
+  passengers per segment of each line, boardings and transfers per stop,
+  totals per route.
+---
+
+```{r setup, include = FALSE}
+source("setup.R")
+```
+
+`assign_demand()` takes a table of demand, trips between pairs of points
+in a period, and loads it on the public transport of a network: how many
+passengers each trip pattern carries between consecutive stops, how many
+board, alight and transfer at each stop, the totals of each route, and
+what became of the demand of each pair.
+
+## What is loaded
+
+The trips of a pair are spread evenly over the departure minutes of the
+time window, and the trips of a minute all take the fastest trip that
+leaves at that minute: the trip `expanded_travel_time_matrix()` reports
+for it. It is an all-or-nothing assignment per departure minute, and three
+things it leaves out matter when reading its loads:
+
+- Vehicles have no capacity. A segment is loaded with every passenger
+  whose fastest trip rides it, however many.
+- Travel times do not change with the loads: no crowding, no queue to
+  board.
+- The passengers of a pair are not divided among lines that would serve
+  them about as well. Two lines share the demand of a pair only as far as
+  each is the fastest at some departure minute, so of two lines along the
+  same street the loads can sit on one.
+
+Where the fastest trip of a minute rides no vehicle (walking all the way
+is as fast or faster), the trips of that minute are `direct` and load
+nothing; where there is no trip within the limits (`max_trip_duration`,
+`max_walk_time`, `max_rides`), they are `unassigned`.
+
+On a network with frequency-based trips (`frequencies.txt`), as the sample
+of Sao Paulo used here, nothing is drawn at random: a vehicle is boarded
+after its expected wait, half a headway, as in `trip_options()`, so the
+result is the same every time.
+
+## An example
+
+The demand is a table with `from_id`, `to_id` and `trips`; the ids are
+those of the points. Here, from every sample point to every other, as many
+trips as a made-up rule gives:
+
+```{r}
+n <- nrow(points)
+demand <- expand.grid(i = seq_len(n), j = seq_len(n))
+demand <- demand[demand$i != demand$j, ]
+demand <- data.frame(
+  from_id = points$id[demand$i],
+  to_id = points$id[demand$j],
+  trips = 5 + (demand$i * 7 + demand$j * 3) %% 20
+)
+
+loads <- assign_demand(
+  network, demand, points, points,
+  departure_datetime = departure,
+  time_window = 60,
+  n_threads = 2
+)
+names(loads)
+```
+
+The table of pairs has one row per row of the demand, and tells what
+became of it. `travel_time`, `rides`, `wait_time`, `walk_time` and
+`ride_time` are means over the assigned trips, in minutes:
+
+```{r}
+pairs <- loads$pairs
+colSums(pairs[, c("trips", "assigned", "direct", "unassigned")])
+head(pairs[pairs$assigned > 0, -(1:2)], 3)
+```
+
+## Loads along a line
+
+The table of segments has one row per trip pattern and pair of consecutive
+stops with passengers. `pattern` and `stop_sequence` are those of the
+table `pattern_stops` of `transit_patterns()` (see
+`vignette("network-inspection")`), so joining the two gives the load along
+a pattern, stop by stop, with the segments nobody rides as well. For the
+pattern with the most passenger-segments:
+
+```{r}
+segments <- loads$segments
+busiest <- names(which.max(tapply(segments$load, segments$pattern, sum)))
+
+stops <- transit_patterns(network)$pattern_stops
+line <- merge(stops[stops$pattern == busiest, ],
+              segments[, c("pattern", "stop_sequence", "load")],
+              all.x = TRUE)
+line$load[is.na(line$load)] <- 0
+line <- line[order(line$stop_sequence), ]
+line[9:14, c("pattern", "stop_sequence", "stop_id", "load")]
+```
+
+The load of a row is that of the segment that starts at its stop and ends
+at the next one, so the last stop of a pattern has none. It is the
+passengers of the whole time window, all the vehicles of the pattern
+together: divide by the departures of the pattern in the window (from
+`transit_supply()`) for a mean load per vehicle.
+
+## Stops and routes
+
+```{r}
+head(loads$stops[order(-loads$stops$boardings), ], 3)
+routes <- loads$routes[order(-loads$routes$boardings), ]
+head(routes[, c("route_id", "direction_id", "boardings", "passenger_hours", "max_load")], 3)
+```
+
+`transfers_in` are the boardings that follow another ride and
+`first_boardings` those that start a trip. `max_load` is the largest load
+of the route and direction between two consecutive stops, its patterns
+added up where they run between the same two stops, and
+`max_load_from_stop_id` and `max_load_to_stop_id` say where. `passenger_km`
+needs the length of the segments (`shape_dist` of `pattern_stops`), and is
+`NA` where a pattern with passengers has none.
+
+The tables add up, to the rounding of sums of floating-point numbers:
+
+```{r}
+all.equal(sum(loads$stops$first_boardings), sum(pairs$assigned))
+all.equal(sum(loads$stops$boardings), sum(loads$routes$boardings))
+all.equal(pairs$assigned + pairs$direct + pairs$unassigned, pairs$trips)
+```
+
+## Size and time
+
+Each origin is searched once for all its destinations, so the time grows
+with the number of origins that have demand, not with the number of pairs,
+and the tables are the same whatever `n_threads`. Origins and destinations
+can be the same table of zones; points without demand cost nothing.

@@ -33,6 +33,7 @@ use peabiru_core::{
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
+mod demand;
 mod fares;
 mod inspect;
 mod itinerary;

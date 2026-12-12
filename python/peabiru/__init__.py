@@ -23,6 +23,8 @@ travel time against fare;
 [`transit_vehicles()`][peabiru.transit_vehicles],
 [`check_transit_availability()`][peabiru.check_transit_availability] and
 [`get_gtfs_errors()`][peabiru.get_gtfs_errors] inspect a network;
+[`assign_demand()`][peabiru.assign_demand] loads a table of demand on
+public transport;
 [`locate_facilities()`][peabiru.locate_facilities] chooses where to open
 facilities and [`floating_catchment()`][peabiru.floating_catchment] compares
 supply with demand around each place. The routing engine is
@@ -66,6 +68,7 @@ from ._network_tools import (
     transit_patterns,
 )
 from ._supply import transit_supply, transit_vehicles
+from ._demand import assign_demand
 from ._peabiru import __version__
 from ._peabiru import core_version as _core_version
 from ._routing import (
@@ -111,6 +114,7 @@ __all__ = [
     "expanded_travel_time_matrix",
     "find_snap",
     "allocate_budget",
+    "assign_demand",
     "BudgetAllocation",
     "distance_matrix",
     "floating_catchment",

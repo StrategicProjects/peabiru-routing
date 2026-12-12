@@ -1,0 +1,267 @@
+#' Load a table of demand on the public transport network
+#'
+#' Routes the trips of a table of demand between pairs of points and adds
+#' them up on what they ride: the passengers each trip pattern carries
+#' between consecutive stops, the boardings, alightings and transfers at
+#' each stop, totals per route, and what became of the demand of each pair.
+#'
+#' The trips of a pair are spread evenly over the departure minutes of the
+#' time window, and the trips of a minute all take the fastest trip that
+#' leaves at that minute, the one [expanded_travel_time_matrix()] reports
+#' for it. This is an all-or-nothing assignment per departure minute, and
+#' what it leaves out matters when reading the loads:
+#'
+#' * vehicles have no capacity: a segment is loaded with every passenger
+#'   whose fastest trip rides it, however many;
+#' * travel times do not change with the loads: there is no crowding and no
+#'   queue to board;
+#' * the passengers of a pair are not divided among lines that would serve
+#'   them about as well. Two lines share the demand of a pair only as far as
+#'   each is the fastest at some departure minute, so of two lines on the
+#'   same street the loads can sit on one of them.
+#'
+#' A trip that takes as long by the access mode alone as by public
+#' transport counts as `direct`. Of two trips by public transport that
+#' arrive at the same time, the one the search of the expanded matrix keeps
+#' is loaded.
+#'
+#' On a network with frequency-based trips ('frequencies.txt') there are no
+#' random draws, so no `seed`: a vehicle of such a trip is boarded after its
+#' expected wait, half a headway, as [trip_options()] and
+#' [detailed_itineraries()] board it (with `exact_times`, at its next
+#' departure). The wait is in `wait_time` and in `travel_time`.
+#'
+#' Each origin is searched once for all its destinations, so the time grows
+#' with the number of origins with demand rather than with the number of
+#' pairs.
+#'
+#' @inheritParams travel_time_matrix
+#' @param demand A `data.frame`, the demand, one row per pair: `from_id`
+#'   and `to_id` (ids of `origins` and of `destinations`) and `trips`, the
+#'   trips of the pair that leave during the time window. Trips can be
+#'   fractional and cannot be negative or missing; a pair with 0 trips is
+#'   not routed. An id that is not among the points and a pair that is
+#'   there more than once are errors.
+#' @param origins,destinations Points, as in [travel_time_matrix()]: a
+#'   `data.frame` with columns `id`, `lon` and `lat`, or a `POINT sf` with
+#'   an `id` column. They can be the same table. Points without demand cost
+#'   nothing; the demand of a point with missing coordinates is unassigned.
+#' @param method A string, how the trips are chosen. `"shortest"`,
+#'   described above, is the only method.
+#' @param mode A character vector, public transport and the street mode
+#'   that reaches it (see the section "Transport modes" of
+#'   [travel_time_matrix()]). Defaults to `c("WALK", "TRANSIT")`; a street
+#'   mode alone is an error.
+#' @param departure_datetime A POSIXct, the start of the time window (see
+#'   the section "Date and time" of [travel_time_matrix()]).
+#' @param time_window An integer, the minutes of departures, from
+#'   `departure_datetime` on, over which the trips of each pair are spread.
+#'   Defaults to 60.
+#' @param n_threads The number of threads; `Inf` (the default) uses all cores
+#'   (two under `R CMD check` when it limits the cores). The tables do not
+#'   depend on it.
+#'
+#' @return A named list of four tables. Passengers are in the unit of
+#'   `trips` (trips in the time window), as doubles:
+#'
+#'   * `segments`, one row per trip pattern and pair of consecutive stops of
+#'     it with passengers, by pattern and position: `pattern` and
+#'     `stop_sequence` (the pattern and the position in it of the stop the
+#'     segment starts at, as in the table `pattern_stops` of
+#'     [transit_patterns()]; the segment ends at the next stop), `route_id`,
+#'     `direction_id`, `from_stop_id` and `to_stop_id` (`feed_id:stop_id`)
+#'     and `load`, the passengers on board between the two stops, all the
+#'     departures of the window together.
+#'   * `stops`, one row per stop where someone boards or alights, in the
+#'     order of the stops of the network: `stop_id` (`feed_id:stop_id`),
+#'     `boardings`, `alightings`, `transfers_in` (the boardings that follow
+#'     another ride, at this stop or after a walk from another) and
+#'     `first_boardings` (the boardings of the first ride of a trip).
+#'   * `routes`, one row per route and direction with boardings, routes in
+#'     the order of the network: `route_id`, `direction_id`, `boardings`,
+#'     `passenger_km` (each load times the length of its segment, from
+#'     `shape_dist` of `pattern_stops`; `NA` when a pattern with passengers
+#'     has no `shape_dist`), `passenger_hours` (passengers times the hours
+#'     they ride), `max_load` (the largest load between two consecutive
+#'     stops, the patterns of the route and direction added up where they
+#'     run between the same two stops) and `max_load_from_stop_id` and
+#'     `max_load_to_stop_id`, the two stops of it.
+#'   * `pairs`, one row per row of `demand`, in its order: `from_id`,
+#'     `to_id`, `trips`, `assigned` (the trips loaded on public transport),
+#'     `direct` (the trips of the departure minutes whose fastest trip rides
+#'     no vehicle: the access mode all the way; they load nothing),
+#'     `unassigned` (the trips of the minutes without a trip within the
+#'     limits), and, as means over the assigned trips, in minutes,
+#'     `travel_time` (door to door), `rides` (vehicles boarded), `wait_time`
+#'     (at stops, the first boarding included), `walk_time` (on the streets:
+#'     to the first stop, between stops and from the last one) and
+#'     `ride_time` (in vehicles). The five are `NA` where nothing is
+#'     assigned, and `travel_time` is the sum of the last three.
+#'
+#'   The tables add up: for each pair, `assigned + direct + unassigned` is
+#'   its `trips`; the `first_boardings` of all stops are the `assigned` of
+#'   all pairs; the boardings of the stops, of the routes and the alightings
+#'   have the same total; and along a pattern the load after a stop is the
+#'   load before it plus the passengers who board that pattern there less
+#'   those who alight. Sums of floating-point numbers, they hold to about
+#'   1e-9 of the totals. `pattern`, `stop_sequence` and `direction_id` are
+#'   integers.
+#'
+#'   `r doc_output_class()`
+#' @seealso [transit_patterns()] for the stops of each pattern, to which
+#'   the loads join by `pattern` and `stop_sequence`; [transit_supply()] for
+#'   the departures of each route in a period.
+#' @family routing functions
+#' @export
+#' @examples
+#' data_path <- system.file("extdata/spo", package = "peabiru")
+#' network <- build_network(data_path, n_threads = 2)
+#' points <- read.csv(file.path(data_path, "spo_points.csv"))
+#'
+#' # 10 trips from each of the first 13 points to each of the other 14
+#' demand <- expand.grid(from_id = points$id[1:13], to_id = points$id[14:27],
+#'                       stringsAsFactors = FALSE)
+#' demand$trips <- 10
+#'
+#' loads <- assign_demand(
+#'   network, demand, points, points,
+#'   departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+#'                                   tz = "America/Sao_Paulo"),
+#'   time_window = 30,
+#'   n_threads = 2
+#' )
+#' colSums(loads$pairs[, c("trips", "assigned", "direct", "unassigned")])
+#' head(loads$routes)
+#'
+#' # the load along the pattern with most passengers, stop by stop
+#' busiest <- loads$segments$pattern[which.max(loads$segments$load)]
+#' stops <- transit_patterns(network)$pattern_stops
+#' line <- merge(stops[stops$pattern == busiest, ],
+#'               loads$segments[, c("pattern", "stop_sequence", "load")],
+#'               all.x = TRUE)
+#' line <- line[order(line$stop_sequence), c("stop_sequence", "stop_id", "load")]
+#' line[!is.na(line$load), ]
+assign_demand <- function(network,
+                          demand,
+                          origins,
+                          destinations,
+                          method = "shortest",
+                          mode = c("WALK", "TRANSIT"),
+                          mode_egress = "WALK",
+                          departure_datetime = NULL,
+                          time_window = 60L,
+                          max_walk_time = Inf,
+                          max_bike_time = Inf,
+                          max_car_time = Inf,
+                          max_trip_duration = 120L,
+                          walk_speed = 3.6,
+                          bike_speed = 12,
+                          max_rides = 3,
+                          max_lts = 2,
+                          n_threads = Inf,
+                          verbose = FALSE,
+                          progress = TRUE) {
+  kind <- output_class()
+  origins <- assign_points_input(origins, "origins")
+  destinations <- assign_points_input(destinations, "destinations")
+  if (anyNA(destinations$id)) {
+    stop("'destinations$id' cannot be missing.", call. = FALSE)
+  }
+  assert_string(method, "method")
+  if (!identical(method, "shortest")) {
+    stop("'method' must be \"shortest\", the only method of assign_demand(), not \"",
+         method, "\".", call. = FALSE)
+  }
+  dem <- demand_input(demand, origins, destinations)
+  mode_list <- assign_mode(mode, mode_egress)
+  if (!mode_list$transit) {
+    unsupported(paste0(
+      "An assignment by ", mode_list$direct_modes, " alone (the demand is ",
+      "loaded on public transport: add \"TRANSIT\" to 'mode')"
+    ))
+  }
+  departure <- assign_departure(departure_datetime, mode_list)
+
+  assert_network(network)
+  check_transit_availability_on_date(network, departure)
+
+  max_walk_time <- assign_max_street_time(max_walk_time, walk_speed, max_trip_duration, "walk")
+  max_bike_time <- assign_max_street_time(max_bike_time, bike_speed, max_trip_duration, "bike")
+  max_car_time <- assign_max_street_time(max_car_time, NULL, max_trip_duration, "car")
+  max_trip_duration <- assign_max_trip_duration(
+    max_trip_duration, mode_list, max_walk_time, max_bike_time, max_car_time
+  )
+  assert_count(time_window, "time_window", positive = TRUE)
+  check_speed(walk_speed, "walk")
+  check_speed(bike_speed, "bike")
+  assert_count(max_rides, "max_rides", positive = TRUE)
+  check_max_lts(max_lts)
+  threads <- assign_n_threads(n_threads)
+  check_messages(verbose, progress)
+
+  res <- raise_if_stopped(rs_assign_demand(
+    network$ptr, origins$lat, origins$lon, destinations$lat, destinations$lon,
+    dem$from, dem$to, dem$trips,
+    mode_list$access_mode, mode_list$transit_mode, mode_list$egress_mode,
+    departure$yyyymmdd, departure$seconds, as.integer(time_window),
+    max_walk_time, max_bike_time, max_car_time, max_trip_duration,
+    as.double(walk_speed), as.double(bike_speed), as.integer(max_rides),
+    as.integer(max_lts), threads
+  ))
+  p <- res$pairs
+  res$pairs <- c(
+    list(from_id = origins$id[p$from], to_id = destinations$id[p$to]),
+    p[setdiff(names(p), c("from", "to"))]
+  )
+  out <- lapply(res, new_df)
+  as_output_list(out, kind, names(out))
+}
+
+# The demand checked: the rows of the origins and of the destinations of
+# each pair, and its trips.
+demand_input <- function(demand, origins, destinations) {
+  if (!inherits(demand, "data.frame")) {
+    stop("'demand' must be a 'data.frame'.", call. = FALSE)
+  }
+  demand <- as.data.frame(demand)
+  cm_assert(check_names(names(demand), must.include = c("from_id", "to_id", "trips")),
+            "demand")
+  cm_assert(check_numeric(demand$trips), "demand$trips")
+  trips <- as.double(demand$trips)
+  bad <- !is.finite(trips) | trips < 0
+  if (any(bad)) {
+    fail_assert("demand$trips", paste0(
+      "Must be finite numbers that are not negative; row ", which(bad)[1L], " is not"
+    ))
+  }
+  rows <- function(column, points, what) {
+    ids <- demand[[column]]
+    if (anyNA(ids)) {
+      fail_assert(paste0("demand$", column), "Contains missing values")
+    }
+    ids <- as.character(ids)
+    at <- match(ids, points$id)
+    if (anyNA(at)) {
+      unknown <- unique(ids[is.na(at)])
+      shown <- cli_val(utils::head(unknown, 5L))
+      if (length(unknown) > 5L) {
+        shown <- paste0(shown, " and ", length(unknown) - 5L, " more")
+      }
+      stop("'demand$", column, "' has ", length(unknown), " id(s) that are not in '",
+           what, "$id': ", shown, ".", call. = FALSE)
+    }
+    at
+  }
+  from <- rows("from_id", origins, "origins")
+  to <- rows("to_id", destinations, "destinations")
+  # a pair as one number: exact in a double for any table that fits in memory
+  dup <- duplicated((from - 1) * nrow(destinations) + to)
+  if (any(dup)) {
+    k <- which(dup)[1L]
+    stop("'demand' must have each pair of 'from_id' and 'to_id' once: \"",
+         origins$id[from[k]], "\" to \"", destinations$id[to[k]],
+         "\" is there more than once (row ", k, "). Add the trips of the pair up first.",
+         call. = FALSE)
+  }
+  list(from = as.integer(from), to = as.integer(to), trips = trips)
+}

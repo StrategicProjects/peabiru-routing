@@ -114,6 +114,11 @@ pub enum Command {
     /// (transit_vehicles())
     #[command(after_help = VEHICLES_EXAMPLES)]
     Vehicles(VehiclesArgs),
+    /// Load a table of demand on the public transport network: passengers
+    /// per route segment, boardings and transfers per stop, totals per
+    /// route, or what became of each pair (assign_demand())
+    #[command(after_help = ASSIGN_EXAMPLES)]
+    Assign(AssignArgs),
     /// Fare structures: set one up for a network, read or check one
     #[command(subcommand)]
     Fares(FaresCommand),
@@ -228,6 +233,12 @@ Examples:
   peabiru vehicles data/poa --date 2019-05-13 -o summary.csv
   peabiru vehicles data/poa --date 2019-05-13 --table blocks --terminal-radius 300 -o blocks.csv
   peabiru vehicles data/poa --date 2019-05-13 --table in_service --resolution 60";
+const ASSIGN_EXAMPLES: &str = "\
+Examples:
+  peabiru assign data/poa --origins zones.csv --demand demand.csv \\
+      --departure 2019-05-13T14:00 --time-window 60 -o segments.csv
+  peabiru assign data/poa --origins zones.csv --demand demand.csv \\
+      --departure 2019-05-13T14:00 --time-window 60 --table pairs -o pairs.csv";
 
 /// How the network is built.
 #[derive(Args, Clone)]
@@ -1368,6 +1379,54 @@ pub struct PatternsArgs {
     /// The table to write (CSV; times in seconds after midnight)
     #[arg(long, value_enum, default_value = "patterns")]
     pub table: PatternTable,
+    #[command(flatten)]
+    pub out: OutputArgs,
+}
+
+/// A table of `peabiru assign`.
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+pub enum AssignTable {
+    /// One row per pattern and pair of consecutive stops with passengers:
+    /// the load (joins to `peabiru patterns --table stops`)
+    Segments,
+    /// One row per stop: boardings, alightings, transfers
+    Stops,
+    /// One row per route and direction: boardings, passenger-km,
+    /// passenger-hours, the largest load and where
+    Routes,
+    /// One row per row of the demand: trips assigned, direct and
+    /// unassigned, mean times of the assigned
+    Pairs,
+}
+
+#[derive(Args)]
+pub struct AssignArgs {
+    #[command(flatten)]
+    pub net: NetworkArgs,
+    #[command(flatten)]
+    pub points: PointsArgs,
+    /// The demand: CSV with from_id, to_id and trips (the trips of the
+    /// whole departure window; they may be fractional)
+    #[arg(long, value_name = "FILE.csv", help_heading = "Points")]
+    pub demand: PathBuf,
+    #[command(flatten)]
+    pub mode: ModeArgs,
+    #[command(flatten)]
+    pub transit: TransitArgs,
+    /// How trips are chosen: shortest (the trips of each departure minute
+    /// all take the fastest trip of that minute)
+    #[arg(
+        long,
+        value_name = "METHOD",
+        default_value = "shortest",
+        help_heading = "Routing"
+    )]
+    pub method: String,
+    #[command(flatten)]
+    pub street: StreetArgs,
+    /// The table to write (CSV)
+    #[arg(long, value_enum, default_value = "segments", help_heading = "Output")]
+    pub table: AssignTable,
     #[command(flatten)]
     pub out: OutputArgs,
 }

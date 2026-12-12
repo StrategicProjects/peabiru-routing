@@ -173,6 +173,19 @@ rs_gtfs_files <- function(dir) .Call(wrap__rs_gtfs_files, dir)
 #' @noRd
 rs_gtfs_errors <- function(paths) .Call(wrap__rs_gtfs_errors, paths)
 
+#' The demand (`from` and `to`, 1-based rows of the origins and of the
+#' destinations, and `trips`) loaded on the network, as
+#' `list(segments = list(pattern, route_id, direction_id, stop_sequence,
+#' from_stop_id, to_stop_id, load), stops = list(stop_id, boardings,
+#' alightings, transfers_in, first_boardings), routes = list(route_id,
+#' direction_id, boardings, passenger_km, passenger_hours, max_load,
+#' max_load_from_stop_id, max_load_to_stop_id), pairs = list(from, to,
+#' trips, assigned, direct, unassigned, travel_time, rides, wait_time,
+#' walk_time, ride_time))`; `NA` where a value is missing, `from` and `to`
+#' of `pairs` 1-based.
+#' @noRd
+rs_assign_demand <- function(ptr, olat, olon, dlat, dlon, from, to, trips, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads) .Call(wrap__rs_assign_demand, ptr, olat, olon, dlat, dlon, from, to, trips, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads)
+
 #' Check a fare structure against the
 #' network's routes (`NULL` passes).
 #' @noRd
@@ -203,14 +216,17 @@ rs_pareto_frontier <- function(ptr, olat, olon, dlat, dlon, mode, transit_modes,
 
 #' Itineraries between `origins[i]` and `destinations[i]`, as
 #' `list(pair, option, departure_time, total_duration, total_distance,
-#' segment, mode, segment_duration, wait, distance, route, osm_id_list,
-#' edge_id_list, board_stop_id, alight_stop_id, ride, geometry)` (`pair`
-#' 1-based; the four id columns `NULL` without `osm_link_ids`, `ride` (the
+#' segment, mode, segment_duration, wait, expected_wait, distance, route,
+#' osm_id_list, edge_id_list, board_stop_id, alight_stop_id, ride,
+#' geometry)` (`pair` 1-based; `expected_wait` `NULL` unless public
+#' transport was routed on a network with frequency-based trips; the four
+#' id columns `NULL` without `osm_link_ids`, `ride` (the
 #' list of the seven `ride_details` columns) `NULL` without `ride_details`,
 #' `geometry` `NULL` with `drop_geometry`). With `output`
 #' (`list(dir, from_ids, to_ids)`) the files are written instead and
-#' only `list(warnings)` returned. `warnings`: the texts R shows as
-#' warnings. `fail_fast_raptor`: a test switch that makes the first router
+#' only `list(warnings, expected_wait_note)` returned. `warnings`: the texts
+#' R shows as warnings; `expected_wait_note`: the text R shows as a
+#' message when the waits are expected ones, else `NULL`. `fail_fast_raptor`: a test switch that makes the first router
 #' fail, so that the fallback runs (option `peabiru.fail_fast_raptor`).
 #' @noRd
 rs_detailed_itineraries <- function(ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor, ride_details) .Call(wrap__rs_detailed_itineraries, ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor, ride_details)

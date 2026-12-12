@@ -48,6 +48,7 @@ nav:
       - Elevation: elevation.md
       - Scenarios: scenarios.md
       - Inspecting a network: network-inspection.md
+      - Loading demand on public transport: demand-assignment.md
       - GTFS errors: gtfs-errors.md
       - Compared with r5r and r5py: coming-from-r5.md
   - Examples:

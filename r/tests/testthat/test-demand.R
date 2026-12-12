@@ -1,0 +1,207 @@
+# A table of demand between the sample points: the pairs (i, j) kept by a
+# fixed rule, with trips in eighths.
+demand_fixture <- function(points, keep = 5L) {
+  n <- nrow(points)
+  g <- expand.grid(i = seq_len(n), j = seq_len(n))
+  g <- g[g$i != g$j & (g$i * 7L + g$j * 3L) %% keep == 0L, ]
+  data.frame(from_id = points$id[g$i], to_id = points$id[g$j],
+             trips = ((g$i + 2L * g$j) %% 9L) + 0.5 + (g$i %% 8L) / 8,
+             stringsAsFactors = FALSE)
+}
+
+assign_fixture <- function(demand, points = fixture_points(), ...) {
+  args <- list(fixture_network(), demand, points, points, ...)
+  if (is.null(args$departure_datetime)) args$departure_datetime <- departure
+  if (is.null(args$time_window)) args$time_window <- 20L
+  if (is.null(args$n_threads)) args$n_threads <- 2
+  do.call(assign_demand, args)
+}
+
+test_that("assign_demand gives four tables that add up", {
+  points <- fixture_points()
+  demand <- demand_fixture(points)
+  x <- assign_fixture(demand)
+  expect_identical(names(x), c("segments", "stops", "routes", "pairs"))
+  for (t in x) expect_identical(class(t), c("tbl_df", "tbl", "data.frame"))
+  expect_identical(vapply(x$segments, typeof, ""), c(
+    pattern = "integer", route_id = "character", direction_id = "integer",
+    stop_sequence = "integer", from_stop_id = "character", to_stop_id = "character",
+    load = "double"
+  ))
+  expect_identical(vapply(x$stops, typeof, ""), c(
+    stop_id = "character", boardings = "double", alightings = "double",
+    transfers_in = "double", first_boardings = "double"
+  ))
+  expect_identical(vapply(x$routes, typeof, ""), c(
+    route_id = "character", direction_id = "integer", boardings = "double",
+    passenger_km = "double", passenger_hours = "double", max_load = "double",
+    max_load_from_stop_id = "character", max_load_to_stop_id = "character"
+  ))
+  expect_identical(vapply(x$pairs, typeof, ""), c(
+    from_id = "character", to_id = "character", trips = "double", assigned = "double",
+    direct = "double", unassigned = "double", travel_time = "double", rides = "double",
+    wait_time = "double", walk_time = "double", ride_time = "double"
+  ))
+  p <- x$pairs
+  # one row per row of the demand, in its order
+  expect_identical(p$from_id, demand$from_id)
+  expect_identical(p$to_id, demand$to_id)
+  expect_identical(p$trips, demand$trips)
+  expect_gt(sum(p$assigned), 0)
+  expect_gt(nrow(x$segments), 10L)
+  # the sums
+  expect_equal(p$assigned + p$direct + p$unassigned, p$trips, tolerance = 1e-12)
+  expect_equal(sum(x$stops$first_boardings), sum(p$assigned), tolerance = 1e-9)
+  expect_equal(x$stops$first_boardings + x$stops$transfers_in, x$stops$boardings,
+               tolerance = 1e-9)
+  expect_equal(sum(x$stops$boardings), sum(x$stops$alightings), tolerance = 1e-9)
+  expect_equal(sum(x$stops$boardings), sum(x$routes$boardings), tolerance = 1e-9)
+  expect_equal(sum(x$stops$boardings), sum(p$rides * p$assigned, na.rm = TRUE),
+               tolerance = 1e-9)
+  expect_true(all(x$segments$load > 0))
+  none <- p$assigned == 0
+  means <- c("travel_time", "rides", "wait_time", "walk_time", "ride_time")
+  expect_true(all(is.na(unlist(p[none, means]))))
+  expect_false(anyNA(unlist(p[!none, means])))
+  expect_equal((p$wait_time + p$walk_time + p$ride_time)[!none], p$travel_time[!none],
+               tolerance = 1e-9)
+  # the segments are those of transit_patterns(), between the stops they name
+  ps <- transit_patterns(fixture_network())$pattern_stops
+  key <- function(pattern, seq) paste(pattern, seq)
+  at <- match(key(x$segments$pattern, x$segments$stop_sequence),
+              key(ps$pattern, ps$stop_sequence))
+  expect_false(anyNA(at))
+  expect_identical(ps$stop_id[at], x$segments$from_stop_id)
+  expect_identical(ps$stop_id[at + 1L], x$segments$to_stop_id)
+  expect_identical(ps$pattern[at + 1L], x$segments$pattern)
+  expect_false(is.unsorted(at, strictly = TRUE))
+  # along a pattern: the load after a stop is the load before it plus the
+  # boardings less the alightings there; with one pattern at a stop, those
+  # of the stop table
+  load <- numeric(nrow(ps))
+  load[at] <- x$segments$load
+  expect_true(all(load[!c(ps$pattern[-1L] == ps$pattern[-nrow(ps)], FALSE)] == 0))
+})
+
+test_that("assign_demand does not depend on threads, and doubles and splits", {
+  points <- fixture_points()
+  demand <- demand_fixture(points, keep = 4L)
+  local_output("data.frame")
+  one <- assign_fixture(demand, n_threads = 1)
+  expect_identical(assign_fixture(demand, n_threads = 2), one)
+  expect_identical(assign_fixture(demand, n_threads = 8), one)
+  twice <- assign_fixture(transform(demand, trips = trips * 2))
+  expect_identical(twice$segments$load, one$segments$load * 2)
+  expect_identical(twice$stops$boardings, one$stops$boardings * 2)
+  expect_identical(twice$stops$transfers_in, one$stops$transfers_in * 2)
+  expect_identical(twice$routes$passenger_hours, one$routes$passenger_hours * 2)
+  expect_identical(twice$routes$max_load, one$routes$max_load * 2)
+  expect_identical(twice$pairs$assigned, one$pairs$assigned * 2)
+  expect_identical(twice$pairs$travel_time, one$pairs$travel_time)
+  expect_identical(twice$routes$max_load_from_stop_id, one$routes$max_load_from_stop_id)
+  # the demand in two parts
+  half <- seq_len(nrow(demand)) <= nrow(demand) %/% 2L
+  a <- assign_fixture(demand[half, ])
+  b <- assign_fixture(demand[!half, ])
+  both <- rbind(a$segments, b$segments)
+  sums <- tapply(both$load, paste(both$pattern, both$stop_sequence), sum)
+  expect_equal(as.numeric(sums[paste(one$segments$pattern, one$segments$stop_sequence)]),
+               one$segments$load, tolerance = 1e-12)
+  expect_identical(length(sums), nrow(one$segments))
+  expect_identical(rbind(a$pairs, b$pairs), one$pairs)
+})
+
+test_that("assign_demand counts walkers and trips out of reach", {
+  points <- fixture_points()
+  demand <- demand_fixture(points, keep = 3L)
+  x <- assign_fixture(demand, max_walk_time = 8, max_trip_duration = 25L)
+  p <- x$pairs
+  expect_gt(sum(p$unassigned), 0)
+  expect_gt(sum(p$direct), 0)
+  expect_equal(p$assigned + p$direct + p$unassigned, p$trips, tolerance = 1e-12)
+  # nobody rides: the tables of passengers have no rows, and their columns
+  walkers <- as.data.frame(p[p$assigned == 0, c("from_id", "to_id", "trips")])
+  y <- assign_fixture(walkers, max_walk_time = 8, max_trip_duration = 25L)
+  expect_identical(c(nrow(y$segments), nrow(y$stops), nrow(y$routes)), c(0L, 0L, 0L))
+  expect_identical(names(y$segments), names(x$segments))
+  expect_identical(vapply(y$routes, typeof, ""), vapply(x$routes, typeof, ""))
+  expect_true(all(y$pairs$assigned == 0))
+  # no trips: a row of zeros; no rows: tables without rows
+  zero <- assign_fixture(transform(demand[1:3, ], trips = 0))
+  expect_identical(zero$pairs$unassigned, c(0, 0, 0))
+  expect_true(all(is.na(zero$pairs$travel_time)))
+  empty <- assign_fixture(demand[0, ])
+  expect_identical(nrow(empty$pairs), 0L)
+  expect_identical(names(empty$pairs), names(x$pairs))
+  # a point without coordinates is not routed: its demand is unassigned
+  lost <- points
+  lost$lat[1] <- NA
+  d <- data.frame(from_id = lost$id[c(1, 6)], to_id = lost$id[c(10, 1)], trips = c(3, 4))
+  w <- capture_warnings(r <- assign_fixture(d, points = lost))
+  expect_length(w, 2L)
+  expect_match(w, "missing lon/lat", all = TRUE)
+  expect_identical(r$pairs$unassigned, c(3, 4))
+})
+
+test_that("assign_demand checks its arguments", {
+  points <- fixture_points()
+  demand <- demand_fixture(points)[1:20, ]
+  expect_error(assign_fixture(demand, method = "frequency_share"), "the only method")
+  expect_error(assign_fixture(demand, method = 1), "'method'")
+  expect_error(assign_fixture(demand, mode = "WALK"), "alone")
+  expect_error(assign_demand(fixture_network(), demand, points, points),
+               "departure_datetime")
+  expect_error(assign_fixture(as.list(demand)), "'demand' must be a 'data.frame'")
+  expect_error(assign_fixture(demand[, c("from_id", "to_id")]), "missing elements \\{'trips'\\}")
+  expect_error(assign_fixture(transform(demand, trips = "many")), "demand\\$trips")
+  for (bad in c(-1, NA, Inf)) {
+    d <- demand
+    d$trips[5] <- bad
+    expect_error(assign_fixture(d), "row 5 is not")
+  }
+  d <- demand
+  d$to_id[3] <- "nowhere"
+  expect_error(
+    assign_fixture(d),
+    "'demand$to_id' has 1 id(s) that are not in 'destinations$id': \"nowhere\".",
+    fixed = TRUE
+  )
+  d <- demand
+  d$from_id[3] <- NA
+  expect_error(assign_fixture(d), "demand\\$from_id")
+  expect_error(assign_fixture(rbind(demand, demand[4, ])), "more than once (row 21)",
+               fixed = TRUE)
+  expect_error(assign_fixture(demand, time_window = 0L), "time_window")
+  expect_error(assign_fixture(demand, max_rides = 0), "max_rides")
+  expect_error(
+    assign_fixture(demand, departure_datetime = as.POSIXct("2031-01-01 08:00:00",
+                                                           tz = "America/Sao_Paulo")),
+    "no transit services"
+  )
+  # ids that are numbers or factors are matched as text, as the points' are
+  numbered <- transform(points, id = seq_len(nrow(points)))
+  d <- data.frame(from_id = 1:2, to_id = factor(c(21, 22)), trips = c(1, 2))
+  w <- capture_warnings(r <- assign_fixture(d, points = numbered))
+  expect_match(w, "forcefully cast", all = TRUE)
+  expect_identical(r$pairs$from_id, c("1", "2"))
+  expect_identical(r$pairs$to_id, c("21", "22"))
+})
+
+test_that("assign_demand returns the class of options(peabiru.output = )", {
+  points <- fixture_points()
+  demand <- demand_fixture(points)[1:30, ]
+  tb <- assign_fixture(demand)
+  local_output("data.frame")
+  df <- assign_fixture(demand)
+  for (n in names(df)) {
+    expect_identical(class(df[[n]]), "data.frame")
+    expect_identical(as.data.frame(tb[[n]]), df[[n]])
+  }
+  skip_if_not_installed("data.table")
+  local_output("data.table")
+  dt <- assign_fixture(demand)
+  for (n in names(dt)) {
+    expect_s3_class(dt[[n]], "data.table")
+    expect_identical(as.data.frame(dt[[n]]), df[[n]])
+  }
+})

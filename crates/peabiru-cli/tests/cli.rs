@@ -69,6 +69,7 @@ fn help_and_version() {
         "options",
         "snap",
         "network",
+        "assign",
         "fares",
         "completions",
     ] {
@@ -1617,4 +1618,143 @@ fn itineraries_on_a_frequency_network() {
         .next()
         .unwrap()
         .ends_with(",wait,distance,route,geometry"));
+}
+
+/// The four tables of `peabiru assign` on the sample: their columns, the
+/// sums that hold between them, and the errors of the demand.
+#[test]
+fn assign_loads_a_table_of_demand() {
+    if no_sample() {
+        return;
+    }
+    let p = points();
+    let ids: Vec<String> = std::fs::read_to_string(&p)
+        .unwrap()
+        .lines()
+        .skip(1)
+        .take(30)
+        .map(|l| l.split(',').next().unwrap().to_string())
+        .collect();
+    let mut demand = String::from("from_id,to_id,trips\n");
+    for (i, a) in ids.iter().enumerate() {
+        for (j, b) in ids.iter().enumerate() {
+            if (i * 7 + j * 3) % 5 == 0 && i != j {
+                demand += &format!("{a},{b},{}\n", 0.5 + ((i + 2 * j) % 9) as f64);
+            }
+        }
+    }
+    let demand = file("assign-demand.csv", &demand);
+    let table = |name: &str, more: &[&str]| {
+        let mut a = vec!["assign", SPO, "--origins", &p, "--demand", &demand];
+        a.extend(DEP);
+        a.extend(["--time-window", "15", "--table", name, "-q"]);
+        a.extend(more);
+        ok(&run(&a))
+    };
+    let column = |t: &str, k: usize| -> f64 {
+        t.lines()
+            .skip(1)
+            .map(|l| l.split(',').nth(k).unwrap().parse::<f64>().unwrap_or(0.0))
+            .sum()
+    };
+    let seg = table("segments", &[]);
+    assert!(seg
+        .starts_with("pattern,route_id,direction_id,stop_sequence,from_stop_id,to_stop_id,load\n"));
+    assert!(seg.lines().count() > 5);
+    let stops = table("stops", &[]);
+    assert!(stops.starts_with("stop_id,boardings,alightings,transfers_in,first_boardings\n"));
+    let routes = table("routes", &[]);
+    assert!(routes.starts_with(
+        "route_id,direction_id,boardings,passenger_km,passenger_hours,max_load,\
+         max_load_from_stop_id,max_load_to_stop_id\n"
+    ));
+    let pairs = table("pairs", &[]);
+    assert!(pairs.starts_with(
+        "from_id,to_id,trips,assigned,direct,unassigned,travel_time,rides,wait_time,\
+         walk_time,ride_time\n"
+    ));
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(1.0);
+    let assigned = column(&pairs, 3);
+    assert!(assigned > 0.0);
+    assert!(near(
+        column(&pairs, 2),
+        assigned + column(&pairs, 4) + column(&pairs, 5)
+    ));
+    assert!(near(column(&stops, 4), assigned));
+    assert!(near(column(&stops, 1), column(&stops, 2)));
+    assert!(near(column(&stops, 1), column(&routes, 2)));
+    // the number of threads changes nothing, and the default is segments
+    assert_eq!(table("segments", &["--threads", "1"]), seg);
+    assert_eq!(table("pairs", &["--threads", "1"]), pairs);
+    let mut a = vec!["assign", SPO, "--origins", &p, "--demand", &demand, "-q"];
+    a.extend(DEP);
+    a.extend(["--time-window", "15"]);
+    assert_eq!(ok(&run(&a)), seg);
+
+    let bad = |demand: &str, more: &[&str]| {
+        let mut a = vec!["assign", SPO, "--origins", &p, "--demand", demand, "-q"];
+        a.extend(DEP);
+        a.extend(more);
+        run(&a)
+    };
+    let id = &ids[0];
+    let other = &ids[1];
+    let d = file(
+        "assign-bad-id.csv",
+        &format!("from_id,to_id,trips\n{id},nowhere,1\n"),
+    );
+    fails(
+        &bad(&d, &[]),
+        1,
+        "to_id 'nowhere' is not an id of the destinations",
+    );
+    let d = file(
+        "assign-bad-from.csv",
+        &format!("from_id,to_id,trips\nnowhere,{id},1\n"),
+    );
+    fails(
+        &bad(&d, &[]),
+        1,
+        "from_id 'nowhere' is not an id of the origins",
+    );
+    let d = file(
+        "assign-negative.csv",
+        &format!("from_id,to_id,trips\n{id},{other},-2\n"),
+    );
+    fails(
+        &bad(&d, &[]),
+        1,
+        "trips must be a number that is not negative",
+    );
+    let d = file(
+        "assign-na.csv",
+        &format!("from_id,to_id,trips\n{id},{other},\n"),
+    );
+    fails(
+        &bad(&d, &[]),
+        1,
+        "trips must be a number that is not negative",
+    );
+    let d = file(
+        "assign-twice.csv",
+        &format!("from_id,to_id,trips\n{id},{other},1\n{id},{other},2\n"),
+    );
+    fails(&bad(&d, &[]), 1, "more than once");
+    let d = file("assign-columns.csv", "from,to,trips\n");
+    fails(&bad(&d, &[]), 1, "no 'from_id' column");
+    fails(
+        &bad(&demand, &["--method", "frequency_share"]),
+        2,
+        "--method must be shortest",
+    );
+    fails(
+        &bad(&demand, &["--mode", "WALK"]),
+        2,
+        "needs public transport",
+    );
+    let mut a = vec!["assign", SPO, "--origins", &p, "--demand", &demand, "-q"];
+    a.extend(["--departure", "2019-05-13T14:00", "--table", "loads"]);
+    assert_eq!(run(&a).status.code(), Some(2));
+    let a = ["assign", SPO, "--origins", &p, "--demand", &demand, "-q"];
+    assert_eq!(run(&a).status.code(), Some(2));
 }

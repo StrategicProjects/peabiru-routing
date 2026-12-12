@@ -90,6 +90,10 @@ Where to open facilities, and supply against demand around each place.
 
 ::: peabiru.get_gtfs_errors
 
+## Demand on public transport
+
+::: peabiru.assign_demand
+
 ## Sample data
 
 ::: peabiru.sample_data_path

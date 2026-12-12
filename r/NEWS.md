@@ -1,5 +1,22 @@
 # peabiru (development version)
 
+* New function `assign_demand()`: a table of demand (`from_id`, `to_id`,
+  `trips`) is loaded on the public transport network. It returns four
+  tables: `segments` (the passengers each trip pattern carries between
+  consecutive stops, which joins to `pattern_stops` of
+  `transit_patterns()`), `stops` (boardings, alightings and transfers),
+  `routes` (boardings, passenger-kilometres, passenger-hours and the
+  largest load of each route and direction) and `pairs` (the trips of each
+  pair assigned to public transport, made by the street mode alone, and
+  left without a trip, with mean times). The trips of a pair are spread
+  evenly over the departure minutes of `time_window` and those of a minute
+  all take the fastest trip of that minute (`method = "shortest"`, the only
+  method): vehicles have no capacity, travel times do not change with the
+  loads, and the demand of a pair is not divided among lines that serve it
+  about as well. On a network with frequency-based trips the waits are
+  expected ones, as in `trip_options()`, and nothing is drawn at random.
+  The tables do not depend on `n_threads`. See
+  `vignette("demand-assignment")`.
 * `detailed_itineraries()` now routes public transport on a network whose
   'GTFS' has frequency-based trips (`frequencies.txt`), which used to be
   an error. Such trips have no timetabled departure, so the itineraries

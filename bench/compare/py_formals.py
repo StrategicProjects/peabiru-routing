@@ -52,7 +52,7 @@ OWN = {
     "sample_points", "trip_options", "TripOptions",
     "locate_facilities", "FacilityLocation", "floating_catchment", "FloatingCatchment", "distance_matrix",
     "allocate_budget", "BudgetAllocation", "transit_patterns",
-    "transit_supply", "transit_vehicles",
+    "transit_supply", "transit_vehicles", "assign_demand",
     "save_network", "load_network",
 }
 

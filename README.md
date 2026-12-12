@@ -97,6 +97,13 @@ crossed South America from the Atlantic to the Andes.
   with a planning estimate of the cycle time and of the vehicles, and
   `transit_vehicles()` the vehicles the timetable itself needs, trip by
   trip (blocks of the feed, or trips chained at the terminals).
+- **Demand loaded on public transport** (development version):
+  `assign_demand()` takes a table of trips between zones and gives the
+  passengers on each segment of each line, the boardings, alightings and
+  transfers at each stop and the totals of each route. Each departure
+  minute's trips take the fastest trip of that minute: there is no
+  capacity, no crowding and no split among lines that serve a pair about
+  as well.
 - **Saved networks** (development version): `save_network()` and
   `load_network()` keep a built network in a file and read it back in a
   fraction of the time of building it, with the same results; the file is

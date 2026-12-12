@@ -35,6 +35,7 @@ import wasmInit, {
   street_edges as rawStreetEdges,
   street_ttm as rawStreetTtm,
   street_vertices as rawStreetVertices,
+  assign_demand as rawAssignDemand,
   transit_patterns as rawTransitPatterns,
   transit_routes as rawTransitRoutes,
   transit_service_dates as rawTransitServiceDates,
@@ -50,6 +51,7 @@ const RAW = {
   transit_ttm: rawTransitTtm,
   accessibility: rawAccessibility,
   expanded: rawExpanded,
+  assign_demand: rawAssignDemand,
   itineraries: rawItineraries,
   trip_options: rawTripOptions,
   isochrone_polygons: rawIsochronePolygons,
@@ -3299,6 +3301,136 @@ export async function transitPatterns(network, options) {
     frequencies[i] = { trip_id: f[0][i], pattern: f[1][i], start: f[2][i], end: f[3][i], headway: f[4][i], exact_times: f[5][i] === 1 };
   }
   return { patterns, pattern_stops: patternStops, trips, frequencies, stop_times: stopTimes };
+}
+
+// ---------------------------------------------------------------------------
+// Demand on public transport
+
+/** The demand checked: the rows of the origins and of the destinations of each pair, and its trips. */
+function demandInput(demand, o, d) {
+  const shape = "Must be an object of columns {from_id, to_id, trips} or an array of {from_id, to_id, trips} objects";
+  if (demand === null || typeof demand !== "object") fail("demand", shape, TypeError);
+  const missing = Array.isArray(demand) ? [] : ["from_id", "to_id", "trips"].filter((c) => demand[c] === undefined);
+  if (missing.length) {
+    fail("demand", `Names must include the elements {'from_id','to_id','trips'}, but is missing elements {${missing.map((c) => `'${c}'`).join(",")}}`);
+  }
+  const cols = {};
+  for (const c of ["from_id", "to_id", "trips"]) {
+    const col = column(demand, c);
+    if (col === null || typeof col !== "object" || typeof col.length !== "number") fail(`demand.${c}`, "Must be an array", TypeError);
+    cols[c] = col;
+  }
+  const n = cols.trips.length;
+  if (cols.from_id.length !== n || cols.to_id.length !== n) fail("demand", "Columns 'from_id', 'to_id' and 'trips' must have the same length");
+  const trips = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = cols.trips[i];
+    if (v !== null && v !== undefined && typeof v !== "number") fail("demand.trips", "Must be of type 'numeric'", TypeError);
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
+      fail("demand.trips", `Must be finite numbers that are not negative; row ${i + 1} is not`);
+    }
+    trips[i] = v;
+  }
+  const rows = (name, points, what) => {
+    const index = new Map(points.ids.map((id, k) => [id, k]));
+    const out = new Int32Array(n);
+    const unknown = [];
+    for (let i = 0; i < n; i++) {
+      const v = cols[name][i];
+      if (v === null || v === undefined || (typeof v === "number" && Number.isNaN(v))) fail(`demand.${name}`, "Contains missing values");
+      const id = typeof v === "string" ? v : String(v);
+      const k = index.get(id);
+      if (k === undefined) unknown.push(id);
+      else out[i] = k;
+    }
+    if (unknown.length) {
+      const names = uniq(unknown);
+      const q = names.slice(0, 5).map((i) => `"${i}"`);
+      const vals = q.length <= 2 ? q.join(" and ") : `${q.slice(0, -1).join(", ")}, and ${q[q.length - 1]}`;
+      const more = names.length > 5 ? ` and ${names.length - 5} more` : "";
+      throw new RangeError(`'demand.${name}' has ${names.length} id(s) that are not in '${what}.id': ${vals}${more}.`);
+    }
+    return out;
+  };
+  const from = rows("from_id", o, "origins");
+  const to = rows("to_id", d, "destinations");
+  const seen = new Set();
+  for (let i = 0; i < n; i++) {
+    const key = from[i] * d.length + to[i];
+    if (seen.has(key)) {
+      throw new RangeError(
+        `'demand' must have each pair of 'from_id' and 'to_id' once: "${o.ids[from[i]]}" to "${d.ids[to[i]]}" is there more than once (row ${i + 1}). Add the trips of the pair up first.`,
+      );
+    }
+    seen.add(key);
+  }
+  return { from, to, trips };
+}
+
+/**
+ * A table of demand loaded on the public transport network, as four
+ * tables (arrays of rows): `segments`, `stops`, `routes` and `pairs`; see
+ * index.d.ts.
+ */
+export async function assignDemand(network, demand, origins, destinations, options) {
+  const opt = withDefaults(options, { method: "shortest", mode: ["WALK", "TRANSIT"], timeWindow: 60 }, [
+    "modeEgress", "departureDatetime", "maxWalkTime", "maxBikeTime", "maxCarTime", "maxTripDuration", "walkSpeed",
+    "bikeSpeed", "maxRides", "maxLts", "nThreads", "verbose", "progress",
+  ]);
+  const warn = warner(opt);
+  const o = pointsInput(origins, "origins", warn);
+  const d = pointsInput(destinations, "destinations", warn);
+  destinationIds(d);
+  if (typeof opt.method !== "string") fail("method", "Must be of type 'string'", TypeError);
+  if (opt.method !== "shortest") {
+    throw new RangeError(`'method' must be "shortest", the only method of assignDemand(), not "${opt.method}".`);
+  }
+  const dem = demandInput(demand, o, d);
+  const modeList = assignMode(opt.mode, opt.modeEgress);
+  if (!modeList.transit) {
+    unsupported(`An assignment by ${modeList.directModes} alone (the demand is loaded on public transport: add "TRANSIT" to 'mode')`);
+  }
+  const departure = assignDeparture(opt.departureDatetime, modeList);
+  assertNetwork(network);
+  await checkTransitAvailabilityOnDate(network, departure, warn, opt.signal);
+  const lim = streetLimits(opt, modeList);
+  assertCount(opt.timeWindow, "timeWindow", true);
+  checkSpeed(opt.walkSpeed, "walk");
+  checkSpeed(opt.bikeSpeed, "bike");
+  assertCount(opt.maxRides, "maxRides", true);
+  checkMaxLts(opt.maxLts);
+  checkThreads(opt.nThreads);
+  assertFlag(opt.verbose, "verbose");
+  assertFlag(opt.progress, "progress");
+  // one instance works the whole table out, so that the sums are added in
+  // one order: the tables are the same with and without workers
+  const [s, st, r, p] = await network._one("assign_demand", [
+    o.lat, o.lon, d.lat, d.lon, dem.from, dem.to, dem.trips, opt.method, modeList.accessMode, modeList.transitMode,
+    modeList.egressMode, departure.yyyymmdd, departure.seconds, Math.round(opt.timeWindow), lim.walk, lim.bike, lim.car,
+    lim.trip, opt.walkSpeed, opt.bikeSpeed, Math.round(opt.maxRides), Math.round(opt.maxLts),
+  ], opt.signal);
+  const table = (cols, names, missing) => {
+    const rows = new Array(cols[0].length);
+    for (let i = 0; i < rows.length; i++) {
+      const row = {};
+      for (let k = 0; k < names.length; k++) row[names[k]] = missing.includes(names[k]) ? orNull(cols[k][i]) : cols[k][i];
+      rows[i] = row;
+    }
+    return rows;
+  };
+  const segments = table(s, ["pattern", "route_id", "direction_id", "stop_sequence", "from_stop_id", "to_stop_id", "load"], ["direction_id"]);
+  const stops = table(st, ["stop_id", "boardings", "alightings", "transfers_in", "first_boardings"], []);
+  const routes = table(r, [
+    "route_id", "direction_id", "boardings", "passenger_km", "passenger_hours", "max_load", "max_load_from_stop_id",
+    "max_load_to_stop_id",
+  ], ["direction_id", "passenger_km"]);
+  const means = ["travel_time", "rides", "wait_time", "walk_time", "ride_time"];
+  const pairs = table(p, ["from_id", "to_id", "trips", "assigned", "direct", "unassigned", ...means], means);
+  for (const row of pairs) {
+    row.from_id = o.ids[row.from_id];
+    row.to_id = d.ids[row.to_id];
+  }
+  return { segments, stops, routes, pairs };
 }
 
 /** A single date, a "YYYY-MM-DD" string or a Date (its local date), as the number yyyymmdd. */
