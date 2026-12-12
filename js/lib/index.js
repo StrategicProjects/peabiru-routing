@@ -38,7 +38,9 @@ import wasmInit, {
   transit_routes as rawTransitRoutes,
   transit_service_dates as rawTransitServiceDates,
   transit_stops as rawTransitStops,
+  transit_supply as rawTransitSupply,
   transit_ttm as rawTransitTtm,
+  transit_vehicles as rawTransitVehicles,
   trip_options_js as rawTripOptions,
 } from "../pkg/peabiru.js";
 
@@ -58,6 +60,8 @@ const RAW = {
   transit_stops: rawTransitStops,
   transit_routes: rawTransitRoutes,
   transit_patterns: rawTransitPatterns,
+  transit_supply: rawTransitSupply,
+  transit_vehicles: rawTransitVehicles,
   transit_service_dates: rawTransitServiceDates,
   fare_setup: rawFareSetup,
   fare_check: rawFareCheck,
@@ -3244,14 +3248,14 @@ export async function transitNetworkToSf(network, options) {
 
 /**
  * The trip patterns and timetables of the network as tables (arrays of
- * rows): `patterns`, `pattern_stops`, `trips` and, with `stopTimes`,
- * `stop_times` (null without); see index.d.ts.
+ * rows): `patterns`, `pattern_stops`, `trips`, `frequencies` and, with
+ * `stopTimes`, `stop_times` (null without); see index.d.ts.
  */
 export async function transitPatterns(network, options) {
   const opt = withDefaults(options, { stopTimes: false }, []);
   assertNetwork(network);
   assertFlag(opt.stopTimes, "stopTimes");
-  const [p, s, t, st] = await network._one("transit_patterns", [opt.stopTimes], opt.signal);
+  const [p, s, t, st, f] = await network._one("transit_patterns", [opt.stopTimes], opt.signal);
   const direction = (d) => (d >= 0 ? d : null);
   const patterns = new Array(p[0].length);
   for (let i = 0; i < patterns.length; i++) {
@@ -3281,7 +3285,132 @@ export async function transitPatterns(network, options) {
       stopTimes[i] = { trip_id: st[0][i], pattern: st[1][i], stop_sequence: st[2][i], arrival: st[3][i], departure: st[4][i] };
     }
   }
-  return { patterns, pattern_stops: patternStops, trips, stop_times: stopTimes };
+  const frequencies = new Array(f[0].length);
+  for (let i = 0; i < frequencies.length; i++) {
+    frequencies[i] = { trip_id: f[0][i], pattern: f[1][i], start: f[2][i], end: f[3][i], headway: f[4][i], exact_times: f[5][i] === 1 };
+  }
+  return { patterns, pattern_stops: patternStops, trips, frequencies, stop_times: stopTimes };
+}
+
+/** A single date, a "YYYY-MM-DD" string or a Date (its local date), as the number yyyymmdd. */
+function supplyDate(date) {
+  if (!(typeof date === "string" || date instanceof Date)) {
+    throw new TypeError("'date' must be a single \"YYYY-MM-DD\" string or a Date.");
+  }
+  const [{ y, mo, d }] = parseDates(date, "date");
+  return y * 10000 + mo * 100 + d;
+}
+
+/** A time of day "HH:MM" or "HH:MM:SS" (hours can pass 24) in seconds. */
+function timeOfDay(x, what) {
+  const m = typeof x === "string" ? /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?$/.exec(x) : null;
+  if (!m) {
+    const shown = typeof x === "string" ? `"${x}"` : typeof x;
+    throw new RangeError(`'timeBands': the ${what} of every band must be a time of day. Use "HH:MM" or "HH:MM:SS" (hours can pass 24), not ${shown}.`);
+  }
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] || 0);
+}
+
+/** The bands of `timeBands` as two Int32Arrays of seconds (empty for the single band of the whole day). */
+function supplyBands(timeBands) {
+  if (timeBands === null || timeBands === undefined) return [new Int32Array(0), new Int32Array(0)];
+  const shape = "'timeBands' must be an array of [start, end] pairs or of { start, end } objects.";
+  if (!Array.isArray(timeBands)) throw new TypeError(shape);
+  if (timeBands.length === 0) throw new RangeError("'timeBands' must have at least one band (leave it out for the whole day in one band).");
+  const pairs = timeBands.map((b) => {
+    if (Array.isArray(b) && b.length === 2) return b;
+    if (b !== null && typeof b === "object" && !Array.isArray(b) && "start" in b && "end" in b) return [b.start, b.end];
+    throw new TypeError(shape);
+  });
+  return [Int32Array.from(pairs, (b) => timeOfDay(b[0], "start")), Int32Array.from(pairs, (b) => timeOfDay(b[1], "end"))];
+}
+
+const orNull = (x) => (Number.isNaN(x) ? null : x);
+
+/**
+ * What the timetable offers on a date, per route and direction (or
+ * route, or trip pattern) and time band, as an array of rows: trips,
+ * headways, running times, distance, speed, vehicle-hours and
+ * vehicle-kilometres, and a planning estimate of the cycle time and of the
+ * vehicles; see index.d.ts.
+ */
+export async function transitSupply(network, options) {
+  const opt = withDefaults(options, { date: undefined, timeBands: null, by: ["route_id", "direction_id"], layover: 600 }, []);
+  assertNetwork(network);
+  const day = supplyDate(opt.date);
+  const [bandStart, bandEnd] = supplyBands(opt.timeBands);
+  const names = typeof opt.by === "string" ? [opt.by] : Array.isArray(opt.by) ? opt.by : [];
+  let group = null;
+  if (names.length === 2 && names.includes("route_id") && names.includes("direction_id")) group = "route_direction";
+  else if (names.length === 1 && names[0] === "route_id") group = "route";
+  else if (names.length === 1 && names[0] === "pattern") group = "pattern";
+  if (group === null) throw new RangeError("'by' must be [\"route_id\", \"direction_id\"], \"route_id\" or \"pattern\".");
+  assertCount(opt.layover, "layover");
+  const c = await network._one("transit_supply", [day, bandStart, bandEnd, group, opt.layover], opt.signal);
+  const rows = new Array(c[1].length);
+  for (let i = 0; i < rows.length; i++) {
+    const row = {};
+    if (c[0]) row.pattern = c[0][i];
+    row.route_id = c[1][i];
+    row.route_short_name = c[2][i];
+    row.mode = c[3][i];
+    if (c[4]) row.direction_id = orNull(c[4][i]);
+    row.band = c[5][i];
+    row.band_start = c[6][i];
+    row.band_end = c[7][i];
+    row.trips = c[8][i];
+    row.first_departure = c[9][i];
+    row.last_departure = c[10][i];
+    row.headway_mean = orNull(c[11][i]);
+    row.headway_max = orNull(c[12][i]);
+    row.running_time_median = c[13][i];
+    row.running_time_p10 = c[14][i];
+    row.running_time_p90 = c[15][i];
+    row.distance = orNull(c[16][i]);
+    row.speed_kmh = orNull(c[17][i]);
+    row.vehicle_hours = c[18][i];
+    row.vehicle_km = orNull(c[19][i]);
+    row.cycle_time = orNull(c[20][i]);
+    row.vehicles = orNull(c[21][i]);
+    row.cycle_assumed = c[22][i] < 0 ? null : c[22][i] === 1;
+    rows[i] = row;
+  }
+  return rows;
+}
+
+/**
+ * The vehicles that run the trips of a date, as tables (arrays of rows):
+ * `blocks` (the trips of each vehicle), `in_service` (vehicles on a trip
+ * along the day) and `summary` (the day of each route and of all); see
+ * index.d.ts.
+ */
+export async function transitVehicles(network, options) {
+  const opt = withDefaults(options, { date: undefined, layover: 0, resolution: 300, terminalRadius: 0 }, []);
+  assertNetwork(network);
+  const day = supplyDate(opt.date);
+  assertCount(opt.layover, "layover");
+  assertCount(opt.resolution, "resolution", true);
+  assertNumber(opt.terminalRadius, "terminalRadius", { lower: 0, finite: true });
+  const [b, t, s] = await network._one("transit_vehicles", [day, opt.layover, opt.resolution, opt.terminalRadius], opt.signal);
+  const blocks = new Array(b[0].length);
+  for (let i = 0; i < blocks.length; i++) {
+    blocks[i] = {
+      vehicle: b[0][i], route_id: b[1][i], block_id: b[2][i], trip_id: b[3][i], pattern: b[4][i],
+      departure: b[5][i], arrival: b[6][i], from_stop_id: b[7][i], to_stop_id: b[8][i], order: b[9][i],
+    };
+  }
+  const inService = new Array(t[0].length);
+  for (let i = 0; i < inService.length; i++) {
+    inService[i] = { route_id: t[0][i], time: t[1][i], vehicles: t[2][i] };
+  }
+  const summary = new Array(s[0].length);
+  for (let i = 0; i < summary.length; i++) {
+    summary[i] = {
+      route_id: s[0][i], trips: s[1][i], vehicles: s[2][i], peak_vehicles: s[3][i], peak_time: orNull(s[4][i]),
+      vehicle_hours: s[5][i], layover_hours: s[6][i],
+    };
+  }
+  return { blocks, in_service: inService, summary };
 }
 
 /** Dates: "YYYY-MM-DD" strings or Dates (their local date). */
