@@ -89,6 +89,7 @@ fn instance(seed: u64) -> Instance {
                 let start = departure - 300 + rng.below(3300) as i32;
                 let (arrivals, departures) = random_trip(&mut rng, len, start);
                 trips.push(TripSchedule {
+                    direction_id: None,
                     trip_id: format!("p{pi}t{}", trips.len()),
                     service: 0,
                     arrivals,
@@ -113,6 +114,7 @@ fn instance(seed: u64) -> Instance {
                     s = end - rng.below(600) as i32;
                 }
                 trips.push(TripSchedule {
+                    direction_id: None,
                     trip_id: format!("p{pi}f{}", trips.len()),
                     service: 0,
                     arrivals,

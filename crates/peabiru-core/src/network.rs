@@ -8,7 +8,7 @@ use crate::{
     Accessibility, AccessibilityParams, BuildOptions, Destinations, ExpandedMatrix, FareStructure,
     Itinerary, ItineraryNotes, ItineraryParams, Mode, NetworkError, ParetoFrontier, RouteError,
     RouteParams, Snap, StreetEdges, StreetMatrix, StreetNetwork, StreetVertices, TransitMatrix,
-    TransitParams, TransitRoutes, TransitStops, TravelTimeSurface,
+    TransitParams, TransitPatterns, TransitRoutes, TransitStops, TravelTimeSurface,
 };
 use std::path::Path;
 
@@ -594,6 +594,34 @@ pub fn transit_routes(network: &Network) -> Result<TransitRoutes, RouteError> {
     match network.transit() {
         Some(layer) => crate::inspect::transit_routes(&network.street, layer),
         None => Ok(TransitRoutes::default()),
+    }
+}
+
+/// The trip patterns of a network and their timetables as tables (see
+/// [`TransitPatterns`]): the patterns, the stops of each, the trips and,
+/// with `stop_times`, the times of every trip at every stop (a large
+/// table: one row per trip and stop). Empty tables for a network without
+/// public transport. [`RouteError::Invalid`] for a route type that is not
+/// a GTFS route type (basic or extended).
+///
+/// The tables join to the rides of itineraries: a ride's
+/// [`pattern`](crate::ItineraryLeg::pattern),
+/// [`board_stop_sequence`](crate::ItineraryLeg::board_stop_sequence) and
+/// [`alight_stop_sequence`](crate::ItineraryLeg::alight_stop_sequence)
+/// select the rows of [`PatternStops`](crate::PatternStops) from the stop
+/// it boards at to the stop it alights at, the stops passed in between;
+/// with its [`trip_id`](crate::ItineraryLeg::trip_id), the rows of
+/// [`PatternStopTimes`](crate::PatternStopTimes) give the times at each.
+pub fn transit_patterns(
+    network: &Network,
+    stop_times: bool,
+) -> Result<TransitPatterns, RouteError> {
+    match network.transit() {
+        Some(layer) => crate::patterns::transit_patterns(&network.street, layer, stop_times),
+        None => Ok(TransitPatterns {
+            stop_times: stop_times.then(Default::default),
+            ..Default::default()
+        }),
     }
 }
 

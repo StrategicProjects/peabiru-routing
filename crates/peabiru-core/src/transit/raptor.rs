@@ -1506,6 +1506,7 @@ mod tests {
     /// transfers to stop 2 (50 m), and pattern 2 runs 1 -> 3 later.
     fn layer() -> TransitLayer {
         let trip = |t: [i32; 2]| TripSchedule {
+            direction_id: None,
             trip_id: String::new(),
             service: 0,
             arrivals: t.to_vec(),
@@ -1644,6 +1645,7 @@ mod tests {
                 pickups: vec![true; 2],
                 dropoffs: vec![true; 2],
                 trips: vec![TripSchedule {
+                    direction_id: None,
                     trip_id: String::new(),
                     service: 0,
                     arrivals: vec![0, 0],
@@ -1761,6 +1763,7 @@ mod tests {
                 pickups: vec![true; 3],
                 dropoffs: vec![true; 3],
                 trips: vec![TripSchedule {
+                    direction_id: None,
                     trip_id: String::new(),
                     service: 0,
                     arrivals: vec![200, 300, 400],

@@ -158,7 +158,7 @@ pub struct TripOptionsParams {
     pub walk_resolution: i32,
     /// Build each option's legs ([`TripOption::itinerary`], default true).
     pub itineraries: bool,
-    /// Fill in the street edges, OpenStreetMap ids and stops of the legs,
+    /// Fill in the street edges and OpenStreetMap ids of the street legs,
     /// as [`ItineraryParams::osm_link_ids`](crate::ItineraryParams::osm_link_ids)
     /// (default false).
     pub osm_link_ids: bool,
@@ -351,6 +351,25 @@ pub fn write_trip_options_csv(
     drop_geometry: bool,
     osm_link_ids: bool,
 ) -> std::io::Result<()> {
+    let columns = crate::ItineraryColumns {
+        drop_geometry,
+        osm_link_ids,
+        ride_details: false,
+    };
+    write_trip_options_csv_with(dir, ids, points, options, &columns)
+}
+
+/// [`write_trip_options_csv`] with the optional columns of the legs given
+/// by `columns`, the ride of each leg among them
+/// ([`ItineraryColumns::ride_details`](crate::ItineraryColumns::ride_details)).
+#[allow(clippy::type_complexity)]
+pub fn write_trip_options_csv_with(
+    dir: &str,
+    ids: &[(String, String)],
+    points: &[((f64, f64), (f64, f64))],
+    options: &[Vec<TripOption>],
+    columns: &crate::ItineraryColumns,
+) -> std::io::Result<()> {
     use crate::output::{csv_field, java_double, LINE_END};
     crate::output::check_file_ids(ids.iter().flat_map(|(a, b)| [a.as_str(), b.as_str()]))
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()))?;
@@ -377,12 +396,7 @@ pub fn write_trip_options_csv(
                 s.push_str(",cumulative_fare");
             }
             s.push_str(",segment_duration,wait,distance,route");
-            if osm_link_ids {
-                s.push_str(",osm_id_list,edge_id_list,board_stop_id,alight_stop_id");
-            }
-            if !drop_geometry {
-                s.push_str(",geometry");
-            }
+            columns.header(&mut s);
         }
         s.push_str(LINE_END);
         for x in opts {
@@ -431,21 +445,7 @@ pub fn write_trip_options_csv(
                         }
                         s.push_str(&format!(",{},", l.distance));
                         csv_field(&l.route, &mut s);
-                        if osm_link_ids {
-                            for v in [
-                                l.osm_id_list(),
-                                l.edge_id_list(),
-                                l.board_stop_id.clone(),
-                                l.alight_stop_id.clone(),
-                            ] {
-                                s.push(',');
-                                csv_field(&v, &mut s);
-                            }
-                        }
-                        if !drop_geometry {
-                            s.push(',');
-                            csv_field(&l.wkt(), &mut s);
-                        }
+                        columns.row(l, &mut s);
                         s.push_str(LINE_END);
                     }
                 }

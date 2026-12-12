@@ -115,7 +115,8 @@
 //! ([`find_snap`]), the box of the street network
 //! ([`Network::street`], [`StreetNetwork::bbox`]), its vertices and edges ([`street_vertices`],
 //! [`street_edges`]), the transit stops and the routes of each trip
-//! pattern ([`transit_stops`], [`transit_routes`]), the dates with service
+//! pattern ([`transit_stops`], [`transit_routes`]), the patterns and their
+//! timetables as tables ([`transit_patterns`]), the dates with service
 //! ([`transit_service_dates`], [`TransitLayer::n_services_active_on`]) and
 //! the errors gtfs-lib reports loading a feed ([`gtfs_errors`]).
 //!
@@ -135,6 +136,11 @@
 //! [`ItineraryParams::shortest_path`] `false`, the alternatives of the
 //! multi-criteria router. Networks with frequency-based trips are refused
 //! there. [`write_itineraries_csv`] writes them to CSV files.
+//!
+//! A ride names its stops, its trip and its trip pattern
+//! ([`ItineraryLeg::trip_id`], [`ItineraryLeg::pattern`],
+//! [`ItineraryLeg::board_stop_sequence`]), which join to the tables of
+//! [`transit_patterns`]: the stops it passes and the times at each.
 //!
 //! # Fares
 //!
@@ -224,6 +230,7 @@ mod network;
 mod options;
 mod osm;
 mod output;
+mod patterns;
 mod street;
 mod sys;
 mod transit;
@@ -247,7 +254,8 @@ pub use isochrone::{
     IsochronePolygon, Polygon, StreetEdges, TravelTimeSurface, WebMercatorGrid,
 };
 pub use itinerary::{
-    write_itineraries_csv, Itinerary, ItineraryLeg, ItineraryNotes, ItineraryParams,
+    write_itineraries_csv, write_itineraries_csv_with, Itinerary, ItineraryColumns, ItineraryLeg,
+    ItineraryNotes, ItineraryParams,
 };
 pub use location::{
     allocate_budget, allocate_budget_with, distance_pairs, floating_catchment, locate_facilities,
@@ -259,11 +267,15 @@ pub use network::{
     build_network, detailed_itineraries, detailed_itineraries_noted, expanded_travel_time_matrix,
     find_snap, pareto_frontier, setup_fare_structure, street_accessibility, street_edges,
     street_travel_time_matrix, street_travel_time_surface, street_vertices, transit_accessibility,
-    transit_routes, transit_service_dates, transit_stops, transit_travel_time_matrix,
-    transit_travel_time_surface, Network,
+    transit_patterns, transit_routes, transit_service_dates, transit_stops,
+    transit_travel_time_matrix, transit_travel_time_surface, Network,
 };
-pub use options::{trip_options, write_trip_options_csv, Criterion, TripOption, TripOptionsParams};
+pub use options::{
+    trip_options, write_trip_options_csv, write_trip_options_csv_with, Criterion, TripOption,
+    TripOptionsParams,
+};
 pub use output::CsvOutput;
+pub use patterns::{PatternRows, PatternStopTimes, PatternStops, PatternTrips, TransitPatterns};
 pub use street::{
     BuildOptions, CarSpeeds, LtsChange, LtsLine, Mode, RouteParams, Scenario, SpeedPolygon,
     StreetEngine, StreetMatrix, StreetNetwork,
