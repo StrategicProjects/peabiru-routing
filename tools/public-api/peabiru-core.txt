@@ -1968,6 +1968,7 @@ pub peabiru_core::TransitSupply::mode: alloc::vec::Vec<&'static str>
 pub peabiru_core::TransitSupply::pattern: core::option::Option<alloc::vec::Vec<u32>>
 pub peabiru_core::TransitSupply::route_id: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::TransitSupply::route_short_name: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::TransitSupply::routes_without_direction: usize
 pub peabiru_core::TransitSupply::running_time_median: alloc::vec::Vec<f64>
 pub peabiru_core::TransitSupply::running_time_p10: alloc::vec::Vec<f64>
 pub peabiru_core::TransitSupply::running_time_p90: alloc::vec::Vec<f64>
@@ -1976,6 +1977,8 @@ pub peabiru_core::TransitSupply::trips: alloc::vec::Vec<u32>
 pub peabiru_core::TransitSupply::vehicle_hours: alloc::vec::Vec<f64>
 pub peabiru_core::TransitSupply::vehicle_km: alloc::vec::Vec<core::option::Option<f64>>
 pub peabiru_core::TransitSupply::vehicles: alloc::vec::Vec<core::option::Option<u32>>
+impl peabiru_core::TransitSupply
+pub fn peabiru_core::TransitSupply::direction_note(&self) -> core::option::Option<alloc::string::String>
 impl core::clone::Clone for peabiru_core::TransitSupply
 pub fn peabiru_core::TransitSupply::clone(&self) -> Self
 impl core::cmp::PartialEq for peabiru_core::TransitSupply

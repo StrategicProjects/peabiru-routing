@@ -152,6 +152,35 @@ pub struct TransitSupply {
     /// Whether `cycle_time` assumes that the way back takes as long as
     /// the way of the row; `None` where there is no cycle time.
     pub cycle_assumed: Vec<Option<bool>>,
+    /// The routes of the result with trips without a GTFS `direction_id`,
+    /// by [`SupplyBy::RouteDirection`] (0 otherwise): their rows without
+    /// a direction hold the trips of both directions together (see
+    /// [`TransitSupply::direction_note`]).
+    pub routes_without_direction: usize,
+}
+
+impl TransitSupply {
+    /// What the packages say, once per call, when
+    /// [`routes_without_direction`](Self::routes_without_direction) is not
+    /// 0; `None` otherwise. The packages add, in their own terms, where to
+    /// look instead: the rows by pattern ([`SupplyBy::Pattern`]) and
+    /// [`transit_vehicles`](crate::transit_vehicles).
+    pub fn direction_note(&self) -> Option<String> {
+        let n = self.routes_without_direction;
+        (n > 0).then(|| {
+            let (routes, have, their) = if n == 1 {
+                ("route", "has", "Its row")
+            } else {
+                ("routes", "have", "Their rows")
+            };
+            format!(
+                "{n} {routes} of the result {have} trips without direction_id. {their} \
+                 without a direction (one per band) put the trips of both directions \
+                 together, so headway_mean, headway_max and vehicles there are not those of \
+                 one direction: the headway is about half and the vehicles about twice."
+            )
+        })
+    }
 }
 
 /// Parameters of [`transit_vehicles`](crate::transit_vehicles).
@@ -492,6 +521,18 @@ pub(crate) fn transit_supply(
             crate::itinerary::stop_distances(net, layer, p as usize).and_then(|d| d.last().copied())
         })
     };
+
+    if by == SupplyBy::RouteDirection {
+        // the keys are in order: the bands of a route without direction
+        // are side by side
+        let mut routes: Vec<u32> = groups
+            .keys()
+            .filter(|k| k.1 == NO_DIRECTION)
+            .map(|k| k.0)
+            .collect();
+        routes.dedup();
+        out.routes_without_direction = routes.len();
+    }
 
     let mut cells: BTreeMap<GroupKey, Cell> = BTreeMap::new();
     for (&(group, direction, band), rows) in &mut groups {

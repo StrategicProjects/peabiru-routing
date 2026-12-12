@@ -1389,6 +1389,12 @@ pub struct SupplyArgs {
     #[arg(long, value_name = "BANDS", value_delimiter = ',')]
     pub time_bands: Option<Vec<String>>,
     /// What each row is the supply of
+    ///
+    /// By route and direction, the trips of a route without GTFS
+    /// direction_id are one row with both directions together: its
+    /// headways are about half and its vehicles about twice those of one
+    /// direction (a note says how many routes are so). By pattern the
+    /// directions are apart.
     #[arg(long, value_enum, default_value = "route_direction")]
     pub by: SupplyGroup,
     /// Seconds a vehicle stands at each end of a round trip

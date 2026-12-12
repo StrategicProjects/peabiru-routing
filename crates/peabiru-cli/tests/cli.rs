@@ -2021,3 +2021,51 @@ fn fares_on_a_frequency_network_are_noted() {
         assert!(text.contains("SUBWAY"), "{cmd} rode nothing");
     }
 }
+
+/// `peabiru supply` says when routes have trips without `direction_id`:
+/// none in the sample; in Porto Alegre (the directory named by
+/// `PEABIRU_POA`, when there is one) the routes of the Trensurb.
+#[test]
+fn supply_notes_the_routes_without_direction() {
+    const NOTE: &str = "trips without direction_id";
+    let day = ["--date", "2019-05-13"];
+    let o = run(&[&["supply", SPO], &day[..]].concat());
+    ok(&o);
+    assert!(!String::from_utf8_lossy(&o.stderr).contains(NOTE));
+    let poa = match std::env::var("PEABIRU_POA") {
+        Ok(dir) if std::path::Path::new(&dir).is_dir() => dir,
+        _ => {
+            eprintln!("skipped the Porto Alegre part: PEABIRU_POA does not name a directory");
+            return;
+        }
+    };
+    let o = run(&[&["supply", &poa], &day[..]].concat());
+    let table = ok(&o);
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert_eq!(err.matches(NOTE).count(), 1, "{err}");
+    assert!(
+        err.contains("supply: note: 2 routes of the result have trips without direction_id.")
+            && err.contains("Use --by pattern for rows of one direction, and `peabiru vehicles`"),
+        "{err}"
+    );
+    // the rows meant: those without a direction
+    let head: Vec<&str> = table.lines().next().unwrap().split(',').collect();
+    let col = |n: &str| head.iter().position(|h| *h == n).unwrap();
+    let without: std::collections::BTreeSet<&str> = table
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').collect::<Vec<_>>())
+        .filter(|v| v[col("direction_id")].is_empty())
+        .map(|v| v[col("route_id")])
+        .collect();
+    assert_eq!(without.len(), 2, "{without:?}");
+    // quiet, and the groups that do not tell directions apart: no note
+    let quiet = run(&[&["supply", &poa, "-q"], &day[..]].concat());
+    assert_eq!(ok(&quiet), table);
+    assert!(quiet.stderr.is_empty());
+    for by in ["route", "pattern"] {
+        let o = run(&[&["supply", &poa, "--by", by], &day[..]].concat());
+        ok(&o);
+        assert!(!String::from_utf8_lossy(&o.stderr).contains(NOTE), "{by}");
+    }
+}
