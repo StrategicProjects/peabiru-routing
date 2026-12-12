@@ -281,6 +281,99 @@ transit_network_to_sf <- function(network) {
        routes = as_output_sf(routes, kind, data_table = TRUE))
 }
 
+#' Trip patterns and timetables of the transit network
+#'
+#' The public transport of a network as tables: its trip patterns, the
+#' stops of each, its trips and, if asked, the times of every trip at every
+#' stop. A *trip pattern* is the trips of one route that call at the same
+#' stops in the same order with the same boarding and alighting rules; it
+#' is what the routing functions ride, and what a ride of an itinerary
+#' names with `ride_details = TRUE` (see [detailed_itineraries()]). The
+#' tables are the timetable the network routes on, so they answer
+#' questions about the supply (headways, cycle times, which routes serve a
+#' stop) without reading the 'GTFS' a second time, and they give the stops
+#' a ride passes between boarding and alighting.
+#'
+#' Trips left out when the network was built (without stop times, or
+#' with times that go backwards, for instance) and on-demand trips are not
+#' in the tables, and a stop time without a time has the one the routing
+#' functions use (interpolated between the timed stops).
+#'
+#' @section Joining itineraries to the tables:
+#' With `ride_details = TRUE`, each ride of [detailed_itineraries()] and of
+#' [trip_options()] has `pattern`, `trip_id`, `board_stop_sequence` and
+#' `alight_stop_sequence`. The stops of the ride are the rows of
+#' `pattern_stops` of that pattern from one sequence to the other, and
+#' their times those of `stop_times` for the same `pattern` and `trip_id`:
+#'
+#' ```r
+#' tables <- transit_patterns(network, stop_times = TRUE)
+#' rides <- legs[!is.na(legs$pattern), ]
+#' stops <- merge(rides, tables$pattern_stops, by = "pattern")
+#' stops <- stops[stops$stop_sequence >= stops$board_stop_sequence &
+#'                stops$stop_sequence <= stops$alight_stop_sequence, ]
+#' stops <- merge(stops, tables$stop_times,
+#'                by = c("pattern", "trip_id", "stop_sequence"))
+#' ```
+#'
+#' @inheritParams find_snap
+#' @param stop_times A logical. Whether to add the table `stop_times`, one
+#'   row per trip and stop (large: on a metropolitan network, millions of
+#'   rows). Defaults to `FALSE`.
+#'
+#' @return A list of tables:
+#'   * `patterns`, one row per trip pattern: `pattern` (its number, from 0:
+#'     the patterns are numbered as the network holds them, like
+#'     `stop_index` in [transit_network_to_sf()]), `route_id` (as in the
+#'     feed), `direction_id` (the 'GTFS' `direction_id` of its trips, 0 or
+#'     1; `NA` when they have none or do not agree), `mode` (as the rides
+#'     of itineraries name it: `"BUS"`, `"RAIL"`, `"SUBWAY"`, ...),
+#'     `n_stops`, `n_trips` and `shape_id` (the 'GTFS' shape its rides are
+#'     drawn along, `NA` without one);
+#'   * `pattern_stops`, one row per stop of each pattern, in order:
+#'     `pattern`, `stop_sequence` (the position of the stop in the
+#'     pattern, from 1; it is not the `stop_sequence` of the feed, whose
+#'     numbers can differ between the trips of a pattern), `stop_id`
+#'     (`"<feed>:<stop_id>"`, as in [transit_network_to_sf()] and in the
+#'     `board_stop_id` of itineraries), `pickup` and `dropoff` (whether
+#'     vehicles can be boarded and left there) and `shape_dist` (metres
+#'     from the first stop of the pattern along the line itineraries draw
+#'     for its rides, so that the difference between two stops is the
+#'     `distance` of a ride between them, before rounding; `NA` for the
+#'     stops of a pattern whose line cannot be drawn, such as one without
+#'     a shape with a stop that is not linked to the streets);
+#'   * `trips`, one row per trip, by pattern and first departure:
+#'     `trip_id` (as in the feed; with feeds that share trip ids, a trip is
+#'     named by `pattern` and `trip_id` together), `pattern`, `service_id`,
+#'     `direction_id`, `first_departure` and `last_arrival` (seconds after
+#'     midnight of the service day, above 86400 past midnight) and
+#'     `frequency` (`TRUE` for a trip of `frequencies.txt`, whose times are
+#'     a template counted from the start of each vehicle);
+#'   * `stop_times` (with `stop_times = TRUE`), one row per trip and stop:
+#'     `trip_id`, `pattern`, `stop_sequence` (as in `pattern_stops`),
+#'     `arrival` and `departure` (seconds, as in `trips`).
+#'
+#'   A network without public transport gives tables without rows.
+#'   `r doc_output_class()`
+#' @family network functions
+#' @export
+#' @examples
+#' data_path <- system.file("extdata/spo", package = "peabiru")
+#' network <- build_network(data_path, n_threads = 2)
+#' tables <- transit_patterns(network)
+#' head(tables$patterns)
+#' head(tables$pattern_stops)
+#' # trips per route
+#' table(tables$patterns$route_id[tables$trips$pattern + 1])
+transit_patterns <- function(network, stop_times = FALSE) {
+  kind <- output_class()
+  assert_network(network)
+  assert_flag(stop_times, "stop_times")
+  res <- rs_transit_patterns(network$ptr, stop_times)
+  out <- lapply(Filter(Negate(is.null), res), new_df)
+  as_output_list(out, kind, names(out))
+}
+
 #' Check transit service availability by date
 #'
 #' Counts the public transport services in the GTFS feeds of a network that

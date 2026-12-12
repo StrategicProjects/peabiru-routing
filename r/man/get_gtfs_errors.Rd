@@ -61,6 +61,7 @@ Other network functions:
 \code{\link[=find_snap]{find_snap()}},
 \code{\link[=street_network_bbox]{street_network_bbox()}},
 \code{\link[=street_network_to_sf]{street_network_to_sf()}},
-\code{\link[=transit_network_to_sf]{transit_network_to_sf()}}
+\code{\link[=transit_network_to_sf]{transit_network_to_sf()}},
+\code{\link[=transit_patterns]{transit_patterns()}}
 }
 \concept{network functions}

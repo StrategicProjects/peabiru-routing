@@ -6,7 +6,7 @@ use super::{err, interruptible, network, points, street_mode, transit_modes, Out
 use extendr_api::prelude::*;
 use extendr_api::Result;
 use peabiru_core::{
-    trip_options, write_trip_options_csv, Criterion, RouteError, TripOptionsParams,
+    trip_options, write_trip_options_csv_with, Criterion, RouteError, TripOptionsParams,
 };
 
 /// `HH:MM:SS`, hours past 24 as they come.
@@ -20,9 +20,11 @@ fn clock(s: i32) -> String {
 /// last_departure, description), departures = list(pair, option,
 /// departure_time, arrival_time, total_time), legs = list(pair, option,
 /// segment, mode, cumulative_fare, segment_duration, wait, distance, route,
-/// osm_id_list, edge_id_list, board_stop_id, alight_stop_id, geometry))`
+/// osm_id_list, edge_id_list, board_stop_id, alight_stop_id, ride,
+/// geometry))`
 /// (`pair` 1-based; `fare` and `cumulative_fare` `NULL` without a fare
-/// structure, the id columns `NULL` without `osm_link_ids`, `geometry`
+/// structure, the id columns `NULL` without `osm_link_ids`, `ride` (the
+/// list of the seven `ride_details` columns) `NULL` without it, `geometry`
 /// `NULL` with `drop_geometry`, `legs` `NULL` without `itineraries`).
 /// @noRd
 #[extendr]
@@ -58,6 +60,7 @@ fn rs_trip_options(
     osm_link_ids: bool,
     output: Robj,
     walk_resolution: i32,
+    ride_details: bool,
 ) -> Result<Robj> {
     let n = network(&ptr)?;
     let (o, d) = (points(olat, olon), points(dlat, dlon));
@@ -105,7 +108,8 @@ fn rs_trip_options(
         let dir = get("dir")?.pop().unwrap_or_default();
         let ids: Vec<(String, String)> = get("from_ids")?.into_iter().zip(get("to_ids")?).collect();
         let pts: Vec<_> = o.iter().copied().zip(d.iter().copied()).collect();
-        write_trip_options_csv(&dir, &ids, &pts, &res, drop_geometry, osm_link_ids)
+        let columns = super::itinerary::leg_columns(drop_geometry, osm_link_ids, ride_details);
+        write_trip_options_csv_with(&dir, &ids, &pts, &res, &columns)
             .map_err(|e| err(RouteError::Invalid(format!("cannot write {dir}: {e}"))))?;
         return Ok(().into());
     }
@@ -131,6 +135,7 @@ fn rs_trip_options(
     let (mut seg_dur, mut wait, mut dist, mut route, mut geometry) =
         (vec![], vec![], vec![], vec![], vec![]);
     let mut links: [Vec<String>; 4] = Default::default();
+    let mut ride = super::itinerary::RideColumns::default();
     for (k, options) in res.iter().enumerate() {
         let pk = k as i32 + 1;
         for x in options {
@@ -169,6 +174,9 @@ fn rs_trip_options(
                         links[1].push(l.edge_id_list());
                         links[2].push(l.board_stop_id.clone());
                         links[3].push(l.alight_stop_id.clone());
+                    }
+                    if ride_details {
+                        ride.push(l);
                     }
                     if !drop_geometry {
                         geometry.push(l.wkt());
@@ -214,6 +222,7 @@ fn rs_trip_options(
             edge_id_list = edges,
             board_stop_id = board,
             alight_stop_id = alight,
+            ride = nullable(ride_details, ride.into_robj()),
             geometry = nullable(!drop_geometry, geometry.into())
         )
         .into()

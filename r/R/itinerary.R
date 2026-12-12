@@ -52,6 +52,44 @@
 #'   `"<feed>:<stop_id>"`; empty for street legs). Consecutive
 #'   edges on a roundabout give only their first ids, and connectors none.
 #'   Needs `drop_geometry = FALSE`. Defaults to `FALSE`.
+#' @param ride_details A logical. Whether to add, after `route`, what each
+#'   ride was made on: `trip_id` (the 'GTFS' trip of the vehicle), `pattern`
+#'   (its trip pattern, as [transit_patterns()] numbers them),
+#'   `direction_id` (the trip's, 0 or 1), `board_stop_id`, `alight_stop_id`
+#'   (`"<feed>:<stop_id>"`, as in [transit_network_to_sf()] and
+#'   [transit_patterns()]), and `board_stop_sequence`,
+#'   `alight_stop_sequence` (the positions of the two stops in the
+#'   pattern, from 1). All are `NA` on street legs; `direction_id` is `NA`
+#'   when the trip has none. It needs no geometry (it works with
+#'   `drop_geometry = TRUE` and with `output_dir`), and with
+#'   `osm_link_ids = TRUE` as well the two stop columns appear once, with
+#'   `osm_id_list` and `edge_id_list` after the seven. Defaults to `FALSE`.
+#'   See "The stops a ride passes".
+#'
+#' @section The stops a ride passes:
+#' A leg says where its ride boards and alights. The stops in between, and
+#' the times at each, come from joining the legs to the tables of
+#' [transit_patterns()]: with `ride_details = TRUE`, the rows of
+#' `pattern_stops` of the leg's `pattern` whose `stop_sequence` is from
+#' `board_stop_sequence` to `alight_stop_sequence` are the stops of the
+#' ride, in order, and the rows of `stop_times` of the same `pattern`,
+#' `trip_id` and `stop_sequence` give when the vehicle is at each.
+#'
+#' ```r
+#' legs <- detailed_itineraries(network, origins, destinations,
+#'                              mode = c("WALK", "TRANSIT"),
+#'                              departure_datetime = departure,
+#'                              ride_details = TRUE, drop_geometry = TRUE)
+#' tables <- transit_patterns(network, stop_times = TRUE)
+#' rides <- legs[!is.na(legs$pattern), ]
+#' # one row per stop of each ride, boarding and alighting stops included
+#' stops <- merge(rides, tables$pattern_stops, by = "pattern")
+#' stops <- stops[stops$stop_sequence >= stops$board_stop_sequence &
+#'                stops$stop_sequence <= stops$alight_stop_sequence, ]
+#' # and when the vehicle is at each (seconds after midnight)
+#' stops <- merge(stops, tables$stop_times,
+#'                by = c("pattern", "trip_id", "stop_sequence"))
+#' ```
 #'
 #' @return With `drop_geometry = FALSE`, an `sf` of `LINESTRING`s in
 #'   EPSG:4326; otherwise a table without geometry. One row per leg (`segment`) of
@@ -59,7 +97,8 @@
 #'   `to_id`, `to_lat`, `to_lon`, `option`, `departure_time`,
 #'   `total_duration` (minutes), `total_distance` (metres), `segment`,
 #'   `mode`, `segment_duration`, `wait` (minutes), `distance` (metres),
-#'   `route` and, with `osm_link_ids`, the four id columns; with a
+#'   `route` and, with `ride_details`, the seven columns of the ride and,
+#'   with `osm_link_ids`, the four id columns; with a
 #'   `fare_structure`, also `total_fare` (after `total_distance`) and
 #'   `cumulative_fare` (after `mode`), the fare paid up to the end of the
 #'   leg. Pairs without an itinerary have no rows. With `output_dir`,
@@ -111,7 +150,8 @@ detailed_itineraries <- function(network,
                                  progress = TRUE,
                                  drop_geometry = FALSE,
                                  osm_link_ids = FALSE,
-                                 output_dir = NULL) {
+                                 output_dir = NULL,
+                                 ride_details = FALSE) {
   kind <- output_class()
   assert_network(network)
   origins <- assign_points_input(origins, "origins", unique_ids = all_to_all)
@@ -155,6 +195,7 @@ detailed_itineraries <- function(network,
   assert_flag(shortest_path, "shortest_path")
   assert_flag(drop_geometry, "drop_geometry")
   assert_flag(osm_link_ids, "osm_link_ids")
+  assert_flag(ride_details, "ride_details")
   if (isTRUE(drop_geometry) && isTRUE(osm_link_ids)) {
     cli_abort_text(paste("To set osm_link_ids to `TRUE`, the parameter 'drop_geometry'",
                          "must also be `FALSE`"))
@@ -197,7 +238,7 @@ detailed_itineraries <- function(network,
     as.integer(max_lts), shortest_path, threads, drop_geometry, scenario, osm_link_ids, output,
     as.integer(suboptimal_minutes), fare_structure, as.double(max_fare),
     # for tests: make the first router fail, so that the fallback runs
-    isTRUE(getOption("peabiru.fail_fast_raptor"))
+    isTRUE(getOption("peabiru.fail_fast_raptor")), ride_details
   ))
   for (w in res$warnings) warning(w, call. = FALSE)
   if (!is.null(output_dir)) return(output_dir)
@@ -220,6 +261,7 @@ detailed_itineraries <- function(network,
     out$board_stop_id <- res$board_stop_id
     out$alight_stop_id <- res$alight_stop_id
   }
+  out <- with_ride_details(out, res$ride)
   if (drop_geometry) return(as_output(out, kind))
   # WKT read by sf, then an sf in EPSG:4326
   out$geometry <- if (nrow(out) > 0) {
@@ -228,6 +270,17 @@ detailed_itineraries <- function(network,
     sf::st_sfc(sf::st_linestring(), crs = 4326)[0]
   }
   as_output_sf(sf::st_sf(out, crs = 4326), kind, data_table = TRUE)
+}
+
+# The legs with the columns of `ride_details` (a list, or NULL without it)
+# after `route`; the two stop columns of `osm_link_ids`, which they have
+# too, are then left out.
+with_ride_details <- function(legs, ride) {
+  if (is.null(ride)) return(legs)
+  legs <- unclass_df(legs)
+  legs <- legs[setdiff(names(legs), names(ride))]
+  at <- match("route", names(legs))
+  new_df(c(legs[seq_len(at)], ride, legs[-seq_len(at)]))
 }
 
 # The pairs to route: every origin with every destination, or row by row.

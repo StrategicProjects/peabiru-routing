@@ -118,6 +118,7 @@ reference:
   - street_network_bbox
   - street_network_to_sf
   - transit_network_to_sf
+  - transit_patterns
   - check_transit_availability
   - get_gtfs_errors
 - title: The package

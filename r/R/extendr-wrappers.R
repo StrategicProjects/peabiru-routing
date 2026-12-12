@@ -122,6 +122,11 @@ rs_transit_stops <- function(ptr) .Call(wrap__rs_transit_stops, ptr)
 #' @noRd
 rs_transit_routes <- function(ptr) .Call(wrap__rs_transit_routes, ptr)
 
+#' The tables of `transit_patterns()`, as a list of lists of columns
+#' (`stop_times` `NULL` unless asked for); `NA` where a value is missing.
+#' @noRd
+rs_transit_patterns <- function(ptr, stop_times) .Call(wrap__rs_transit_patterns, ptr, stop_times)
+
 #' The operating dates of the network's services (`yyyymmdd`, ascending),
 #' as `check_transit_availability()` lists them.
 #' @noRd
@@ -171,15 +176,16 @@ rs_pareto_frontier <- function(ptr, olat, olon, dlat, dlon, mode, transit_modes,
 #' Itineraries between `origins[i]` and `destinations[i]`, as
 #' `list(pair, option, departure_time, total_duration, total_distance,
 #' segment, mode, segment_duration, wait, distance, route, osm_id_list,
-#' edge_id_list, board_stop_id, alight_stop_id, geometry)` (`pair` 1-based;
-#' the four id columns `NULL` without `osm_link_ids`, `geometry` `NULL`
-#' with `drop_geometry`). With `output`
+#' edge_id_list, board_stop_id, alight_stop_id, ride, geometry)` (`pair`
+#' 1-based; the four id columns `NULL` without `osm_link_ids`, `ride` (the
+#' list of the seven `ride_details` columns) `NULL` without `ride_details`,
+#' `geometry` `NULL` with `drop_geometry`). With `output`
 #' (`list(dir, from_ids, to_ids)`) the files are written instead and
 #' only `list(warnings)` returned. `warnings`: the texts R shows as
 #' warnings. `fail_fast_raptor`: a test switch that makes the first router
 #' fail, so that the fallback runs (option `peabiru.fail_fast_raptor`).
 #' @noRd
-rs_detailed_itineraries <- function(ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor) .Call(wrap__rs_detailed_itineraries, ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor)
+rs_detailed_itineraries <- function(ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor, ride_details) .Call(wrap__rs_detailed_itineraries, ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor, ride_details)
 
 #' Options between `origins[i]` and `destinations[i]` as
 #' `list(options = list(pair, option, total_time, fare, transfers,
@@ -187,15 +193,19 @@ rs_detailed_itineraries <- function(ptr, olat, olon, dlat, dlon, mode, transit, 
 #' last_departure, description), departures = list(pair, option,
 #' departure_time, arrival_time, total_time), legs = list(pair, option,
 #' segment, mode, cumulative_fare, segment_duration, wait, distance, route,
-#' osm_id_list, edge_id_list, board_stop_id, alight_stop_id, geometry))`
+#' osm_id_list, edge_id_list, board_stop_id, alight_stop_id, ride,
+#' geometry))`
 #' (`pair` 1-based; `fare` and `cumulative_fare` `NULL` without a fare
-#' structure, the id columns `NULL` without `osm_link_ids`, `geometry`
+#' structure, the id columns `NULL` without `osm_link_ids`, `ride` (the
+#' list of the seven `ride_details` columns) `NULL` without it, `geometry`
 #' `NULL` with `drop_geometry`, `legs` `NULL` without `itineraries`).
 #' @noRd
-rs_trip_options <- function(ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, criteria, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, scenario, fare_structure, max_fare, max_options, itineraries, drop_geometry, osm_link_ids, output, walk_resolution) .Call(wrap__rs_trip_options, ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, criteria, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, scenario, fare_structure, max_fare, max_options, itineraries, drop_geometry, osm_link_ids, output, walk_resolution)
+rs_trip_options <- function(ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, criteria, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, scenario, fare_structure, max_fare, max_options, itineraries, drop_geometry, osm_link_ids, output, walk_resolution, ride_details) .Call(wrap__rs_trip_options, ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, criteria, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, scenario, fare_structure, max_fare, max_options, itineraries, drop_geometry, osm_link_ids, output, walk_resolution, ride_details)
 
 #' A budget of facilities shared among groups: `group` 0-based, `gain`,
-#' `covered` and `lowest_share` per facility, `units` per group.
+#' `covered` and `lowest_share` per facility, `units` and `priority`
+#' (0-based, -1 for a group that got none) per group. `weights`, `tiers`
+#' and `eligible` (0 or 1) have one entry per group.
 #' @noRd
 rs_allocate_budget <- function(marginal, lengths, covered, total, budget, criterion, weights, tiers, eligible) .Call(wrap__rs_allocate_budget, marginal, lengths, covered, total, budget, criterion, weights, tiers, eligible)
 

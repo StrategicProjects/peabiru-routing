@@ -39,3 +39,29 @@ local_isochrone_repair <- function(how, frame = parent.frame()) {
   do.call(on.exit, list(bquote(options(.(old))), add = TRUE, after = FALSE), envir = frame)
   invisible(old)
 }
+
+# A network with a scheduled timetable (the fixture's is frequency-based):
+# the Porto Alegre sample data, in the directory PEABIRU_POA names (a
+# .pbf and its GTFS .zip files, nothing else). Not shipped: the tests that
+# need it are skipped without the variable.
+poa_network <- local({
+  network <- NULL
+  function() {
+    path <- Sys.getenv("PEABIRU_POA")
+    if (!nzchar(path)) testthat::skip("PEABIRU_POA is not set")
+    if (is.null(network)) network <<- build_network(path, n_threads = 2)
+    network
+  }
+})
+
+# `n` points spread over the middle of the area of a network.
+points_within <- function(network, n) {
+  b <- street_network_bbox(network, output = "vector")
+  k <- seq_len(n)
+  # two incommensurate steps fill the rectangle evenly, without a seed
+  fx <- (k * 0.6180339887) %% 1
+  fy <- (k * 0.7548776662) %% 1
+  data.frame(id = as.character(k),
+             lon = b[["xmin"]] + (0.3 + 0.4 * fx) * (b[["xmax"]] - b[["xmin"]]),
+             lat = b[["ymin"]] + (0.3 + 0.4 * fy) * (b[["ymax"]] - b[["ymin"]]))
+}

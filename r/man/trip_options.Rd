@@ -36,7 +36,8 @@ trip_options(
   progress = TRUE,
   drop_geometry = FALSE,
   osm_link_ids = FALSE,
-  output_dir = NULL
+  output_dir = NULL,
+  ride_details = FALSE
 )
 }
 \arguments{
@@ -170,6 +171,14 @@ Needs \code{drop_geometry = FALSE}. Defaults to \code{FALSE}.}
 options, \verb{from_<origin id>_to_<destination id>.csv}, one row per leg (or
 per option, with \code{itineraries = FALSE}) with the option's and the leg's
 columns and the geometry as WKT, and return \code{output_dir}.}
+
+\item{ride_details}{A logical. Whether to add to the itineraries the
+trip, pattern and stops of each ride (\code{trip_id}, \code{pattern},
+\code{direction_id}, \code{board_stop_id}, \code{alight_stop_id},
+\code{board_stop_sequence}, \code{alight_stop_sequence}), as in
+\code{\link[=detailed_itineraries]{detailed_itineraries()}}; they join to the tables of
+\code{\link[=transit_patterns]{transit_patterns()}}. A ride on a frequency-based route names the trip
+of \code{frequencies.txt} it follows. Defaults to \code{FALSE}.}
 }
 \value{
 A list with
@@ -186,7 +195,8 @@ minute, \code{n_departures}, \code{first_departure}, \code{last_departure} and
 its best minute, in the format of \code{\link[=detailed_itineraries]{detailed_itineraries()}} and keyed
 by \code{from_id}, \code{to_id} and \code{option}: \code{segment}, \code{mode},
 \code{cumulative_fare} (with a \code{fare_structure}), \code{segment_duration},
-\code{wait}, \code{distance}, \code{route}, the four id columns with \code{osm_link_ids},
+\code{wait}, \code{distance}, \code{route}, the seven columns of the ride with
+\code{ride_details}, the four id columns with \code{osm_link_ids},
 and the geometry: an \code{sf} of \code{LINESTRING}s in EPSG:4326, or a
 table without geometry with \code{drop_geometry = TRUE};
 \item \code{departures} (with \code{by_departure = TRUE}), a table: for every

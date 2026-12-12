@@ -10,7 +10,7 @@ not_in_peabiru <- c("setup_r5", "stop_r5", "download_r5", "r5r_cache", "r5r_sitr
 # peabiru's functions r5r does not have.
 only_in_peabiru <- c("core_version", "trip_options", "locate_facilities",
                      "floating_catchment", "distance_matrix",
-                     "allocate_budget")
+                     "allocate_budget", "transit_patterns")
 
 # r5r's arguments under another name in peabiru (every function).
 renamed <- c(r5r_network = "network")
@@ -20,7 +20,8 @@ removed <- c("r5r_core", "sample_size")
 
 # arguments peabiru adds, with their default: function -> list(argument = default)
 added <- list(
-  build_network = list(n_threads = "Inf")
+  build_network = list(n_threads = "Inf"),
+  detailed_itineraries = list(ride_details = "FALSE")
 )
 
 deparse_default <- function(x) {
@@ -45,7 +46,7 @@ test_that("the snapshot is of r5r 2.5.0's 22 functions", {
   expect_true(all(c(names(renamed), removed) %in% args))
 })
 
-test_that("peabiru exports r5r's functions but the Java ones, and two of its own", {
+test_that("peabiru exports r5r's functions but the Java ones, and its own", {
   snap <- read_snapshot()
   exports <- getNamespaceExports("peabiru")
   expect_setequal(exports, c(setdiff(names(snap), not_in_peabiru), only_in_peabiru))

@@ -8,7 +8,7 @@ use super::{err, network, points, street_mode};
 use extendr_api::prelude::*;
 use extendr_api::Result;
 use peabiru_core::{
-    find_snap, gtfs_errors, gtfs_files_in_dir, street_vertices, transit_routes,
+    find_snap, gtfs_errors, gtfs_files_in_dir, street_vertices, transit_patterns, transit_routes,
     transit_service_dates, transit_stops,
 };
 
@@ -115,6 +115,62 @@ fn rs_transit_routes(ptr: Robj) -> Result<Robj> {
     .into())
 }
 
+/// The tables of `transit_patterns()`, as a list of lists of columns
+/// (`stop_times` `NULL` unless asked for); `NA` where a value is missing.
+/// @noRd
+#[extendr]
+fn rs_transit_patterns(ptr: Robj, stop_times: bool) -> Result<Robj> {
+    let n = network(&ptr)?;
+    let t = transit_patterns(&n.net, stop_times).map_err(err)?;
+    let int = |v: &[u32]| v.iter().map(|&i| i as i32).collect::<Vec<_>>();
+    let dir = |v: &[Option<u8>]| v.iter().map(|d| d.map(i32::from)).collect::<Vec<_>>();
+    let (p, s, r) = (&t.patterns, &t.pattern_stops, &t.trips);
+    let patterns = list!(
+        pattern = int(&p.pattern),
+        route_id = p.route_id.clone(),
+        direction_id = dir(&p.direction_id),
+        mode = p.mode.clone(),
+        n_stops = int(&p.n_stops),
+        n_trips = int(&p.n_trips),
+        shape_id = p.shape_id.clone()
+    );
+    let pattern_stops = list!(
+        pattern = int(&s.pattern),
+        stop_sequence = int(&s.stop_sequence),
+        stop_id = s.stop_id.clone(),
+        pickup = s.pickup.clone(),
+        dropoff = s.dropoff.clone(),
+        shape_dist = s.shape_dist.clone()
+    );
+    let trips = list!(
+        trip_id = r.trip_id.clone(),
+        pattern = int(&r.pattern),
+        service_id = r.service_id.clone(),
+        direction_id = dir(&r.direction_id),
+        first_departure = r.first_departure.clone(),
+        last_arrival = r.last_arrival.clone(),
+        frequency = r.frequency.clone()
+    );
+    let times: Robj = match &t.stop_times {
+        Some(st) => list!(
+            trip_id = st.trip_id.clone(),
+            pattern = int(&st.pattern),
+            stop_sequence = int(&st.stop_sequence),
+            arrival = st.arrival.clone(),
+            departure = st.departure.clone()
+        )
+        .into(),
+        None => ().into(),
+    };
+    Ok(list!(
+        patterns = patterns,
+        pattern_stops = pattern_stops,
+        trips = trips,
+        stop_times = times
+    )
+    .into())
+}
+
 /// The operating dates of the network's services (`yyyymmdd`, ascending),
 /// as `check_transit_availability()` lists them.
 /// @noRd
@@ -194,6 +250,7 @@ extendr_module! {
     fn rs_street_vertices;
     fn rs_transit_stops;
     fn rs_transit_routes;
+    fn rs_transit_patterns;
     fn rs_transit_service_dates;
     fn rs_feed_paths;
     fn rs_gtfs_files;
