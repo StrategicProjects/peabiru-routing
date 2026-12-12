@@ -142,6 +142,14 @@ vehicles are the cycle over the mean headway, rounded up. Where a route
 has trips of one direction only, the way back is taken to last as long,
 and `cycle_assumed` says so.
 
+A feed may leave `direction_id` out. The trips of such a route cannot be
+told apart by direction, so the route has one row per band, with
+`direction_id` `NA`, that holds both directions: its headways are about
+half those of each direction and its `vehicles` about twice. A message of
+class `peabiru_supply_direction` says once per call how many routes of the
+result are so. For them, `by = "pattern"` gives rows of one direction, and
+`transit_vehicles()` the vehicles.
+
 ## Vehicles of the timetable
 
 `transit_vehicles()` counts the vehicles the timetable itself needs, trip

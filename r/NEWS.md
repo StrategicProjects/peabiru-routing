@@ -81,6 +81,22 @@
   `alight_stop_sequence`), with or without geometry. Joined to the tables
   of `transit_patterns()` they give the stops a ride passes and the time
   at each.
+* `travel_time_matrix()`, `accessibility()` and `pareto_frontier()` with a
+  `fare_structure`, on a network with frequency-based trips
+  (`frequencies.txt`), now say what they have always done: when fares are
+  counted, such a trip is boarded only in the last period it has in the
+  day, so that earlier in the day those trips are not ridden and the
+  travel times are those of the timetabled trips, or of the street mode
+  alone where there are none (as on the sample network). A message of
+  class `peabiru_fare_frequency` says so once per call. The results do not
+  change. `detailed_itineraries()` and `trip_options()` ride those trips
+  with fares, and have no such message.
+* `transit_supply()` with the default `by` says, in a message of class
+  `peabiru_supply_direction`, how many routes of the result have trips
+  without 'GTFS' `direction_id`: their rows hold both directions together,
+  with about half the headway and twice the `vehicles` of each direction.
+  `by = "pattern"` and `transit_vehicles()` tell the directions apart. The
+  table does not change.
 
 # peabiru 0.1.7
 

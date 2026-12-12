@@ -194,7 +194,9 @@ fn opt_int(v: &[Option<u32>]) -> Vec<Option<i32>> {
 /// The table of `transit_supply()` as a list of columns (`pattern` and
 /// `direction_id` `NULL` when the rows are not by them); `NA` where a
 /// value is missing. `by` is `"route_direction"`, `"route"` or
-/// `"pattern"`; the bands are seconds after midnight.
+/// `"pattern"`; the bands are seconds after midnight. `direction_note`:
+/// the text R shows as a message when routes of the result have trips
+/// without `direction_id`, `NULL` otherwise.
 /// @noRd
 #[extendr]
 fn rs_transit_supply(
@@ -232,6 +234,10 @@ fn rs_transit_supply(
             .into(),
         None => ().into(),
     };
+    let note: Robj = match s.direction_note() {
+        Some(note) => note.into(),
+        None => ().into(),
+    };
     Ok(list!(
         pattern = pattern,
         route_id = s.route_id.clone(),
@@ -255,7 +261,8 @@ fn rs_transit_supply(
         vehicle_km = s.vehicle_km.clone(),
         cycle_time = s.cycle_time.clone(),
         vehicles = opt_int(&s.vehicles),
-        cycle_assumed = s.cycle_assumed.clone()
+        cycle_assumed = s.cycle_assumed.clone(),
+        direction_note = note
     )
     .into())
 }

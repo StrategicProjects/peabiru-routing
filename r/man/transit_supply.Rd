@@ -100,6 +100,20 @@ one row, their headways cannot be told apart, and the three columns are
 \code{\link[=transit_vehicles]{transit_vehicles()}}.
 }
 
+\section{Routes without \code{direction_id}}{
+
+Where the trips of a route have no 'GTFS' \code{direction_id}, the default
+\code{by} cannot tell its two directions apart: the route has one row per
+band, with \code{direction_id} \code{NA}, that holds the trips of both
+directions. Its \code{headway_mean} and \code{headway_max} are then about half
+those of each direction, and \code{vehicles} about twice (the cycle assumes
+a way back, which the row already counts). A message of class
+\code{peabiru_supply_direction} says once per call how many routes of the
+result are so (\code{suppressMessages()} silences it); the table is the same
+with or without it. For those routes use \code{by = "pattern"}, whose rows
+are of one direction, and \code{\link[=transit_vehicles]{transit_vehicles()}} for the vehicles.
+}
+
 \section{Quantiles}{
 
 The median and the percentiles of running times are taken from the

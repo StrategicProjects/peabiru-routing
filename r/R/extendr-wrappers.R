@@ -146,7 +146,9 @@ rs_transit_patterns <- function(ptr, stop_times) .Call(wrap__rs_transit_patterns
 #' The table of `transit_supply()` as a list of columns (`pattern` and
 #' `direction_id` `NULL` when the rows are not by them); `NA` where a
 #' value is missing. `by` is `"route_direction"`, `"route"` or
-#' `"pattern"`; the bands are seconds after midnight.
+#' `"pattern"`; the bands are seconds after midnight. `direction_note`:
+#' the text R shows as a message when routes of the result have trips
+#' without `direction_id`, `NULL` otherwise.
 #' @noRd
 rs_transit_supply <- function(ptr, date, band_start, band_end, by, layover) .Call(wrap__rs_transit_supply, ptr, date, band_start, band_end, by, layover)
 
@@ -190,6 +192,14 @@ rs_assign_demand <- function(ptr, olat, olon, dlat, dlon, from, to, trips, mode,
 #' network's routes (`NULL` passes).
 #' @noRd
 rs_check_fare_structure <- function(ptr, fare_structure) .Call(wrap__rs_check_fare_structure, ptr, fare_structure)
+
+#' The text of the note of fares on a network with frequency-based trips
+#' (the core's `fare_frequency_note`) for a call with a fare structure on
+#' `date` (`yyyymmdd`) with the transit modes `transit_mode` (as the R
+#' code's `mode_list$transit_mode`), or `NULL` when there is nothing to
+#' say.
+#' @noRd
+rs_fare_frequency_note <- function(ptr, date, transit_mode) .Call(wrap__rs_fare_frequency_note, ptr, date, transit_mode)
 
 #' `setup_fare_structure()` as a list (columns of the tables).
 #' @noRd
