@@ -10,7 +10,8 @@ use peabiru_core::{
     find_snap as find_snap_core, gtfs_errors as gtfs_errors_core,
     street_vertices as street_vertices_core, transit_patterns as transit_patterns_core,
     transit_routes as transit_routes_core, transit_service_dates as transit_service_dates_core,
-    transit_stops as transit_stops_core,
+    transit_stops as transit_stops_core, transit_supply as transit_supply_core,
+    transit_vehicles as transit_vehicles_core, SupplyBy, SupplyParams, VehiclesParams,
 };
 use wasm_bindgen::prelude::*;
 
@@ -116,8 +117,8 @@ pub fn transit_stops(network: &Network) -> Array {
 }
 
 /// The tables of `transitPatterns()`, each an array of columns in the
-/// order of its table: `[patterns, pattern_stops, trips, stop_times]`
-/// (`stop_times` null unless asked). Integers as Int32Array
+/// order of its table: `[patterns, pattern_stops, trips, stop_times,
+/// frequencies]` (`stop_times` null unless asked). Integers as Int32Array
 /// (`direction_id` -1 where missing), `shape_dist` as Float64Array (NaN
 /// where missing), flags as Uint8Array, text as arrays (`shape_id` null
 /// where missing).
@@ -179,9 +180,157 @@ pub fn transit_patterns(network: &Network, stop_times: bool) -> Result<Array, Js
         .into(),
         None => JsValue::NULL,
     };
-    Ok([patterns.into(), stops.into(), trips.into(), times]
-        .into_iter()
-        .collect())
+    let f = &t.frequencies;
+    let frequencies: Array = [
+        str_array(&f.trip_id),
+        int(&f.pattern),
+        i32_array(&f.start),
+        i32_array(&f.end),
+        i32_array(&f.headway),
+        bools(&f.exact_times),
+    ]
+    .into_iter()
+    .collect();
+    Ok([
+        patterns.into(),
+        stops.into(),
+        trips.into(),
+        times,
+        frequencies.into(),
+    ]
+    .into_iter()
+    .collect())
+}
+
+fn u32_array(v: &[u32]) -> JsValue {
+    i32_array(&v.iter().map(|&i| i as i32).collect::<Vec<_>>())
+}
+
+/// Numbers as a Float64Array, NaN where missing.
+fn nan_array<T: Copy + Into<f64>>(v: &[Option<T>]) -> JsValue {
+    f64_array(
+        &v.iter()
+            .map(|x| x.map_or(f64::NAN, Into::into))
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// The table of `transitSupply()` as an array of columns in the order of
+/// the table, `pattern` and `direction_id` null when the rows are not by
+/// them: whole numbers as Int32Array, the numbers that can be missing as
+/// Float64Array (NaN where missing; `direction_id` too), `cycle_assumed`
+/// as Int32Array (1, 0, or -1 where missing), text as arrays (null where
+/// missing). `by` is `"route_direction"`, `"route"` or `"pattern"`; the
+/// bands are seconds after midnight.
+#[wasm_bindgen]
+pub fn transit_supply(
+    network: &Network,
+    date: u32,
+    band_start: &[i32],
+    band_end: &[i32],
+    by: &str,
+    layover: i32,
+) -> Result<Array, JsError> {
+    let mut p = SupplyParams::default();
+    p.time_bands = band_start
+        .iter()
+        .copied()
+        .zip(band_end.iter().copied())
+        .collect();
+    p.by = match by {
+        "route_direction" => SupplyBy::RouteDirection,
+        "route" => SupplyBy::Route,
+        "pattern" => SupplyBy::Pattern,
+        other => return Err(err(format!("unknown grouping '{other}'"))),
+    };
+    p.layover = layover;
+    let s = transit_supply_core(&network.net, date, &p).map_err(route_err)?;
+    let assumed: Vec<i32> = s
+        .cycle_assumed
+        .iter()
+        .map(|a| a.map_or(-1, i32::from))
+        .collect();
+    Ok([
+        s.pattern.as_deref().map_or(JsValue::NULL, u32_array),
+        str_array(&s.route_id),
+        opt_strings(&s.route_short_name),
+        str_array(&s.mode),
+        s.direction_id
+            .as_deref()
+            .map_or(JsValue::NULL, nan_array::<u8>),
+        u32_array(&s.band),
+        i32_array(&s.band_start),
+        i32_array(&s.band_end),
+        u32_array(&s.trips),
+        i32_array(&s.first_departure),
+        i32_array(&s.last_departure),
+        nan_array(&s.headway_mean),
+        nan_array(&s.headway_max),
+        f64_array(&s.running_time_median),
+        f64_array(&s.running_time_p10),
+        f64_array(&s.running_time_p90),
+        nan_array(&s.distance),
+        nan_array(&s.speed_kmh),
+        f64_array(&s.vehicle_hours),
+        nan_array(&s.vehicle_km),
+        nan_array(&s.cycle_time),
+        nan_array(&s.vehicles),
+        i32_array(&assumed),
+    ]
+    .into_iter()
+    .collect())
+}
+
+/// The tables of `transitVehicles()`, each an array of columns in the
+/// order of its table: `[blocks, in_service, summary]`, encoded as those
+/// of `transit_supply`.
+#[wasm_bindgen]
+pub fn transit_vehicles(
+    network: &Network,
+    date: u32,
+    layover: i32,
+    resolution: i32,
+    terminal_radius: f64,
+) -> Result<Array, JsError> {
+    let mut p = VehiclesParams::default();
+    p.layover = layover;
+    p.resolution = resolution;
+    p.terminal_radius = terminal_radius;
+    let v = transit_vehicles_core(&network.net, date, &p).map_err(route_err)?;
+    let (b, t, s) = (&v.blocks, &v.in_service, &v.summary);
+    let blocks: Array = [
+        u32_array(&b.vehicle),
+        str_array(&b.route_id),
+        opt_strings(&b.block_id),
+        str_array(&b.trip_id),
+        u32_array(&b.pattern),
+        i32_array(&b.departure),
+        i32_array(&b.arrival),
+        str_array(&b.from_stop_id),
+        str_array(&b.to_stop_id),
+        u32_array(&b.order),
+    ]
+    .into_iter()
+    .collect();
+    let in_service: Array = [
+        opt_strings(&t.route_id),
+        i32_array(&t.time),
+        u32_array(&t.vehicles),
+    ]
+    .into_iter()
+    .collect();
+    let summary: Array = [
+        opt_strings(&s.route_id),
+        u32_array(&s.trips),
+        u32_array(&s.vehicles),
+        u32_array(&s.peak_vehicles),
+        nan_array(&s.peak_time),
+        f64_array(&s.vehicle_hours),
+        f64_array(&s.layover_hours),
+    ]
+    .into_iter()
+    .collect();
+    Ok([blocks, in_service, summary].into_iter().collect())
 }
 
 /// The routes of `transitNetworkToSf()`: `[agency_id,

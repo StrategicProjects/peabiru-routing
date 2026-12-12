@@ -27,7 +27,9 @@ import {
   transit_routes,
   transit_service_dates,
   transit_stops,
+  transit_supply,
   transit_ttm,
+  transit_vehicles,
   trip_options_js,
 } from "../pkg/peabiru.js";
 
@@ -46,6 +48,8 @@ const FUNCTIONS = {
   street_vertices,
   transit_stops,
   transit_patterns,
+  transit_supply,
+  transit_vehicles,
   transit_routes,
   transit_service_dates,
   fare_setup,

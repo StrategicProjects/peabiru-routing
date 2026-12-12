@@ -10,6 +10,7 @@ mod inspect;
 mod legacy;
 mod locate;
 mod matrix;
+mod supply;
 mod trips;
 
 use app::{Cli, Command};
@@ -53,6 +54,8 @@ fn main() {
         Command::Snap(a) => ("snap", inspect::snap(a)),
         Command::Network(a) => ("network", inspect::network(a)),
         Command::Patterns(a) => ("patterns", inspect::patterns(a)),
+        Command::Supply(a) => ("supply", supply::supply(a)),
+        Command::Vehicles(a) => ("vehicles", supply::vehicles(a)),
         Command::Fares(c) => ("fares", inspect::fares(c)),
         Command::Completions { shell } => {
             clap_complete::generate(

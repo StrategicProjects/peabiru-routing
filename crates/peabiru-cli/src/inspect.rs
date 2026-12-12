@@ -780,6 +780,28 @@ pub fn patterns(a: crate::app::PatternsArgs) -> Res<()> {
             }
             st.trip_id.len()
         }
+        PatternTable::Frequencies => {
+            let f = &t.frequencies;
+            out.row(&[
+                "trip_id",
+                "pattern",
+                "start",
+                "end",
+                "headway",
+                "exact_times",
+            ])?;
+            for k in 0..f.trip_id.len() {
+                out.row(&[
+                    f.trip_id[k].clone(),
+                    f.pattern[k].to_string(),
+                    f.start[k].to_string(),
+                    f.end[k].to_string(),
+                    f.headway[k].to_string(),
+                    f.exact_times[k].to_string(),
+                ])?;
+            }
+            f.trip_id.len()
+        }
     };
     out.finish()?;
     ctx.progress(format!("{n} rows"));

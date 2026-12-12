@@ -1735,6 +1735,19 @@ export interface PatternTripRow {
   frequency: boolean;
 }
 
+/** One period of a frequency trip: a row of `frequencies.txt` the network routes on. */
+export interface PatternFrequencyRow {
+  trip_id: string;
+  pattern: number;
+  /** Seconds after midnight: a vehicle leaves the first stop at `start` and every `headway` after it, before `end`. */
+  start: number;
+  end: number;
+  /** Seconds between vehicles. */
+  headway: number;
+  /** Whether the feed fixes those times (GTFS `exact_times = 1`) or only gives the headway. */
+  exact_times: boolean;
+}
+
 /** The time of one trip at one stop. */
 export interface PatternStopTimeRow {
   trip_id: string;
@@ -1749,7 +1762,9 @@ export interface PatternStopTimeRow {
 /**
  * The trip patterns and timetables of the network as tables: the
  * patterns, the stops of each in order, the trips (by pattern and first
- * departure) and, with `stopTimes`, the time of every trip at every stop
+ * departure), the periods of the frequency trips (`frequencies`, in the
+ * order of the trips and then by start; empty when the feeds have none)
+ * and, with `stopTimes`, the time of every trip at every stop
  * (`stop_times`, null without). They are the timetable the network routes
  * on: trips left out when it was built and on-demand trips are not there,
  * and a stop time without a time has the one routing uses (interpolated
@@ -1767,7 +1782,233 @@ export declare function transitPatterns(network: Network, options?: TransitPatte
   patterns: PatternRow[];
   pattern_stops: PatternStopRow[];
   trips: PatternTripRow[];
+  frequencies: PatternFrequencyRow[];
   stop_times: PatternStopTimeRow[] | null;
+}>;
+
+/** A time band as an object. */
+export interface TimeBandObject {
+  /** A time of day, `"HH:MM"` or `"HH:MM:SS"`: the band holds it. */
+  start: string;
+  /** A time of day: the band ends before it. */
+  end: string;
+}
+
+/** A time band: `[start, end]` or `{ start, end }`, times of day as `"HH:MM"` or `"HH:MM:SS"`. */
+export type TimeBand = [string, string] | TimeBandObject;
+
+/** Options of `transitSupply()`. */
+export interface TransitSupplyOptions extends InspectOptions {
+  /** The date: `"YYYY-MM-DD"` or a Date (its local date). Required. */
+  date: string | Date;
+  /**
+   * The time bands. A band holds its start and not its end; times can
+   * pass `"24:00"`, as GTFS times do after midnight; bands must not
+   * overlap. Left out: the whole service day in one band, from 00:00 to
+   * 24:00, stretched to whole hours to hold every departure when some are
+   * outside it.
+   */
+  timeBands?: TimeBand[];
+  /** What a row is the supply of: `["route_id", "direction_id"]` (the default), `"route_id"` or `"pattern"` (the trip patterns of `transitPatterns()`). */
+  by?: ["route_id", "direction_id"] | ["direction_id", "route_id"] | "route_id" | "pattern" | ["route_id"] | ["pattern"];
+  /** Seconds a vehicle stands at each end of a round trip, in `cycle_time` (default 600). */
+  layover?: number;
+}
+
+/** The supply of one group (a route and direction, a route or a pattern) in one time band. */
+export interface TransitSupplyRow {
+  /** With `by: "pattern"` only: the number of the pattern, from 0. */
+  pattern?: number;
+  /** As in the feed. */
+  route_id: string;
+  route_short_name: string | null;
+  /** `"BUS"`, `"RAIL"`, `"SUBWAY"`, ... */
+  mode: string;
+  /** With the default `by` only: 0, 1, or null for the trips without a `direction_id`. */
+  direction_id?: number | null;
+  /** The position of the band in `timeBands`, from 1. */
+  band: number;
+  /** Seconds after midnight. */
+  band_start: number;
+  band_end: number;
+  /** Trips that leave their first stop in the band. */
+  trips: number;
+  /** Seconds after midnight of the service day (above 86400 past midnight). */
+  first_departure: number;
+  last_departure: number;
+  /** Mean seconds between consecutive departures in the band (the last minus the first over the trips minus one); null with fewer than two trips. */
+  headway_mean: number | null;
+  /** The largest number of seconds between two consecutive departures; null with fewer than two trips. */
+  headway_max: number | null;
+  /** Seconds from the departure from the first stop to the arrival at the last: the median of the trips. */
+  running_time_median: number;
+  /** Their 10th percentile. */
+  running_time_p10: number;
+  /** Their 90th percentile. */
+  running_time_p90: number;
+  /** Metres of the line of the trips' pattern (the `shape_dist` of its last stop in `transitPatterns()`), the mean over the trips when they are of several patterns; null when the line of one of them cannot be measured. */
+  distance: number | null;
+  /** `distance` over the median running time, km/h. */
+  speed_kmh: number | null;
+  /** Hours of the trips added up. */
+  vehicle_hours: number;
+  /** Kilometres of the trips added up; null when `distance` is. */
+  vehicle_km: number | null;
+  /** Seconds of a round trip, as a planning formula (see `transitSupply()`); null with `by: "route_id"`. */
+  cycle_time: number | null;
+  /** `cycle_time / headway_mean`, rounded up; null without either. */
+  vehicles: number | null;
+  /** Whether `cycle_time` assumes that the way back takes as long as the way of the row; null with `by: "route_id"`. */
+  cycle_assumed: boolean | null;
+}
+
+/**
+ * What the timetable of a network offers on a date: for each route and
+ * direction (or route, or trip pattern) and each time band, the trips,
+ * the headways, the running times, the length and speed of the line, the
+ * vehicle-hours and vehicle-kilometres, and a planning estimate of the
+ * cycle time and of the vehicles that keep the headway. One row per group
+ * and band with at least one trip, by group (routes in the order of the
+ * network, directions 0, 1 and then null; or patterns) and band; no rows
+ * for a network without public transport or a date without service.
+ *
+ * The trips are those whose service runs on the date. A trip belongs to
+ * the band in which it leaves its first stop, and to none when that time
+ * is in no band. A trip of `frequencies.txt` counts as its departures: one
+ * at the start of each of its periods and every headway after it, before
+ * the period's end (the table `frequencies` of `transitPatterns()`), each
+ * with the running time of the trip.
+ *
+ * `cycle_time` and `vehicles` are a planning formula, not a schedule. By
+ * route and direction, for a route with trips of both directions in the
+ * band, the cycle is the median running time of direction 0, plus that of
+ * direction 1, plus two layovers, on both rows. Where the other direction
+ * is not there (one direction in the band, trips without `direction_id`,
+ * or rows that are patterns) it is twice the row's median running time
+ * plus two layovers, and `cycle_assumed` is true. `vehicles` is
+ * `cycle_time / headway_mean` rounded up, with the row's own headway. With
+ * `by: "route_id"` the two directions are in one row, their headways
+ * cannot be told apart, and the three are null. For the vehicles the
+ * timetable itself needs, see `transitVehicles()`.
+ *
+ * The median and the percentiles of running times are taken from the
+ * sorted values without interpolation, the mean of the two neighbours
+ * where the quantile falls exactly between two values; they are whole or
+ * half seconds.
+ *
+ * ```js
+ * const supply = await peabiru.transitSupply(network, {
+ *   date: "2019-05-13",
+ *   timeBands: [["05:00", "09:00"], ["09:00", "16:00"], ["16:00", "20:00"]],
+ * });
+ * console.log(supply[0].route_id, supply[0].trips, supply[0].headway_mean, supply[0].vehicles);
+ * ```
+ */
+export declare function transitSupply(network: Network, options: TransitSupplyOptions): Promise<TransitSupplyRow[]>;
+
+/** Options of `transitVehicles()`. */
+export interface TransitVehiclesOptions extends InspectOptions {
+  /** The date: `"YYYY-MM-DD"` or a Date (its local date). Required. */
+  date: string | Date;
+  /** Seconds a vehicle needs between reaching a terminal and leaving it on its next trip, when trips are chained (default 0: the fewest vehicles). Blocks of the feed are taken as they are. */
+  layover?: number;
+  /** Seconds between the times of `in_service` (default 300). */
+  resolution?: number;
+  /**
+   * Metres within which two terminals of a route are one place when trips
+   * are chained: stops at most this far apart in a straight line, directly
+   * or through other terminals of the route. Default 0: a vehicle only
+   * leaves from the stop it arrived at.
+   */
+  terminalRadius?: number;
+}
+
+/** One trip of the day, in its vehicle. */
+export interface VehicleBlockRow {
+  /** The vehicle, from 1: numbered route by route and, within a route, by first departure. */
+  vehicle: number;
+  route_id: string;
+  /** Of a vehicle that runs a block of the feed (GTFS `block_id`); null for chained trips. */
+  block_id: string | null;
+  /** That of the template for each departure of a frequency trip. */
+  trip_id: string;
+  /** As in `transitPatterns()`. */
+  pattern: number;
+  /** Seconds after midnight of the service day. */
+  departure: number;
+  arrival: number;
+  /** `"<feed>:<stop_id>"`. */
+  from_stop_id: string;
+  to_stop_id: string;
+  /** The position of the trip in its vehicle's day, from 1. */
+  order: number;
+}
+
+/** The vehicles on a trip at one time. */
+export interface VehiclesInServiceRow {
+  /** null in the rows of all routes together, which come last. */
+  route_id: string | null;
+  /** Seconds after midnight: every `resolution` seconds, from the multiple of it at or before the first departure of the day to the last one before the last arrival. */
+  time: number;
+  /** Trips under way at that time: those that left at or before it and arrive after it. */
+  vehicles: number;
+}
+
+/** The day of one route, or of all. */
+export interface VehiclesSummaryRow {
+  /** null in the last row, of all routes together. */
+  route_id: string | null;
+  trips: number;
+  /** Vehicles that run them. */
+  vehicles: number;
+  /** The most trips under way at once, at any time (not only at those of `in_service`). */
+  peak_vehicles: number;
+  /** The first time there are that many; null when no trip takes any time. */
+  peak_time: number | null;
+  /** Hours on trips. */
+  vehicle_hours: number;
+  /** Hours the vehicles stand between two of their trips. */
+  layover_hours: number;
+}
+
+/**
+ * The vehicles needed to run the timetable of a network on a date, trip
+ * by trip: `blocks` (one row per trip of the day, by vehicle and then in
+ * the order the vehicle runs them), `in_service` (the vehicles on a trip
+ * along the day, per route and for all routes) and `summary` (one row per
+ * route with trips on the date and a last one for all). Empty tables for
+ * a network without public transport or a date without service.
+ *
+ * Where the trips of a route have a GTFS `block_id`, a block is one
+ * vehicle. The other trips of the route are chained: a vehicle that ends a
+ * trip at a stop can run a later trip of the same route that leaves from
+ * the same stop (or from a stop within `terminalRadius`), no sooner than
+ * `layover` after it arrived. Trips are taken by departure, and each is
+ * given the vehicle that has waited longest at its first stop, or a new
+ * one. For that way of chaining the number of vehicles is exact: no other
+ * assignment of the trips to vehicles that only leave from where they
+ * arrived uses fewer.
+ *
+ * Vehicles are never moved empty from one terminal to another, nor from a
+ * route to another, so the count is what the timetable needs without
+ * deadheading or interlining: a schedule with either can need fewer. A
+ * block of the feed with trips of two routes counts once in each, and a
+ * block whose trips overlap in time takes as many vehicles as it needs.
+ * The trips are those whose service runs on the date, and a trip of
+ * `frequencies.txt` counts as its departures (chained, whatever its
+ * `block_id`), as in `transitSupply()`, whose `vehicles` is a planning
+ * formula and not this count.
+ *
+ * ```js
+ * const { blocks, in_service, summary } = await peabiru.transitVehicles(network, { date: "2019-05-13" });
+ * const all = summary[summary.length - 1];
+ * console.log(all.trips, "trips,", all.vehicles, "vehicles, peak", all.peak_vehicles, "at", all.peak_time);
+ * ```
+ */
+export declare function transitVehicles(network: Network, options: TransitVehiclesOptions): Promise<{
+  blocks: VehicleBlockRow[];
+  in_service: VehiclesInServiceRow[];
+  summary: VehiclesSummaryRow[];
 }>;
 
 /** Options of `checkTransitAvailability()`: none (discovery), `dates`, or `startDate` and `endDate`. */

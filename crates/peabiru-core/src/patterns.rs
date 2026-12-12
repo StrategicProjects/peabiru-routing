@@ -31,6 +31,9 @@ pub struct TransitPatterns {
     /// One row per trip and stop, in the order of `trips` and then of the
     /// stops; `None` unless asked for.
     pub stop_times: Option<PatternStopTimes>,
+    /// One row per period of `frequencies.txt` of each frequency trip;
+    /// empty when the feeds have none.
+    pub frequencies: PatternFrequencies,
 }
 
 /// The patterns of [`TransitPatterns`], one row each, in pattern order
@@ -142,6 +145,45 @@ pub struct PatternStopTimes {
     pub departure: Vec<i32>,
 }
 
+/// The periods of the frequency trips of [`TransitPatterns`] (the rows of
+/// GTFS `frequencies.txt` the network routes on): in the order of
+/// [`PatternTrips`] and, within a trip, by start. During a period a vehicle
+/// leaves the first stop of the trip every `headway` seconds, each with
+/// the times of the trip's rows in [`PatternStopTimes`] counted from its
+/// start.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct PatternFrequencies {
+    /// GTFS `trip_id`, as in [`PatternTrips`].
+    pub trip_id: Vec<String>,
+    /// The trip's pattern, from 0.
+    pub pattern: Vec<u32>,
+    /// When the period starts and ends, seconds after midnight of the
+    /// service day: vehicles start at `start`, `start + headway`, ...
+    /// before `end`.
+    pub start: Vec<i32>,
+    #[allow(missing_docs)]
+    pub end: Vec<i32>,
+    /// Seconds between vehicles (GTFS `headway_secs`).
+    pub headway: Vec<i32>,
+    /// GTFS `exact_times = 1`: the vehicles leave exactly at `start`,
+    /// `start + headway`, ...; otherwise the headway is kept but the
+    /// times of the day are not fixed.
+    pub exact_times: Vec<bool>,
+}
+
+/// The name of the transit mode of a GTFS `route_type`, as the tables
+/// give it.
+pub(crate) fn mode_name(route_type: i32) -> Result<&'static str, RouteError> {
+    match route_type_mode(route_type) {
+        Some(Some(m)) => Ok(m.name()),
+        Some(None) => Ok("AIR"),
+        None => Err(RouteError::Invalid(format!(
+            "Unknown GTFS route_type code: {route_type}"
+        ))),
+    }
+}
+
 /// The work of [`crate::transit_patterns`].
 pub(crate) fn transit_patterns(
     net: &StreetNetwork,
@@ -154,16 +196,7 @@ pub(crate) fn transit_patterns(
     };
     for (p, pat) in layer.patterns.iter().enumerate() {
         let index = p as u32;
-        let mode = match route_type_mode(pat.route_type) {
-            Some(Some(m)) => m.name(),
-            Some(None) => "AIR",
-            None => {
-                return Err(RouteError::Invalid(format!(
-                    "Unknown GTFS route_type code: {}",
-                    pat.route_type
-                )))
-            }
-        };
+        let mode = mode_name(pat.route_type)?;
         let mut directions = pat.trips.iter().map(|trip| trip.direction_id);
         let direction = directions
             .next()
@@ -219,6 +252,15 @@ pub(crate) fn transit_patterns(
                 .last_arrival
                 .push(trip.arrivals.last().copied().unwrap_or(0));
             trips.frequency.push(trip.is_frequency());
+            for entry in &trip.frequencies {
+                let f = &mut t.frequencies;
+                f.trip_id.push(trip.trip_id.clone());
+                f.pattern.push(index);
+                f.start.push(entry.start);
+                f.end.push(entry.end);
+                f.headway.push(entry.headway);
+                f.exact_times.push(entry.exact);
+            }
             if let Some(st) = &mut t.stop_times {
                 for (k, (&a, &d)) in trip.arrivals.iter().zip(&trip.departures).enumerate() {
                     st.trip_id.push(trip.trip_id.clone());

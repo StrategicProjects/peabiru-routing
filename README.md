@@ -89,6 +89,12 @@ crossed South America from the Atlantic to the Andes.
   `detailed_itineraries()` and `trip_options()` adds the trip, pattern and
   stops of each ride, with or without lines; joined, they give the stops a
   ride passes.
+- **Supply and fleet from the timetable** (development version):
+  `transit_supply()` gives, per route and time band of a date, the trips,
+  headways, running times, speed, vehicle-hours and vehicle-kilometres,
+  with a planning estimate of the cycle time and of the vehicles, and
+  `transit_vehicles()` the vehicles the timetable itself needs, trip by
+  trip (blocks of the feed, or trips chained at the terminals).
 - **Saved networks** (development version): `save_network()` and
   `load_network()` keep a built network in a file and read it back in a
   fraction of the time of building it, with the same results; the file is

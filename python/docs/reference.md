@@ -82,6 +82,10 @@ Where to open facilities, and supply against demand around each place.
 
 ::: peabiru.transit_patterns
 
+::: peabiru.transit_supply
+
+::: peabiru.transit_vehicles
+
 ::: peabiru.check_transit_availability
 
 ::: peabiru.get_gtfs_errors

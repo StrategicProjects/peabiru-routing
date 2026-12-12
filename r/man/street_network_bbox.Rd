@@ -39,6 +39,8 @@ Other network functions:
 \code{\link[=save_network]{save_network()}},
 \code{\link[=street_network_to_sf]{street_network_to_sf()}},
 \code{\link[=transit_network_to_sf]{transit_network_to_sf()}},
-\code{\link[=transit_patterns]{transit_patterns()}}
+\code{\link[=transit_patterns]{transit_patterns()}},
+\code{\link[=transit_supply]{transit_supply()}},
+\code{\link[=transit_vehicles]{transit_vehicles()}}
 }
 \concept{network functions}

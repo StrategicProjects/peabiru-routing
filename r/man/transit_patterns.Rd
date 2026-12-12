@@ -43,6 +43,14 @@ named by \code{pattern} and \code{trip_id} together), \code{pattern}, \code{serv
 midnight of the service day, above 86400 past midnight) and
 \code{frequency} (\code{TRUE} for a trip of \code{frequencies.txt}, whose times are
 a template counted from the start of each vehicle);
+\item \code{frequencies}, one row per period of each frequency trip (the rows
+of \code{frequencies.txt} the network routes on), in the order of \code{trips}
+and then by start; without rows when the feeds have none:
+\code{trip_id}, \code{pattern}, \code{start} and \code{end} (seconds after midnight: a
+vehicle leaves the first stop at \code{start} and every \code{headway} after
+it, before \code{end}), \code{headway} (seconds) and \code{exact_times} (\code{TRUE}
+when the feed fixes those times, 'GTFS' \code{exact_times = 1}; \code{FALSE}
+when it only gives the headway);
 \item \code{stop_times} (with \code{stop_times = TRUE}), one row per trip and stop:
 \code{trip_id}, \code{pattern}, \code{stop_sequence} (as in \code{pattern_stops}),
 \code{arrival} and \code{departure} (seconds, as in \code{trips}).
@@ -53,8 +61,8 @@ Tables are tibbles by default; \code{options(peabiru.output = "data.frame")} giv
 }
 \description{
 The public transport of a network as tables: its trip patterns, the
-stops of each, its trips and, if asked, the times of every trip at every
-stop. A \emph{trip pattern} is the trips of one route that call at the same
+stops of each, its trips, the periods of its frequency trips and, if
+asked, the times of every trip at every stop. A \emph{trip pattern} is the trips of one route that call at the same
 stops in the same order with the same boarding and alighting rules; it
 is what the routing functions ride, and what a ride of an itinerary
 names with \code{ride_details = TRUE} (see \code{\link[=detailed_itineraries]{detailed_itineraries()}}). The
@@ -102,8 +110,11 @@ Other network functions:
 \code{\link[=check_transit_availability]{check_transit_availability()}},
 \code{\link[=find_snap]{find_snap()}},
 \code{\link[=get_gtfs_errors]{get_gtfs_errors()}},
+\code{\link[=save_network]{save_network()}},
 \code{\link[=street_network_bbox]{street_network_bbox()}},
 \code{\link[=street_network_to_sf]{street_network_to_sf()}},
-\code{\link[=transit_network_to_sf]{transit_network_to_sf()}}
+\code{\link[=transit_network_to_sf]{transit_network_to_sf()}},
+\code{\link[=transit_supply]{transit_supply()}},
+\code{\link[=transit_vehicles]{transit_vehicles()}}
 }
 \concept{network functions}

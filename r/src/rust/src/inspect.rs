@@ -9,7 +9,8 @@ use extendr_api::prelude::*;
 use extendr_api::Result;
 use peabiru_core::{
     find_snap, gtfs_errors, gtfs_files_in_dir, street_vertices, transit_patterns, transit_routes,
-    transit_service_dates, transit_stops,
+    transit_service_dates, transit_stops, transit_supply, transit_vehicles, SupplyBy, SupplyParams,
+    VehiclesParams,
 };
 
 /// Snapped points of `find_snap()`: `snap_lat`, `snap_lon`,
@@ -116,7 +117,8 @@ fn rs_transit_routes(ptr: Robj) -> Result<Robj> {
 }
 
 /// The tables of `transit_patterns()`, as a list of lists of columns
-/// (`stop_times` `NULL` unless asked for); `NA` where a value is missing.
+/// (`stop_times`, the last, `NULL` unless asked for); `NA` where a value
+/// is missing.
 /// @noRd
 #[extendr]
 fn rs_transit_patterns(ptr: Robj, stop_times: bool) -> Result<Robj> {
@@ -162,13 +164,147 @@ fn rs_transit_patterns(ptr: Robj, stop_times: bool) -> Result<Robj> {
         .into(),
         None => ().into(),
     };
+    let f = &t.frequencies;
+    let frequencies = list!(
+        trip_id = f.trip_id.clone(),
+        pattern = int(&f.pattern),
+        start = f.start.clone(),
+        end = f.end.clone(),
+        headway = f.headway.clone(),
+        exact_times = f.exact_times.clone()
+    );
     Ok(list!(
         patterns = patterns,
         pattern_stops = pattern_stops,
         trips = trips,
+        frequencies = frequencies,
         stop_times = times
     )
     .into())
+}
+
+fn int(v: &[u32]) -> Vec<i32> {
+    v.iter().map(|&i| i as i32).collect()
+}
+
+fn opt_int(v: &[Option<u32>]) -> Vec<Option<i32>> {
+    v.iter().map(|x| x.map(|i| i as i32)).collect()
+}
+
+/// The table of `transit_supply()` as a list of columns (`pattern` and
+/// `direction_id` `NULL` when the rows are not by them); `NA` where a
+/// value is missing. `by` is `"route_direction"`, `"route"` or
+/// `"pattern"`; the bands are seconds after midnight.
+/// @noRd
+#[extendr]
+fn rs_transit_supply(
+    ptr: Robj,
+    date: i32,
+    band_start: &[i32],
+    band_end: &[i32],
+    by: &str,
+    layover: i32,
+) -> Result<Robj> {
+    let n = network(&ptr)?;
+    let mut p = SupplyParams::default();
+    p.time_bands = band_start
+        .iter()
+        .copied()
+        .zip(band_end.iter().copied())
+        .collect();
+    p.by = match by {
+        "route_direction" => SupplyBy::RouteDirection,
+        "route" => SupplyBy::Route,
+        "pattern" => SupplyBy::Pattern,
+        other => return Err(err(format!("unknown grouping '{other}'"))),
+    };
+    p.layover = layover;
+    let s = transit_supply(&n.net, date as u32, &p).map_err(err)?;
+    let pattern: Robj = match &s.pattern {
+        Some(v) => int(v).into(),
+        None => ().into(),
+    };
+    let direction: Robj = match &s.direction_id {
+        Some(v) => v
+            .iter()
+            .map(|d| d.map(i32::from))
+            .collect::<Vec<_>>()
+            .into(),
+        None => ().into(),
+    };
+    Ok(list!(
+        pattern = pattern,
+        route_id = s.route_id.clone(),
+        route_short_name = s.route_short_name.clone(),
+        mode = s.mode.clone(),
+        direction_id = direction,
+        band = int(&s.band),
+        band_start = s.band_start.clone(),
+        band_end = s.band_end.clone(),
+        trips = int(&s.trips),
+        first_departure = s.first_departure.clone(),
+        last_departure = s.last_departure.clone(),
+        headway_mean = s.headway_mean.clone(),
+        headway_max = s.headway_max.clone(),
+        running_time_median = s.running_time_median.clone(),
+        running_time_p10 = s.running_time_p10.clone(),
+        running_time_p90 = s.running_time_p90.clone(),
+        distance = s.distance.clone(),
+        speed_kmh = s.speed_kmh.clone(),
+        vehicle_hours = s.vehicle_hours.clone(),
+        vehicle_km = s.vehicle_km.clone(),
+        cycle_time = s.cycle_time.clone(),
+        vehicles = opt_int(&s.vehicles),
+        cycle_assumed = s.cycle_assumed.clone()
+    )
+    .into())
+}
+
+/// The tables of `transit_vehicles()` as a list of lists of columns; `NA`
+/// where a value is missing.
+/// @noRd
+#[extendr]
+fn rs_transit_vehicles(
+    ptr: Robj,
+    date: i32,
+    layover: i32,
+    resolution: i32,
+    terminal_radius: f64,
+) -> Result<Robj> {
+    let n = network(&ptr)?;
+    let mut p = VehiclesParams::default();
+    p.layover = layover;
+    p.resolution = resolution;
+    p.terminal_radius = terminal_radius;
+    let v = transit_vehicles(&n.net, date as u32, &p).map_err(err)?;
+    let (b, t, s) = (&v.blocks, &v.in_service, &v.summary);
+    let blocks = list!(
+        vehicle = int(&b.vehicle),
+        route_id = b.route_id.clone(),
+        block_id = b.block_id.clone(),
+        trip_id = b.trip_id.clone(),
+        pattern = int(&b.pattern),
+        departure = b.departure.clone(),
+        arrival = b.arrival.clone(),
+        from_stop_id = b.from_stop_id.clone(),
+        to_stop_id = b.to_stop_id.clone(),
+        order = int(&b.order)
+    );
+    let in_service = list!(
+        route_id = t.route_id.clone(),
+        time = t.time.clone(),
+        vehicles = int(&t.vehicles)
+    );
+    let summary = list!(
+        route_id = s.route_id.clone(),
+        trips = int(&s.trips),
+        vehicles = int(&s.vehicles),
+        peak_vehicles = int(&s.peak_vehicles),
+        peak_time = s.peak_time.clone(),
+        vehicle_hours = s.vehicle_hours.clone(),
+        layover_hours = s.layover_hours.clone()
+    );
+    Ok(list!(blocks = blocks, in_service = in_service, summary = summary).into())
 }
 
 /// The operating dates of the network's services (`yyyymmdd`, ascending),
@@ -251,6 +387,8 @@ extendr_module! {
     fn rs_transit_stops;
     fn rs_transit_routes;
     fn rs_transit_patterns;
+    fn rs_transit_supply;
+    fn rs_transit_vehicles;
     fn rs_transit_service_dates;
     fn rs_feed_paths;
     fn rs_gtfs_files;

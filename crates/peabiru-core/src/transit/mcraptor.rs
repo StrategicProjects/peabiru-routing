@@ -1586,6 +1586,7 @@ mod tests {
                 p.has_schedules |= !frequency;
                 p.trips.push(TripSchedule {
                     direction_id: None,
+                    block_id: None,
                     trip_id: format!("{pi}-{t}"),
                     service: rng.below(3).min(1) as u32,
                     arrivals,

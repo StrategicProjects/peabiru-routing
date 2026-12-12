@@ -137,7 +137,9 @@ The other commands:
 | `allocate` | a budget of facilities shared among groups from what each further facility adds in each (`--curves`, `--groups`, `--budget`, `--criterion utilitarian\|maximin`, `--weights`, `--tiers`, `--eligible`; `--table steps\|groups`); no network | `allocate_budget()` |
 | `snap` | where points meet the streets | `find_snap()` |
 | `network` | `--layer edges`, `vertices`, `stops`, `routes` or `bbox` | `street_network_to_sf()`, `transit_network_to_sf()`, `street_network_bbox()` |
-| `patterns` | the trip patterns and timetables as tables: `--table patterns`, `stops`, `trips` or `stop_times` | `transit_patterns()` |
+| `patterns` | the trip patterns and timetables as tables: `--table patterns`, `stops`, `trips`, `frequencies` or `stop_times` | `transit_patterns()` |
+| `supply` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band on `--date` (`--time-bands 06:00-09:00,09:00-16:00`, `--by route_direction\|route\|pattern`, `--layover`) | `transit_supply()` |
+| `vehicles` | the vehicles that run the trips of `--date` (`--layover`, `--resolution`, `--terminal-radius`; `--table summary`, `blocks` or `in_service`) | `transit_vehicles()` |
 | `fares setup`, `fares read`, `fares write` | fare structures (`.zip` files of five CSV tables) | `setup_fare_structure()`, `read_fare_structure()`, `write_fare_structure()` |
 | `completions` | shell completions (bash, zsh, fish, elvish, PowerShell) | |
 

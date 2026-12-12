@@ -153,7 +153,7 @@ test_that("get_gtfs_errors lists gtfs-lib's errors, for a network or a directory
 test_that("transit_patterns gives the tables of the network", {
   net <- fixture_network()
   x <- transit_patterns(net)
-  expect_identical(names(x), c("patterns", "pattern_stops", "trips"))
+  expect_identical(names(x), c("patterns", "pattern_stops", "trips", "frequencies"))
   for (t in x) expect_identical(class(t), c("tbl_df", "tbl", "data.frame"))
   expect_identical(names(x$patterns), c("pattern", "route_id", "direction_id", "mode",
                                         "n_stops", "n_trips", "shape_id"))
@@ -187,8 +187,16 @@ test_that("transit_patterns gives the tables of the network", {
 
   # stop_times: one row per trip and stop, in the order of pattern_stops
   y <- transit_patterns(net, stop_times = TRUE)
-  expect_identical(names(y), c("patterns", "pattern_stops", "trips", "stop_times"))
-  expect_identical(y[1:3], x)
+  expect_identical(names(y), c("patterns", "pattern_stops", "trips", "frequencies",
+                               "stop_times"))
+  expect_identical(y[1:4], x)
+  # the periods of the frequency trips: every trip of the fixture has some
+  f <- x$frequencies
+  expect_identical(vapply(f, typeof, ""),
+                   c(trip_id = "character", pattern = "integer", start = "integer",
+                     end = "integer", headway = "integer", exact_times = "logical"))
+  expect_setequal(paste(f$pattern, f$trip_id), paste(x$trips$pattern, x$trips$trip_id))
+  expect_true(all(f$headway > 0L & f$start < f$end))
   st <- y$stop_times
   expect_identical(names(st), c("trip_id", "pattern", "stop_sequence", "arrival", "departure"))
   expect_identical(nrow(st), sum(p$n_stops * p$n_trips))

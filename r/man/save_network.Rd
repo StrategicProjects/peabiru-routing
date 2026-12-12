@@ -72,6 +72,9 @@ Other network functions:
 \code{\link[=get_gtfs_errors]{get_gtfs_errors()}},
 \code{\link[=street_network_bbox]{street_network_bbox()}},
 \code{\link[=street_network_to_sf]{street_network_to_sf()}},
-\code{\link[=transit_network_to_sf]{transit_network_to_sf()}}
+\code{\link[=transit_network_to_sf]{transit_network_to_sf()}},
+\code{\link[=transit_patterns]{transit_patterns()}},
+\code{\link[=transit_supply]{transit_supply()}},
+\code{\link[=transit_vehicles]{transit_vehicles()}}
 }
 \concept{network functions}

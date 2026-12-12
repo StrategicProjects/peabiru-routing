@@ -160,6 +160,7 @@ pub(crate) fn save_patterns(layer: &TransitLayer, to: &mut Sink) {
     to.column(n, trips().map(|t| t.service));
     // -1 for a trip without a direction
     to.column(n, trips().map(|t| t.direction_id.map_or(-1i32, i32::from)));
+    to.opt_strings(n, trips().map(|t| t.block_id.as_deref()));
     let arr = trips().flat_map(|t| t.arrivals.iter().copied());
     to.column(arr.clone().count(), arr);
     let dep = trips().flat_map(|t| t.departures.iter().copied());
@@ -417,6 +418,7 @@ pub(crate) fn load_patterns(
     if let Some(d) = trip_direction.iter().find(|d| !(-1..=1).contains(*d)) {
         return Err(format!("trip directions: {d} is not 0, 1 or none"));
     }
+    let mut trip_blocks = from.opt_strings(n_trips, "trip blocks")?.into_iter();
     let arrivals: Vec<i32> = from.vec()?;
     let departures: Vec<i32> = from.vec_of(arrivals.len(), "stop times")?;
     let freq_off = from.offsets(n_trips, "frequencies")?;
@@ -447,6 +449,7 @@ pub(crate) fn load_patterns(
                 trip_id: trip_ids.next().ok_or("trips: an id missing")?,
                 service: trip_service[t],
                 direction_id: u8::try_from(trip_direction[t]).ok(),
+                block_id: trip_blocks.next().ok_or("trips: a block missing")?,
                 arrivals: arrivals[at.clone()].to_vec(),
                 departures: departures[at].to_vec(),
                 frequencies: freq_off

@@ -69,7 +69,11 @@ test("transitNetworkToSf: stops and pattern routes", async () => {
 test("transitPatterns: the patterns, their stops, the trips and the stop times", async () => {
   const net = await sampleNetwork();
   const x = await peabiru.transitPatterns(net);
-  assert.deepEqual(Object.keys(x), ["patterns", "pattern_stops", "trips", "stop_times"]);
+  assert.deepEqual(Object.keys(x), ["patterns", "pattern_stops", "trips", "frequencies", "stop_times"]);
+  // the periods of the frequency trips: every trip of the sample has some
+  assert.deepEqual(Object.keys(x.frequencies[0]), ["trip_id", "pattern", "start", "end", "headway", "exact_times"]);
+  assert.ok(x.frequencies.every((f) => f.headway > 0 && f.start < f.end && typeof f.exact_times === "boolean"));
+  assert.deepEqual(new Set(x.frequencies.map((f) => `${f.pattern} ${f.trip_id}`)), new Set(x.trips.map((t) => `${t.pattern} ${t.trip_id}`)));
   assert.equal(x.stop_times, null);
   assert.equal(x.patterns.length, net.info().patterns);
   assert.deepEqual(Object.keys(x.patterns[0]), ["pattern", "route_id", "direction_id", "mode", "n_stops", "n_trips", "shape_id"]);

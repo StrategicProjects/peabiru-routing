@@ -284,8 +284,8 @@ transit_network_to_sf <- function(network) {
 #' Trip patterns and timetables of the transit network
 #'
 #' The public transport of a network as tables: its trip patterns, the
-#' stops of each, its trips and, if asked, the times of every trip at every
-#' stop. A *trip pattern* is the trips of one route that call at the same
+#' stops of each, its trips, the periods of its frequency trips and, if
+#' asked, the times of every trip at every stop. A *trip pattern* is the trips of one route that call at the same
 #' stops in the same order with the same boarding and alighting rules; it
 #' is what the routing functions ride, and what a ride of an itinerary
 #' names with `ride_details = TRUE` (see [detailed_itineraries()]). The
@@ -349,6 +349,14 @@ transit_network_to_sf <- function(network) {
 #'     midnight of the service day, above 86400 past midnight) and
 #'     `frequency` (`TRUE` for a trip of `frequencies.txt`, whose times are
 #'     a template counted from the start of each vehicle);
+#'   * `frequencies`, one row per period of each frequency trip (the rows
+#'     of `frequencies.txt` the network routes on), in the order of `trips`
+#'     and then by start; without rows when the feeds have none:
+#'     `trip_id`, `pattern`, `start` and `end` (seconds after midnight: a
+#'     vehicle leaves the first stop at `start` and every `headway` after
+#'     it, before `end`), `headway` (seconds) and `exact_times` (`TRUE`
+#'     when the feed fixes those times, 'GTFS' `exact_times = 1`; `FALSE`
+#'     when it only gives the headway);
 #'   * `stop_times` (with `stop_times = TRUE`), one row per trip and stop:
 #'     `trip_id`, `pattern`, `stop_sequence` (as in `pattern_stops`),
 #'     `arrival` and `departure` (seconds, as in `trips`).

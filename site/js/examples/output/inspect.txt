@@ -61,3 +61,20 @@ BUS 2002-10 2002-10-0 pattern 0 stops 18 to 21
 19 spo_gtfs:8010197 2340 2340 4601 m
 20 spo_gtfs:8010157 2470 2470 4619 m
 21 spo_gtfs:800016949 2600 2600 4964 m
+2002-10 direction 0 band 1 - 42 trips every 342 s, 2880 s a trip, 33.6 vehicle-hours, cycle 6960 s, 21 vehicles
+2002-10 direction 0 band 2 - 63 trips every 401 s, 2880 s a trip, 50.4 vehicle-hours, cycle 6960 s, 18 vehicles
+2002-10 direction 0 band 3 - 38 trips every 383 s, 2880 s a trip, 30.4 vehicle-hours, cycle 6960 s, 19 vehicles
+7948 trips, 884 vehicles, at most 535 on a trip at once, at 28200 s; 7580.5 hours on trips, 2173.5 standing
+{
+  vehicle: 1,
+  route_id: '2002-10',
+  block_id: null,
+  trip_id: '2002-10-0',
+  pattern: 0,
+  departure: 0,
+  arrival: 2880,
+  from_stop_id: 'spo_gtfs:800016549',
+  to_stop_id: 'spo_gtfs:800015053',
+  order: 1
+}
+637 vehicles

@@ -79,6 +79,7 @@ fn hand_checked_expected_wait() {
             dropoffs: vec![true; 2],
             trips: vec![TripSchedule {
                 direction_id: None,
+                block_id: None,
                 trip_id: "t".into(),
                 service: 0,
                 arrivals: vec![0, 300],
