@@ -151,7 +151,12 @@ def test_get_gtfs_errors_of_a_feed_gtfs_lib_fails_on(tmp_path):
 
 def test_transit_patterns_tables(network):
     x = peabiru.transit_patterns(network)
-    assert list(x) == ["patterns", "pattern_stops", "trips"]
+    assert list(x) == ["patterns", "pattern_stops", "trips", "frequencies"]
+    f = x["frequencies"]
+    assert list(f.columns) == ["trip_id", "pattern", "start", "end", "headway", "exact_times"]
+    assert [str(d) for d in f.dtypes] == ["object", "int32", "int32", "int32", "int32", "bool"]
+    assert (f["headway"] > 0).all() and (f["start"] < f["end"]).all()
+    assert set(zip(f["pattern"], f["trip_id"])) == set(zip(x["trips"]["pattern"], x["trips"]["trip_id"]))
     p, s, t = x["patterns"], x["pattern_stops"], x["trips"]
     assert list(p.columns) == ["pattern", "route_id", "direction_id", "mode", "n_stops",
                                "n_trips", "shape_id"]
@@ -176,7 +181,7 @@ def test_transit_patterns_tables(network):
     assert (first["shape_dist"].dropna() == 0).all()
 
     y = peabiru.transit_patterns(network, stop_times=True)
-    assert list(y) == ["patterns", "pattern_stops", "trips", "stop_times"]
+    assert list(y) == ["patterns", "pattern_stops", "trips", "frequencies", "stop_times"]
     for name in x:
         pd.testing.assert_frame_equal(x[name], y[name])
     st = y["stop_times"]

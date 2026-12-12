@@ -307,7 +307,8 @@ def transit_patterns(network: Network, stop_times: bool = False) -> Dict[str, pd
     """Trip patterns and timetables of the transit network, as tables.
 
     The public transport of a network: its trip patterns, the stops of
-    each, its trips and, if asked, the times of every trip at every stop.
+    each, its trips, the periods of its frequency trips and, if asked, the
+    times of every trip at every stop.
     A *trip pattern* is the trips of one route that call at the same stops
     in the same order with the same boarding and alighting rules; it is
     what the routing functions ride, and what a ride of an itinerary names
@@ -367,6 +368,15 @@ def transit_patterns(network: Network, stop_times: bool = False) -> Dict[str, pd
           of the service day, above 86400 past midnight) and ``frequency``
           (True for a trip of ``frequencies.txt``, whose times are a
           template counted from the start of each vehicle).
+        - ``"frequencies"``, one row per period of each frequency trip (the
+          rows of ``frequencies.txt`` the network routes on), in the order
+          of ``"trips"`` and then by start; without rows when the feeds
+          have none: ``trip_id``, ``pattern``, ``start`` and ``end``
+          (seconds after midnight: a vehicle leaves the first stop at
+          ``start`` and every ``headway`` after it, before ``end``),
+          ``headway`` (seconds) and ``exact_times`` (True when the feed
+          fixes those times, GTFS ``exact_times=1``; False when it only
+          gives the headway).
         - ``"stop_times"`` (with ``stop_times=True``), one row per trip and
           stop: ``trip_id``, ``pattern``, ``stop_sequence`` (as in
           ``"pattern_stops"``), ``arrival`` and ``departure`` (seconds, as
@@ -399,7 +409,7 @@ def transit_patterns(network: Network, stop_times: bool = False) -> Dict[str, pd
     >>> network = peabiru.build_network(peabiru.sample_data_path(), n_threads=2)
     >>> tables = peabiru.transit_patterns(network)
     >>> list(tables)
-    ['patterns', 'pattern_stops', 'trips']
+    ['patterns', 'pattern_stops', 'trips', 'frequencies']
     >>> list(tables["pattern_stops"].columns)
     ['pattern', 'stop_sequence', 'stop_id', 'pickup', 'dropoff', 'shape_dist']
     """
@@ -414,7 +424,7 @@ def transit_patterns(network: Network, stop_times: bool = False) -> Dict[str, pd
     def nullable(v: list) -> Any:
         return pd.array(v, dtype="Int32")
 
-    p, s, t = r["patterns"], r["pattern_stops"], r["trips"]
+    p, s, t, f = r["patterns"], r["pattern_stops"], r["trips"], r["frequencies"]
     out = {
         "patterns": pd.DataFrame({
             "pattern": _i32(p["pattern"]).copy(),
@@ -441,6 +451,14 @@ def transit_patterns(network: Network, stop_times: bool = False) -> Dict[str, pd
             "first_departure": _i32(t["first_departure"]).copy(),
             "last_arrival": _i32(t["last_arrival"]).copy(),
             "frequency": _bools(t["frequency"]),
+        }),
+        "frequencies": pd.DataFrame({
+            "trip_id": text(f["trip_id"]),
+            "pattern": _i32(f["pattern"]).copy(),
+            "start": _i32(f["start"]).copy(),
+            "end": _i32(f["end"]).copy(),
+            "headway": _i32(f["headway"]).copy(),
+            "exact_times": _bools(f["exact_times"]),
         }),
     }
     if stop_times:

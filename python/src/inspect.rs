@@ -9,7 +9,8 @@ use peabiru_core::{
     find_snap as find_snap_core, gtfs_errors as gtfs_errors_core, gtfs_files_in_dir,
     street_vertices as street_vertices_core, transit_patterns as transit_patterns_core,
     transit_routes as transit_routes_core, transit_service_dates as transit_service_dates_core,
-    transit_stops as transit_stops_core,
+    transit_stops as transit_stops_core, transit_supply as transit_supply_core,
+    transit_vehicles as transit_vehicles_core, SupplyBy, SupplyParams, VehiclesParams,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
@@ -165,6 +166,15 @@ fn transit_patterns<'py>(
     out.set_item("patterns", patterns)?;
     out.set_item("pattern_stops", stops)?;
     out.set_item("trips", trips)?;
+    let f = &t.frequencies;
+    let frequencies = PyDict::new(py);
+    frequencies.set_item("trip_id", f.trip_id.clone())?;
+    frequencies.set_item("pattern", int(&f.pattern)?)?;
+    frequencies.set_item("start", i32_bytes(py, &f.start)?)?;
+    frequencies.set_item("end", i32_bytes(py, &f.end)?)?;
+    frequencies.set_item("headway", i32_bytes(py, &f.headway)?)?;
+    frequencies.set_item("exact_times", bool_bytes(py, &f.exact_times))?;
+    out.set_item("frequencies", frequencies)?;
     if let Some(st) = &t.stop_times {
         let times = PyDict::new(py);
         times.set_item("trip_id", st.trip_id.clone())?;
@@ -174,6 +184,127 @@ fn transit_patterns<'py>(
         times.set_item("departure", i32_bytes(py, &st.departure)?)?;
         out.set_item("stop_times", times)?;
     }
+    Ok(out)
+}
+
+fn u32_bytes<'py>(py: Python<'py>, v: &[u32]) -> PyResult<Bound<'py, PyBytes>> {
+    i32_bytes(py, &v.iter().map(|&i| i as i32).collect::<Vec<_>>())
+}
+
+fn nan_bytes<'py>(py: Python<'py>, v: &[Option<f64>]) -> PyResult<Bound<'py, PyBytes>> {
+    f64_bytes(
+        py,
+        &v.iter().map(|x| x.unwrap_or(f64::NAN)).collect::<Vec<_>>(),
+    )
+}
+
+/// The table of `transit_supply()` as a dict of columns: whole numbers as
+/// int32 bytes, the others as float64 bytes (NaN where missing), and
+/// lists for text and for the whole numbers and flags that can be missing
+/// (`None`). `pattern` and `direction_id` only when the rows are by them.
+/// `by` is `"route_direction"`, `"route"` or `"pattern"`; the bands are
+/// seconds after midnight.
+#[pyfunction]
+fn transit_supply<'py>(
+    py: Python<'py>,
+    network: &Network,
+    date: u32,
+    bands: Vec<(i32, i32)>,
+    by: &str,
+    layover: i32,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mut p = SupplyParams::default();
+    p.time_bands = bands;
+    p.by = match by {
+        "route_direction" => SupplyBy::RouteDirection,
+        "route" => SupplyBy::Route,
+        "pattern" => SupplyBy::Pattern,
+        other => return Err(value_err(format!("unknown grouping '{other}'"))),
+    };
+    p.layover = layover;
+    let s = py
+        .detach(|| transit_supply_core(&network.net, date, &p))
+        .map_err(|e| value_err(e.to_string()))?;
+    let out = PyDict::new(py);
+    if let Some(v) = &s.pattern {
+        out.set_item("pattern", u32_bytes(py, v)?)?;
+    }
+    out.set_item("route_id", s.route_id.clone())?;
+    out.set_item("route_short_name", s.route_short_name.clone())?;
+    out.set_item("mode", s.mode.clone())?;
+    if let Some(v) = &s.direction_id {
+        out.set_item("direction_id", v.clone())?;
+    }
+    out.set_item("band", u32_bytes(py, &s.band)?)?;
+    out.set_item("band_start", i32_bytes(py, &s.band_start)?)?;
+    out.set_item("band_end", i32_bytes(py, &s.band_end)?)?;
+    out.set_item("trips", u32_bytes(py, &s.trips)?)?;
+    out.set_item("first_departure", i32_bytes(py, &s.first_departure)?)?;
+    out.set_item("last_departure", i32_bytes(py, &s.last_departure)?)?;
+    out.set_item("headway_mean", nan_bytes(py, &s.headway_mean)?)?;
+    out.set_item("headway_max", s.headway_max.clone())?;
+    out.set_item(
+        "running_time_median",
+        f64_bytes(py, &s.running_time_median)?,
+    )?;
+    out.set_item("running_time_p10", f64_bytes(py, &s.running_time_p10)?)?;
+    out.set_item("running_time_p90", f64_bytes(py, &s.running_time_p90)?)?;
+    out.set_item("distance", nan_bytes(py, &s.distance)?)?;
+    out.set_item("speed_kmh", nan_bytes(py, &s.speed_kmh)?)?;
+    out.set_item("vehicle_hours", f64_bytes(py, &s.vehicle_hours)?)?;
+    out.set_item("vehicle_km", nan_bytes(py, &s.vehicle_km)?)?;
+    out.set_item("cycle_time", nan_bytes(py, &s.cycle_time)?)?;
+    out.set_item("vehicles", s.vehicles.clone())?;
+    out.set_item("cycle_assumed", s.cycle_assumed.clone())?;
+    Ok(out)
+}
+
+/// The tables of `transit_vehicles()` as dicts of columns, encoded as
+/// those of `transit_supply()`.
+#[pyfunction]
+fn transit_vehicles<'py>(
+    py: Python<'py>,
+    network: &Network,
+    date: u32,
+    layover: i32,
+    resolution: i32,
+    terminal_radius: f64,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mut p = VehiclesParams::default();
+    p.layover = layover;
+    p.resolution = resolution;
+    p.terminal_radius = terminal_radius;
+    let v = py
+        .detach(|| transit_vehicles_core(&network.net, date, &p))
+        .map_err(|e| value_err(e.to_string()))?;
+    let (b, t, s) = (&v.blocks, &v.in_service, &v.summary);
+    let blocks = PyDict::new(py);
+    blocks.set_item("vehicle", u32_bytes(py, &b.vehicle)?)?;
+    blocks.set_item("route_id", b.route_id.clone())?;
+    blocks.set_item("block_id", b.block_id.clone())?;
+    blocks.set_item("trip_id", b.trip_id.clone())?;
+    blocks.set_item("pattern", u32_bytes(py, &b.pattern)?)?;
+    blocks.set_item("departure", i32_bytes(py, &b.departure)?)?;
+    blocks.set_item("arrival", i32_bytes(py, &b.arrival)?)?;
+    blocks.set_item("from_stop_id", b.from_stop_id.clone())?;
+    blocks.set_item("to_stop_id", b.to_stop_id.clone())?;
+    blocks.set_item("order", u32_bytes(py, &b.order)?)?;
+    let in_service = PyDict::new(py);
+    in_service.set_item("route_id", t.route_id.clone())?;
+    in_service.set_item("time", i32_bytes(py, &t.time)?)?;
+    in_service.set_item("vehicles", u32_bytes(py, &t.vehicles)?)?;
+    let summary = PyDict::new(py);
+    summary.set_item("route_id", s.route_id.clone())?;
+    summary.set_item("trips", u32_bytes(py, &s.trips)?)?;
+    summary.set_item("vehicles", u32_bytes(py, &s.vehicles)?)?;
+    summary.set_item("peak_vehicles", u32_bytes(py, &s.peak_vehicles)?)?;
+    summary.set_item("peak_time", s.peak_time.clone())?;
+    summary.set_item("vehicle_hours", f64_bytes(py, &s.vehicle_hours)?)?;
+    summary.set_item("layover_hours", f64_bytes(py, &s.layover_hours)?)?;
+    let out = PyDict::new(py);
+    out.set_item("blocks", blocks)?;
+    out.set_item("in_service", in_service)?;
+    out.set_item("summary", summary)?;
     Ok(out)
 }
 
@@ -251,6 +382,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(transit_stops, m)?)?;
     m.add_function(wrap_pyfunction!(transit_routes, m)?)?;
     m.add_function(wrap_pyfunction!(transit_patterns, m)?)?;
+    m.add_function(wrap_pyfunction!(transit_supply, m)?)?;
+    m.add_function(wrap_pyfunction!(transit_vehicles, m)?)?;
     m.add_function(wrap_pyfunction!(transit_service_dates, m)?)?;
     m.add_function(wrap_pyfunction!(feed_paths, m)?)?;
     m.add_function(wrap_pyfunction!(gtfs_files, m)?)?;
