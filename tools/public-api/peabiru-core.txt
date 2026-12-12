@@ -270,6 +270,29 @@ impl core::marker::Unpin for peabiru_core::StreetEngine
 impl core::marker::UnsafeUnpin for peabiru_core::StreetEngine
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::StreetEngine
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::StreetEngine
+#[non_exhaustive] pub enum peabiru_core::SupplyBy
+pub peabiru_core::SupplyBy::Pattern
+pub peabiru_core::SupplyBy::Route
+pub peabiru_core::SupplyBy::RouteDirection
+impl core::clone::Clone for peabiru_core::SupplyBy
+pub fn peabiru_core::SupplyBy::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::SupplyBy
+impl core::cmp::PartialEq for peabiru_core::SupplyBy
+pub fn peabiru_core::SupplyBy::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::SupplyBy
+pub fn peabiru_core::SupplyBy::default() -> Self
+impl core::fmt::Debug for peabiru_core::SupplyBy
+pub fn peabiru_core::SupplyBy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for peabiru_core::SupplyBy
+impl core::marker::StructuralPartialEq for peabiru_core::SupplyBy
+impl core::marker::Forget for peabiru_core::SupplyBy
+impl core::marker::Freeze for peabiru_core::SupplyBy
+impl core::marker::Send for peabiru_core::SupplyBy
+impl core::marker::Sync for peabiru_core::SupplyBy
+impl core::marker::Unpin for peabiru_core::SupplyBy
+impl core::marker::UnsafeUnpin for peabiru_core::SupplyBy
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::SupplyBy
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::SupplyBy
 #[non_exhaustive] pub enum peabiru_core::TransitMode
 pub peabiru_core::TransitMode::Bus
 pub peabiru_core::TransitMode::CableCar
@@ -1162,6 +1185,30 @@ impl core::marker::Unpin for peabiru_core::ParetoRow
 impl core::marker::UnsafeUnpin for peabiru_core::ParetoRow
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::ParetoRow
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::ParetoRow
+#[non_exhaustive] pub struct peabiru_core::PatternFrequencies
+pub peabiru_core::PatternFrequencies::end: alloc::vec::Vec<i32>
+pub peabiru_core::PatternFrequencies::exact_times: alloc::vec::Vec<bool>
+pub peabiru_core::PatternFrequencies::headway: alloc::vec::Vec<i32>
+pub peabiru_core::PatternFrequencies::pattern: alloc::vec::Vec<u32>
+pub peabiru_core::PatternFrequencies::start: alloc::vec::Vec<i32>
+pub peabiru_core::PatternFrequencies::trip_id: alloc::vec::Vec<alloc::string::String>
+impl core::clone::Clone for peabiru_core::PatternFrequencies
+pub fn peabiru_core::PatternFrequencies::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::PatternFrequencies
+pub fn peabiru_core::PatternFrequencies::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::PatternFrequencies
+pub fn peabiru_core::PatternFrequencies::default() -> Self
+impl core::fmt::Debug for peabiru_core::PatternFrequencies
+pub fn peabiru_core::PatternFrequencies::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::PatternFrequencies
+impl core::marker::Forget for peabiru_core::PatternFrequencies
+impl core::marker::Freeze for peabiru_core::PatternFrequencies
+impl core::marker::Send for peabiru_core::PatternFrequencies
+impl core::marker::Sync for peabiru_core::PatternFrequencies
+impl core::marker::Unpin for peabiru_core::PatternFrequencies
+impl core::marker::UnsafeUnpin for peabiru_core::PatternFrequencies
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::PatternFrequencies
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::PatternFrequencies
 #[non_exhaustive] pub struct peabiru_core::PatternRows
 pub peabiru_core::PatternRows::direction_id: alloc::vec::Vec<core::option::Option<u8>>
 pub peabiru_core::PatternRows::mode: alloc::vec::Vec<&'static str>
@@ -1452,6 +1499,27 @@ impl core::marker::Unpin for peabiru_core::StreetVertices
 impl core::marker::UnsafeUnpin for peabiru_core::StreetVertices
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::StreetVertices
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::StreetVertices
+#[non_exhaustive] pub struct peabiru_core::SupplyParams
+pub peabiru_core::SupplyParams::by: peabiru_core::SupplyBy
+pub peabiru_core::SupplyParams::layover: i32
+pub peabiru_core::SupplyParams::time_bands: alloc::vec::Vec<(i32, i32)>
+impl core::clone::Clone for peabiru_core::SupplyParams
+pub fn peabiru_core::SupplyParams::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::SupplyParams
+pub fn peabiru_core::SupplyParams::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::SupplyParams
+pub fn peabiru_core::SupplyParams::default() -> Self
+impl core::fmt::Debug for peabiru_core::SupplyParams
+pub fn peabiru_core::SupplyParams::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::SupplyParams
+impl core::marker::Forget for peabiru_core::SupplyParams
+impl core::marker::Freeze for peabiru_core::SupplyParams
+impl core::marker::Send for peabiru_core::SupplyParams
+impl core::marker::Sync for peabiru_core::SupplyParams
+impl core::marker::Unpin for peabiru_core::SupplyParams
+impl core::marker::UnsafeUnpin for peabiru_core::SupplyParams
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::SupplyParams
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::SupplyParams
 pub struct peabiru_core::TransitLayer
 impl peabiru_core::TransitLayer
 pub fn peabiru_core::TransitLayer::dropped_trips(&self) -> peabiru_core::DroppedTrips
@@ -1544,6 +1612,7 @@ impl core::marker::UnsafeUnpin for peabiru_core::TransitParams
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitParams
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitParams
 #[non_exhaustive] pub struct peabiru_core::TransitPatterns
+pub peabiru_core::TransitPatterns::frequencies: peabiru_core::PatternFrequencies
 pub peabiru_core::TransitPatterns::pattern_stops: peabiru_core::PatternStops
 pub peabiru_core::TransitPatterns::patterns: peabiru_core::PatternRows
 pub peabiru_core::TransitPatterns::stop_times: core::option::Option<peabiru_core::PatternStopTimes>
@@ -1617,6 +1686,69 @@ impl core::marker::Unpin for peabiru_core::TransitStops
 impl core::marker::UnsafeUnpin for peabiru_core::TransitStops
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitStops
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitStops
+#[non_exhaustive] pub struct peabiru_core::TransitSupply
+pub peabiru_core::TransitSupply::band: alloc::vec::Vec<u32>
+pub peabiru_core::TransitSupply::band_end: alloc::vec::Vec<i32>
+pub peabiru_core::TransitSupply::band_start: alloc::vec::Vec<i32>
+pub peabiru_core::TransitSupply::by: peabiru_core::SupplyBy
+pub peabiru_core::TransitSupply::cycle_assumed: alloc::vec::Vec<core::option::Option<bool>>
+pub peabiru_core::TransitSupply::cycle_time: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::TransitSupply::direction_id: core::option::Option<alloc::vec::Vec<core::option::Option<u8>>>
+pub peabiru_core::TransitSupply::distance: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::TransitSupply::first_departure: alloc::vec::Vec<i32>
+pub peabiru_core::TransitSupply::headway_max: alloc::vec::Vec<core::option::Option<i32>>
+pub peabiru_core::TransitSupply::headway_mean: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::TransitSupply::last_departure: alloc::vec::Vec<i32>
+pub peabiru_core::TransitSupply::mode: alloc::vec::Vec<&'static str>
+pub peabiru_core::TransitSupply::pattern: core::option::Option<alloc::vec::Vec<u32>>
+pub peabiru_core::TransitSupply::route_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::TransitSupply::route_short_name: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::TransitSupply::running_time_median: alloc::vec::Vec<f64>
+pub peabiru_core::TransitSupply::running_time_p10: alloc::vec::Vec<f64>
+pub peabiru_core::TransitSupply::running_time_p90: alloc::vec::Vec<f64>
+pub peabiru_core::TransitSupply::speed_kmh: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::TransitSupply::trips: alloc::vec::Vec<u32>
+pub peabiru_core::TransitSupply::vehicle_hours: alloc::vec::Vec<f64>
+pub peabiru_core::TransitSupply::vehicle_km: alloc::vec::Vec<core::option::Option<f64>>
+pub peabiru_core::TransitSupply::vehicles: alloc::vec::Vec<core::option::Option<u32>>
+impl core::clone::Clone for peabiru_core::TransitSupply
+pub fn peabiru_core::TransitSupply::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::TransitSupply
+pub fn peabiru_core::TransitSupply::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::TransitSupply
+pub fn peabiru_core::TransitSupply::default() -> Self
+impl core::fmt::Debug for peabiru_core::TransitSupply
+pub fn peabiru_core::TransitSupply::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::TransitSupply
+impl core::marker::Forget for peabiru_core::TransitSupply
+impl core::marker::Freeze for peabiru_core::TransitSupply
+impl core::marker::Send for peabiru_core::TransitSupply
+impl core::marker::Sync for peabiru_core::TransitSupply
+impl core::marker::Unpin for peabiru_core::TransitSupply
+impl core::marker::UnsafeUnpin for peabiru_core::TransitSupply
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitSupply
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitSupply
+#[non_exhaustive] pub struct peabiru_core::TransitVehicles
+pub peabiru_core::TransitVehicles::blocks: peabiru_core::VehicleBlocks
+pub peabiru_core::TransitVehicles::in_service: peabiru_core::VehiclesInService
+pub peabiru_core::TransitVehicles::summary: peabiru_core::VehiclesSummary
+impl core::clone::Clone for peabiru_core::TransitVehicles
+pub fn peabiru_core::TransitVehicles::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::TransitVehicles
+pub fn peabiru_core::TransitVehicles::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::TransitVehicles
+pub fn peabiru_core::TransitVehicles::default() -> Self
+impl core::fmt::Debug for peabiru_core::TransitVehicles
+pub fn peabiru_core::TransitVehicles::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::TransitVehicles
+impl core::marker::Forget for peabiru_core::TransitVehicles
+impl core::marker::Freeze for peabiru_core::TransitVehicles
+impl core::marker::Send for peabiru_core::TransitVehicles
+impl core::marker::Sync for peabiru_core::TransitVehicles
+impl core::marker::Unpin for peabiru_core::TransitVehicles
+impl core::marker::UnsafeUnpin for peabiru_core::TransitVehicles
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitVehicles
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitVehicles
 pub struct peabiru_core::TravelTimeSurface
 impl peabiru_core::TravelTimeSurface
 pub fn peabiru_core::TravelTimeSurface::grid(&self) -> &peabiru_core::WebMercatorGrid
@@ -1713,6 +1845,101 @@ impl core::marker::Unpin for peabiru_core::TripOptionsParams
 impl core::marker::UnsafeUnpin for peabiru_core::TripOptionsParams
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TripOptionsParams
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TripOptionsParams
+#[non_exhaustive] pub struct peabiru_core::VehicleBlocks
+pub peabiru_core::VehicleBlocks::arrival: alloc::vec::Vec<i32>
+pub peabiru_core::VehicleBlocks::block_id: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::VehicleBlocks::departure: alloc::vec::Vec<i32>
+pub peabiru_core::VehicleBlocks::from_stop_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::VehicleBlocks::order: alloc::vec::Vec<u32>
+pub peabiru_core::VehicleBlocks::pattern: alloc::vec::Vec<u32>
+pub peabiru_core::VehicleBlocks::route_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::VehicleBlocks::to_stop_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::VehicleBlocks::trip_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::VehicleBlocks::vehicle: alloc::vec::Vec<u32>
+impl core::clone::Clone for peabiru_core::VehicleBlocks
+pub fn peabiru_core::VehicleBlocks::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::VehicleBlocks
+pub fn peabiru_core::VehicleBlocks::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::VehicleBlocks
+pub fn peabiru_core::VehicleBlocks::default() -> Self
+impl core::fmt::Debug for peabiru_core::VehicleBlocks
+pub fn peabiru_core::VehicleBlocks::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::VehicleBlocks
+impl core::marker::Forget for peabiru_core::VehicleBlocks
+impl core::marker::Freeze for peabiru_core::VehicleBlocks
+impl core::marker::Send for peabiru_core::VehicleBlocks
+impl core::marker::Sync for peabiru_core::VehicleBlocks
+impl core::marker::Unpin for peabiru_core::VehicleBlocks
+impl core::marker::UnsafeUnpin for peabiru_core::VehicleBlocks
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::VehicleBlocks
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::VehicleBlocks
+#[non_exhaustive] pub struct peabiru_core::VehiclesInService
+pub peabiru_core::VehiclesInService::route_id: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::VehiclesInService::time: alloc::vec::Vec<i32>
+pub peabiru_core::VehiclesInService::vehicles: alloc::vec::Vec<u32>
+impl core::clone::Clone for peabiru_core::VehiclesInService
+pub fn peabiru_core::VehiclesInService::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::VehiclesInService
+pub fn peabiru_core::VehiclesInService::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::VehiclesInService
+pub fn peabiru_core::VehiclesInService::default() -> Self
+impl core::fmt::Debug for peabiru_core::VehiclesInService
+pub fn peabiru_core::VehiclesInService::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::VehiclesInService
+impl core::marker::Forget for peabiru_core::VehiclesInService
+impl core::marker::Freeze for peabiru_core::VehiclesInService
+impl core::marker::Send for peabiru_core::VehiclesInService
+impl core::marker::Sync for peabiru_core::VehiclesInService
+impl core::marker::Unpin for peabiru_core::VehiclesInService
+impl core::marker::UnsafeUnpin for peabiru_core::VehiclesInService
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::VehiclesInService
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::VehiclesInService
+#[non_exhaustive] pub struct peabiru_core::VehiclesParams
+pub peabiru_core::VehiclesParams::layover: i32
+pub peabiru_core::VehiclesParams::resolution: i32
+pub peabiru_core::VehiclesParams::terminal_radius: f64
+impl core::clone::Clone for peabiru_core::VehiclesParams
+pub fn peabiru_core::VehiclesParams::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::VehiclesParams
+pub fn peabiru_core::VehiclesParams::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::VehiclesParams
+pub fn peabiru_core::VehiclesParams::default() -> Self
+impl core::fmt::Debug for peabiru_core::VehiclesParams
+pub fn peabiru_core::VehiclesParams::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::VehiclesParams
+impl core::marker::Forget for peabiru_core::VehiclesParams
+impl core::marker::Freeze for peabiru_core::VehiclesParams
+impl core::marker::Send for peabiru_core::VehiclesParams
+impl core::marker::Sync for peabiru_core::VehiclesParams
+impl core::marker::Unpin for peabiru_core::VehiclesParams
+impl core::marker::UnsafeUnpin for peabiru_core::VehiclesParams
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::VehiclesParams
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::VehiclesParams
+#[non_exhaustive] pub struct peabiru_core::VehiclesSummary
+pub peabiru_core::VehiclesSummary::layover_hours: alloc::vec::Vec<f64>
+pub peabiru_core::VehiclesSummary::peak_time: alloc::vec::Vec<core::option::Option<i32>>
+pub peabiru_core::VehiclesSummary::peak_vehicles: alloc::vec::Vec<u32>
+pub peabiru_core::VehiclesSummary::route_id: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::VehiclesSummary::trips: alloc::vec::Vec<u32>
+pub peabiru_core::VehiclesSummary::vehicle_hours: alloc::vec::Vec<f64>
+pub peabiru_core::VehiclesSummary::vehicles: alloc::vec::Vec<u32>
+impl core::clone::Clone for peabiru_core::VehiclesSummary
+pub fn peabiru_core::VehiclesSummary::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::VehiclesSummary
+pub fn peabiru_core::VehiclesSummary::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::VehiclesSummary
+pub fn peabiru_core::VehiclesSummary::default() -> Self
+impl core::fmt::Debug for peabiru_core::VehiclesSummary
+pub fn peabiru_core::VehiclesSummary::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::VehiclesSummary
+impl core::marker::Forget for peabiru_core::VehiclesSummary
+impl core::marker::Freeze for peabiru_core::VehiclesSummary
+impl core::marker::Send for peabiru_core::VehiclesSummary
+impl core::marker::Sync for peabiru_core::VehiclesSummary
+impl core::marker::Unpin for peabiru_core::VehiclesSummary
+impl core::marker::UnsafeUnpin for peabiru_core::VehiclesSummary
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::VehiclesSummary
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::VehiclesSummary
 pub struct peabiru_core::WebMercatorGrid
 impl peabiru_core::WebMercatorGrid
 pub fn peabiru_core::WebMercatorGrid::cell_center(&self, usize) -> (f64, f64)
@@ -1778,8 +2005,10 @@ pub fn peabiru_core::transit_patterns(&peabiru_core::Network, bool) -> core::res
 pub fn peabiru_core::transit_routes(&peabiru_core::Network) -> core::result::Result<peabiru_core::TransitRoutes, peabiru_core::RouteError>
 pub fn peabiru_core::transit_service_dates(&peabiru_core::Network) -> core::result::Result<alloc::vec::Vec<u32>, peabiru_core::RouteError>
 pub fn peabiru_core::transit_stops(&peabiru_core::Network) -> peabiru_core::TransitStops
+pub fn peabiru_core::transit_supply(&peabiru_core::Network, u32, &peabiru_core::SupplyParams) -> core::result::Result<peabiru_core::TransitSupply, peabiru_core::RouteError>
 pub fn peabiru_core::transit_travel_time_matrix(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::TransitParams) -> core::result::Result<peabiru_core::TransitMatrix, peabiru_core::RouteError>
 pub fn peabiru_core::transit_travel_time_surface(&peabiru_core::Network, &[(f64, f64)], &peabiru_core::TransitParams, i32) -> core::result::Result<peabiru_core::TravelTimeSurface, peabiru_core::RouteError>
+pub fn peabiru_core::transit_vehicles(&peabiru_core::Network, u32, &peabiru_core::VehiclesParams) -> core::result::Result<peabiru_core::TransitVehicles, peabiru_core::RouteError>
 pub fn peabiru_core::trip_options(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::TripOptionsParams) -> core::result::Result<alloc::vec::Vec<alloc::vec::Vec<peabiru_core::TripOption>>, peabiru_core::RouteError>
 pub fn peabiru_core::validate_date(u32) -> core::result::Result<(), peabiru_core::RouteError>
 pub fn peabiru_core::validate_percentiles(&[i32]) -> core::result::Result<(), peabiru_core::RouteError>
