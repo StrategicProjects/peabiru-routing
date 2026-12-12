@@ -73,6 +73,10 @@ impl RideColumns {
 /// `output` (`(dir, from ids, to ids)`) the files are written instead (the
 /// geometry as JTS's WKT unless `drop_geometry`) and only `warnings`
 /// returned. `warnings`: a list of the texts Python shows as warnings.
+/// `expected_wait_note`: the text of the `ExpectedWaitWarning` when public
+/// transport was routed on a network with frequency-based trips (else
+/// `None`); `expected_wait`, a list of booleans per leg, is there only
+/// then.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (network, olat, olon, dlat, dlon, mode, transit_modes, egress_mode, date,
@@ -143,10 +147,12 @@ pub(crate) fn itineraries<'py>(
     })?;
     let out = PyDict::new(py);
     out.set_item("warnings", notes.warnings(o.len()))?;
+    out.set_item("expected_wait_note", notes.expected_wait_note())?;
     if let Some((dir, from, to)) = output {
         let ids: Vec<(String, String)> = from.into_iter().zip(to).collect();
         let pts: Vec<_> = o.iter().copied().zip(d.iter().copied()).collect();
-        let columns = leg_columns(drop_geometry, osm_link_ids, ride_details);
+        let mut columns = leg_columns(drop_geometry, osm_link_ids, ride_details);
+        columns.expected_wait = notes.expected_waits;
         write_itineraries_csv_with(&dir, &ids, &pts, &res, &columns)
             .map_err(|e| value_err(format!("cannot write {dir}: {e}")))?;
         return Ok(out);
@@ -163,6 +169,7 @@ pub(crate) fn itineraries<'py>(
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut departure, mut modes, mut route) = (Vec::new(), Vec::new(), Vec::new());
     let (mut total_fare, mut cumulative_fare) = (Vec::new(), Vec::new());
+    let mut expected_wait: Vec<bool> = Vec::new();
     let mut links: [Vec<String>; 4] = Default::default();
     let mut ride = RideColumns::default();
     for (k, its) in res.iter().enumerate() {
@@ -177,6 +184,7 @@ pub(crate) fn itineraries<'py>(
                 total_duration.push(it.total_duration);
                 segment_duration.push(l.segment_duration);
                 wait.push(l.wait);
+                expected_wait.push(l.expected_wait);
                 for c in &l.geometry {
                     x.push(c[0]);
                     y.push(c[1]);
@@ -207,6 +215,9 @@ pub(crate) fn itineraries<'py>(
     out.set_item("total_duration", f64_bytes(py, &total_duration)?)?;
     out.set_item("segment_duration", f64_bytes(py, &segment_duration)?)?;
     out.set_item("wait", f64_bytes(py, &wait)?)?;
+    if notes.expected_waits {
+        out.set_item("expected_wait", expected_wait)?;
+    }
     out.set_item("x", f64_bytes(py, &x)?)?;
     out.set_item("y", f64_bytes(py, &y)?)?;
     out.set_item("departure_time", departure)?;

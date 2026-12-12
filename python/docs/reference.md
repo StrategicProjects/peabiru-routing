@@ -97,3 +97,5 @@ Where to open facilities, and supply against demand around each place.
 ::: peabiru.core_version
 
 ::: peabiru.UnsupportedError
+
+::: peabiru.ExpectedWaitWarning

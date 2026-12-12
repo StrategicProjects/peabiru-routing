@@ -26,7 +26,7 @@ from ._assign import (
     check_speed,
     check_transit_availability_on_date,
 )
-from ._checks import assert_count, assert_flag, core_errors, unsupported
+from ._checks import ExpectedWaitWarning, assert_count, assert_flag, core_errors, unsupported
 from ._fares import fare_arg
 from ._network import Network, assert_network
 from ._routing import _f64, _i32, _street_limits, _strings
@@ -126,8 +126,11 @@ def detailed_itineraries(
     With a ``fare_structure``, the trips are routed with fares and get
     ``total_fare`` and ``cumulative_fare`` columns (see [Fares](fares.md)).
 
-    Networks whose GTFS has frequency-based trips cannot be used with
-    public transport here. With ``mode_egress="CAR"``, a pair whose
+    On a network whose GTFS has frequency-based trips, public transport
+    is routed with expected waits and no random draws, the result has an
+    ``expected_wait`` column and the call warns once
+    ([`ExpectedWaitWarning`][peabiru.ExpectedWaitWarning]); see the notes
+    below. With ``mode_egress="CAR"``, a pair whose
     egress crosses a turn restriction with two or more via ways, which can
     be read in either order, gets the itineraries of a freshly built
     network routing that pair alone, with a warning; see [Detailed
@@ -147,8 +150,9 @@ def detailed_itineraries(
     suboptimal_minutes : int, default 0
         With ``shortest_path=False``, how many minutes slower than the best
         a search branch may be and still be kept (more minutes, more
-        itineraries); must be 0 with ``shortest_path=True`` or a
-        ``fare_structure``.
+        itineraries); must be 0 with ``shortest_path=True``, with a
+        ``fare_structure``, and with public transport on a network with
+        frequency-based trips.
     shortest_path : bool, default True
         Whether to return only the fastest itinerary.
     all_to_all : bool, default False
@@ -206,7 +210,9 @@ def detailed_itineraries(
         ``route`` and, unless ``drop_geometry``, ``geometry`` (shapely
         ``LineString`` in EPSG:4326); with a ``fare_structure``,
         ``total_fare`` after ``total_distance`` and ``cumulative_fare``
-        after ``mode``; with ``osm_link_ids``, the four columns above at
+        after ``mode``; with public transport on a network with
+        frequency-based trips, ``expected_wait`` (``bool``) after
+        ``wait``; with ``osm_link_ids``, the four columns above at
         the end, before ``geometry``; with ``ride_details``, its seven
         columns after ``route``. Integer columns are ``int32``; text
         columns are of object dtype. With ``output_dir``, ``output_dir``
@@ -215,6 +221,37 @@ def detailed_itineraries(
     Notes
     -----
     With ``drop_geometry=True`` the result is a DataFrame.
+
+    **Frequency-based trips.** On a network whose GTFS has frequency-based
+    trips (``frequencies.txt``), public transport itineraries are routed
+    by the search of [`trip_options()`][peabiru.trip_options], with
+    expected waits and no random draws. A vehicle of a frequency-based
+    trip is boarded at its expected time: a minute (the minimum time to
+    board, as for any ride) plus half the headway after the traveller
+    reaches the stop, or half a headway after the start of the period if
+    that is later, as long as that is within the period. Where
+    ``exact_times`` is 1 the departures are scheduled ones
+    (``start_time``, ``start_time + headway_secs``, ... before
+    ``end_time``), boarded as those of any scheduled trip. With
+    ``shortest_path=True`` the itinerary is the fastest option of
+    ``trip_options()`` on total time over the departure minutes of
+    ``time_window`` (within ``max_fare`` with a ``fare_structure``); with
+    ``shortest_path=False`` the alternatives are the trip by the street
+    mode alone and the fastest trip of each departure minute (with a
+    ``fare_structure``, the trips of each minute not dominated on time and
+    fare), one per sequence of routes, and ``suboptimal_minutes`` must be
+    0 (no trip slower than the best of its minute is kept). Turn
+    restrictions are read as
+    OpenStreetMap states them, so the car egress warning does not apply.
+    The result is the same on every call and has one more column,
+    ``expected_wait``, after ``wait``: ``True`` for a ride boarded at an
+    expected time, whose ``wait`` is that expected wait and whose start
+    is not a timetabled departure, ``False`` for every other leg. With
+    ``ride_details``, the ``trip_id`` of such a ride is the trip of
+    ``frequencies.txt`` that gives its times. The call warns once with
+    [`ExpectedWaitWarning`][peabiru.ExpectedWaitWarning]. Itineraries
+    without public transport are the same on any network and have no such
+    column.
 
     A leg says where its ride boards and alights. The stops in between,
     and the time at each, come from joining the legs to the tables of
@@ -272,14 +309,12 @@ def detailed_itineraries(
             )
     mode_list = assign_mode(mode, mode_egress)
     departure = assign_departure(departure_datetime, mode_list)
+    # public transport on a network with frequency-based trips is routed
+    # with expected waits (see "Frequency-based trips" in the guide)
+    expected_waits = False
     if mode_list.transit:
         check_transit_availability_on_date(network, departure)
-        if network.info()["frequencies"]:
-            raise ValueError(
-                "Assertion on 'network' failed: None of the GTFS feeds used to create "
-                "the transit network can contain a 'frequencies' table. Try using "
-                "gtfstools::frequencies_to_stop_times() to create a suitable feed."
-            )
+        expected_waits = bool(network.info()["frequencies"])
     lim = _street_limits(
         max_walk_time, max_bike_time, max_car_time, walk_speed, bike_speed,
         max_trip_duration, mode_list,
@@ -294,7 +329,8 @@ def detailed_itineraries(
         )
     assert_count(time_window, "time_window", positive=True)
     check_draws(1, time_window,
-                mcraptor=mode_list.transit and not (shortest_path and fare_structure is None))
+                mcraptor=mode_list.transit and not expected_waits
+                and not (shortest_path and fare_structure is None))
     check_speed(walk_speed, "walk")
     check_speed(bike_speed, "bike")
     assert_count(max_rides, "max_rides", positive=True)
@@ -312,6 +348,12 @@ def detailed_itineraries(
     if shortest_path and suboptimal_minutes > 0:
         raise ValueError(
             "Assertion on 'suboptimal_minutes' failed: Must be 0 when 'shortest_path' is True."
+        )
+    if expected_waits and suboptimal_minutes > 0:
+        raise ValueError(
+            "Assertion on 'suboptimal_minutes' failed: Must be 0 on a network with "
+            "frequency-based trips, whose alternatives are the fastest trip of each "
+            "departure minute (none slower is kept)."
         )
     scenario = scenario_spec(new_carspeeds, carspeed_scale, new_lts, network)
     if out_dir is None and not drop_geometry:
@@ -339,6 +381,8 @@ def detailed_itineraries(
         )
     for w in r["warnings"]:
         warnings.warn(w, stacklevel=2)
+    if r["expected_wait_note"] is not None:
+        warnings.warn(r["expected_wait_note"], ExpectedWaitWarning, stacklevel=2)
     if out_dir is not None:
         return output_dir
     pair = _i32(r["pair"])
@@ -359,6 +403,8 @@ def detailed_itineraries(
         **({"cumulative_fare": _f64(r["cumulative_fare"]).copy()} if fares is not None else {}),
         "segment_duration": _f64(r["segment_duration"]).copy(),
         "wait": _f64(r["wait"]).copy(),
+        **({"expected_wait": np.array(r["expected_wait"], dtype=bool)}
+           if "expected_wait" in r else {}),
         "distance": _i32(r["distance"]).copy(),
         "route": _strings(np.array(r["route"], dtype=object)),
     })

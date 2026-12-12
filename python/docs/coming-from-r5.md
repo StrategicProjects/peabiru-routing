@@ -216,8 +216,25 @@ dtype: object
   raises `UnsupportedError` there (use
   [`travel_time_matrix()`][peabiru.travel_time_matrix] for street modes).
 
-Not a difference: without `seed`, frequency-based GTFS feeds give random
-results in both packages; with a `seed`, the draws are the same.
+<!-- diff:itineraries-frequency -->
+- **[`detailed_itineraries()`][peabiru.detailed_itineraries] on a
+  frequency-based feed.** r5r refuses public transport itineraries on a
+  network whose GTFS has a `frequencies` table (it asks for the feed to be
+  converted with `gtfstools::frequencies_to_stop_times()`), because the
+  departures of a Monte Carlo draw are not trips that run. peabiru routes
+  them with expected waits and no draws: a frequency-based vehicle is
+  boarded a minute plus half the headway after the traveller reaches the
+  stop, the result has a column `expected_wait` that marks those rides,
+  the call warns once
+  ([`ExpectedWaitWarning`][peabiru.ExpectedWaitWarning]), and the result is
+  the same on every run. `suboptimal_minutes` must be 0 there. See
+  [Detailed itineraries](itineraries.md#frequency-based-trips). On a
+  network of timetables the itineraries are r5r's.
+
+Not a difference: in the functions that draw departures (the matrices,
+accessibility, isochrones and the Pareto frontier), without `seed`,
+frequency-based GTFS feeds give random results in both packages; with a
+`seed`, the draws are the same.
 
 ### Warnings peabiru adds
 
@@ -385,10 +402,9 @@ too, so that the results are equal:
 - `CAR_PARK` and `BICYCLE_RENT` are rejected;
 - [`build_network()`][peabiru.build_network] refuses a GTFS feed with
   errors of priority `HIGH`;
-- [`detailed_itineraries()`][peabiru.detailed_itineraries] refuses public
-  transport on a network with frequency-based trips, numbers the options
-  in the same order, and gives the same OpenStreetMap ids with
-  `osm_link_ids=True`;
+- [`detailed_itineraries()`][peabiru.detailed_itineraries], on a network
+  of timetables, numbers the options in the same order, and gives the same
+  OpenStreetMap ids with `osm_link_ids=True`;
 - with fares, exactly 200 Monte Carlo draws, or too many for the window,
   are errors (r5r issue 602);
 - a call with a scenario routes without slope costs (r5r issue 555).

@@ -33,7 +33,7 @@ in the documentation); the R package of the same name has the same
 functions and gives the same results.
 """
 
-from ._checks import UnsupportedError
+from ._checks import ExpectedWaitWarning, UnsupportedError
 from ._data import sample_data_path, sample_points
 from ._fares import (
     pareto_frontier,
@@ -96,6 +96,7 @@ __all__ = [
     "FloatingCatchment",
     "Network",
     "TripOptions",
+    "ExpectedWaitWarning",
     "UnsupportedError",
     "__version__",
     "accessibility",
