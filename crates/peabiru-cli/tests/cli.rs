@@ -1916,3 +1916,108 @@ fn a_transit_scenario_from_a_json_file() {
         "x.json",
     );
 }
+
+/// With a fare structure on the sample, whose trips run by frequency, the
+/// commands that count fares in the travel times say once that those
+/// trips are not ridden; not without fares, not with --quiet, and not the
+/// commands that ride them with fares. The tables are the same either way.
+#[test]
+fn fares_on_a_frequency_network_are_noted() {
+    const NOTE: &str = "note: The network has frequency-based trips (GTFS frequencies.txt). \
+                        With a fare structure they are not ridden";
+    let p = points();
+    let z = tmp("note-fares.zip");
+    let z = z.to_str().unwrap();
+    ok(&run(&[
+        "fares",
+        "setup",
+        SPO,
+        "--base-fare",
+        "4.4",
+        "-o",
+        z,
+        "-q",
+    ]));
+    let notes = |o: &Output| String::from_utf8_lossy(&o.stderr).matches(NOTE).count();
+    let transit = ["--mode", "WALK,TRANSIT", "--seed", "42"];
+    let with_fares = ["--fare-structure", z];
+
+    let matrix = [&["matrix", SPO, "--origins", &p], &transit[..], &DEP[..]].concat();
+    let plain = run(&matrix);
+    assert_eq!(notes(&plain), 0);
+    let fared = run(&[&matrix[..], &with_fares[..]].concat());
+    let table = ok(&fared);
+    assert_eq!(
+        notes(&fared),
+        1,
+        "{}",
+        String::from_utf8_lossy(&fared.stderr)
+    );
+    assert!(String::from_utf8_lossy(&fared.stderr)
+        .contains("the travel times are those by the street mode alone"));
+    let quiet = run(&[&matrix[..], &with_fares[..], &["-q"]].concat());
+    assert_eq!(ok(&quiet), table);
+    assert!(quiet.stderr.is_empty());
+    // what it says: the travel times of walking
+    let walk = ok(&run(&["matrix", SPO, "--origins", &p, "-q"]));
+    assert_eq!(table, walk);
+    assert_ne!(ok(&plain), walk);
+    // on foot alone, the fare structure is checked and nothing is said
+    let on_foot = run(&["matrix", SPO, "--origins", &p, "--fare-structure", z]);
+    assert_eq!((ok(&on_foot), notes(&on_foot)), (walk, 0));
+
+    let access = [
+        &[
+            "accessibility",
+            SPO,
+            "--origins",
+            &p,
+            "--opportunities",
+            "jobs",
+        ],
+        &["--cutoffs", "30"][..],
+        &transit[..],
+        &DEP[..],
+    ]
+    .concat();
+    assert_eq!(notes(&run(&access)), 0);
+    let fared = run(&[&access[..], &with_fares[..]].concat());
+    ok(&fared);
+    assert_eq!(notes(&fared), 1);
+
+    let pareto = [
+        &["pareto", SPO, "--origins", &p, "--fare-structure", z],
+        &["--fare-cutoffs", "0,4.4,8.8", "--seed", "42"][..],
+        &DEP[..],
+    ]
+    .concat();
+    let fared = run(&pareto);
+    ok(&fared);
+    assert_eq!(
+        notes(&fared),
+        1,
+        "{}",
+        String::from_utf8_lossy(&fared.stderr)
+    );
+    let quiet = run(&[&pareto[..], &["-q"]].concat());
+    assert_eq!(ok(&quiet), stdout(&fared));
+    assert!(quiet.stderr.is_empty());
+
+    // itineraries and options ride the trips with fares: no such note
+    for cmd in ["itineraries", "options"] {
+        let mut a = [
+            &[cmd, SPO, "--origins", &p, "--mode", "WALK,TRANSIT"],
+            &with_fares[..],
+            &DEP[..],
+        ]
+        .concat();
+        a.push("--all-to-all");
+        if cmd == "itineraries" {
+            a.push("--drop-geometry");
+        }
+        let o = run(&a);
+        let text = ok(&o);
+        assert_eq!(notes(&o), 0);
+        assert!(text.contains("SUBWAY"), "{cmd} rode nothing");
+    }
+}

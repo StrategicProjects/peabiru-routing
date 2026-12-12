@@ -2250,6 +2250,7 @@ pub fn peabiru_core::detailed_itineraries(&peabiru_core::Network, &[(f64, f64)],
 pub fn peabiru_core::detailed_itineraries_noted(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::ItineraryParams) -> core::result::Result<(alloc::vec::Vec<alloc::vec::Vec<peabiru_core::Itinerary>>, peabiru_core::ItineraryNotes), peabiru_core::RouteError>
 pub fn peabiru_core::distance_pairs(&[(f64, f64)], &[(f64, f64)], f64, &peabiru_core::CancelToken) -> core::result::Result<peabiru_core::DistancePairs, peabiru_core::RouteError>
 pub fn peabiru_core::expanded_travel_time_matrix(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::TransitParams) -> core::result::Result<peabiru_core::ExpandedMatrix, peabiru_core::RouteError>
+pub fn peabiru_core::fare_frequency_note(&peabiru_core::Network, u32, &[peabiru_core::TransitMode]) -> core::option::Option<alloc::string::String>
 pub fn peabiru_core::find_snap(&peabiru_core::Network, &[(f64, f64)], f64, peabiru_core::Mode) -> core::result::Result<alloc::vec::Vec<core::option::Option<peabiru_core::Snap>>, peabiru_core::RouteError>
 pub fn peabiru_core::floating_catchment(&peabiru_core::CostTable, &[f64], &[f64], &peabiru_core::FloatingCatchmentParams) -> core::result::Result<peabiru_core::FloatingCatchment, peabiru_core::RouteError>
 pub fn peabiru_core::gtfs_errors(&str, &[u8]) -> core::result::Result<alloc::vec::Vec<peabiru_core::GtfsFeedError>, peabiru_core::NetworkError>

@@ -539,6 +539,12 @@ pub struct DrawArgs {
 pub struct FareArgs {
     /// A fare structure (.zip, as `peabiru fares setup` or the packages'
     /// write_fare_structure() write it): routes with fares
+    ///
+    /// In the travel times of `matrix`, `accessibility`, `locate` and
+    /// `catchment`, trips given by frequencies (GTFS frequencies.txt) are
+    /// not ridden when fares are counted, except in the last period each
+    /// has in the day; a note says so. `itineraries` and `options` ride
+    /// them.
     #[arg(long, value_name = "FILE.zip", help_heading = "Fares")]
     pub fare_structure: Option<PathBuf>,
     /// Highest fare a trip may cost (needs --fare-structure)
@@ -1195,6 +1201,10 @@ pub struct ParetoArgs {
     #[command(flatten)]
     pub street: StreetArgs,
     /// The fare structure (.zip)
+    ///
+    /// Trips given by frequencies (GTFS frequencies.txt) are not ridden
+    /// when fares are counted, except in the last period each has in the
+    /// day; a note says so.
     #[arg(long, value_name = "FILE.zip", help_heading = "Fares")]
     pub fare_structure: PathBuf,
     /// The fares at which the travel time is computed

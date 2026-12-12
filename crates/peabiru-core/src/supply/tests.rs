@@ -22,13 +22,13 @@ const DATE: u32 = 20190513;
 /// trips A-B-C, four C-B-A; three of them in the block `X`, one trip of a
 /// service that does not run on [`DATE`]); `R2` has one frequency trip
 /// A-C without a direction, every 20 minutes from 10:00 to 11:00.
-fn hand() -> Network {
+pub(crate) fn hand() -> Network {
     let (street, layer) = hand_parts();
     Network::new(street, layer)
 }
 
 /// The streets and the layer of [`hand`].
-fn hand_parts() -> (StreetNetwork, TransitLayer) {
+pub(crate) fn hand_parts() -> (StreetNetwork, TransitLayer) {
     use crate::gtfs::zip::tests::make_zip;
     let (lat0, lon0, step) = (-30.0, -51.2, 0.002);
     let mut street = network_from_extract(jittered_grid(&mut Rng(7), 8, lat0, lon0, step));

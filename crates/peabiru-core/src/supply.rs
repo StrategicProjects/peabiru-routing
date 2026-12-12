@@ -906,4 +906,4 @@ pub(crate) fn transit_vehicles(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
