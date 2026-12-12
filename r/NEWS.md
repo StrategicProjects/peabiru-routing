@@ -10,6 +10,20 @@
 * New function `transit_patterns()`: the trip patterns of a network, the
   stops of each, its trips and, with `stop_times = TRUE`, the time of
   every trip at every stop, as tables.
+* `transit_patterns()` has a table `frequencies`: the periods of the trips
+  of `frequencies.txt` (`trip_id`, `pattern`, `start`, `end`, `headway`,
+  `exact_times`).
+* New function `transit_supply()`: what the timetable offers on a date per
+  route and direction (or route, or trip pattern) and time band: trips,
+  headways, running times, length and speed of the line, vehicle-hours and
+  vehicle-kilometres, and a planning estimate of the cycle time and of the
+  vehicles that keep the headway.
+* New function `transit_vehicles()`: the vehicles that run the trips of a
+  date, trip by trip. A block of the feed (`block_id`) is a vehicle; the
+  other trips of a route are chained at the stops where they end and
+  start, which gives the fewest vehicles without empty runs. It returns
+  the trips of each vehicle, the vehicles in service along the day and a
+  summary per route.
 * `detailed_itineraries()` and `trip_options()` gain `ride_details`: the
   trip, pattern, direction and stops of each ride (`trip_id`, `pattern`,
   `direction_id`, `board_stop_id`, `alight_stop_id`, `board_stop_sequence`,

@@ -167,7 +167,7 @@ print(tables["pattern_stops"].head(3).to_string())
 ```
 
 ```text
-{'patterns': 36, 'pattern_stops': 860, 'trips': 36, 'stop_times': 860}
+{'patterns': 36, 'pattern_stops': 860, 'trips': 36, 'frequencies': 704, 'stop_times': 860}
    pattern route_id  direction_id mode  n_stops  n_trips shape_id
 0        0  2002-10             0  BUS       22        1     None
 1        1  2105-10             0  BUS       60        1     None
@@ -177,6 +177,10 @@ print(tables["pattern_stops"].head(3).to_string())
 1        0              2  spo_gtfs:800016589    True     True  355.556802
 2        0              3  spo_gtfs:800016590    True     True  659.862464
 ```
+
+The table `frequencies` has the periods of the trips of
+`frequencies.txt`: a vehicle leaves the first stop at `start` and every
+`headway` seconds after it, before `end`.
 
 The rides of an itinerary name their pattern, their trip and the positions
 of the stops where they board and alight when asked with
@@ -210,6 +214,92 @@ print(stops[["stop_sequence", "stop_id", "arrival", "departure", "shape_dist"]].
 1             19    spo_gtfs:8010197     2340       2340  4600.827333
 2             20    spo_gtfs:8010157     2470       2470  4619.459354
 3             21  spo_gtfs:800016949     2600       2600  4964.353634
+```
+
+## Supply by route and time band
+
+[`transit_supply()`][peabiru.transit_supply] reads from that timetable
+what the network offers on a date: for each route and direction and each
+time band, the trips, the headways, the running times, the length and
+speed of the line, the vehicle-hours and the vehicle-kilometres. A trip
+belongs to the band in which it leaves its first stop, and a frequency
+trip counts as its departures. Without `time_bands` the whole day is one
+band:
+
+```python
+bands = [("05:00", "09:00"), ("09:00", "16:00"), ("16:00", "20:00")]
+supply = peabiru.transit_supply(network, "2019-05-13", time_bands=bands)
+columns = ["route_id", "direction_id", "band", "trips", "headway_mean",
+           "running_time_median", "vehicle_hours", "cycle_time", "vehicles"]
+print(supply[columns].head(3).to_string())
+```
+
+```text
+  route_id  direction_id  band  trips  headway_mean  running_time_median  vehicle_hours  cycle_time  vehicles
+0  2002-10             0     1     42    342.439024               2880.0           33.6      6960.0        21
+1  2002-10             0     2     63    400.645161               2880.0           50.4      6960.0        18
+2  2002-10             0     3     38    382.702703               2880.0           30.4      6960.0        19
+```
+
+`by="route_id"` gives one row per route and band, and `by="pattern"` one
+per trip pattern. The median and the percentiles of the running times are
+those of `numpy.quantile(..., method="averaged_inverted_cdf")`: no
+interpolation, the mean of the two neighbours where the quantile falls
+between two values. `distance` and the columns that come from it are
+missing where the line of a pattern cannot be measured, as in most of
+this sample, whose lines leave the streets of the crop.
+
+`cycle_time` and `vehicles` are a planning formula, not a schedule: the
+cycle is the median running time of the two directions of the route in
+the band plus two layovers (`layover`, 600 seconds unless told), and the
+vehicles are the cycle over the mean headway, rounded up. Where a route
+has trips of one direction only, the way back is taken to last as long,
+and `cycle_assumed` says so.
+
+## Vehicles of the timetable
+
+[`transit_vehicles()`][peabiru.transit_vehicles] counts the vehicles the
+timetable itself needs, trip by trip. A block of the feed (`block_id`) is
+one vehicle; the other trips of a route are chained, a vehicle that ends
+a trip at a stop taking a later trip of the route that leaves from the
+same stop. For that way of chaining the count is exact: no assignment of
+the trips to vehicles that only leave from where they arrived uses fewer.
+Vehicles are not moved empty between terminals nor lent between routes,
+so a schedule with deadheading or interlining can need fewer:
+
+```python
+fleet = peabiru.transit_vehicles(network, "2019-05-13")
+print(list(fleet))
+print(fleet["summary"].tail(3).to_string())
+print(fleet["blocks"][["vehicle", "route_id", "trip_id", "departure", "arrival", "order"]].head(3).to_string())
+```
+
+```text
+['blocks', 'in_service', 'summary']
+    route_id  trips  vehicles  peak_vehicles  peak_time  vehicle_hours  layover_hours
+17  METRÔ L4    748        22             22      69600     261.800000      36.866667
+18  METRÔ L5    350        16             16      27300     280.000000      79.100000
+19      None   7948       884            535      28200    7580.544444    2173.532222
+   vehicle route_id    trip_id  departure  arrival  order
+0        1  2002-10  2002-10-0          0     2880      1
+1        2  2002-10  2002-10-0      14400    17280      1
+2        3  2002-10  2002-10-0      15300    18180      1
+```
+
+`summary` has one row per route and a last one for all of them;
+`in_service` has the vehicles on a trip every `resolution` seconds, for a
+chart of the day. Terminals of a route that are a few metres apart (the
+two sides of a street) are one place with `terminal_radius`, and
+`layover` is the time a vehicle needs between two trips:
+
+```python
+near = peabiru.transit_vehicles(network, "2019-05-13", layover=120, terminal_radius=300)
+print(near["summary"].tail(1).to_string())
+```
+
+```text
+   route_id  trips  vehicles  peak_vehicles  peak_time  vehicle_hours  layover_hours
+19     None   7948       637            535      28200    7580.544444    2647.931111
 ```
 
 ## When public transport runs

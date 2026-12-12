@@ -63,6 +63,29 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   without geometry and in the files of `output_dir`. Joined to the tables
   of `transit_patterns()` they give the stops a ride passes and the time at
   each. Results without the option are unchanged.
+- `transit_patterns()` has a table `frequencies` (`--table frequencies`):
+  the periods of the trips of `frequencies.txt`, with `trip_id`, `pattern`,
+  `start`, `end`, `headway` and `exact_times`.
+- `transit_supply()` (`transitSupply()`, `peabiru supply`): what the
+  timetable offers on a date per route and direction (or route, or trip
+  pattern) and time band: trips, first and last departure, mean and
+  largest headway, median and 10th and 90th percentiles of the running
+  time, length and speed of the line, vehicle-hours and
+  vehicle-kilometres, and a planning estimate of the cycle time and of the
+  vehicles that keep the headway (`cycle_time`, `vehicles`,
+  `cycle_assumed`). Frequency trips count as their departures.
+- `transit_vehicles()` (`transitVehicles()`, `peabiru vehicles`): the
+  vehicles that run the trips of a date. A block of the feed (`block_id`)
+  is a vehicle; the other trips of a route are chained at the stops where
+  they end and start (or within `terminal_radius`), which gives the fewest
+  vehicles without empty runs. Tables `blocks`, `in_service` and
+  `summary`.
+- In the core: `transit_supply` with `SupplyParams`, `SupplyBy` and
+  `TransitSupply`; `transit_vehicles` with `VehiclesParams` and
+  `TransitVehicles` (`VehicleBlocks`, `VehiclesInService`,
+  `VehiclesSummary`); `PatternFrequencies`, the fifth table of
+  `TransitPatterns`. The `block_id` of `trips.txt` is read and saved with
+  the network.
 - In the core: `transit_patterns`, `TransitPatterns` and its four tables;
   every ride of an `ItineraryLeg` has its stop ids (before, only with
   `osm_link_ids`), `trip_id`, `pattern`, `direction_id` and the positions

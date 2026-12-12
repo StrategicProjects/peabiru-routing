@@ -80,7 +80,9 @@ route on several threads, build the network with workers:
 | `findSnap(network, points, options)` | where points snap to the streets |
 | `streetNetworkBbox(network, output)` | the bounding box of the street network |
 | `streetNetworkToSf(network)`, `transitNetworkToSf(network)` | the street and public transport networks as GeoJSON |
-| `transitPatterns(network, options)` | the trip patterns, their stops, the trips and the stop times, as tables |
+| `transitPatterns(network, options)` | the trip patterns, their stops, the trips, the periods of the frequency trips and the stop times, as tables |
+| `transitSupply(network, options)` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band, with a planning estimate of the cycle time and of the vehicles |
+| `transitVehicles(network, options)` | the vehicles that run the trips of a date: the trips of each vehicle, the vehicles in service along the day and a summary per route |
 | `checkTransitAvailability(network, options)` | the services active on dates |
 | `getGtfsErrors(gtfs)` | the errors gtfs-lib reports in GTFS feeds |
 | `tripOptions(network, origins, destinations, options)` | the trips not dominated on time, fare, transfers and walking |

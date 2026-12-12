@@ -152,7 +152,63 @@ midnight on scheduled ones):
 ```
 
 ```text
-{{#include ../examples/output/inspect.txt:49:}}
+{{#include ../examples/output/inspect.txt:49:63}}
+```
+
+The table `frequencies` has the periods of the trips of `frequencies.txt`:
+a vehicle leaves the first stop at `start` and every `headway` seconds
+after it, before `end`.
+
+## Supply by route and time band
+
+[`transitSupply()`](api.md#transitSupply) reads from that timetable what
+the network offers on a date: for each route and direction and each time
+band, the trips, the headways, the running times, the length and speed of
+the line, the vehicle-hours and the vehicle-kilometres. A trip belongs to
+the band in which it leaves its first stop, and a frequency trip counts as
+its departures. Without `timeBands` the whole day is one band:
+
+```js
+{{#include ../examples/inspect.mjs:supply}}
+```
+
+```text
+{{#include ../examples/output/inspect.txt:64:66}}
+```
+
+`by: "route_id"` gives one row per route and band, and `by: "pattern"` one
+per trip pattern. The median and the percentiles of the running times are
+taken without interpolation, the mean of the two neighbours where the
+quantile falls between two values. `distance` and the columns that come
+from it are null where the line of a pattern cannot be measured, as in
+most of this sample, whose lines leave the streets of the crop.
+
+`cycle_time` and `vehicles` are a planning formula, not a schedule: the
+cycle is the median running time of the two directions of the route in
+the band plus two layovers (`layover`, 600 seconds unless told), and the
+vehicles are the cycle over the mean headway, rounded up. Where a route
+has trips of one direction only, the way back is taken to last as long,
+and `cycle_assumed` says so.
+
+## Vehicles of the timetable
+
+[`transitVehicles()`](api.md#transitVehicles) counts the vehicles the
+timetable itself needs, trip by trip. A block of the feed (`block_id`) is
+one vehicle; the other trips of a route are chained, a vehicle that ends a
+trip at a stop taking a later trip of the route that leaves from the same
+stop. For that way of chaining the count is exact: no assignment of the
+trips to vehicles that only leave from where they arrived uses fewer.
+Vehicles are not moved empty between terminals nor lent between routes,
+so a schedule with deadheading or interlining can need fewer. `summary`
+has one row per route and a last one for all of them; `in_service` has the
+vehicles on a trip every `resolution` seconds, for a chart of the day:
+
+```js
+{{#include ../examples/inspect.mjs:vehicles}}
+```
+
+```text
+{{#include ../examples/output/inspect.txt:67:}}
 ```
 
 ## GTFS errors

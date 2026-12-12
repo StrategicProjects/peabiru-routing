@@ -70,9 +70,33 @@ for (const s of passed) {
 }
 // ANCHOR_END: patterns
 
+// ANCHOR: supply
+const supply = await peabiru.transitSupply(network, {
+  date: "2019-05-13",
+  timeBands: [["05:00", "09:00"], ["09:00", "16:00"], ["16:00", "20:00"]],
+});
+for (const r of supply.slice(0, 3)) {
+  console.log(r.route_id, "direction", r.direction_id, "band", r.band, "-", r.trips, "trips every", r.headway_mean.toFixed(0), "s,",
+    r.running_time_median, "s a trip,", r.vehicle_hours.toFixed(1), "vehicle-hours, cycle", r.cycle_time, "s,", r.vehicles, "vehicles");
+}
+// ANCHOR_END: supply
+
+// ANCHOR: vehicles
+const fleet = await peabiru.transitVehicles(network, { date: "2019-05-13" });
+const day = fleet.summary[fleet.summary.length - 1];
+console.log(day.trips, "trips,", day.vehicles, "vehicles, at most", day.peak_vehicles, "on a trip at once, at", day.peak_time, "s;",
+  day.vehicle_hours.toFixed(1), "hours on trips,", day.layover_hours.toFixed(1), "standing");
+console.log(fleet.blocks[0]);
+// terminals 300 m apart are one place, and a vehicle needs 2 minutes there
+const near = await peabiru.transitVehicles(network, { date: "2019-05-13", layover: 120, terminalRadius: 300 });
+console.log(near.summary[near.summary.length - 1].vehicles, "vehicles");
+// ANCHOR_END: vehicles
+
 network.free();
 
 // checks, not shown in the documentation
 assert.equal(passed.length, ride.alight_stop_sequence - ride.board_stop_sequence + 1);
 assert.equal(tables.pattern_stops.find((p) => p.pattern === ride.pattern && p.stop_sequence === ride.board_stop_sequence).stop_id, ride.board_stop_id);
 assert.ok(snap.found.every(Boolean));
+assert.ok(supply.reduce((n, r) => n + r.trips, 0) <= day.trips);
+assert.ok(near.summary[near.summary.length - 1].vehicles < day.vehicles);
