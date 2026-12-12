@@ -119,7 +119,10 @@ const network = await peabiru.buildNetwork({
 Each modification acts on the trips of the routes in `routeId`, which
 `directionId`, `pattern`, `tripId` and the time of day from `start` to
 `end` narrow down; [`TransitModification`](api.md#TransitModification)
-has the exact rule of each type.
+has the exact rule of each type. The keys of the scenario file of the
+command line (`route_id`, `direction_id`, `trip_id`, `from_stop_id`,
+`to_stop_id`) are accepted too, so `JSON.parse` of such a file is a list of
+modifications as it is.
 [`transitScenarioSummary()`](api.md#transitScenarioSummary) counts what
 each one changed: `trips_*` are scheduled trips, `departures_*` those of
 trips of `frequencies.txt`, which is how this feed describes its service.

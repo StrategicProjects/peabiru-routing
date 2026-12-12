@@ -2329,6 +2329,12 @@ export declare function assignDemand(
  * only in part inside `start` and `end` is split in two: the trip itself
  * keeps the periods outside, with the old times, and a trip named
  * `"[trip_id]:a1"` has the periods inside, with the new ones.
+ *
+ * The keys of the scenario file of the command line (`route_id`,
+ * `direction_id`, `trip_id`, `from_stop_id`, `to_stop_id`) are accepted
+ * too, so that such a file, read with `JSON.parse`, is a list of
+ * modifications as it is (`TransitScenarioFileModification`); the two
+ * spellings of a key in one object are an error.
  */
 export interface TransitModification {
   /** What changes. */
@@ -2356,6 +2362,36 @@ export interface TransitModification {
   fromStopId?: string;
   /** For `"adjust_speed"`: the stop where the stretch ends. */
   toStopId?: string;
+}
+
+/**
+ * A `TransitModification` with its keys as the scenario file of the
+ * command line (`peabiru --transit-scenario FILE.json`) spells them:
+ * `route_id` for `routeId`, `direction_id` for `directionId`, `trip_id`
+ * for `tripId`, `from_stop_id` for `fromStopId` and `to_stop_id` for
+ * `toStopId`; the other keys are the same, and so are the values.
+ */
+export interface TransitScenarioFileModification {
+  /** What changes. */
+  type: "scale_frequency" | "remove_trips" | "adjust_speed";
+  /** As `routeId`. */
+  route_id: string | string[];
+  /** As in `TransitModification`. */
+  factor?: number;
+  /** As `directionId`. */
+  direction_id?: 0 | 1;
+  /** As in `TransitModification`. */
+  pattern?: number | number[];
+  /** As `tripId`. */
+  trip_id?: string | string[];
+  /** As in `TransitModification`. */
+  start?: string;
+  /** As in `TransitModification`. */
+  end?: string;
+  /** As `fromStopId`. */
+  from_stop_id?: string;
+  /** As `toStopId`. */
+  to_stop_id?: string;
 }
 
 /** What one modification of a scenario did. */
@@ -2420,7 +2456,10 @@ export interface TransitScenarioSummaryRow {
  */
 export declare function applyTransitScenario(
   network: Network,
-  modifications: TransitModification | TransitModification[],
+  modifications:
+    | TransitModification
+    | TransitScenarioFileModification
+    | (TransitModification | TransitScenarioFileModification)[],
   options?: InspectOptions,
 ): Promise<Network>;
 

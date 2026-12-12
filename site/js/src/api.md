@@ -30,7 +30,7 @@ package (`node site/js/run_examples.mjs` runs each of them after it):
 | Points, dates, scenarios and shared options | [`Points`](#Points), [`Numbers`](#Numbers), [`DateTime`](#DateTime), [`RoutingOptions`](#RoutingOptions), [`ScenarioTable`](#ScenarioTable), [`GeoJsonFeatureCollection`](#GeoJsonFeatureCollection) |
 | Missing values and errors | [`NA_INT32`](#NA_INT32), [`UnsupportedError`](#UnsupportedError) |
 | Loading the module and versions | [`init`](#init), [`initSync`](#initSync), [`InitInput`](#InitInput), [`coreVersion`](#coreVersion), [`version`](#version) |
-| Other declarations | [`LoadNetworkOptions`](#LoadNetworkOptions), [`loadNetwork`](#loadNetwork), [`RideDetails`](#RideDetails), [`TripCriterion`](#TripCriterion), [`TripOptionsOptions`](#TripOptionsOptions), [`TripOptionRow`](#TripOptionRow), [`TripDepartureRow`](#TripDepartureRow), [`TripLegRow`](#TripLegRow), [`TripLegFeature`](#TripLegFeature), [`TripOptions`](#TripOptions), [`tripOptions`](#tripOptions), [`TransitPatternsOptions`](#TransitPatternsOptions), [`PatternRow`](#PatternRow), [`PatternStopRow`](#PatternStopRow), [`PatternTripRow`](#PatternTripRow), [`PatternFrequencyRow`](#PatternFrequencyRow), [`PatternStopTimeRow`](#PatternStopTimeRow), [`transitPatterns`](#transitPatterns), [`TimeBandObject`](#TimeBandObject), [`TimeBand`](#TimeBand), [`TransitSupplyOptions`](#TransitSupplyOptions), [`TransitSupplyRow`](#TransitSupplyRow), [`transitSupply`](#transitSupply), [`TransitVehiclesOptions`](#TransitVehiclesOptions), [`VehicleBlockRow`](#VehicleBlockRow), [`VehiclesInServiceRow`](#VehiclesInServiceRow), [`VehiclesSummaryRow`](#VehiclesSummaryRow), [`transitVehicles`](#transitVehicles) |
+| Other declarations | [`LoadNetworkOptions`](#LoadNetworkOptions), [`loadNetwork`](#loadNetwork), [`RideDetails`](#RideDetails), [`TripCriterion`](#TripCriterion), [`TripOptionsOptions`](#TripOptionsOptions), [`TripOptionRow`](#TripOptionRow), [`TripDepartureRow`](#TripDepartureRow), [`TripLegRow`](#TripLegRow), [`TripLegFeature`](#TripLegFeature), [`TripOptions`](#TripOptions), [`tripOptions`](#tripOptions), [`TransitPatternsOptions`](#TransitPatternsOptions), [`PatternRow`](#PatternRow), [`PatternStopRow`](#PatternStopRow), [`PatternTripRow`](#PatternTripRow), [`PatternFrequencyRow`](#PatternFrequencyRow), [`PatternStopTimeRow`](#PatternStopTimeRow), [`transitPatterns`](#transitPatterns), [`TimeBandObject`](#TimeBandObject), [`TimeBand`](#TimeBand), [`TransitSupplyOptions`](#TransitSupplyOptions), [`TransitSupplyRow`](#TransitSupplyRow), [`transitSupply`](#transitSupply), [`TransitVehiclesOptions`](#TransitVehiclesOptions), [`VehicleBlockRow`](#VehicleBlockRow), [`VehiclesInServiceRow`](#VehiclesInServiceRow), [`VehiclesSummaryRow`](#VehiclesSummaryRow), [`transitVehicles`](#transitVehicles), [`TransitScenarioFileModification`](#TransitScenarioFileModification) |
 
 ## Networks
 
@@ -1512,7 +1512,10 @@ What became of the demand of a pair.
 ```typescript
 export declare function applyTransitScenario(
   network: Network,
-  modifications: TransitModification | TransitModification[],
+  modifications:
+    | TransitModification
+    | TransitScenarioFileModification
+    | (TransitModification | TransitScenarioFileModification)[],
   options?: InspectOptions,
 ): Promise<Network>;
 ```
@@ -1552,6 +1555,8 @@ A scheduled trip is in the period from `start` to `end` when it leaves its first
 `"remove_trips"` takes the selected scheduled trips out; of a trip of `frequencies.txt`, the selected part of its periods, and the trip when no period is left. A pattern left without trips stays in the tables of `transitPatterns()` (with `n_trips` 0 and `direction_id` null), so that the pattern numbers of the scenario are those of the network it came from.
 
 `"adjust_speed"` divides the running time of the selected trips by `factor`: the time from the departure from the first stop of the stretch to the arrival at each stop after it, rounded to the second (halves up). The time a trip stands at each stop and its departure from the first stop are kept, so every stop after the start of the stretch is reached earlier (`factor` above 1) or later. Without `fromStopId` and `toStopId` the stretch is the whole trip. With them it goes from the first time the pattern calls at `fromStopId` to the next time it calls at `toStopId`, and the stops after the stretch are shifted by the time gained or lost in it; patterns that do not call at the two stops in that order are not selected. A trip of `frequencies.txt` whose periods are only in part inside `start` and `end` is split in two: the trip itself keeps the periods outside, with the old times, and a trip named `"[trip_id]:a1"` has the periods inside, with the new ones.
+
+The keys of the scenario file of the command line (`route_id`, `direction_id`, `trip_id`, `from_stop_id`, `to_stop_id`) are accepted too, so that such a file, read with `JSON.parse`, is a list of modifications as it is ([`TransitScenarioFileModification`](#TransitScenarioFileModification)); the two spellings of a key in one object are an error.
 
 - `type: "scale_frequency" | "remove_trips" | "adjust_speed"`: What changes.
 - `routeId: string | string[]`: The GTFS `route_id` of the routes (as in `transitPatterns()`). An id that two feeds share names the routes of both.
@@ -2331,3 +2336,24 @@ const { blocks, in_service, summary } = await peabiru.transitVehicles(network, {
 const all = summary[summary.length - 1];
 console.log(all.trips, "trips,", all.vehicles, "vehicles, peak", all.peak_vehicles, "at", all.peak_time);
 ```
+
+### TransitScenarioFileModification {#TransitScenarioFileModification}
+
+*interface*
+
+```typescript
+export interface TransitScenarioFileModification
+```
+
+A [`TransitModification`](#TransitModification) with its keys as the scenario file of the command line (`peabiru --transit-scenario FILE.json`) spells them: `route_id` for `routeId`, `direction_id` for `directionId`, `trip_id` for `tripId`, `from_stop_id` for `fromStopId` and `to_stop_id` for `toStopId`; the other keys are the same, and so are the values.
+
+- `type: "scale_frequency" | "remove_trips" | "adjust_speed"`: What changes.
+- `route_id: string | string[]`: As `routeId`.
+- `factor?: number`: As in [`TransitModification`](#TransitModification).
+- `direction_id?: 0 | 1`: As `directionId`.
+- `pattern?: number | number[]`: As in [`TransitModification`](#TransitModification).
+- `trip_id?: string | string[]`: As `tripId`.
+- `start?: string`: As in [`TransitModification`](#TransitModification).
+- `end?: string`: As in [`TransitModification`](#TransitModification).
+- `from_stop_id?: string`: As `fromStopId`.
+- `to_stop_id?: string`: As `toStopId`.
