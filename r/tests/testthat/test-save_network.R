@@ -52,7 +52,9 @@ test_that("a network read back routes as the one that was saved", {
   }
   expect_identical(expanded(loaded), expanded(network))
   expect_identical(find_snap(loaded, pts), find_snap(network, pts))
-  expect_identical(street_network_bbox(loaded), street_network_bbox(network))
+  # without sf the box is asked for as numbers
+  expect_identical(street_network_bbox(loaded, output = "vector"),
+                   street_network_bbox(network, output = "vector"))
 })
 
 test_that("saving twice, and saving what was read, give the same file", {
