@@ -26,6 +26,7 @@ use peabiru_core::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+mod demand;
 mod fares;
 mod inspect;
 mod itinerary;
@@ -1248,6 +1249,7 @@ extendr_module! {
     fn rs_scenario_street_edges;
     fn rs_isochrone_lines;
     use inspect;
+    use demand;
     use fares;
     use itinerary;
     use options;

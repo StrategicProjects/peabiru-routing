@@ -5,6 +5,40 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
 ## Development version
 
+### Demand loaded on public transport (all packages)
+
+- New `assign_demand()` (`assignDemand()` in JavaScript, `peabiru assign`
+  on the command line, `assign_demand()` with `AssignParams` in the core):
+  a table of demand, trips between pairs of points in a period, is loaded
+  on the public transport network. Four tables come back: `segments` (the
+  passengers each trip pattern carries between consecutive stops, keyed by
+  `pattern` and `stop_sequence` as the table `pattern_stops` of
+  `transit_patterns()`), `stops` (boardings, alightings, transfers and
+  first boardings), `routes` (boardings, passenger-kilometres,
+  passenger-hours and the largest load of each route and direction, with
+  the two stops of it) and `pairs` (per row of the demand, the trips
+  assigned to public transport, made by the street mode alone and left
+  without a trip within the limits, and the mean travel, waiting, walking
+  and riding times and rides of the assigned).
+- The method, `shortest`, is all or nothing per departure minute: the
+  trips of a pair are spread evenly over the departure minutes of the time
+  window, and those of a minute all take the fastest trip of that minute,
+  the one `expanded_travel_time_matrix()` reports. Vehicles have no
+  capacity, travel times do not change with the loads, and the demand of a
+  pair is not divided among lines that serve it about as well. On a
+  network with frequency-based trips a vehicle is boarded after its
+  expected wait, as in `trip_options()`: there are no random draws and no
+  seed.
+- The tables add up (the parts of each pair, first boardings against
+  assigned trips, boardings against alightings, and the loads along each
+  pattern) and do not depend on the number of threads: each origin is
+  searched once for all its destinations, and the origins are added up in
+  the order they were given.
+- Any other `method`, an id of the demand that is not among the points, a
+  pair that appears twice and trips that are negative or not finite are
+  errors.
+- The existing functions give the same results as before.
+
 ### Itineraries on frequency-based feeds (all packages)
 
 - `detailed_itineraries()` (`detailedItineraries()` in JavaScript, `peabiru

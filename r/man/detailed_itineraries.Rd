@@ -324,6 +324,7 @@ ride[, c("mode", "segment_duration", "wait", "expected_wait", "route")]
 Other routing functions:
 \code{\link[=accessibility]{accessibility()}},
 \code{\link[=arrival_travel_time_matrix]{arrival_travel_time_matrix()}},
+\code{\link[=assign_demand]{assign_demand()}},
 \code{\link[=expanded_travel_time_matrix]{expanded_travel_time_matrix()}},
 \code{\link[=isochrone]{isochrone()}},
 \code{\link[=travel_time_matrix]{travel_time_matrix()}}
