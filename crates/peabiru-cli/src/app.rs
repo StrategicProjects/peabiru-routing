@@ -72,6 +72,14 @@ pub enum Command {
     /// catchment area (floating_catchment())
     #[command(after_help = CATCHMENT_EXAMPLES)]
     Catchment(CatchmentArgs),
+    /// Straight-line distances between two sets of points, up to a
+    /// maximum distance; no network (distance_matrix())
+    #[command(after_help = DISTANCE_EXAMPLES)]
+    Distance(DistanceArgs),
+    /// Share a budget of facilities among groups, from what each further
+    /// facility adds in each group (allocate_budget())
+    #[command(after_help = ALLOCATE_EXAMPLES)]
+    Allocate(AllocateArgs),
     /// Trips leg by leg between pairs of points, with their lines
     /// (detailed_itineraries())
     #[command(after_help = ITINERARIES_EXAMPLES)]
@@ -147,6 +155,25 @@ const CATCHMENT_EXAMPLES: &str = "\
 Example:
   peabiru catchment data/spo --demand points.csv --demand-column population \\
       --supply schools.csv --supply-column schools --cutoff 20 -o schools-per-resident.csv";
+const DISTANCE_EXAMPLES: &str = "\
+Examples:
+  peabiru distance --origins homes.csv --destinations wells.csv --max-distance 1000 -o near.csv
+  peabiru locate --travel-times near.csv --demand homes.csv --candidates wells.csv \\
+      --n-facilities 5 --cutoff 1000";
+const ALLOCATE_EXAMPLES: &str = "\
+Curves: CSV with group and marginal (what each further facility of the group
+adds, which may not increase), the rows of a group in the order of its
+facilities, or ordered by the column order when there is one: the order and
+marginal of the sites that `peabiru locate --model max_cover --no-swap` writes,
+one run per group, with the group in a column.
+Groups: CSV with group, total (its demand) and, optionally, covered (the demand
+covered before any new facility), plus the columns named in --weights,
+--tiers and --eligible.
+
+Examples:
+  peabiru allocate --curves curves.csv --budget 10 -o steps.csv
+  peabiru allocate --curves curves.csv --groups groups.csv --budget 10 \\
+      --criterion maximin --weights urgency --tiers tier --table groups";
 const ITINERARIES_EXAMPLES: &str = "\
 Example:
   peabiru itineraries data/poa --origins o.csv --destinations d.csv --mode WALK,TRANSIT \\
@@ -197,6 +224,72 @@ pub struct NetworkArgs {
     /// No progress lines on standard error (warnings are still shown)
     #[arg(long, short, global = true)]
     pub quiet: bool,
+}
+
+/// The network of a command that can read its travel times from a table
+/// instead: `NetworkArgs` with NETWORK optional, and `--travel-times`.
+#[derive(Args, Clone)]
+pub struct TimesOrNetworkArgs {
+    /// A directory with one .pbf file, GTFS .zip feeds and an optional
+    /// .tif raster, or an OpenStreetMap .pbf file (not with --travel-times)
+    #[arg(value_name = "NETWORK")]
+    pub network: Option<PathBuf>,
+    /// A table to use instead of routing on a network: CSV with from_id
+    /// (demand point), to_id (site) and travel_time_pXX for --percentile
+    /// (or travel_time), as `peabiru matrix` writes it, or distance, as
+    /// `peabiru distance` does. A pair that is absent or has an empty
+    /// time is unreachable; rows of other points are ignored. The points
+    /// then need only their id, and neither NETWORK nor the options of
+    /// the network, routing, limits, fares and scenario may be given
+    #[arg(
+        long,
+        value_name = "FILE.csv",
+        help_heading = "Points",
+        conflicts_with_all = [
+            "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "mode", "mode_egress",
+            "departure", "time_window", "max_rides", "max_walk_time", "max_bike_time",
+            "max_car_time", "max_trip_duration", "walk_speed", "bike_speed", "max_lts",
+            "draws_per_minute", "seed", "fare_structure", "max_fare", "new_carspeeds",
+            "carspeed_scale", "new_lts", "street_engine",
+        ]
+    )]
+    pub travel_times: Option<PathBuf>,
+    /// A GTFS feed to load with a .pbf NETWORK (repeat for several; they
+    /// load in the order given)
+    #[arg(long, value_name = "FEED.zip", help_heading = "Network")]
+    pub gtfs: Vec<PathBuf>,
+    /// An elevation raster for a .pbf NETWORK
+    #[arg(long, value_name = "RASTER.tif", help_heading = "Network")]
+    pub tif: Option<PathBuf>,
+    /// Slope costs for walking and cycling from the raster [default: TOBLER
+    /// with a raster, NONE without]
+    #[arg(long, value_enum, ignore_case = true, help_heading = "Network")]
+    pub elevation: Option<ElevationArg>,
+    /// Build the network from feeds with GTFS errors of priority HIGH,
+    /// which are refused otherwise (a warning per feed)
+    #[arg(long, help_heading = "Network")]
+    pub ignore_gtfs_errors: bool,
+    /// Worker threads; 0 uses every core
+    #[arg(long, value_name = "N", default_value_t = 0, help_heading = "Network")]
+    pub threads: usize,
+    /// No progress lines on standard error (warnings are still shown)
+    #[arg(long, short, global = true)]
+    pub quiet: bool,
+}
+
+impl TimesOrNetworkArgs {
+    /// The network to build, when one was given.
+    pub fn network(&self) -> Option<NetworkArgs> {
+        self.network.clone().map(|network| NetworkArgs {
+            network,
+            gtfs: self.gtfs.clone(),
+            tif: self.tif.clone(),
+            elevation: self.elevation,
+            ignore_gtfs_errors: self.ignore_gtfs_errors,
+            threads: self.threads,
+            quiet: self.quiet,
+        })
+    }
 }
 
 #[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
@@ -611,14 +704,15 @@ pub enum LocateTable {
 #[derive(Args)]
 pub struct LocateArgs {
     #[command(flatten)]
-    pub net: NetworkArgs,
-    /// Demand points: CSV with id, lon, lat
+    pub net: TimesOrNetworkArgs,
+    /// Demand points: CSV with id, lon, lat (only id with --travel-times)
     #[arg(long, value_name = "FILE.csv", help_heading = "Points")]
     pub demand: PathBuf,
-    /// Candidate sites: CSV with id, lon, lat
+    /// Candidate sites: CSV with id, lon, lat (only id with --travel-times)
     #[arg(long, value_name = "FILE.csv", help_heading = "Points")]
     pub candidates: PathBuf,
     /// Facilities already open, which count first: CSV with id, lon, lat
+    /// (only id with --travel-times)
     #[arg(long, value_name = "FILE.csv", help_heading = "Points")]
     pub existing: Option<PathBuf>,
     /// Column of the demand points with their weights [default: 1 each]
@@ -635,7 +729,8 @@ pub struct LocateArgs {
     /// New facilities to open (not with set_cover)
     #[arg(long, value_name = "N", default_value = "1", help_heading = "Location")]
     pub n_facilities: String,
-    /// Minutes within which a demand point is covered (max_cover, set_cover)
+    /// Minutes within which a demand point is covered (max_cover,
+    /// set_cover); in the unit of --travel-times when it is given
     #[arg(long, value_name = "MIN", help_heading = "Location")]
     pub cutoff: Option<String>,
     /// Keep the greedy solution, without improving it by substitution
@@ -647,9 +742,11 @@ pub struct LocateArgs {
     /// set_cover covers this share of the demand, above 0 and at most 1
     #[arg(long, value_name = "X", default_value = "1", help_heading = "Location")]
     pub coverage: String,
-    /// Demand one facility can serve (max_cover): a site may then open
+    /// Demand one facility can serve (max_cover): a positive number, or
+    /// the name of a column of the candidates (and of the existing
+    /// facilities) with the capacity at each site. A site may then open
     /// more than once, and --n-facilities counts facilities
-    #[arg(long, value_name = "X", help_heading = "Location")]
+    #[arg(long, value_name = "X|COLUMN", help_heading = "Location")]
     pub capacity: Option<String>,
     /// Minutes charged to a demand point that reaches no facility
     /// (p_median, p_center) [default: twice the longest travel time]
@@ -692,11 +789,11 @@ pub enum CatchmentTable {
 #[derive(Args)]
 pub struct CatchmentArgs {
     #[command(flatten)]
-    pub net: NetworkArgs,
-    /// Demand points: CSV with id, lon, lat
+    pub net: TimesOrNetworkArgs,
+    /// Demand points: CSV with id, lon, lat (only id with --travel-times)
     #[arg(long, value_name = "FILE.csv", help_heading = "Points")]
     pub demand: PathBuf,
-    /// Facilities: CSV with id, lon, lat
+    /// Facilities: CSV with id, lon, lat (only id with --travel-times)
     #[arg(long, value_name = "FILE.csv", help_heading = "Points")]
     pub supply: PathBuf,
     /// Column of the demand points with their weights [default: 1 each]
@@ -705,7 +802,8 @@ pub struct CatchmentArgs {
     /// Column of the facilities with their capacities [default: 1 each]
     #[arg(long, value_name = "COLUMN", help_heading = "Points")]
     pub supply_column: Option<String>,
-    /// The catchment in minutes (not with fixed_exponential)
+    /// The catchment in minutes, or in the unit of --travel-times (not
+    /// with fixed_exponential)
     #[arg(long, value_name = "MIN", help_heading = "Catchment")]
     pub cutoff: Option<String>,
     /// step, exponential, fixed_exponential, linear or logistic
@@ -747,6 +845,75 @@ pub struct CatchmentArgs {
     pub table: CatchmentTable,
     #[command(flatten)]
     pub out: OutputArgs,
+}
+
+#[derive(Args)]
+pub struct DistanceArgs {
+    #[command(flatten)]
+    pub points: PointsArgs,
+    /// The longest distance kept, in metres (distance <= max-distance)
+    #[arg(long, value_name = "M", allow_hyphen_values = true)]
+    pub max_distance: String,
+    #[command(flatten)]
+    pub out: OutputArgs,
+    /// No progress lines on standard error (warnings are still shown)
+    #[arg(long, short)]
+    pub quiet: bool,
+}
+
+/// The table `peabiru allocate` writes.
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AllocateTable {
+    /// One row per facility, in the order they are given: the first k
+    /// rows are the answer for a budget of k
+    Steps,
+    /// One row per group, with how many facilities it gets
+    Groups,
+}
+
+#[derive(Args)]
+pub struct AllocateArgs {
+    /// What each further facility adds in each group: CSV with group,
+    /// marginal and, optionally, order
+    #[arg(long, value_name = "FILE.csv", help_heading = "Tables")]
+    pub curves: PathBuf,
+    /// The groups: CSV with group, total and, optionally, covered;
+    /// required by maximin (without it the shares are empty)
+    #[arg(long, value_name = "FILE.csv", help_heading = "Tables")]
+    pub groups: Option<PathBuf>,
+    /// How many facilities to share out; fewer are given when no group
+    /// has a facility left that adds anything
+    #[arg(long, value_name = "N", help_heading = "Allocation")]
+    pub budget: String,
+    /// utilitarian (each facility where it adds most) or maximin (to the
+    /// group with the lowest share of its demand covered)
+    #[arg(
+        long,
+        value_name = "CRITERION",
+        default_value = "utilitarian",
+        help_heading = "Allocation"
+    )]
+    pub criterion: String,
+    /// Column of the groups with how much the demand of each counts,
+    /// above zero [default: 1 each]
+    #[arg(long, value_name = "COLUMN", help_heading = "Allocation")]
+    pub weights: Option<String>,
+    /// Column of the groups with their priority tier, a whole number
+    /// from 0, the lowest served first [default: one tier]
+    #[arg(long, value_name = "COLUMN", help_heading = "Allocation")]
+    pub tiers: Option<String>,
+    /// Column of the groups with true or false: whether each may receive
+    /// facilities [default: all may]
+    #[arg(long, value_name = "COLUMN", help_heading = "Allocation")]
+    pub eligible: Option<String>,
+    /// The table to write
+    #[arg(long, value_enum, default_value = "steps", help_heading = "Output")]
+    pub table: AllocateTable,
+    #[command(flatten)]
+    pub out: OutputArgs,
+    /// No progress lines on standard error (warnings are still shown)
+    #[arg(long, short)]
+    pub quiet: bool,
 }
 
 #[derive(Args)]

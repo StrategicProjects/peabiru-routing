@@ -3,6 +3,7 @@
 //! guide.
 
 mod access;
+mod allocate;
 mod app;
 mod common;
 mod inspect;
@@ -44,6 +45,8 @@ fn main() {
         Command::Isochrone(a) => ("isochrone", access::isochrone(a)),
         Command::Locate(a) => ("locate", locate::locate(a)),
         Command::Catchment(a) => ("catchment", locate::catchment(a)),
+        Command::Distance(a) => ("distance", locate::distance(a)),
+        Command::Allocate(a) => ("allocate", allocate::allocate(a)),
         Command::Itineraries(a) => ("itineraries", trips::itineraries(a)),
         Command::Pareto(a) => ("pareto", trips::pareto(a)),
         Command::Options(a) => ("options", trips::options(a)),
