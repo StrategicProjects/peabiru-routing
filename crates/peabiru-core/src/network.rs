@@ -540,14 +540,14 @@ pub fn street_edges(network: &Network) -> StreetEdges {
 /// On a network with frequency-based trips (GTFS `frequencies.txt`;
 /// [`TransitLayer::has_frequencies`](crate::TransitLayer::has_frequencies))
 /// public transport is routed with expected waits and no random draws, by
-/// the search of [`trip_options`]: a frequency-based vehicle is boarded at
+/// the search of [`trip_options`](crate::trip_options): a frequency-based vehicle is boarded at
 /// its expected time, the minimum time to board (a minute, as for any
 /// ride) plus half the headway after the traveller reaches the stop, or
 /// half a headway after the start of the period if that is later, when
 /// that is within the period; with `exact_times = 1` its departures are
 /// scheduled ones (`start`, `start + headway`, ... before `end`), boarded
 /// as those of any scheduled trip. With `shortest_path` the itinerary is
-/// the fastest option of [`trip_options`] on total time over the departure
+/// the fastest option of [`trip_options`](crate::trip_options) on total time over the departure
 /// minutes of the window (within `max_fare` with a fare structure);
 /// without it, the fastest trip of each departure minute (with a fare
 /// structure, the trips of each minute not dominated on time and fare),
