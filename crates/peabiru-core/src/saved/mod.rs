@@ -492,28 +492,48 @@ impl Network {
         static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let path = path.as_ref();
         // Beside the target, so that the rename stays within one file
-        // system; the process id and a counter keep concurrent saves apart.
-        let mut name = path.file_name().unwrap_or_default().to_os_string();
-        name.push(format!(
-            ".{}-{}.part",
-            std::process::id(),
-            SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let part = path.with_file_name(name);
-        let write = || -> std::io::Result<()> {
-            let mut file = std::fs::File::create(&part)?;
+        // system. The file is created only if nothing has that name (a
+        // name already taken, link or file, is never written through):
+        // the process id and a counter keep concurrent saves apart, and
+        // another name is tried when one is taken.
+        let create = || -> std::io::Result<(std::fs::File, std::path::PathBuf)> {
+            let mut taken = None;
+            for _ in 0..64 {
+                let mut name = path.file_name().unwrap_or_default().to_os_string();
+                name.push(format!(
+                    ".{}-{}.part",
+                    std::process::id(),
+                    SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                ));
+                let part = path.with_file_name(name);
+                let made = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&part);
+                match made {
+                    Ok(file) => return Ok((file, part)),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => taken = Some(e),
+                    Err(e) => return Err(e),
+                }
+            }
+            Err(taken.unwrap_or_else(|| std::io::ErrorKind::AlreadyExists.into()))
+        };
+        // only a file this call created is ever removed
+        let (mut file, part) = create().map_err(|e| in_file(path, e))?;
+        let mut write = || -> std::io::Result<()> {
             file.write_all(&[0u8; HEADER])?;
             let h = write_sections(self, |part| file.write_all(part))?;
             file.seek(std::io::SeekFrom::Start(0))?;
             file.write_all(&h)?;
-            file.sync_all()?;
-            drop(file);
-            std::fs::rename(&part, path)
+            file.sync_all()
         };
-        write().map_err(|e| {
-            let _ = std::fs::remove_file(&part);
-            in_file(path, e)
-        })
+        let done = write();
+        drop(file);
+        done.and_then(|()| std::fs::rename(&part, path))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&part);
+                in_file(path, e)
+            })
     }
 
     /// Read a network from a file [`Network::save`] wrote (see
