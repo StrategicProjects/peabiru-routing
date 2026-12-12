@@ -100,9 +100,6 @@ def test_unsupported_options(network, points, departure):
         di(mode="WALK", suboptimal_minutes=5)
     with pytest.raises(peabiru.UnsupportedError):
         di(mode="WALK", fare_structure={"type": "boston"})
-    # the sample's GTFS is frequency-based, which is refused here
-    with pytest.raises(ValueError, match="frequencies"):
-        di(mode=["WALK", "TRANSIT"])
 
 
 def test_scenarios_slow_the_car(network, points, departure):

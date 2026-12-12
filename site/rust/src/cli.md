@@ -46,7 +46,7 @@ peabiru matrix --help                # a command's options, with examples
 | `arrival` | `arrival_travel_time_matrix()` | `--arrival DATETIME` |
 | `accessibility` | `accessibility()` | `--opportunities`, `--decay-function`, `--decay-value`, `--cutoffs` |
 | `isochrone` | `isochrone()` | polygons (`--zoom`, `--percentiles`) or `--lines`; GeoJSON or CSV |
-| `itineraries` | `detailed_itineraries()` | `--all-to-all`, `--shortest-path false` (alternatives), `--suboptimal-minutes`, fares, `--osm-link-ids`, `--drop-geometry` |
+| `itineraries` | `detailed_itineraries()` | `--all-to-all`, `--shortest-path false` (alternatives), `--suboptimal-minutes`, fares, `--osm-link-ids`, `--drop-geometry`; on a network with frequency-based trips, expected waits (column `expected_wait`, a note on standard error) |
 | `pareto` | `pareto_frontier()` | `--fare-structure`, `--fare-cutoffs` |
 | `options` | `trip_options()` | `--criteria`, `--max-options`, `--walk-resolution`; the options to `-o`, `--legs FILE`, `--departures FILE` |
 | `locate` | `locate_facilities()` | `--demand`, `--candidates`, `--existing`, `--demand-column`, `--model max_cover\|set_cover\|p_median\|p_center`, `--n-facilities`, `--cutoff`, `--no-swap`; `--capacity` (a number or a column of the sites), `--coverage`; `--table sites\|candidates\|demand\|flows`; the summary on standard error; `--travel-times` instead of a network |

@@ -36,22 +36,27 @@ fn frequency_boarding_rules() {
         frequency_board(&e(36_000, 39_600, 600, false), 0, 39_400),
         None
     );
-    // exact times: the first scheduled departure at or after
+    // exact times: the scheduled departures 10:00, 10:10, ... 10:50 (before
+    // the end of the period), the first one strictly after the traveller
+    // is ready, as a scheduled trip is boarded
+    let x = e(36_000, 39_600, 600, true);
+    assert_eq!(frequency_board(&x, 0, 30_000), Some(36_000));
+    assert_eq!(frequency_board(&x, 0, 35_999), Some(36_000));
+    assert_eq!(frequency_board(&x, 0, 36_000), Some(36_600));
+    assert_eq!(frequency_board(&x, 0, 36_500), Some(36_600));
+    assert_eq!(frequency_board(&x, 0, 36_600), Some(37_200));
+    // at a stop a minute down the line
+    assert_eq!(frequency_board(&x, 60, 39_059), Some(39_060));
+    // the last departure leaves at 10:50; none at the end of the period
+    assert_eq!(frequency_board(&x, 60, 39_060), None);
+    assert_eq!(frequency_board(&x, 0, 38_999), Some(39_000));
+    assert_eq!(frequency_board(&x, 0, 39_000), None);
+    // a period that ends between departures
+    let y = e(36_000, 36_601, 600, true);
+    assert_eq!(frequency_board(&y, 0, 36_000), Some(36_600));
     assert_eq!(
-        frequency_board(&e(36_000, 39_600, 600, true), 0, 36_500),
-        Some(36_600)
-    );
-    assert_eq!(
-        frequency_board(&e(36_000, 39_600, 600, true), 0, 36_600),
-        Some(36_600)
-    );
-    assert_eq!(
-        frequency_board(&e(36_000, 39_600, 600, true), 60, 39_661),
+        frequency_board(&e(36_000, 36_600, 600, true), 0, 36_000),
         None
-    );
-    assert_eq!(
-        frequency_board(&e(36_000, 39_600, 600, true), 60, 39_660),
-        Some(39_660)
     );
 }
 

@@ -1,5 +1,25 @@
 # peabiru (development version)
 
+* `detailed_itineraries()` now routes public transport on a network whose
+  'GTFS' has frequency-based trips (`frequencies.txt`), which used to be
+  an error. Such trips have no timetabled departure, so the itineraries
+  have expected waits and no random draws, by the search of
+  `trip_options()`: a vehicle is boarded a minute (the minimum time to
+  board) plus half the headway after the traveller reaches the stop;
+  where `exact_times` is 1, at its scheduled departures. The result has
+  one more column, `expected_wait`, after `wait`, that marks the rides
+  boarded at an expected time; a message of class `peabiru_expected_wait`
+  says so once per call; and the result is the same on every call. With
+  `shortest_path = FALSE` the alternatives are the trip by the street mode
+  alone and the fastest trip of each departure minute, one per sequence of
+  routes, and `suboptimal_minutes` must be 0. Networks without
+  frequency-based trips give the same itineraries as before.
+* `trip_options()`: periods of frequency-based trips with `exact_times = 1`
+  are now scheduled departures in full: `start_time`, `start_time +
+  headway_secs`, ... strictly before `end_time` (a departure at `end_time`
+  itself used to be boarded), each boarded like a scheduled trip (strictly
+  after the traveller is ready, where a departure at that very second used
+  to be boarded).
 * New functions `save_network()` and `load_network()`: a network built by
   `build_network()` is written to a file and read back, in this or another
   session, in a fraction of the time of building it, with the same results

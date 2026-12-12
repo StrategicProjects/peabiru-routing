@@ -1,7 +1,9 @@
 // Detailed itineraries on the sample of Porto Alegre (timetabled GTFS):
 // the fastest trip, the alternatives, all-to-all pairs, the OpenStreetMap
-// ways of a leg, and fares.
+// ways of a leg, and fares; and on the sample of São Paulo, whose feed is
+// frequency-based, a trip with an expected wait.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import * as peabiru from "peabiru";
 import { parsePoints } from "./sample.mjs";
 import { poaFile } from "./sample-poa.mjs";
@@ -104,7 +106,27 @@ for (const rows of byOption(priced)) {
 }
 // ANCHOR_END: fares
 
+// ANCHOR: frequency
+// the sample of São Paulo: every route runs by frequency
+const spo = await peabiru.buildNetwork({
+  pbf: await readFile("spo_osm.pbf"),
+  gtfs: [{ name: "spo_gtfs.zip", data: await readFile("spo_gtfs.zip") }],
+});
+const spoPoints = parsePoints(await readFile("spo_points.csv", "utf8"));
+const at = (k) => ({ id: [spoPoints.id[k]], lon: [spoPoints.lon[k]], lat: [spoPoints.lat[k]] });
+const said = [];
+const expected = await peabiru.detailedItineraries(spo, at(0), at(13), {
+  mode: ["WALK", "TRANSIT"],
+  departureDatetime: "2019-05-13 14:00:00",
+  dropGeometry: true,
+  onWarning: (w) => said.push(w), // said once per call
+});
+console.log(said.length, "warning:", said[0].split(":")[0]);
+show(expected, ["departure_time", "total_duration", "segment", "mode", "segment_duration", "wait", "expected_wait", "route"]);
+// ANCHOR_END: frequency
+
 network.free();
+spo.free();
 
 // checks, not shown in the documentation
 assert.ok(legs.some((l) => l.mode !== "WALK"));
@@ -112,3 +134,4 @@ assert.ok(new Set(options.map((r) => r.option)).size > 1);
 assert.equal(new Set(all.map((r) => `${r.from_id} ${r.to_id}`)).size, 6);
 assert.match(leg.osm_id_list, /^\[\d+(, \d+)*\]$/);
 assert.ok(priced.every((r) => typeof r.total_fare === "number"));
+assert.ok(expected.some((r) => r.expected_wait) && expected.every((r) => r.expected_wait === (r.route !== "")));

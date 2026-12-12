@@ -47,6 +47,7 @@ REQUIRED_AS_NONE = {
 }
 # what the package exports besides the functions r5r has too
 OWN = {
+    "ExpectedWaitWarning",
     "Network", "UnsupportedError", "__version__", "core_version", "sample_data_path",
     "sample_points", "trip_options", "TripOptions",
     "locate_facilities", "FacilityLocation", "floating_catchment", "FloatingCatchment", "distance_matrix",

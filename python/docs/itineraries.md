@@ -199,10 +199,82 @@ thread, whatever the other pairs, the threads or the earlier calls, and a
 warning, once per call, names the pairs whose itineraries the
 other order of those via ways would change (on Porto Alegre, about 1 pair
 in 200). Rides along GTFS shapes are cut by `shape_dist_traveled` where
-the feed has it. Networks whose
-GTFS has frequency-based trips cannot be used with public transport here:
-convert the frequencies to stop times first (with gtfstools'
-`frequencies_to_stop_times()` in R, for instance).
+the feed has it.
+
+## Frequency-based trips
+
+A feed may give a trip by frequency (a vehicle every 10 minutes from 6:00
+to 9:00, in the GTFS table `frequencies.txt`) rather than by timetable.
+Such a trip has no departure to wait for, so on a network that has any of
+them public transport itineraries are routed with *expected* waits, by the
+search of [`trip_options()`][peabiru.trip_options], and with no random
+draws:
+
+- A vehicle of a frequency-based trip is boarded at its expected time: a
+  minute (the minimum time to board, as for any ride) plus half the headway
+  after the traveller reaches the stop, or half a headway after the period
+  starts if that is later, as long as that is within the period. The ride
+  then takes the times of the trip.
+- Where `exact_times` is 1, the departures are scheduled ones (`start_time`,
+  `start_time + headway_secs`, ... before `end_time`), boarded as those of
+  any scheduled trip; the trips with timetables of the same network are
+  boarded as ever.
+- With `shortest_path=True` the itinerary is the fastest option of
+  `trip_options()` on total time over the departure minutes of
+  `time_window` (within `max_fare` with a `fare_structure`). With
+  `shortest_path=False` the alternatives are the trip by the street mode
+  alone and the fastest trip of each departure minute (with a
+  `fare_structure`, the trips of each minute that no other beats on both
+  time and fare), one per sequence of routes. Trips slower than the best of
+  their minute are not kept, so `suboptimal_minutes` must be 0.
+- Turn restrictions are read as OpenStreetMap states them, so no pair
+  depends on the searches that ran before.
+
+Every other argument works as on a network of timetables: the modes of
+access and egress, the limits, `max_rides`, fares, `osm_link_ids`,
+`ride_details`, `output_dir` and the scenarios.
+
+The result has one more column, `expected_wait`, after `wait`: `True` for a
+ride boarded at an expected time, whose `wait` is the expected one and
+which starts at an expected time, not at a timetabled departure. The call
+warns once with [`ExpectedWaitWarning`][peabiru.ExpectedWaitWarning]. On
+the sample of São Paulo that ships with the package, whose feed is
+frequency-based:
+
+```python
+spo = peabiru.build_network(peabiru.sample_data_path())
+spo_points = peabiru.sample_points()
+
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    trip = peabiru.detailed_itineraries(
+        spo, spo_points.iloc[[0]], spo_points.iloc[[13]],
+        mode=["WALK", "TRANSIT"],
+        departure_datetime=dt.datetime(2019, 5, 13, 14, 0),
+        drop_geometry=True,
+    )
+print([w.category.__name__ for w in caught])
+print(trip[["departure_time", "total_duration", "segment", "mode", "segment_duration",
+            "wait", "expected_wait", "route"]].to_string())
+```
+
+```text
+['ExpectedWaitWarning']
+  departure_time  total_duration  segment    mode  segment_duration  wait  expected_wait     route
+0       14:00:00            22.0        1    WALK              14.7   0.0          False          
+1       14:00:00            22.0        2  SUBWAY               1.9   2.0           True  METRÔ L1
+2       14:00:00            22.0        3    WALK               3.4   0.0          False
+```
+
+The metro line runs every two minutes: the wait is the minute to board and
+half the headway. The result is the same on every call and with any number
+of threads. The travel time matrices of the same network draw departures
+at random and report percentiles of the travel times they find, so their
+times need not equal an itinerary's total. With `ride_details=True`, the
+`trip_id` of such a ride is the trip of `frequencies.txt` that gives its
+times. Itineraries without public transport are the same on any network
+and have no such column. To silence the warning:
+`warnings.simplefilter("ignore", peabiru.ExpectedWaitWarning)`.
 
 ## Trip options
 

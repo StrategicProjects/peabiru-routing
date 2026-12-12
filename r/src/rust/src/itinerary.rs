@@ -67,14 +67,17 @@ impl RideColumns {
 
 /// Itineraries between `origins[i]` and `destinations[i]`, as
 /// `list(pair, option, departure_time, total_duration, total_distance,
-/// segment, mode, segment_duration, wait, distance, route, osm_id_list,
-/// edge_id_list, board_stop_id, alight_stop_id, ride, geometry)` (`pair`
-/// 1-based; the four id columns `NULL` without `osm_link_ids`, `ride` (the
+/// segment, mode, segment_duration, wait, expected_wait, distance, route,
+/// osm_id_list, edge_id_list, board_stop_id, alight_stop_id, ride,
+/// geometry)` (`pair` 1-based; `expected_wait` `NULL` unless public
+/// transport was routed on a network with frequency-based trips; the four
+/// id columns `NULL` without `osm_link_ids`, `ride` (the
 /// list of the seven `ride_details` columns) `NULL` without `ride_details`,
 /// `geometry` `NULL` with `drop_geometry`). With `output`
 /// (`list(dir, from_ids, to_ids)`) the files are written instead and
-/// only `list(warnings)` returned. `warnings`: the texts R shows as
-/// warnings. `fail_fast_raptor`: a test switch that makes the first router
+/// only `list(warnings, expected_wait_note)` returned. `warnings`: the texts
+/// R shows as warnings; `expected_wait_note`: the text R shows as a
+/// message when the waits are expected ones, else `NULL`. `fail_fast_raptor`: a test switch that makes the first router
 /// fail, so that the fallback runs (option `peabiru.fail_fast_raptor`).
 /// @noRd
 #[extendr]
@@ -144,6 +147,10 @@ fn rs_detailed_itineraries(
             Outcome::Stopped(cond) => return super::stopped(cond),
         };
     let warnings = notes.warnings(o.len());
+    let note: Robj = match notes.expected_wait_note() {
+        Some(text) => text.into(),
+        None => ().into(),
+    };
     if !output.is_null() {
         let get = |name: &str| -> Result<Vec<String>> {
             output
@@ -155,10 +162,11 @@ fn rs_detailed_itineraries(
         let dir = get("dir")?.pop().unwrap_or_default();
         let ids: Vec<(String, String)> = get("from_ids")?.into_iter().zip(get("to_ids")?).collect();
         let pts: Vec<_> = o.iter().copied().zip(d.iter().copied()).collect();
-        let columns = leg_columns(drop_geometry, osm_link_ids, ride_details);
+        let mut columns = leg_columns(drop_geometry, osm_link_ids, ride_details);
+        columns.expected_wait = notes.expected_waits;
         write_itineraries_csv_with(&dir, &ids, &pts, &res, &columns)
             .map_err(|e| err(RouteError::Invalid(format!("cannot write {dir}: {e}"))))?;
-        return Ok(list!(warnings = warnings).into());
+        return Ok(list!(warnings = warnings, expected_wait_note = note).into());
     }
     let mut pair = Vec::new();
     let mut option = Vec::new();
@@ -169,6 +177,7 @@ fn rs_detailed_itineraries(
     let mut mode = Vec::new();
     let mut segment_duration = Vec::new();
     let mut wait = Vec::new();
+    let mut expected_wait = Vec::new();
     let mut distance = Vec::new();
     let mut route = Vec::new();
     let mut geometry = Vec::new();
@@ -189,6 +198,7 @@ fn rs_detailed_itineraries(
                 mode.push(l.mode.clone());
                 segment_duration.push(l.segment_duration);
                 wait.push(l.wait);
+                expected_wait.push(l.expected_wait);
                 distance.push(l.distance);
                 route.push(l.route.clone());
                 if with_fares {
@@ -241,6 +251,11 @@ fn rs_detailed_itineraries(
         mode = mode,
         segment_duration = segment_duration,
         wait = wait,
+        expected_wait = if notes.expected_waits {
+            Robj::from(expected_wait)
+        } else {
+            ().into()
+        },
         distance = distance,
         route = route,
         osm_id_list = osm,
@@ -253,7 +268,8 @@ fn rs_detailed_itineraries(
             ().into()
         },
         geometry = geometry,
-        warnings = warnings
+        warnings = warnings,
+        expected_wait_note = note
     )
     .into())
 }

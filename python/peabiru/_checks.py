@@ -31,6 +31,18 @@ class UnsupportedError(NotImplementedError):
     """
 
 
+class ExpectedWaitWarning(UserWarning):
+    """The waits of a result are expected values, not timetabled ones.
+
+    [`detailed_itineraries()`][peabiru.detailed_itineraries] warns with
+    this class, once per call, when it routes public transport on a
+    network with frequency-based trips: a ride on one of them is boarded
+    at its expected time (see [Detailed
+    itineraries](itineraries.md#frequency-based-trips)). To silence it:
+    ``warnings.simplefilter("ignore", peabiru.ExpectedWaitWarning)``.
+    """
+
+
 def fail_assert(name: str, msg: str, exc: type = ValueError) -> None:
     raise exc(f"Assertion on '{name}' failed: {msg}.")
 

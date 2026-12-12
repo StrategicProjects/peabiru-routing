@@ -9,8 +9,8 @@
 //! one walk between two rides, from the transfer tables), and an egress leg
 //! from the stop of the last ride, as in R5's routers. A ride boards at
 //! least 60 s after reaching its stop (R5's minimum boarding wait: a
-//! scheduled vehicle leaving strictly after, a frequency-based one at or
-//! after) and is taken on the vehicle that reaches the alighting stop
+//! scheduled vehicle leaving strictly after, a frequency-based one boarded
+//! at its expected time at or after) and is taken on the vehicle that reaches the alighting stop
 //! first, the earlier departure on a tie (the "first vehicle" of RAPTOR
 //! where vehicles do not overtake each other; where they do, the one that
 //! gets there first). Nobody waits on purpose for a later vehicle.
@@ -18,8 +18,9 @@
 //! A frequency-based vehicle (GTFS `frequencies.txt`) is boarded at the
 //! expected time: half a headway after reaching the stop plus the wait (or
 //! after the start of the period, if later), when that is within the
-//! period; with `exact_times = 1` at the first scheduled departure. There
-//! are no random draws: a trip's times are its expected times, so a trip
+//! period; with `exact_times = 1` its departures are scheduled ones
+//! (`start`, `start + headway`, ... before `end`), boarded as those of any
+//! scheduled trip. There are no random draws: a trip's times are its expected times, so a trip
 //! is still a path and the search stays exact on those values.
 //!
 //! # Dominance
@@ -229,8 +230,10 @@ impl<'a> Network<'a> {
 /// When a vehicle of frequency entry `f` can be boarded at a stop whose
 /// template departure is `tt`, by a traveller ready at `earliest`: the
 /// expected departure (half a headway after `earliest` or the start of the
-/// period), or with `exact_times` the first departure at or after
-/// `earliest`; `None` past the period or for unreadable times.
+/// period, when that is within the period), or with `exact_times` the
+/// first of the scheduled departures (`start`, `start + headway`, ...
+/// before `end`) strictly after `earliest`, as a scheduled trip is boarded;
+/// `None` past the period or for unreadable times.
 pub(crate) fn frequency_board(f: &FrequencyEntry, tt: i32, earliest: i32) -> Option<i32> {
     let missing = crate::gtfs::jparse::INT_MISSING;
     if f.start == missing || f.end == missing || f.headway <= 0 {
@@ -243,16 +246,31 @@ pub(crate) fn frequency_board(f: &FrequencyEntry, tt: i32, earliest: i32) -> Opt
         i64::from(earliest),
     );
     let b = if f.exact {
-        let k = if e <= start {
-            0
-        } else {
-            (e - start + h - 1) / h
-        };
-        start + k * h
+        let k = if e < start { 0 } else { (e - start) / h + 1 };
+        let b = start + k * h;
+        if b >= end {
+            return None;
+        }
+        b
     } else {
-        e.max(start) + h / 2
+        let b = e.max(start) + h / 2;
+        if b > end {
+            return None;
+        }
+        b
     };
-    (b <= end).then_some(b).and_then(|b| i32::try_from(b).ok())
+    i32::try_from(b).ok()
+}
+
+/// [`frequency_board`] of the entries of a trip: the earliest boarding,
+/// and whether it is an expected time (an entry without `exact_times`)
+/// rather than a scheduled departure; of an expected and a scheduled
+/// boarding at the same time, the scheduled one.
+fn trip_board(entries: &[FrequencyEntry], tt: i32, earliest: i32) -> Option<(i32, bool)> {
+    entries
+        .iter()
+        .filter_map(|f| frequency_board(f, tt, earliest).map(|b| (b, !f.exact)))
+        .min()
 }
 
 /// How a label was made.
@@ -261,12 +279,15 @@ pub(crate) enum Step {
     /// The access leg, `secs` long.
     Access,
     /// A ride of `pattern` boarded at position `board_pos` at `board_time`
-    /// and left at `alight_pos` (the label's stop and time).
+    /// and left at `alight_pos` (the label's stop and time). `expected`:
+    /// on a frequency-based vehicle without `exact_times`, whose
+    /// `board_time` is an expected time, not a scheduled departure.
     Ride {
         pattern: u32,
         board_pos: u32,
         alight_pos: u32,
         board_time: i32,
+        expected: bool,
     },
     /// A walk from the stop of the label behind.
     Transfer,
@@ -333,6 +354,8 @@ struct Riding {
     vs: i32,
     board_pos: u32,
     board_time: i32,
+    /// `board_time` is an expected time (see [`Step::Ride`]).
+    expected: bool,
     fare: FareState,
     walk: i32,
     rides: u32,
@@ -588,6 +611,7 @@ impl Search {
                             board_pos: r.board_pos,
                             alight_pos: pos as u32,
                             board_time: r.board_time,
+                            expected: r.expected,
                         },
                         alive: true,
                     };
@@ -604,26 +628,21 @@ impl Search {
                     continue;
                 }
                 let earliest = from.time.saturating_add(BOARD_SLACK);
-                let (trip, board_time, vs) = if run.freq.is_empty() {
+                let (trip, board_time, vs, expected) = if run.freq.is_empty() {
                     // departures never decrease from trip to trip here
                     let k = run.sched.partition_point(|&t| {
                         pattern.trips[t as usize].departures[pos] <= earliest
                     });
                     let Some(&t) = run.sched.get(k) else { continue };
-                    (t, pattern.trips[t as usize].departures[pos], 0)
+                    (t, pattern.trips[t as usize].departures[pos], 0, false)
                 } else {
                     let t = run.freq[0];
                     let trip = &pattern.trips[t as usize];
                     let tt = trip.departures[pos];
-                    let Some(b) = trip
-                        .frequencies
-                        .iter()
-                        .filter_map(|f| frequency_board(f, tt, earliest))
-                        .min()
-                    else {
+                    let Some((b, expected)) = trip_board(&trip.frequencies, tt, earliest) else {
                         continue;
                     };
-                    (t, b, b.saturating_sub(tt))
+                    (t, b, b.saturating_sub(tt), expected)
                 };
                 let fare = match &net.fare {
                     Some(m) => m.step(&from.fare, p as i32, board_time),
@@ -635,6 +654,7 @@ impl Search {
                     vs,
                     board_pos: pos as u32,
                     board_time,
+                    expected,
                     fare,
                     walk: from.walk,
                     rides: round,
@@ -666,8 +686,9 @@ impl Search {
         let pattern = &net.layer.patterns[p as usize];
         let run = net.runs[p as usize].as_ref().expect("running pattern");
         let n = pattern.stops.len();
-        // (board time, trip, vs) of each vehicle that can be boarded
-        let mut cands: Vec<(i32, u32, i32, bool)> = Vec::new();
+        // (board time, trip, vs, frequency-based, at an expected time) of
+        // each vehicle that can be boarded
+        let mut cands: Vec<(i32, u32, i32, bool, bool)> = Vec::new();
         for pos in 0..n.saturating_sub(1) {
             if !pattern.pickups[pos] {
                 continue;
@@ -684,7 +705,7 @@ impl Search {
                 for &t in &run.sched {
                     let d = pattern.trips[t as usize].departures[pos];
                     if d > earliest {
-                        cands.push((d, t, 0, false));
+                        cands.push((d, t, 0, false, false));
                     }
                 }
                 for &t in &run.freq {
@@ -692,7 +713,7 @@ impl Search {
                     let tt = trip.departures[pos];
                     for f in &trip.frequencies {
                         if let Some(b) = frequency_board(f, tt, earliest) {
-                            cands.push((b, t, b.saturating_sub(tt), true));
+                            cands.push((b, t, b.saturating_sub(tt), true, !f.exact));
                         }
                     }
                 }
@@ -706,19 +727,20 @@ impl Search {
                     if !pattern.dropoffs[j] {
                         continue;
                     }
-                    let mut best: Option<(i32, i32)> = None; // (arrival, board time)
-                    for &(b, t, vs, freq) in &cands {
+                    // (arrival, board time, at an expected time)
+                    let mut best: Option<(i32, i32, bool)> = None;
+                    for &(b, t, vs, freq, expected) in &cands {
                         let trip = &pattern.trips[t as usize];
                         let a = if freq {
                             vs.saturating_add(trip.arrivals[j])
                         } else {
                             trip.arrivals[j]
                         };
-                        if best.map_or(true, |(ba, _)| a < ba) {
-                            best = Some((a, b));
+                        if best.map_or(true, |(ba, _, _)| a < ba) {
+                            best = Some((a, b, expected));
                         }
                     }
-                    let Some((arrival, board_time)) = best else {
+                    let Some((arrival, board_time, expected)) = best else {
                         continue;
                     };
                     let fare = match &net.fare {
@@ -737,6 +759,7 @@ impl Search {
                             board_pos: pos as u32,
                             alight_pos: j as u32,
                             board_time,
+                            expected,
                         },
                         alive: true,
                     };

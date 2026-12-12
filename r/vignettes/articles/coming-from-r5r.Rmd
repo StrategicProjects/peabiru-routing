@@ -259,8 +259,24 @@ ttm <- travel_time_matrix(network, pts_utm, pts_utm, mode = "WALK", n_threads = 
   `departure_datetime`. peabiru stops with an error; use
   `travel_time_matrix()` for street modes.
 
-Without a `seed`, frequency-based feeds give different results on every run
-in both packages; with the same `seed` they give the same.
+<!-- diff:itineraries-frequency -->
+- **`detailed_itineraries()` on a frequency-based feed.** r5r refuses
+  public transport itineraries on a network whose GTFS has a `frequencies`
+  table (it asks for the feed to be converted with
+  `gtfstools::frequencies_to_stop_times()`), because the departures of a
+  Monte Carlo draw are not trips that run. peabiru routes them with
+  expected waits and no draws: a frequency-based vehicle is boarded a
+  minute plus half the headway after the traveller reaches the stop, the
+  result has a column `expected_wait` that marks those rides, a message
+  (class `peabiru_expected_wait`) says so once per call, and the result is
+  the same on every run. `suboptimal_minutes` must be 0 there. See
+  [Detailed itineraries](itineraries.html#frequency-based-trips). On a
+  network of timetables the itineraries are r5r's.
+
+In the functions that draw departures (the matrices, `accessibility()`,
+`isochrone()` and `pareto_frontier()`), without a `seed`, frequency-based
+feeds give different results on every run in both packages; with the same
+`seed` they give the same.
 
 ### Warnings peabiru adds
 
@@ -441,7 +457,8 @@ result might be thought to be peabiru's own doing:
   either.
 - **Frequency-based lines with fares.** With a fare structure, the travel
   times of trips on lines given by frequency fall back to walking in both
-  packages, and both refuse such feeds in `detailed_itineraries()`.
+  packages (in the matrices and the frontier; for
+  `detailed_itineraries()` on such feeds, see the differences above).
 
 ## Reference
 

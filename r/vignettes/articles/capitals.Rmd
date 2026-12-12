@@ -526,8 +526,8 @@ discounted, `max_fare` keeps the fastest trip within a budget, and
 
 **Why not in the three cities above.** With fares, public transport is
 routed by the multi-criteria router, which does not handle lines given by
-frequency (`detailed_itineraries()` refuses them, and with a fare
-structure the travel times fall back to walking):
+frequency (with a fare structure the travel times of the matrices and of
+the frontier fall back to walking):
 that excludes São Paulo and Rio de Janeiro, whose feeds do carry the fares
 (`fare_attributes.txt`: R$ 5.30 the bus and R$ 5.40 the metro and the train
 in São Paulo, R$ 9.38 the two together; in Rio de Janeiro R$ 5.00 on the

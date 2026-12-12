@@ -29,6 +29,7 @@ import wasmInit, {
   isochrone_lines as rawIsochroneLines,
   itineraries as rawItineraries,
   itinerary_warnings as rawItineraryWarnings,
+  expected_wait_note as rawExpectedWaitNote,
   isochrone_polygons as rawIsochronePolygons,
   street_bbox as rawStreetBbox,
   street_edges as rawStreetEdges,
@@ -2690,13 +2691,12 @@ export async function detailedItineraries(network, origins, destinations, option
   d = pick(d, di);
   const modeList = assignMode(opt.mode, opt.modeEgress);
   const departure = assignDeparture(opt.departureDatetime, modeList);
+  // public transport on a network with frequency-based trips is routed
+  // with expected waits (see "Frequency-based trips" in the guide)
+  let expectedWaits = false;
   if (modeList.transit) {
     await checkTransitAvailabilityOnDate(network, departure, warn, opt.signal);
-    if (network.info().frequencies) {
-      throw new RangeError(
-        "Assertion on 'network' failed: None of the GTFS feeds used to create the transit network can contain a 'frequencies' table. Try using gtfstools::frequencies_to_stop_times() to create a suitable feed.",
-      );
-    }
+    expectedWaits = network.info().frequencies === true;
   }
   const lim = streetLimits(opt, modeList);
   assertFlag(opt.shortestPath, "shortestPath");
@@ -2711,7 +2711,7 @@ export async function detailedItineraries(network, origins, destinations, option
   checkSpeed(opt.bikeSpeed, "bike");
   assertCount(opt.maxRides, "maxRides", true);
   checkMaxLts(opt.maxLts);
-  checkMcDraws(1, opt.timeWindow, modeList.transit && !(opt.shortestPath && (opt.fareStructure === null || opt.fareStructure === undefined)));
+  checkMcDraws(1, opt.timeWindow, modeList.transit && !expectedWaits && !(opt.shortestPath && (opt.fareStructure === null || opt.fareStructure === undefined)));
   checkThreads(opt.nThreads);
   const fares = await fareArg(opt.fareStructure, opt.maxFare, network, opt.signal);
   checkOutputDir(opt.outputDir);
@@ -2721,6 +2721,11 @@ export async function detailedItineraries(network, origins, destinations, option
   }
   if (opt.shortestPath && opt.suboptimalMinutes > 0) {
     throw new RangeError("Assertion on 'suboptimalMinutes' failed: Must be 0 when 'shortestPath' is true.");
+  }
+  if (expectedWaits && opt.suboptimalMinutes > 0) {
+    throw new RangeError(
+      "Assertion on 'suboptimalMinutes' failed: Must be 0 on a network with frequency-based trips, whose alternatives are the fastest trip of each departure minute (none slower is kept).",
+    );
   }
   const scenario = scenarioSpec(opt, network, warn);
   let start = 0;
@@ -2745,9 +2750,11 @@ export async function detailedItineraries(network, origins, destinations, option
     for (const i of result[20]) dependent.push(i + offset);
   }
   for (const w of rawItineraryWarnings(Int32Array.from(dependent), o.length)) warn(w);
+  // the waits are expected ones: said once per call
+  if (parts.some(({ result }) => result[22] !== null && result[22] !== undefined)) warn(rawExpectedWaitNote());
   for (const { offset, result } of parts) {
     const [pair, option, totalDistance, segment, distance, nPoints, totalDuration, segmentDuration, wait, x, y, dep, mode, route,
-      osmIds, edgeIds, boardStop, alightStop, totalFare, cumulativeFare, , ride] = result;
+      osmIds, edgeIds, boardStop, alightStop, totalFare, cumulativeFare, , ride, expectedWait] = result;
     let at = 0;
     for (let k = 0; k < pair.length; k++) {
       const i = pair[k] + offset;
@@ -2759,7 +2766,9 @@ export async function detailedItineraries(network, origins, destinations, option
         ...(fares !== null ? { total_fare: totalFare[k] } : {}),
         segment: segment[k], mode: mode[k],
         ...(fares !== null ? { cumulative_fare: cumulativeFare[k] } : {}),
-        segment_duration: segmentDuration[k], wait: wait[k], distance: distance[k], route: route[k],
+        segment_duration: segmentDuration[k], wait: wait[k],
+        ...(expectedWait ? { expected_wait: expectedWait[k] === 1 } : {}),
+        distance: distance[k], route: route[k],
       };
       addLegIds(row, k, opt, osmIds, edgeIds, boardStop, alightStop, ride);
       const n = nPoints[k];

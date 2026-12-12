@@ -1049,7 +1049,7 @@ pub struct ItinerariesArgs {
     #[arg(long, value_name = "BOOL", default_value = "true", action = clap::ArgAction::Set, help_heading = "Routing")]
     pub shortest_path: bool,
     /// With --shortest-path false: alternatives up to this many minutes
-    /// slower than the fastest
+    /// slower than the fastest (0 on a network with frequency-based trips)
     #[arg(
         long,
         value_name = "MIN",

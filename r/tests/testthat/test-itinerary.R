@@ -91,8 +91,6 @@ test_that("unsupported options are errors", {
   expect_error(di(mode = "WALK", fare_structure = list(type = "boston")), "not supported")
   # an empty data frame is not a valid new_lts
   expect_error(di(mode = "WALK", new_lts = data.frame()), "Names must include")
-  # the fixture's GTFS is frequency-based, which is refused here
-  expect_error(di(mode = c("WALK", "TRANSIT")), "frequencies")
 })
 
 test_that("scenarios change itineraries by car", {

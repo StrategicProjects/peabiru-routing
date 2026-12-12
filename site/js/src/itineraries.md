@@ -6,8 +6,9 @@ bicycle or car, and each public transport ride, with its duration, waiting
 time, distance, route and line.
 
 The examples on this page use the sample data of Porto Alegre from the r5r
-project, whose GTFS feeds have timetables (itineraries by public transport
-need them: a network with frequency-based trips is an error) and only have
+project, whose GTFS feeds have timetables (on a network with
+frequency-based trips the itineraries have expected waits, see
+[Frequency-based trips](#frequency-based-trips)) and only have
 service in the afternoon, hence the 14:00 departure. The files are
 downloaded once into the temporary directory (about 2 MB) by a small
 helper:
@@ -136,8 +137,63 @@ up to `maxFare`, `Infinity` by default) and the rows get `total_fare` and
 ```
 
 ```text
-{{#include ../examples/output/itineraries.txt:28:}}
+{{#include ../examples/output/itineraries.txt:28:34}}
 ```
+
+## Frequency-based trips
+
+A feed may give a trip by frequency (a vehicle every 10 minutes from 6:00
+to 9:00, in the GTFS table `frequencies.txt`) rather than by timetable.
+Such a trip has no departure to wait for, so on a network that has any of
+them public transport itineraries are routed with *expected* waits, by the
+search of [`tripOptions()`](trip-options.md), and with no random draws:
+
+- A vehicle of a frequency-based trip is boarded at its expected time: a
+  minute (the minimum time to board, as for any ride) plus half the headway
+  after the traveller reaches the stop, or half a headway after the period
+  starts if that is later, as long as that is within the period. The ride
+  then takes the times of the trip.
+- Where `exact_times` is 1, the departures are scheduled ones (`start_time`,
+  `start_time + headway_secs`, ... before `end_time`), boarded as those of
+  any scheduled trip; the trips with timetables of the same network are
+  boarded as ever.
+- With `shortestPath: true` the itinerary is the fastest option of
+  `tripOptions()` on total time over the departure minutes of `timeWindow`
+  (within `maxFare` with a `fareStructure`). With `shortestPath: false`
+  the alternatives are the trip by the street mode alone and the fastest
+  trip of each departure minute (with a `fareStructure`, the trips of each
+  minute that no other beats on both time and fare), one per sequence of
+  routes. Trips slower than the best of their minute are not kept, so
+  `suboptimalMinutes` must be 0.
+- Turn restrictions are read as OpenStreetMap states them, so no pair
+  depends on the searches that ran before.
+
+Every other option works as on a network of timetables: the modes of
+access and egress, the limits, `maxRides`, fares, `osmLinkIds`,
+`rideDetails` and the scenarios.
+
+The rows have one more property, `expected_wait`, after `wait`: `true` for
+a ride boarded at an expected time, whose `wait` is the expected one and
+which starts at an expected time, not at a timetabled departure. A warning
+(`onWarning`, or the console) says so once per call. On the sample of São
+Paulo, whose feed is frequency-based:
+
+```js
+{{#include ../examples/itineraries.mjs:frequency}}
+```
+
+```text
+{{#include ../examples/output/itineraries.txt:35:}}
+```
+
+The metro line runs every two minutes: the wait is the minute to board and
+half the headway. The result is the same on every call and with any number
+of workers. The travel time matrices of the same network draw departures
+at random and report percentiles of the travel times they find, so their
+times need not equal an itinerary's total. With `rideDetails`, the
+`trip_id` of such a ride is the trip of `frequencies.txt` that gives its
+times. Itineraries without public transport are the same on any network
+and have no such property.
 
 ## Car egress and turn restrictions
 

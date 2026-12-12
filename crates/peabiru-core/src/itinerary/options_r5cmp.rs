@@ -97,8 +97,7 @@ fn compare(
     };
     let ip = itinerary_params(&p);
     let calc = FareCalculator::new(fs, layer).expect("calc");
-    let planner =
-        Planner::with_frequencies(net, layer, data, &ip, Some(&calc), true).expect("planner");
+    let planner = Planner::new(net, layer, data, &ip, Some(&calc)).expect("planner");
     let walk_mms = (ip.req().walk * 1000.0f32) as i32;
     let cfg = search::Config {
         max_rides: p.max_rides,

@@ -95,19 +95,26 @@ trips that cost more.
 `detailed_itineraries(shortest_path = FALSE)` lists the alternatives McRAPTOR
 finds, one per sequence of routes, up to `suboptimal_minutes` slower than
 the best; with a fare structure, each with its fare (`total_fare`) and the
-fare paid by the end of each leg (`cumulative_fare`). Networks whose GTFS
-has frequency-based trips cannot be used with public transport there, so
-this sample's itineraries are by street:
+fare paid by the end of each leg (`cumulative_fare`). On a network whose
+GTFS has frequency-based trips, as this sample's, the itineraries are
+routed with expected waits and the alternatives are the trip by the street
+mode alone and the trips of each departure minute that no other beats on
+both time and fare (see [Detailed
+itineraries](itineraries.html#frequency-based-trips)):
 
-```{r itineraries}
+```{r itineraries, message = FALSE}
 trips <- detailed_itineraries(
-  network, points[1:2, ], points[3:4, ], mode = "WALK",
+  network, points[1, ], points[20, ], mode = c("WALK", "TRANSIT"),
   departure_datetime = departure, fare_structure = fares,
-  drop_geometry = TRUE
+  shortest_path = FALSE, drop_geometry = TRUE
 )
-trips[, c("from_id", "to_id", "option", "total_duration", "total_fare",
-          "mode", "cumulative_fare")]
+as.data.frame(trips[, c("option", "total_duration", "total_fare", "mode",
+                        "route", "wait", "cumulative_fare")])
 ```
+
+The walk costs nothing; one metro line saves a minute for the fare of a
+ride, and the two lines together a little more for the fare of the
+transfer.
 
 ## Trip options
 

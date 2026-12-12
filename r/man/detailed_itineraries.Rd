@@ -65,8 +65,9 @@ Defaults to 10.}
 
 \item{suboptimal_minutes}{An integer, 0 (the default): with
 \code{shortest_path = FALSE}, how many minutes slower than the best an
-alternative may be. It must be 0 with \code{shortest_path = TRUE} and with a
-\code{fare_structure}.}
+alternative may be. It must be 0 with \code{shortest_path = TRUE}, with a
+\code{fare_structure}, and with public transport on a network with
+frequency-based trips.}
 
 \item{max_walk_time, max_bike_time, max_car_time}{The maximum time in
 minutes on foot, by bicycle and by car. Each limit applies to each leg
@@ -191,7 +192,9 @@ each itinerary (\code{option}), with \code{from_id}, \code{from_lat}, \code{from
 \code{total_duration} (minutes), \code{total_distance} (metres), \code{segment},
 \code{mode}, \code{segment_duration}, \code{wait} (minutes), \code{distance} (metres),
 \code{route} and, with \code{ride_details}, the seven columns of the ride and,
-with \code{osm_link_ids}, the four id columns; with a
+with \code{osm_link_ids}, the four id columns; with public transport on a
+network with frequency-based trips, also \code{expected_wait} (after
+\code{wait}; see "Frequency-based trips"); with a
 \code{fare_structure}, also \code{total_fare} (after \code{total_distance}) and
 \code{cumulative_fare} (after \code{mode}), the fare paid up to the end of the
 leg. Pairs without an itinerary have no rows. With \code{output_dir},
@@ -219,11 +222,39 @@ options, the first of 60.4 minutes and the fastest of 53.3. With a
 \code{max_fare} kept), and the result gets \code{total_fare} and \code{cumulative_fare}
 columns.
 }
-\details{
-Networks whose 'GTFS' has frequency-based trips cannot be used with
-public transport (the itineraries of a Monte Carlo draw are not trips
-that run).
+\section{Frequency-based trips}{
+
+On a network whose 'GTFS' has frequency-based trips (\code{frequencies.txt}),
+public transport itineraries are routed with expected waits and no
+random draws, by the search of \code{\link[=trip_options]{trip_options()}}. A vehicle of a
+frequency-based trip is boarded at its expected time: a minute (the
+minimum time to board, as for any ride) plus half the headway after the
+traveller reaches the stop, or half a headway after the start of the
+period if that is later, as long as that is within the period. Where
+\code{exact_times} is 1 the departures are scheduled ones (\code{start_time},
+\code{start_time + headway_secs}, ... before \code{end_time}), boarded as those of
+any scheduled trip. With \code{shortest_path = TRUE} the itinerary is the
+fastest option of \code{\link[=trip_options]{trip_options()}} on total time over the departure
+minutes of \code{time_window} (within \code{max_fare} with a \code{fare_structure});
+with \code{shortest_path = FALSE} the alternatives are the trip by the street
+mode alone and the fastest trip of each departure minute (with a
+\code{fare_structure}, the trips of each minute not dominated on time and
+fare), one per sequence of routes, and \code{suboptimal_minutes} must be 0
+(no trip slower than the best of its minute is kept). Turn
+restrictions are read as 'OpenStreetMap' states them, so the warning of
+the next section does not apply.
+
+The result is the same on every call and has one more column,
+\code{expected_wait}, after \code{wait}: \code{TRUE} for a ride boarded at an expected
+time, whose \code{wait} is that expected wait and whose start is not a
+timetabled departure, and \code{FALSE} for every other leg. With
+\code{ride_details}, the \code{trip_id} of such a ride is the trip of
+\code{frequencies.txt} that gives its times. A message of class
+\code{peabiru_expected_wait} says once per call that the waits are expected
+ones (\code{suppressMessages()} silences it). Itineraries without public
+transport are the same on any network, and have no such column.
 }
+
 \section{Egress by car and turn restrictions}{
 
 With \code{mode_egress = "CAR"}, the egress is searched backwards from the
@@ -276,6 +307,17 @@ trips <- detailed_itineraries(
   n_threads = 2
 )
 head(trips)
+
+# by public transport; the sample's routes run by frequency, so the
+# rides have expected waits (and a message says so)
+ride <- detailed_itineraries(
+  network, points[1, ], points[14, ],
+  mode = c("WALK", "TRANSIT"),
+  departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+                                  tz = "America/Sao_Paulo"),
+  drop_geometry = TRUE, n_threads = 2
+)
+ride[, c("mode", "segment_duration", "wait", "expected_wait", "route")]
 \dontshow{\}) # examplesIf}
 }
 \seealso{
