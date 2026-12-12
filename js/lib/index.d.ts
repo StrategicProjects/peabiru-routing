@@ -2280,6 +2280,10 @@ export declare function assignDemand(
  * Of the new trips that follow the same old trip, the nearest to it keeps
  * its `trip_id` and `block_id`; the others are named `"[trip_id]:s1"`,
  * `"[trip_id]:s2"`, ... and have no block. A factor of 1 changes nothing.
+ * Trips come in whole numbers, group by group, so the departures of a
+ * route are multiplied by about `factor`, not exactly (a group of four
+ * trips gains none with a factor of 1.1): `transitScenarioSummary()` gives
+ * the trips before and after.
  *
  * `"remove_trips"` takes the selected scheduled trips out; of a trip of
  * `frequencies.txt`, the selected part of its periods, and the trip when

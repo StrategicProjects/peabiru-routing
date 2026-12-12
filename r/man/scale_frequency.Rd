@@ -115,6 +115,12 @@ that follow the same old trip, the nearest to it keeps its \code{trip_id}
 and \code{block_id}; the others are named \code{"<trip_id>:s1"},
 \code{"<trip_id>:s2"}, ... and have no block.
 
+Trips come in whole numbers, group by group, so the departures of a route
+are multiplied by about \code{factor}, not exactly: a group of four trips gains
+none with a factor of 1.1, and a short period leaves many routes with
+small groups. \code{\link[=transit_scenario_summary]{transit_scenario_summary()}} gives the trips before and
+after, which say what was obtained.
+
 A \code{factor} of 1 changes nothing.
 }
 

@@ -206,6 +206,13 @@ def scale_frequency(
     its ``trip_id`` and ``block_id``; the others are named
     ``"<trip_id>:s1"``, ``"<trip_id>:s2"``, ... and have no block.
 
+    Trips come in whole numbers, group by group, so the departures of a
+    route are multiplied by about ``factor``, not exactly: a group of four
+    trips gains none with a factor of 1.1, and a short period leaves many
+    routes with small groups.
+    [`transit_scenario_summary()`][peabiru.transit_scenario_summary] gives
+    the trips before and after, which say what was obtained.
+
     A ``factor`` of 1 changes nothing.
 
     Examples
