@@ -52,30 +52,11 @@ impl<'a> Planner<'a> {
         p: &'a ItineraryParams,
         calc: Option<&'a crate::fares::FareCalculator>,
     ) -> Result<Self, RouteError> {
-        Self::with_frequencies(net, layer, data, p, calc, false)
-    }
-
-    /// [`Planner::new`], or with `frequencies` a planner that accepts a
-    /// network with frequency-based trips (for `trip_options()`, whose
-    /// router handles them; the FastRaptor and McRAPTOR paths of the
-    /// planner are not used then).
-    pub(crate) fn with_frequencies(
-        net: &'a StreetNetwork,
-        layer: &'a TransitLayer,
-        data: &'a TransitData,
-        p: &'a ItineraryParams,
-        calc: Option<&'a crate::fares::FareCalculator>,
-        frequencies: bool,
-    ) -> Result<Self, RouteError> {
-        if layer.has_frequencies && !frequencies {
-            // detailed_itineraries() refuses them before calling R5
-            return Err(RouteError::Invalid(
-                "None of the GTFS feeds used to create the transit network can contain a \
-                 'frequencies' table. Try using gtfstools::frequencies_to_stop_times() to \
-                 create a suitable feed."
-                    .into(),
-            ));
-        }
+        // On a network with frequency-based trips only the street searches
+        // and `augment` are used (by `trip_options()`' search, which boards
+        // those trips; `detailed_itineraries()` goes through it too, see
+        // `options::expected_wait_itineraries`): `fastest_trip` and
+        // `mc_plan` board scheduled trips only.
         let active = layer.active_services(p.date, weekday(p.date));
         let filtered =
             Filtered::new(layer, &active, &p.transit_modes).map_err(RouteError::Invalid)?;
@@ -291,6 +272,7 @@ impl<'a> Planner<'a> {
                 pattern,
                 (from_pos, to_pos),
                 (l.board_time, l.board_time + l.ride_time),
+                false,
             );
             let pat = &layer.patterns[pattern];
             let mode = match route_type_mode(pat.route_type) {
@@ -309,6 +291,7 @@ impl<'a> Planner<'a> {
                 distance,
                 links: Links::default(),
                 ride: Some(RideRef::new(layer, pattern, from_pos, to_pos, trip)),
+                expected_wait: false,
             });
             ready = l.board_time + l.ride_time;
         }
@@ -342,6 +325,7 @@ impl<'a> Planner<'a> {
                     distance,
                     links,
                     ride: None,
+                    expected_wait: false,
                 },
             );
         }
@@ -365,6 +349,7 @@ impl<'a> Planner<'a> {
                         distance,
                         links,
                         ride: None,
+                        expected_wait: false,
                     });
                 }
                 // EgressPath.InvalidOriginException: the trip is skipped
@@ -414,6 +399,7 @@ impl<'a> Planner<'a> {
             distance: planar as i32,
             links: Links::default(),
             ride: None,
+            expected_wait: false,
         }
     }
 

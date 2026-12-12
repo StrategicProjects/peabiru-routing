@@ -307,7 +307,9 @@ impl TripOption {
 /// [`TripOptionsParams::walk_resolution`] (a minute by default), and those
 /// beaten in those terms are left out; the values returned are exact. There are no random draws:
 /// frequency-based trips are boarded at their expected times (half a
-/// headway of waiting; the scheduled departures with `exact_times = 1`),
+/// headway of waiting; with `exact_times = 1` at their scheduled
+/// departures, `start`, `start + headway`, ... before `end`, as any
+/// scheduled trip is boarded),
 /// so the result does not change from call to call and differs on purpose
 /// from the Monte Carlo draws of the other functions. See the guide of the packages for the
 /// definitions and how this differs from `pareto_frontier()` and
@@ -354,7 +356,7 @@ pub fn write_trip_options_csv(
     let columns = crate::ItineraryColumns {
         drop_geometry,
         osm_link_ids,
-        ride_details: false,
+        ..Default::default()
     };
     write_trip_options_csv_with(dir, ids, points, options, &columns)
 }
@@ -395,7 +397,8 @@ pub fn write_trip_options_csv_with(
             if fares {
                 s.push_str(",cumulative_fare");
             }
-            s.push_str(",segment_duration,wait,distance,route");
+            s.push_str(",segment_duration");
+            columns.wait_header(&mut s);
             columns.header(&mut s);
         }
         s.push_str(LINE_END);
@@ -443,6 +446,7 @@ pub fn write_trip_options_csv_with(
                             s.push(',');
                             java_double(v, &mut s);
                         }
+                        columns.wait_row(l, &mut s);
                         s.push_str(&format!(",{},", l.distance));
                         csv_field(&l.route, &mut s);
                         columns.row(l, &mut s);

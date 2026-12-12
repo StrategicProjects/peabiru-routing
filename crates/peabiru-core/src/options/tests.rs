@@ -584,6 +584,7 @@ fn recheck(
                 board_pos,
                 alight_pos,
                 board_time,
+                ..
             } => {
                 let pat = &inst.layer.patterns[pattern as usize];
                 assert_eq!(

@@ -44,6 +44,9 @@ pub(super) enum RawLeg {
         duration: i32,
         wait: i32,
         fare: i32,
+        /// `wait` is an expected wait (a frequency-based vehicle without
+        /// `exact_times`; only the trips of `trip_options`' search).
+        expected: bool,
     },
 }
 
@@ -109,6 +112,7 @@ fn raw_trip(
                     duration: st.time - st.board_time,
                     wait: st.board_time - back.time,
                     fare,
+                    expected: false,
                 });
             }
         }
@@ -380,6 +384,7 @@ impl Planner<'_> {
                     duration,
                     wait,
                     fare,
+                    expected,
                 } => {
                     let (pattern, board_pos, alight_pos) =
                         (pattern as usize, board_pos as usize, alight_pos as usize);
@@ -407,6 +412,7 @@ impl Planner<'_> {
                         distance,
                         links: Links::default(),
                         ride: Some(RideRef::new(layer, pattern, board_pos, alight_pos, trip)),
+                        expected_wait: expected,
                     });
                     fares.push(fare);
                     if first_board.is_none() {
@@ -438,6 +444,7 @@ impl Planner<'_> {
                         distance,
                         links,
                         ride: None,
+                        expected_wait: false,
                     },
                 );
                 fares.insert(0, 0);
@@ -463,6 +470,7 @@ impl Planner<'_> {
                             distance,
                             links,
                             ride: None,
+                            expected_wait: false,
                         });
                         fares.push(last_fare);
                     }

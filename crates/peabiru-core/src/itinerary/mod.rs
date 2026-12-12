@@ -11,6 +11,11 @@
 //! drawn along the GTFS shapes. With `shortest_path = FALSE` or a fare
 //! structure, public transport is routed with R5's McRAPTOR instead (see
 //! `mc`), and so is a pair whose FastRaptor path cannot be read back.
+//!
+//! Those planners board scheduled trips only. On a network with
+//! frequency-based trips public transport is routed by the search of
+//! `trip_options()` instead, which boards them at their expected times
+//! (`options::expected_wait_itineraries`).
 
 pub(crate) mod geom;
 mod hops;
@@ -21,7 +26,11 @@ mod transit;
 mod via;
 mod wkt;
 
+#[cfg(test)]
+mod frequency_tests;
+
 pub(crate) use hops::stop_distances;
+use options::expected_wait_itineraries;
 pub(crate) use options::trip_options_impl;
 
 use crate::street::link::find_split;
@@ -226,6 +235,15 @@ pub struct ItineraryLeg {
     pub wait_s: i32,
     #[allow(missing_docs)]
     pub wait: f64,
+    /// Whether [`wait`](Self::wait) is an expected wait: true for a ride
+    /// boarded on a frequency-based trip whose departures are not scheduled
+    /// (GTFS `frequencies.txt` without `exact_times = 1`), where the wait is
+    /// the minimum time to board plus half the headway and the time the
+    /// ride starts at is not a timetabled one; false for every other leg.
+    /// Only the itineraries routed with expected waits have such rides
+    /// ([`ItineraryNotes::expected_waits`], and those of
+    /// [`trip_options`](crate::trip_options)).
+    pub expected_wait: bool,
     /// Metres, along [`geometry`](Self::geometry).
     pub distance: i32,
     /// GTFS `route_id` of a ride, empty for a street leg.
@@ -259,8 +277,8 @@ pub struct ItineraryLeg {
     /// for a ride whose vehicle cannot be told from the search's path (no
     /// trip of the pattern running on the date leaves the boarding stop and
     /// reaches the alighting stop at the ride's times). For a ride of a
-    /// frequency-based trip ([`trip_options`](crate::trip_options) only) it
-    /// is the trip of `frequencies.txt` whose period the ride falls in.
+    /// frequency-based trip it is the trip of `frequencies.txt` whose
+    /// period the ride falls in (the template of the ride's times).
     pub trip_id: String,
     /// The trip pattern of a ride: its row in
     /// [`TransitPatterns`](crate::TransitPatterns) (and in
@@ -345,6 +363,9 @@ struct Leg {
     links: links::Links,
     /// Of a ride: its stops, trip and pattern.
     ride: Option<RideRef>,
+    /// Of a ride: `wait` is an expected wait
+    /// ([`ItineraryLeg::expected_wait`]).
+    expected_wait: bool,
 }
 
 /// What a ride leg says about its vehicle (see the fields of
@@ -389,7 +410,9 @@ impl RideRef {
 /// `board_time` and left at `alight_pos` at `alight_time` is on: the first
 /// of the pattern's trips running (`active`, by service) with those times
 /// at those stops or, for a frequency-based trip, with that ride time and
-/// a period in which a vehicle is at the boarding stop at `board_time`.
+/// a period in which a vehicle is at the boarding stop at `board_time`: an
+/// expected time of a period without `exact_times` when `expected`, else
+/// one of the scheduled departures of a period with it.
 /// `None` when there is none.
 fn trip_of_ride(
     layer: &TransitLayer,
@@ -397,6 +420,7 @@ fn trip_of_ride(
     pattern: usize,
     (board_pos, alight_pos): (usize, usize),
     (board_time, alight_time): (i32, i32),
+    expected: bool,
 ) -> Option<usize> {
     layer.patterns[pattern].trips.iter().position(|t| {
         if !active.get(t.service as usize).copied().unwrap_or(false) {
@@ -410,11 +434,19 @@ fn trip_of_ride(
             // the template's times count from the vehicle's start
             let start = board_time.wrapping_sub(dep);
             start.wrapping_add(arr) == alight_time
-                && t.frequencies
-                    .iter()
-                    .any(|e| e.start <= start && start <= e.end)
+                && t.frequencies.iter().any(|e| {
+                    if expected {
+                        !e.exact && e.start <= start && start <= e.end
+                    } else {
+                        e.exact
+                            && e.headway > 0
+                            && e.start <= start
+                            && start < e.end
+                            && (start - e.start) % e.headway == 0
+                    }
+                })
         } else {
-            dep == board_time && arr == alight_time
+            !expected && dep == board_time && arr == alight_time
         }
     })
 }
@@ -441,6 +473,7 @@ impl Leg {
             segment_duration: minutes_1dp(self.duration),
             wait_s: self.wait,
             wait: minutes_1dp(self.wait),
+            expected_wait: self.expected_wait,
             distance: self.distance,
             route: self.route,
             cumulative_fare: fare.map(|f| f64::from(f) / 100.0),
@@ -545,6 +578,7 @@ fn direct_trip(
             distance,
             links,
             ride: None,
+            expected_wait: false,
         }],
         fares: None,
     })
@@ -567,6 +601,13 @@ pub struct ItineraryNotes {
     /// (`Trip(Path, ...)` fails), so that they are planned again with
     /// McRAPTOR (`FastDetailedItineraryPlanner`). A note, not a warning.
     pub mcraptor_fallbacks: Vec<usize>,
+    /// The call routed public transport on a network with frequency-based
+    /// trips: its itineraries board those trips at their expected times
+    /// (see [`detailed_itineraries`](crate::detailed_itineraries)), and the
+    /// packages add the column `expected_wait`
+    /// ([`ItineraryLeg::expected_wait`]) and say so once per call
+    /// ([`ItineraryNotes::expected_wait_note`]).
+    pub expected_waits: bool,
 }
 
 impl ItineraryNotes {
@@ -576,6 +617,18 @@ impl ItineraryNotes {
             return Vec::new();
         }
         vec![history_warning(&self.history_dependent, n_pairs)]
+    }
+
+    /// What the packages say, once per call, when
+    /// [`expected_waits`](Self::expected_waits) is set; `None` otherwise.
+    pub fn expected_wait_note(&self) -> Option<String> {
+        self.expected_waits.then(|| {
+            "The network has frequency-based trips: a ride on one of them is boarded at its \
+             expected time, so its wait is an expected value (the minimum time to board plus \
+             half the headway), not the wait for a timetabled departure. These rides have \
+             expected_wait = TRUE; the result is the same on every call."
+                .to_string()
+        })
     }
 }
 
@@ -594,6 +647,18 @@ pub(crate) fn detailed_itineraries_noted(
             origins.len(),
             destinations.len()
         )));
+    }
+    // public transport on a network with frequency-based trips: the trip
+    // planners below board scheduled trips only
+    if let (false, Some((layer, data))) = (p.transit_modes.is_empty(), transit) {
+        if layer.has_frequencies {
+            let its = expected_wait_itineraries(net, (layer, data), origins, destinations, p)?;
+            let notes = ItineraryNotes {
+                expected_waits: true,
+                ..ItineraryNotes::default()
+            };
+            return Ok((its, notes));
+        }
     }
     // the fare structure is read in as soon as it is given (for the
     // network's routes, whatever the modes)
@@ -676,6 +741,7 @@ pub(crate) fn detailed_itineraries_noted(
     let notes = ItineraryNotes {
         history_dependent: dependent,
         mcraptor_fallbacks: fallbacks,
+        expected_waits: false,
     };
     Ok((its, notes))
 }
@@ -822,9 +888,31 @@ pub struct ItineraryColumns {
     /// `edge_id_list` follow them, and the two stop columns are written
     /// once.
     pub ride_details: bool,
+    /// `expected_wait` after `wait`: `true` or `false`
+    /// ([`ItineraryLeg::expected_wait`]). For the itineraries routed with
+    /// expected waits ([`ItineraryNotes::expected_waits`]).
+    pub expected_wait: bool,
 }
 
 impl ItineraryColumns {
+    /// `,wait[,expected_wait],distance,route`: the names of the columns
+    /// from `wait` to `route`.
+    pub(crate) fn wait_header(&self, s: &mut String) {
+        s.push_str(if self.expected_wait {
+            ",wait,expected_wait,distance,route"
+        } else {
+            ",wait,distance,route"
+        });
+    }
+
+    /// The value of leg `l` in `expected_wait`, after a comma (nothing
+    /// without the column).
+    pub(crate) fn wait_row(&self, l: &ItineraryLeg, s: &mut String) {
+        if self.expected_wait {
+            s.push_str(if l.expected_wait { ",true" } else { ",false" });
+        }
+    }
+
     /// The names of the columns after `route`, each after a comma.
     pub(crate) fn header(&self, s: &mut String) {
         if self.ride_details {
@@ -900,7 +988,7 @@ pub fn write_itineraries_csv(
     let columns = ItineraryColumns {
         drop_geometry,
         osm_link_ids,
-        ride_details: false,
+        ..ItineraryColumns::default()
     };
     write_itineraries_csv_with(dir, ids, points, itineraries, &columns)
 }
@@ -928,11 +1016,12 @@ pub fn write_itineraries_csv_with(
         let mut s = String::from(if fares {
             "from_id,from_lat,from_lon,to_id,to_lat,to_lon,option,departure_time,\
              total_duration,total_distance,total_fare,segment,mode,cumulative_fare,\
-             segment_duration,wait,distance,route"
+             segment_duration"
         } else {
             "from_id,from_lat,from_lon,to_id,to_lat,to_lon,option,departure_time,\
-             total_duration,total_distance,segment,mode,segment_duration,wait,distance,route"
+             total_duration,total_distance,segment,mode,segment_duration"
         });
+        columns.wait_header(&mut s);
         columns.header(&mut s);
         s.push_str(LINE_END);
         for it in its {
@@ -967,6 +1056,7 @@ pub fn write_itineraries_csv_with(
                     s.push(',');
                     java_double(v, &mut s);
                 }
+                columns.wait_row(l, &mut s);
                 s.push_str(&format!(",{},", l.distance));
                 csv_field(&l.route, &mut s);
                 columns.row(l, &mut s);

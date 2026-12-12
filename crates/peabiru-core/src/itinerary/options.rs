@@ -34,6 +34,9 @@ pub(crate) enum PathLeg {
         alight_time: i32,
         /// Seconds between reaching the stop and boarding.
         wait: i32,
+        /// `board_time` is an expected time (a frequency-based vehicle
+        /// without `exact_times`), so `wait` is an expected wait.
+        expected: bool,
     },
     Walk {
         from: u32,
@@ -66,6 +69,7 @@ pub(crate) fn path_of(s: &Search, a: &Arrival, egress: &[StopLeg], departure: i3
                 board_pos,
                 alight_pos,
                 board_time,
+                expected,
             } => {
                 let before = s.arena[l.back as usize].time;
                 legs.push(PathLeg::Ride {
@@ -75,6 +79,7 @@ pub(crate) fn path_of(s: &Search, a: &Arrival, egress: &[StopLeg], departure: i3
                     board_time,
                     alight_time: l.time,
                     wait: board_time - before,
+                    expected,
                 });
             }
             Step::Transfer => {
@@ -252,7 +257,7 @@ pub(crate) fn trip_options_impl(
                 "public transport options need the network's transit layer".into(),
             ));
         };
-        let planner = Planner::with_frequencies(net, layer, data, &ip, calc.as_ref(), true)?;
+        let planner = Planner::new(net, layer, data, &ip, calc.as_ref())?;
         let track_fare = criteria.fare || p.max_fare.is_finite();
         let fare = match (&calc, track_fare) {
             (Some(c), true) => Some(FareModel::new(c)),
@@ -321,6 +326,100 @@ pub(crate) fn trip_options_impl(
     Ok(slots
         .into_iter()
         .map(|s| s.expect("every pair is planned"))
+        .collect())
+}
+
+/// [`detailed_itineraries`](crate::detailed_itineraries) by public
+/// transport on a network with frequency-based trips, where the trip
+/// planners of `transit` and `mc` (which board scheduled trips only) cannot
+/// be used: the itineraries are those of [`trip_options`](crate::trip_options)'
+/// search, which boards a frequency-based vehicle at its expected time and
+/// has no random draws.
+///
+/// With `shortest_path`, the fastest trip of the pair over the departure
+/// minutes of the window (the first option on total time alone; within
+/// `max_fare` with a fare structure). Without it, the alternatives: the
+/// fastest trip of each departure minute (with a fare structure, the trips
+/// of each minute not dominated on time and fare), one per sequence of
+/// routes (the fastest of each), in the order of the alternatives of a
+/// scheduled network (the street trip first, then by legs and duration).
+/// `suboptimal_minutes` above 0 is refused: the search keeps no trips
+/// slower than the best.
+pub(crate) fn expected_wait_itineraries(
+    net: &StreetNetwork,
+    transit: (&TransitLayer, &TransitData),
+    origins: &[(f64, f64)],
+    destinations: &[(f64, f64)],
+    p: &ItineraryParams,
+) -> Result<Vec<Vec<super::Itinerary>>, RouteError> {
+    use crate::options::Criterion;
+    if p.suboptimal_minutes > 0 {
+        return Err(RouteError::Invalid(format!(
+            "suboptimal_minutes must be 0 on a network with frequency-based trips, got {}: its              alternatives are the fastest trip of each departure minute, and none slower is kept",
+            p.suboptimal_minutes
+        )));
+    }
+    let tp = TripOptionsParams {
+        mode: p.mode,
+        transit_modes: p.transit_modes.clone(),
+        egress_mode: p.egress_mode,
+        date: p.date,
+        departure_time: p.departure_time,
+        time_window: p.time_window,
+        criteria: if !p.shortest_path && p.fare_structure.is_some() {
+            vec![Criterion::Time, Criterion::Fare]
+        } else {
+            vec![Criterion::Time]
+        },
+        max_walk_time: p.max_walk_time,
+        max_bike_time: p.max_bike_time,
+        max_car_time: p.max_car_time,
+        max_trip_duration: p.max_trip_duration,
+        walk_speed: p.walk_speed,
+        bike_speed: p.bike_speed,
+        max_rides: p.max_rides,
+        max_lts: p.max_lts,
+        fare_structure: p.fare_structure.clone(),
+        max_fare: p.max_fare,
+        max_options: usize::from(p.shortest_path),
+        itineraries: true,
+        osm_link_ids: p.osm_link_ids,
+        scenario: p.scenario.clone(),
+        n_threads: p.n_threads,
+        cancel: p.cancel.clone(),
+        ..TripOptionsParams::default()
+    };
+    let options = trip_options_impl(net, Some(transit), origins, destinations, &tp)?;
+    Ok(options
+        .into_iter()
+        .map(|opts| {
+            // one per sequence of routes: the options come fastest first
+            let mut keys: Vec<Vec<String>> = Vec::new();
+            let mut its: Vec<super::Itinerary> = Vec::new();
+            for it in opts.into_iter().filter_map(|x| x.itinerary) {
+                let key: Vec<String> = it
+                    .legs
+                    .iter()
+                    .filter(|l| l.pattern.is_some() && !l.route.is_empty())
+                    .map(|l| l.route.clone())
+                    .collect();
+                let direct = it.legs.iter().all(|l| l.pattern.is_none());
+                // the street trip has a key of its own
+                let key = if direct { vec![String::new()] } else { key };
+                if !keys.contains(&key) {
+                    keys.push(key);
+                    its.push(it);
+                }
+            }
+            its.sort_by_key(|it| {
+                let direct = it.legs.iter().all(|l| l.pattern.is_none());
+                (i32::from(!direct), it.legs.len(), it.total_duration_s)
+            });
+            for (k, it) in its.iter_mut().enumerate() {
+                it.option = k as u32 + 1;
+            }
+            its
+        })
         .collect())
 }
 
@@ -652,6 +751,7 @@ fn build_trip(
                 board_time,
                 alight_time,
                 wait,
+                expected,
             } => {
                 n_rides += 1;
                 fare_now = sh.calc.map_or(0, |c| c.fare(&rides[..n_rides]).paid);
@@ -665,11 +765,13 @@ fn build_trip(
                         pattern as usize,
                         (board_pos as usize, alight_pos as usize),
                         (board_time, alight_time),
+                        expected,
                     )
                     .map_or(-1, |t| t as i32),
                     duration: alight_time - board_time,
                     wait,
                     fare: fare_now,
+                    expected,
                 });
             }
             PathLeg::Walk { from, to, secs } => legs.push(RawLeg::Walk {

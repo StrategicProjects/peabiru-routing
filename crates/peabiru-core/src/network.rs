@@ -536,9 +536,30 @@ pub fn street_edges(network: &Network) -> StreetEdges {
 /// the direct trip and the fastest public transport trip over the window
 /// (FastRaptor), otherwise the trips McRAPTOR finds, with their fares when
 /// `p.fare_structure` is given.
-/// Errors: invalid parameters, a network with frequency-based trips,
-/// cancellation, and the rare cases noted in the error
-/// message that cannot be routed reproducibly. The notes of
+///
+/// On a network with frequency-based trips (GTFS `frequencies.txt`;
+/// [`TransitLayer::has_frequencies`](crate::TransitLayer::has_frequencies))
+/// public transport is routed with expected waits and no random draws, by
+/// the search of [`trip_options`]: a frequency-based vehicle is boarded at
+/// its expected time, the minimum time to board (a minute, as for any
+/// ride) plus half the headway after the traveller reaches the stop, or
+/// half a headway after the start of the period if that is later, when
+/// that is within the period; with `exact_times = 1` its departures are
+/// scheduled ones (`start`, `start + headway`, ... before `end`), boarded
+/// as those of any scheduled trip. With `shortest_path` the itinerary is
+/// the fastest option of [`trip_options`] on total time over the departure
+/// minutes of the window (within `max_fare` with a fare structure);
+/// without it, the fastest trip of each departure minute (with a fare
+/// structure, the trips of each minute not dominated on time and fare),
+/// one per sequence of routes, and `suboptimal_minutes` must be 0. Turn
+/// restrictions are read there as OpenStreetMap states them. The rides
+/// boarded at an expected time are marked
+/// ([`ItineraryLeg::expected_wait`](crate::ItineraryLeg::expected_wait)),
+/// and [`ItineraryNotes::expected_waits`] is set.
+///
+/// Errors: invalid parameters, `suboptimal_minutes` above 0 on a network
+/// with frequency-based trips, cancellation, and the rare cases noted in
+/// the error message that cannot be routed reproducibly. The notes of
 /// [`detailed_itineraries_noted`] are dropped.
 pub fn detailed_itineraries(
     network: &Network,
