@@ -108,6 +108,8 @@ pub enum Command {
 const INFO_EXAMPLES: &str = "\
 Examples:
   peabiru info data/poa
+  peabiru build data/poa --save-network poa.network
+  peabiru info poa.network
   peabiru info data/poa --service-dates -o dates.csv
   peabiru info data/poa --dates 2019-05-13,2019-05-18
   peabiru info data/poa --gtfs-errors -o errors.csv";
@@ -173,7 +175,8 @@ Examples:
 #[derive(Args, Clone)]
 pub struct NetworkArgs {
     /// A directory with one .pbf file, GTFS .zip feeds and an optional
-    /// .tif raster, or an OpenStreetMap .pbf file
+    /// .tif raster, an OpenStreetMap .pbf file, or a network saved with
+    /// --save-network
     #[arg(value_name = "NETWORK")]
     pub network: PathBuf,
     /// A GTFS feed to load with a .pbf NETWORK (repeat for several; they
@@ -191,6 +194,10 @@ pub struct NetworkArgs {
     /// which are refused otherwise (a warning per feed)
     #[arg(long, help_heading = "Network")]
     pub ignore_gtfs_errors: bool,
+    /// Save the network to this file once built, to give as NETWORK later
+    /// and skip the build
+    #[arg(long, value_name = "FILE", help_heading = "Network")]
+    pub save_network: Option<PathBuf>,
     /// Worker threads; 0 uses every core
     #[arg(long, value_name = "N", default_value_t = 0, help_heading = "Network")]
     pub threads: usize,

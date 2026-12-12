@@ -13,7 +13,10 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   be sent to the workers of a `multiprocessing` pool), `network.toBytes()`
   and `loadNetwork(bytes, { nThreads, useWorkers })` in JavaScript, and
   `Network::save`, `Network::load`, `Network::to_bytes` and
-  `Network::from_bytes` in the core.
+  `Network::from_bytes` in the core. On the command line,
+  `--save-network FILE` writes the network of any command, and the file
+  is then given where a directory is (`peabiru build DIR --save-network
+  city.network`, `peabiru matrix city.network ...`).
 - The file is in a binary format of peabiru's own (version 1), the same
   in every package and on every platform. It holds the streets, the
   public transport and the walking tables between the stops; contraction
