@@ -14,6 +14,7 @@ pub(crate) mod p2p;
 pub(crate) mod parkride;
 pub(crate) mod restrictions;
 pub(crate) mod router;
+pub(crate) mod saved;
 pub(crate) mod scenario;
 
 pub use build::BuildOptions;

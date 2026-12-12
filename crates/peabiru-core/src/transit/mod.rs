@@ -12,6 +12,7 @@ pub(crate) mod mcraptor;
 mod mcraptor_r5;
 pub(crate) mod pareto;
 pub(crate) mod raptor;
+pub(crate) mod saved;
 pub(crate) mod walk;
 
 pub(crate) use layer::{gtfs_files_in_dir, TransitLayer};

@@ -7,7 +7,10 @@ use std::fmt;
 /// Why a network could not be built: a file or directory that cannot be
 /// read, a malformed or empty `.pbf` file, a malformed GTFS feed or one
 /// with errors of priority `HIGH`, or a directory without a `.pbf`
-/// file. The message names the file at fault.
+/// file. Or why a saved network could not be written or read back
+/// ([`Network::save`](crate::Network::save),
+/// [`Network::load`](crate::Network::load)). The message names the file
+/// at fault.
 #[derive(Debug)]
 pub struct NetworkError(Repr);
 
@@ -20,6 +23,8 @@ enum Repr {
     NoPbf(std::path::PathBuf),
     /// The elevation raster cannot be read or applied.
     Elevation(std::path::PathBuf, String),
+    /// A saved network that cannot be read, and its file if it is one.
+    Saved(Option<std::path::PathBuf>, String),
 }
 
 impl NetworkError {
@@ -33,6 +38,10 @@ impl NetworkError {
 
     pub(crate) fn elevation(file: &std::path::Path, msg: String) -> Self {
         NetworkError(Repr::Elevation(file.to_path_buf(), msg))
+    }
+
+    pub(crate) fn saved(file: Option<&std::path::Path>, msg: String) -> Self {
+        NetworkError(Repr::Saved(file.map(std::path::Path::to_path_buf), msg))
     }
 
     // Constructors rather than `From` impls, which would show the internal
@@ -67,6 +76,8 @@ impl fmt::Display for NetworkError {
             Repr::Osm(e) => write!(f, "{e}"),
             Repr::Gtfs(e) => write!(f, "{e}"),
             Repr::Elevation(file, msg) => write!(f, "{}: {msg}", file.display()),
+            Repr::Saved(Some(file), msg) => write!(f, "{}: {msg}", file.display()),
+            Repr::Saved(None, msg) => write!(f, "{msg}"),
             Repr::NoPbf(dir) => {
                 write!(f, "{}: the directory has no .pbf file", dir.display())
             }

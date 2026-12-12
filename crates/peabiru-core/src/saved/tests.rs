@@ -1,0 +1,548 @@
+//! A saved network read back is the network that was saved, and bytes
+//! that are not one are refused.
+
+// the parameters are set as a caller outside the crate has to set them
+#![allow(clippy::field_reassign_with_default)]
+
+use super::*;
+use crate::street::build::network_from_extract;
+use crate::street::link::tests::{jittered_grid, Rng};
+use crate::street::TurnRestriction;
+use crate::transit::layer::{FeedCheck, TransitLayer};
+use crate::{
+    AccessibilityParams, Destinations, ItineraryParams, Mode, RouteParams, TransitParams,
+    TripOptionsParams,
+};
+use std::borrow::Cow;
+use std::fmt::Write as _;
+
+/// The corner of the tiny network's 8 by 8 grid of streets (a smaller one
+/// is an island, which the build removes) and the side of its blocks.
+const LAT0: f64 = -30.0;
+const LON0: f64 = -51.2;
+const STEP: f64 = 0.002;
+/// Positions are given on a grid of 3 by 3 blocks, this many times smaller.
+const SCALE: f64 = 7.0 / 3.0;
+
+/// A network of a few streets with a turn restriction and slope factors
+/// and a feed of two routes over four stops, one of them too far to be
+/// linked: small enough to try every byte of its file. With
+/// `frequencies`, one trip runs by frequency (itineraries are then
+/// refused, so both kinds are tried).
+fn tiny(frequencies: bool) -> Network {
+    use crate::gtfs::zip::tests::make_zip;
+    let mut street = network_from_extract(jittered_grid(&mut Rng(7), 8, LAT0, LON0, STEP));
+    // no turn from the first edge onto one that leaves its end
+    let to_edge = street.out_edges(street.edge_to(0))[0];
+    let r = TurnRestriction {
+        relation: 9,
+        only: false,
+        from_edge: 0,
+        via_edges: vec![],
+        to_edge,
+    };
+    street.restrictions.push(r.clone());
+    street.reverse_restrictions.push(r);
+    street.restriction_starts = vec![(0, 0)];
+    street.edge_flags[0] |= crate::street::flags::RESTRICTION_START;
+
+    let stop = |name: &str, r: f64, c: f64| {
+        format!(
+            "{name},Stop {name},{},{}\n",
+            LAT0 + r * SCALE * STEP,
+            LON0 + c * SCALE * STEP
+        )
+    };
+    let stops = format!(
+        "stop_id,stop_name,stop_lat,stop_lon\n{}{}{}FAR,,-31.5,-52.5\n",
+        stop("A", 0.2, 0.3),
+        stop("B", 1.4, 1.6),
+        stop("C", 2.7, 2.8)
+    );
+    let shape = format!(
+        "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence,shape_dist_traveled\n\
+         S1,{},{},1,0\nS1,{},{},2,500\nS1,{},{},3,1000\nS2,{},{},1,\nS2,{},{},2,\n",
+        LAT0,
+        LON0,
+        LAT0 + 3.5 * STEP,
+        LON0 + 3.5 * STEP,
+        LAT0 + 7.0 * STEP,
+        LON0 + 7.0 * STEP,
+        LAT0 + 7.0 * STEP,
+        LON0 + 7.0 * STEP,
+        LAT0,
+        LON0
+    );
+    let mut files: Vec<(&str, Vec<u8>)> = vec![
+        (
+            "agency.txt",
+            b"agency_id,agency_name,agency_url,agency_timezone\nAG,Agency,http://a,America/Recife\n".to_vec(),
+        ),
+        ("stops.txt", stops.into_bytes()),
+        (
+            "routes.txt",
+            b"route_id,agency_id,route_short_name,route_long_name,route_type\nR1,AG,1,One,3\nR2,AG,,Two,1\n".to_vec(),
+        ),
+        (
+            "trips.txt",
+            b"route_id,service_id,trip_id,shape_id\nR1,WK,T1,S1\nR1,WK,T2,S1\nR2,SA,T3,S2\nR2,WK,T4,\n".to_vec(),
+        ),
+        (
+            "stop_times.txt",
+            b"trip_id,arrival_time,departure_time,stop_id,stop_sequence,shape_dist_traveled\n\
+T1,08:00:00,08:00:00,A,1,10\nT1,08:04:00,08:05:00,B,2,480\nT1,08:09:00,08:09:00,C,3,990\n\
+T2,08:20:00,08:20:00,A,1,10\nT2,08:24:00,08:25:00,B,2,480\nT2,08:29:00,08:29:00,C,3,990\n\
+T3,08:10:00,08:10:00,C,1,\nT3,08:16:00,08:16:00,B,2,\nT3,08:21:00,08:21:00,A,3,\n\
+T4,08:12:00,08:12:00,C,1,\nT4,08:18:00,08:18:00,A,2,\n".to_vec(),
+        ),
+        (
+            "calendar.txt",
+            b"service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWK,1,1,1,1,1,0,0,20190101,20191231\n".to_vec(),
+        ),
+        (
+            "calendar_dates.txt",
+            b"service_id,date,exception_type\nSA,20190513,1\nSA,20190512,2\nWK,20190514,2\nSA,20190520,1\n".to_vec(),
+        ),
+        ("shapes.txt", shape.into_bytes()),
+    ];
+    if frequencies {
+        files.push((
+            "frequencies.txt",
+            b"trip_id,start_time,end_time,headway_secs,exact_times\nT4,07:00:00,10:00:00,600,0\nT4,10:00:00,11:00:00,900,1\n".to_vec(),
+        ));
+    }
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (*n, b.as_slice())).collect();
+    let zip = make_zip(&files, true);
+    let feed = Ok((std::path::PathBuf::from("dir/tiny.zip"), Cow::Owned(zip)));
+    let mut layer = TransitLayer::from_feeds([feed], Default::default(), FeedCheck::None).unwrap();
+    layer.link_stops(&mut street);
+    assert_eq!(layer.n_linked_stops(), 3);
+    assert!(layer.pattern_shape_cuts.iter().any(Option::is_some));
+    assert!(layer.pattern_shape.iter().any(Option::is_none));
+    assert_eq!(layer.has_frequencies, frequencies);
+    street.elevation = crate::Elevation::Tobler;
+    street.edge_slope = (0..street.n_edges())
+        .map(|e| (e % 7) as f32 * 0.05)
+        .collect();
+    street.elevation_warnings = vec!["a warning about the raster".to_string()];
+    let mut net = Network::new(street, layer);
+    net.set_note("has_tif", "no");
+    net.set_note("data_path", "/a/b");
+    net.set_note("has_tif", "true");
+    net
+}
+
+fn tiny_points() -> Vec<(f64, f64)> {
+    [(0.1, 0.2), (1.5, 1.5), (2.9, 2.6), (0.4, 2.8), (2.2, 0.6)]
+        .iter()
+        .map(|&(r, c)| (LAT0 + r * SCALE * STEP, LON0 + c * SCALE * STEP))
+        .collect()
+}
+
+/// What a set of calls of every kind returns on `net`, as text. `light`
+/// leaves out the slower ones.
+fn probe(net: &Network, pts: &[(f64, f64)], date: u32, time: i32, light: bool) -> String {
+    let mut out = String::new();
+    macro_rules! log {
+        ($name:literal, $x:expr) => {
+            writeln!(out, "{}: {:?}", $name, $x).unwrap()
+        };
+    }
+    let mut rp = RouteParams::default();
+    rp.n_threads = 1;
+    for mode in [Mode::Walk, Mode::Bicycle, Mode::Car] {
+        log!(
+            "street",
+            crate::street_travel_time_matrix(net, pts, pts, mode, &rp)
+        );
+    }
+    let mut tp = TransitParams::default();
+    tp.date = date;
+    tp.departure_time = time;
+    tp.time_window = 20;
+    tp.percentiles = vec![25, 50, 75];
+    tp.seed = Some(42);
+    tp.n_threads = 1;
+    log!(
+        "transit",
+        crate::transit_travel_time_matrix(net, pts, pts, &tp)
+    );
+    log!(
+        "expanded",
+        crate::expanded_travel_time_matrix(net, &pts[..2], pts, &tp)
+    );
+    let opportunities = vec![vec![1.0; pts.len()]];
+    let dest = Destinations::new(pts, &opportunities);
+    let ap = AccessibilityParams::default();
+    log!(
+        "accessibility",
+        crate::transit_accessibility(net, pts, &dest, &tp, &ap)
+    );
+    log!("snap", crate::find_snap(net, pts, 1600.0, Mode::Walk));
+    let mut ip = ItineraryParams::default();
+    ip.date = date;
+    ip.departure_time = time;
+    ip.n_threads = 1;
+    let (from, to) = (&pts[..pts.len() - 1], &pts[1..]);
+    for mode in [Mode::Walk, Mode::Car] {
+        ip.mode = mode;
+        ip.transit_modes = Vec::new();
+        log!(
+            "itineraries",
+            crate::detailed_itineraries(net, from, to, &ip)
+        );
+    }
+    ip.mode = Mode::Walk;
+    ip.transit_modes = tp.transit_modes.clone();
+    log!(
+        "itineraries",
+        crate::detailed_itineraries(net, from, to, &ip)
+    );
+    log!("stops", crate::transit_stops(net));
+    log!("routes", crate::transit_routes(net));
+    log!("dates", crate::transit_service_dates(net));
+    log!("warnings", net.build_warnings());
+    if light {
+        return out;
+    }
+    log!(
+        "arrival",
+        crate::arrival_travel_time_matrix(net, &pts[..2], pts, &tp)
+    );
+    ip.shortest_path = false;
+    log!(
+        "alternatives",
+        crate::detailed_itineraries(net, from, to, &ip)
+    );
+    let mut op = TripOptionsParams::default();
+    op.date = date;
+    op.departure_time = time;
+    op.itineraries = true;
+    log!("options", crate::trip_options(net, from, to, &op));
+    let surface = crate::street_travel_time_surface(net, &pts[..1], Mode::Walk, &rp, &[50], 11);
+    let polygons = surface
+        .as_ref()
+        .map(|s| crate::isochrone_polygons(s, &[5.0, 15.0]));
+    log!("surface", surface);
+    log!("polygons", polygons);
+    log!(
+        "transit surface",
+        crate::transit_travel_time_surface(net, &pts[..1], &tp, 10)
+    );
+    let edges = crate::street_edges(net);
+    log!("lines", {
+        let centroids: Vec<(f64, f64)> =
+            (0..edges.len()).filter_map(|i| edges.centroid(i)).collect();
+        crate::street_travel_time_matrix(net, &pts[..1], &centroids, Mode::Bicycle, &rp)
+    });
+    log!("edges", edges);
+    log!("vertices", crate::street_vertices(net));
+    out
+}
+
+/// Every table of the two networks, compared.
+fn same(a: &Network, b: &Network) {
+    street::same(a.street(), b.street()).unwrap();
+    transit::same(a.layer(), b.layer()).unwrap();
+    match (a.transit_pair(), b.transit_pair()) {
+        (None, None) => {}
+        (Some((_, x)), Some((_, y))) => {
+            assert!(x.transfers == y.transfers, "transfers");
+            assert!(x.trees == y.trees, "trees");
+        }
+        _ => panic!("walking tables in one network only"),
+    }
+    assert_eq!(a.notes(), b.notes());
+}
+
+/// Save and read back, checking the bytes on the way.
+fn round_trip(net: &Network) -> Network {
+    let bytes = net.to_bytes();
+    assert_eq!(bytes, net.to_bytes(), "saving twice");
+    let back = Network::from_bytes(&bytes).unwrap();
+    assert_eq!(back.to_bytes(), bytes, "saving what was read");
+    same(net, &back);
+    back
+}
+
+#[test]
+fn a_tiny_network_comes_back_whole() {
+    for frequencies in [false, true] {
+        let net = tiny(frequencies);
+        let back = round_trip(&net);
+        let pts = tiny_points();
+        let expected = probe(&net, &pts, 20190513, 8 * 3600 - 300, false);
+        assert_eq!(
+            probe(&back, &pts, 20190513, 8 * 3600 - 300, false),
+            expected
+        );
+        // the probe finds trips and itineraries, not only errors
+        assert!(expected.contains("Some("), "{expected}");
+        if !frequencies {
+            assert!(
+                expected.contains("\"T1\"") || expected.contains("R1"),
+                "{expected}"
+            );
+        }
+        assert_eq!(back.note("has_tif"), Some("true"));
+        assert_eq!(back.note("data_path"), Some("/a/b"));
+        assert_eq!(back.note("data"), None);
+        // routing left hierarchies and grid links in `net`: not saved
+        assert_eq!(net.to_bytes(), back.to_bytes());
+    }
+}
+
+#[test]
+fn a_file_comes_back_whole() {
+    let net = tiny(false);
+    let dir = std::env::temp_dir().join(format!("peabiru-saved-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tiny.network");
+    net.save(&path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(bytes, net.to_bytes());
+    same(&net, &Network::load(&path).unwrap());
+
+    // errors name the file
+    let name = path.display().to_string();
+    std::fs::write(&path, &bytes[..bytes.len() - 8]).unwrap();
+    let e = Network::load(&path).unwrap_err().to_string();
+    assert!(e.starts_with(&name) && e.contains("incomplete"), "{e}");
+    let mut longer = bytes.clone();
+    longer.extend_from_slice(&[0; 8]);
+    std::fs::write(&path, &longer).unwrap();
+    let e = Network::load(&path).unwrap_err().to_string();
+    assert!(e.starts_with(&name) && e.contains("incomplete"), "{e}");
+    let mut flipped = bytes.clone();
+    flipped[bytes.len() / 2] ^= 1;
+    std::fs::write(&path, &flipped).unwrap();
+    assert!(Network::load(&path).is_err());
+    std::fs::write(&path, b"not a network").unwrap();
+    let e = Network::load(&path).unwrap_err().to_string();
+    assert!(e.contains("not a saved peabiru network"), "{e}");
+    let e = Network::load(dir.join("absent")).unwrap_err().to_string();
+    assert!(e.contains("absent"), "{e}");
+    let e = net.save(dir.join("no/such/dir")).unwrap_err().to_string();
+    assert!(e.contains("no/such/dir"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn streets_alone_come_back_whole() {
+    let street = network_from_extract(jittered_grid(&mut Rng(3), 7, LAT0, LON0, STEP));
+    let net = Network::new(street, TransitLayer::default());
+    let back = round_trip(&net);
+    assert!(back.transit().is_none());
+    let pts = tiny_points();
+    assert_eq!(
+        probe(&back, &pts, 20190513, 28800, false),
+        probe(&net, &pts, 20190513, 28800, false)
+    );
+    // and a network of nothing at all
+    let empty = Network::new(Default::default(), TransitLayer::default());
+    round_trip(&empty);
+}
+
+/// The bytes with their checksum set right again after a change.
+fn resealed(mut bytes: Vec<u8>) -> Vec<u8> {
+    let mut sum = Checksum::new();
+    sum.update(&bytes[HEADER..]);
+    sum.update(&bytes[..56]);
+    bytes[56..HEADER].copy_from_slice(&sum.value().to_le_bytes());
+    bytes
+}
+
+#[test]
+fn another_format_version_is_refused_by_name() {
+    let mut bytes = tiny(false).to_bytes();
+    bytes[8] = 2;
+    bytes[16..21].copy_from_slice(b"9.8.7");
+    let e = Network::from_bytes(&resealed(bytes))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("format 2 by peabiru 9.8.7")
+            && e.contains(&format!("this peabiru ({}) reads format 1", crate::VERSION))
+            && e.contains("build the network again"),
+        "{e}"
+    );
+    assert!(Network::from_bytes(&[]).is_err());
+    assert!(Network::from_bytes(&MAGIC).is_err());
+}
+
+#[test]
+fn every_flipped_byte_and_every_cut_is_refused() {
+    let bytes = tiny(true).to_bytes();
+    assert!(bytes.len() < 100_000, "{} bytes", bytes.len());
+    let mut copy = bytes.clone();
+    for at in 0..bytes.len() {
+        for bit in [0x01, 0x80] {
+            copy[at] ^= bit;
+            assert!(Network::from_bytes(&copy).is_err(), "byte {at} flipped");
+            copy[at] ^= bit;
+        }
+        assert!(Network::from_bytes(&bytes[..at]).is_err(), "cut at {at}");
+    }
+    // the same from a stream, with the same words
+    let said = |r: Result<Network, Bad>| r.map(|_| ()).expect_err("refused");
+    for at in (0..bytes.len()).step_by(7) {
+        copy[at] ^= 0x10;
+        let whole = said(from_bytes(&copy));
+        assert_eq!(said(from_reader(&copy[..]).unwrap()), whole, "byte {at}");
+        copy[at] ^= 0x10;
+        let whole = said(from_bytes(&bytes[..at]));
+        assert_eq!(said(from_reader(&bytes[..at]).unwrap()), whole, "cut {at}");
+    }
+    // and a file of the right checksum that makes no sense
+    for at in (HEADER..bytes.len()).step_by(41) {
+        copy[at] ^= 0x80;
+        let made_up = resealed(copy.clone());
+        copy[at] ^= 0x80;
+        let whole = from_bytes(&made_up).map(|n| n.to_bytes());
+        let stream = from_reader(&made_up[..]).unwrap().map(|n| n.to_bytes());
+        assert_eq!(stream, whole, "byte {at}");
+    }
+    assert!(matches!(from_reader(&bytes[..]), Ok(Ok(_))));
+}
+
+/// Files made up on purpose, with a checksum that matches: each either is
+/// refused or gives a network on which every call returns (a result or an
+/// error) without panicking. One byte in `PEABIRU_SAVED_STRIDE` is tried
+/// (default 23, some ten seconds in all; 1 tries every byte, four values
+/// each, in some six minutes). To look into a failure: `PEABIRU_SAVED_AT`
+/// tries one byte only, and `PEABIRU_SAVED_TRACE` prints each change
+/// before trying it and the panics as they happen (with `--nocapture`).
+#[test]
+fn made_up_files_are_refused_or_route_without_panicking() {
+    let stride: usize = std::env::var("PEABIRU_SAVED_STRIDE")
+        .ok()
+        .map_or(23, |s| s.parse().expect("a number"));
+    // to find a change that makes a call run forever (with --nocapture)
+    let trace = std::env::var_os("PEABIRU_SAVED_TRACE").is_some();
+    let pts = tiny_points();
+    let (mut refused, mut read) = (0, 0);
+    let mut panics = Vec::new();
+    let mut overflows = 0usize;
+    // the panics are reported below, all of them
+    let hook = std::panic::take_hook();
+    if !trace {
+        std::panic::set_hook(Box::new(|_| {}));
+    }
+    let only: Option<usize> = std::env::var("PEABIRU_SAVED_AT")
+        .ok()
+        .map(|s| s.parse().expect("a number"));
+    for frequencies in [false, true] {
+        let bytes = tiny(frequencies).to_bytes();
+        if trace {
+            // where each section starts, to place a byte that fails
+            let mut at = HEADER;
+            while at < bytes.len() {
+                let len = u64::from_le_bytes(bytes[at + 8..at + 16].try_into().unwrap());
+                let tag = String::from_utf8_lossy(&bytes[at..at + 4]).into_owned();
+                eprintln!("frequencies {frequencies}: {tag} at {at}, body of {len} bytes");
+                at += SECTION_HEADER + len as usize;
+            }
+        }
+        let mut rng = Rng(11);
+        let mut tries: Vec<(usize, u8)> = Vec::new();
+        for at in (usize::from(frequencies)..bytes.len()).step_by(stride) {
+            // the checksum itself is set again below
+            if (56..HEADER).contains(&at) || only.is_some_and(|o| o != at) {
+                continue;
+            }
+            tries.push((at, bytes[at] ^ 0x01));
+            tries.push((at, bytes[at] ^ 0x80));
+            tries.push((at, 0xff));
+            tries.push((at, (rng.unit() * 256.0) as u8));
+        }
+        for (at, value) in tries {
+            if bytes[at] == value {
+                continue;
+            }
+            if trace {
+                eprintln!("frequencies {frequencies}: byte {at} set to {value:#04x}");
+            }
+            let mut made_up = bytes.clone();
+            made_up[at] = value;
+            let made_up = resealed(made_up);
+            let outcome = std::panic::catch_unwind(|| {
+                Network::from_bytes(&made_up).map(|net| {
+                    probe(&net, &pts, 20190513, 8 * 3600 - 300, true);
+                    net.to_bytes().len()
+                })
+            });
+            match outcome {
+                Ok(Ok(_)) => read += 1,
+                Ok(Err(_)) => refused += 1,
+                Err(panic) => {
+                    let said = panic
+                        .downcast_ref::<String>()
+                        .map(String::as_str)
+                        .or_else(|| panic.downcast_ref::<&str>().copied())
+                        .unwrap_or("");
+                    // The times of a timetable may be any number, in a
+                    // file as in a feed (a GTFS time of a million hours
+                    // wraps around when read), and sums of them that
+                    // overflow wrap around in a release build; only the
+                    // overflow checks of a test build see them.
+                    if said.ends_with("with overflow") {
+                        overflows += 1;
+                    } else {
+                        panics.push((frequencies, at, value, bytes[at]));
+                    }
+                }
+            }
+        }
+    }
+    std::panic::set_hook(hook);
+    assert!(
+        panics.is_empty(),
+        "panics at (frequencies, byte, value, was): {panics:?}"
+    );
+    // most changes of a number are still a network; most of a length or
+    // an index are not
+    assert!(
+        refused > 100 && read > 100,
+        "{refused} refused, {read} read"
+    );
+    if trace {
+        eprintln!("{refused} refused, {read} read, {overflows} sums of times that overflow");
+    }
+}
+
+#[test]
+fn the_sample_network_comes_back_whole() {
+    let Some(spo) = crate::sample_data::spo() else {
+        return;
+    };
+    let pts: Vec<(f64, f64)> = std::fs::read_to_string(format!("{spo}/spo_points.csv"))
+        .unwrap()
+        .lines()
+        .skip(1)
+        .step_by(9)
+        .map(|line| {
+            let f: Vec<&str> = line.split(',').collect();
+            (f[2].parse().unwrap(), f[1].parse().unwrap())
+        })
+        .collect();
+    let read = |name: &str| std::fs::read(format!("{spo}/{name}")).unwrap();
+    let (pbf, gtfs) = (read("spo_osm.pbf"), read("spo_gtfs.zip"));
+    let raster = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/spo_hills.tif"
+    ))
+    .unwrap();
+    let mut opts = crate::BuildOptions::default();
+    let plain = crate::build_from_bytes(&pbf, &[("spo_gtfs.zip", &gtfs)], &opts).unwrap();
+    opts.elevation = crate::Elevation::Minetti;
+    let feeds: [(&str, &[u8]); 1] = [("spo_gtfs.zip", &gtfs)];
+    let hilly = crate::build_from_bytes_with_elevation(&pbf, &feeds, &raster, &opts).unwrap();
+    for net in [&plain, &hilly] {
+        let back = round_trip(net);
+        assert_eq!(
+            probe(&back, &pts, 20190513, 14 * 3600, false),
+            probe(net, &pts, 20190513, 14 * 3600, false)
+        );
+    }
+    assert_ne!(plain.to_bytes(), hilly.to_bytes());
+}
