@@ -66,7 +66,9 @@ crossed South America from the Atlantic to the Andes.
   from a travel-time surface or as the street segments reached.
 - **Detailed itineraries**: the legs of the fastest trip, or of the
   alternatives (`shortest_path = FALSE`), with their lines, durations,
-  waits, distances and routes.
+  waits, distances and routes. In the development version also on networks
+  with frequency-based trips, where a ride without a timetable is boarded
+  after its expected wait (column `expected_wait`).
 - **Fares**: fare structures (`setup_fare_structure()`,
   `read_fare_structure()`, `write_fare_structure()`) in the matrices,
   accessibility and itineraries, travel times within a budget
