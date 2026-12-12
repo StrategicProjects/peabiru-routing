@@ -64,6 +64,9 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   incomplete or damaged, or is of another version of the format, is an
   error that says so. The format may change between releases; a network
   is then built again from its `.pbf` and GTFS files.
+- Saving writes a temporary file beside the target and renames it when
+  complete: a save that fails or is interrupted leaves no incomplete
+  file under the name asked for, and a file that was there is kept.
 - In the core, `Network::note` and `Network::set_note` keep short texts
   with a network, which are saved with it.
 

@@ -483,18 +483,37 @@ impl Network {
     /// instead of building it again (see [`Network::to_bytes`] for what
     /// is saved). The file is created, or replaced if it exists; it is
     /// written a block at a time, so that saving takes hardly any memory
-    /// besides the network itself. An error names the file.
+    /// besides the network itself. The network is written to a temporary
+    /// file beside `path` and renamed over it when complete, so that a
+    /// save that fails or is interrupted leaves no incomplete file under
+    /// that name, and a file that was there stays as it was. An error
+    /// names the file.
     pub fn save(&self, path: impl AsRef<Path>) -> Result<(), NetworkError> {
+        static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let path = path.as_ref();
+        // Beside the target, so that the rename stays within one file
+        // system; the process id and a counter keep concurrent saves apart.
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(
+            ".{}-{}.part",
+            std::process::id(),
+            SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let part = path.with_file_name(name);
         let write = || -> std::io::Result<()> {
-            let mut file = std::fs::File::create(path)?;
+            let mut file = std::fs::File::create(&part)?;
             file.write_all(&[0u8; HEADER])?;
             let h = write_sections(self, |part| file.write_all(part))?;
             file.seek(std::io::SeekFrom::Start(0))?;
             file.write_all(&h)?;
-            file.sync_all()
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&part, path)
         };
-        write().map_err(|e| in_file(path, e))
+        write().map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            in_file(path, e)
+        })
     }
 
     /// Read a network from a file [`Network::save`] wrote (see

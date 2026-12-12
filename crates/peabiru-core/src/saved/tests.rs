@@ -546,3 +546,28 @@ fn the_sample_network_comes_back_whole() {
     }
     assert_ne!(plain.to_bytes(), hilly.to_bytes());
 }
+
+#[test]
+fn a_failed_save_keeps_the_file_that_was_there() {
+    let network = tiny(true);
+    let dir = std::env::temp_dir().join(format!("peabiru-atomic-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("net.pbnet");
+    network.save(&path).unwrap();
+    let first = std::fs::read(&path).unwrap();
+    network.save(&path).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), first);
+    // A target that cannot be replaced (a directory): the save fails and
+    // leaves nothing behind.
+    let taken = dir.join("taken");
+    std::fs::create_dir_all(taken.join("inside")).unwrap();
+    assert!(network.save(&taken).is_err());
+    assert!(taken.join("inside").is_dir());
+    let mut left: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["net.pbnet", "taken"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

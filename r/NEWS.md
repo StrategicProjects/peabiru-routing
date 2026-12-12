@@ -26,7 +26,9 @@
   in every function. The file is in a binary format of peabiru's own,
   shared with the 'Python' and 'JavaScript' packages; it is checked when
   read, and a file that is incomplete, damaged or of another version of the
-  format is an error that says so.
+  format is an error that says so. Saving writes a temporary file beside
+  the target and renames it when complete, so that an interrupted save
+  leaves no incomplete file under the name asked for.
 * New function `transit_patterns()`: the trip patterns of a network, the
   stops of each, its trips and, with `stop_times = TRUE`, the time of
   every trip at every stop, as tables.

@@ -482,6 +482,40 @@ fn old_spellings_still_run() {
     ok(&run(&["dev", "ttm", SPO, &p, "WALK", &o]));
 }
 
+/// The old itineraries command has no column for expected waits: on a
+/// network with frequency-based trips it points to the current command,
+/// and street trips still run.
+#[test]
+fn the_old_itineraries_command_refuses_expected_waits() {
+    let o = tmp("old-itineraries.csv");
+    let (p, o) = (points(), o.to_str().unwrap().to_string());
+    let transit = run(&[
+        "dev",
+        "itineraries",
+        SPO,
+        &p,
+        &p,
+        &o,
+        "--transit",
+        "BUS,SUBWAY",
+        "--date",
+        "2019-05-13",
+        "--time",
+        "07:00:00",
+    ]);
+    fails(&transit, 1, "use `peabiru itineraries`");
+    ok(&run(&[
+        "dev",
+        "itineraries",
+        SPO,
+        &p,
+        &p,
+        &o,
+        "--mode",
+        "WALK",
+    ]));
+}
+
 /// The sample points with (or without) a school, in a file of their own.
 fn school_points(with: bool) -> String {
     let text = std::fs::read_to_string(points()).unwrap();
