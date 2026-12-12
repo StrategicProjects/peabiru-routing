@@ -179,9 +179,10 @@ cycling <- network |>
 cycling |> select(mode, segment_duration, distance)
 ```
 
-The bundled feed is frequency-based, so `detailed_itineraries()` routes
-street modes only; the public transport trip comes from
-`trip_options()` below.
+By public transport, on the bundled feed, which is frequency-based,
+`detailed_itineraries()` gives the fastest trip with expected waits (see
+[Detailed itineraries](itineraries.html#frequency-based-trips));
+`trip_options()` below lists every trip worth considering.
 
 ## trip_options() with dplyr
 

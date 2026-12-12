@@ -201,11 +201,14 @@ test_that("detailed itineraries equal r5r's", {
     expect_identical(readBin(file.path(dirs[1], f), "raw", 1e7),
                      readBin(file.path(dirs[2], f), "raw", 1e7))
   }
-  # both refuse public transport on a frequency-based GTFS
+  # a deliberate difference: r5r refuses public transport on a
+  # frequency-based GTFS; peabiru routes it with expected waits and says so
   tr <- list(origins = o[1, ], destinations = d[1, ], mode = c("WALK", "TRANSIT"),
              departure_datetime = departure)
-  expect_error(suppressMessages(do.call(detailed_itineraries, c(list(n$pb), tr))), "frequencies")
   expect_error(suppressMessages(do.call(r5r::detailed_itineraries, c(list(n$r5), tr))), "frequencies")
+  expect_message(it <- do.call(detailed_itineraries, c(list(n$pb), tr, drop_geometry = TRUE)),
+                 class = "peabiru_expected_wait")
+  expect_true("expected_wait" %in% names(it))
 })
 
 # ---- fares ------------------------------------------------------------------

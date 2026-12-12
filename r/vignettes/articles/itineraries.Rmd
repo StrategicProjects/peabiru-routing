@@ -14,12 +14,13 @@ source("setup.R")
 says how it is made: each leg on foot, by bicycle, by car or on a ride,
 with its duration, waiting time, distance, route and line.
 
-Itineraries by public transport need timetables: on routes given only by
-frequencies (such as the São Paulo sample that ships with the package) the
-departures of a Monte Carlo draw are not trips that run, and public
-transport is refused there. This page uses the Porto Alegre sample of r5r
-2.5.0 (about 2 MB, downloaded once), whose bus and train feeds have
-timetables.
+This page uses the Porto Alegre sample of r5r 2.5.0 (about 2 MB,
+downloaded once), whose bus and train feeds have timetables: every ride of
+its itineraries is a vehicle that runs, boarded at its scheduled time. On
+routes given by frequencies, such as those of the São Paulo sample that
+ships with the package, there is no such departure, and the itineraries
+have expected waits: see [Frequency-based trips](#frequency-based-trips)
+below.
 
 ```{r data, message = FALSE}
 library(peabiru)
@@ -128,6 +129,68 @@ all <- detailed_itineraries(
 )
 unique(all[, c("from_id", "to_id", "total_duration", "total_distance")])
 ```
+
+## Frequency-based trips {#frequency-based-trips}
+
+A feed may give a trip by frequency (a vehicle every 10 minutes from 6:00
+to 9:00, in the GTFS table `frequencies.txt`) rather than by timetable.
+Such a trip has no departure to wait for, so on a network that has any of
+them public transport itineraries are routed with *expected* waits, by the
+search of `trip_options()`, and with no random draws:
+
+- A vehicle of a frequency-based trip is boarded at its expected time: a
+  minute (the minimum time to board, as for any ride) plus half the headway
+  after the traveller reaches the stop, or half a headway after the period
+  starts if that is later, as long as that is within the period. The ride
+  then takes the times of the trip.
+- Where `exact_times` is 1, the departures are scheduled ones (`start_time`,
+  `start_time + headway_secs`, ... before `end_time`), boarded as those of
+  any scheduled trip; the trips with timetables of the same network are
+  boarded as ever.
+- With `shortest_path = TRUE` the itinerary is the fastest option of
+  `trip_options()` on total time over the departure minutes of
+  `time_window` (within `max_fare` with a `fare_structure`). With
+  `shortest_path = FALSE` the alternatives are the trip by the street mode
+  alone and the fastest trip of each departure minute (with a
+  `fare_structure`, the trips of each minute that no other beats on both
+  time and fare), one per sequence of routes. Trips slower than the best of
+  their minute are not kept, so `suboptimal_minutes` must be 0.
+- Turn restrictions are read as OpenStreetMap states them, so no pair
+  depends on the searches that ran before.
+
+Every other argument works as on a network of timetables: the modes of
+access and egress, the limits, `max_rides`, fares, `osm_link_ids`,
+`ride_details`, `output_dir` and the scenarios.
+
+The result has one more column, `expected_wait`, after `wait`: `TRUE` for a
+ride boarded at an expected time, whose `wait` is the expected one and
+which starts at an expected time, not at a timetabled departure. A message
+(of class `peabiru_expected_wait`) says so once per call. On the São Paulo
+sample, between two of its points:
+
+```{r frequency}
+spo <- system.file("extdata/spo", package = "peabiru")
+spo_network <- build_network(spo, n_threads = 2)
+spo_points <- read.csv(file.path(spo, "spo_points.csv"))
+trip <- detailed_itineraries(
+  spo_network, spo_points[1, ], spo_points[14, ],
+  mode = c("WALK", "TRANSIT"),
+  departure_datetime = monday,
+  drop_geometry = TRUE
+)
+trip[, c("departure_time", "total_duration", "segment", "mode",
+         "segment_duration", "wait", "expected_wait", "route")]
+```
+
+The metro line runs every two minutes: the wait is the minute to board and
+half the headway. The result is the same on every call and with any number
+of threads. The travel time matrices of the same network draw departures
+at random and report percentiles of the travel times they find (see
+[Travel time matrices](travel-time-matrices.html)), so their times need
+not equal an itinerary's total. With `ride_details = TRUE`, the `trip_id`
+of such a ride is the trip of `frequencies.txt` that gives its times.
+Itineraries without public transport are the same on any network, and
+have no such column.
 
 ## Trip options
 

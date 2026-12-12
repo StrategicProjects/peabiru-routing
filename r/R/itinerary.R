@@ -17,9 +17,36 @@
 #' `max_fare` kept), and the result gets `total_fare` and `cumulative_fare`
 #' columns.
 #'
-#' Networks whose 'GTFS' has frequency-based trips cannot be used with
-#' public transport (the itineraries of a Monte Carlo draw are not trips
-#' that run).
+#' @section Frequency-based trips:
+#' On a network whose 'GTFS' has frequency-based trips (`frequencies.txt`),
+#' public transport itineraries are routed with expected waits and no
+#' random draws, by the search of [trip_options()]. A vehicle of a
+#' frequency-based trip is boarded at its expected time: a minute (the
+#' minimum time to board, as for any ride) plus half the headway after the
+#' traveller reaches the stop, or half a headway after the start of the
+#' period if that is later, as long as that is within the period. Where
+#' `exact_times` is 1 the departures are scheduled ones (`start_time`,
+#' `start_time + headway_secs`, ... before `end_time`), boarded as those of
+#' any scheduled trip. With `shortest_path = TRUE` the itinerary is the
+#' fastest option of [trip_options()] on total time over the departure
+#' minutes of `time_window` (within `max_fare` with a `fare_structure`);
+#' with `shortest_path = FALSE` the alternatives are the trip by the street
+#' mode alone and the fastest trip of each departure minute (with a
+#' `fare_structure`, the trips of each minute not dominated on time and
+#' fare), one per sequence of routes, and `suboptimal_minutes` must be 0
+#' (no trip slower than the best of its minute is kept). Turn
+#' restrictions are read as 'OpenStreetMap' states them, so the warning of
+#' the next section does not apply.
+#'
+#' The result is the same on every call and has one more column,
+#' `expected_wait`, after `wait`: `TRUE` for a ride boarded at an expected
+#' time, whose `wait` is that expected wait and whose start is not a
+#' timetabled departure, and `FALSE` for every other leg. With
+#' `ride_details`, the `trip_id` of such a ride is the trip of
+#' `frequencies.txt` that gives its times. A message of class
+#' `peabiru_expected_wait` says once per call that the waits are expected
+#' ones (`suppressMessages()` silences it). Itineraries without public
+#' transport are the same on any network, and have no such column.
 #'
 #' @section Egress by car and turn restrictions:
 #' With `mode_egress = "CAR"`, the egress is searched backwards from the
@@ -34,8 +61,9 @@
 #' @inheritParams travel_time_matrix
 #' @param suboptimal_minutes An integer, 0 (the default): with
 #'   `shortest_path = FALSE`, how many minutes slower than the best an
-#'   alternative may be. It must be 0 with `shortest_path = TRUE` and with a
-#'   `fare_structure`.
+#'   alternative may be. It must be 0 with `shortest_path = TRUE`, with a
+#'   `fare_structure`, and with public transport on a network with
+#'   frequency-based trips.
 #' @param shortest_path A logical. Whether to return only the fastest
 #'   itinerary (`TRUE`, the default).
 #' @param all_to_all A logical. Whether to route from every origin to
@@ -98,7 +126,9 @@
 #'   `total_duration` (minutes), `total_distance` (metres), `segment`,
 #'   `mode`, `segment_duration`, `wait` (minutes), `distance` (metres),
 #'   `route` and, with `ride_details`, the seven columns of the ride and,
-#'   with `osm_link_ids`, the four id columns; with a
+#'   with `osm_link_ids`, the four id columns; with public transport on a
+#'   network with frequency-based trips, also `expected_wait` (after
+#'   `wait`; see "Frequency-based trips"); with a
 #'   `fare_structure`, also `total_fare` (after `total_distance`) and
 #'   `cumulative_fare` (after `mode`), the fare paid up to the end of the
 #'   leg. Pairs without an itinerary have no rows. With `output_dir`,
@@ -122,6 +152,17 @@
 #'   n_threads = 2
 #' )
 #' head(trips)
+#'
+#' # by public transport; the sample's routes run by frequency, so the
+#' # rides have expected waits (and a message says so)
+#' ride <- detailed_itineraries(
+#'   network, points[1, ], points[14, ],
+#'   mode = c("WALK", "TRANSIT"),
+#'   departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+#'                                   tz = "America/Sao_Paulo"),
+#'   drop_geometry = TRUE, n_threads = 2
+#' )
+#' ride[, c("mode", "segment_duration", "wait", "expected_wait", "route")]
 detailed_itineraries <- function(network,
                                  origins,
                                  destinations,
@@ -176,14 +217,12 @@ detailed_itineraries <- function(network,
 
   mode_list <- assign_mode(mode, mode_egress)
   departure <- assign_departure(departure_datetime, mode_list)
+  # public transport on a network with frequency-based trips is routed
+  # with expected waits (see "Frequency-based trips")
+  expected_waits <- FALSE
   if (mode_list$transit) {
     check_transit_availability_on_date(network, departure)
-    if (isTRUE(rs_network_info(network$ptr)$frequencies)) {
-      stop("Assertion on 'network' failed: None of the GTFS feeds used to create ",
-           "the transit network can contain a 'frequencies' table. Try using ",
-           "gtfstools::frequencies_to_stop_times() to create a suitable feed.",
-           call. = FALSE)
-    }
+    expected_waits <- isTRUE(rs_network_info(network$ptr)$frequencies)
   }
 
   max_walk_time <- assign_max_street_time(max_walk_time, walk_speed, max_trip_duration, "walk")
@@ -202,7 +241,8 @@ detailed_itineraries <- function(network,
   }
   assert_count(time_window, "time_window", positive = TRUE)
   check_draws(1L, time_window,
-              mcraptor = mode_list$transit && !(shortest_path && is.null(fare_structure)))
+              mcraptor = mode_list$transit && !expected_waits &&
+                !(shortest_path && is.null(fare_structure)))
   check_speed(walk_speed, "walk")
   check_speed(bike_speed, "bike")
   assert_count(max_rides, "max_rides", positive = TRUE)
@@ -219,6 +259,11 @@ detailed_itineraries <- function(network,
   if (shortest_path && suboptimal_minutes > 0) {
     stop("Assertion on 'suboptimal_minutes' failed: Must be 0 when ",
          "'shortest_path' is TRUE.", call. = FALSE)
+  }
+  if (expected_waits && suboptimal_minutes > 0) {
+    stop("Assertion on 'suboptimal_minutes' failed: Must be 0 on a network ",
+         "with frequency-based trips, whose alternatives are the fastest trip ",
+         "of each departure minute (none slower is kept).", call. = FALSE)
   }
   scenario <- scenario_spec(new_carspeeds, carspeed_scale, new_lts, network)
   if (is.null(output_dir) && !drop_geometry && !requireNamespace("sf", quietly = TRUE)) {
@@ -241,6 +286,11 @@ detailed_itineraries <- function(network,
     isTRUE(getOption("peabiru.fail_fast_raptor")), ride_details
   ))
   for (w in res$warnings) warning(w, call. = FALSE)
+  if (!is.null(res$expected_wait_note)) {
+    message(structure(class = c("peabiru_expected_wait", "message", "condition"), list(
+      message = paste0(res$expected_wait_note, "\n"), call = NULL
+    )))
+  }
   if (!is.null(output_dir)) return(output_dir)
 
   i <- res$pair
@@ -253,7 +303,8 @@ detailed_itineraries <- function(network,
     total_fare = res$total_fare,
     segment = res$segment, mode = res$mode, cumulative_fare = res$cumulative_fare,
     segment_duration = res$segment_duration,
-    wait = res$wait, distance = res$distance, route = res$route
+    wait = res$wait, expected_wait = res$expected_wait,
+    distance = res$distance, route = res$route
   )))
   if (osm_link_ids) {
     out$osm_id_list <- res$osm_id_list
