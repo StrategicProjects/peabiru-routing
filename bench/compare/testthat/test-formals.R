@@ -11,7 +11,7 @@ not_in_peabiru <- c("setup_r5", "stop_r5", "download_r5", "r5r_cache", "r5r_sitr
 only_in_peabiru <- c("core_version", "trip_options", "locate_facilities",
                      "floating_catchment", "distance_matrix",
                      "allocate_budget", "transit_patterns",
-                     "transit_supply", "transit_vehicles",
+                     "transit_supply", "transit_vehicles", "assign_demand",
                      "save_network", "load_network")
 
 # r5r's arguments under another name in peabiru (every function).
