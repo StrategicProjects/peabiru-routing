@@ -1,3 +1,13 @@
+# peabiru (development version)
+
+* New functions `save_network()` and `load_network()`: a network built by
+  `build_network()` is written to a file and read back, in this or another
+  session, in a fraction of the time of building it, with the same results
+  in every function. The file is in a binary format of peabiru's own,
+  shared with the 'Python' and 'JavaScript' packages; it is checked when
+  read, and a file that is incomplete, damaged or of another version of the
+  format is an error that says so.
+
 # peabiru 0.1.7
 
 * `allocate_budget()` gains `weights`, `tiers` and `eligible`, each the

@@ -36,6 +36,7 @@ package's documentation is at
 | Function | What it computes |
 |---|---|
 | `build_network()` | a network from one `.pbf`, any number of GTFS feeds and an optional elevation raster (`.tif`) |
+| `save_network()`, `load_network()` | a built network kept in a file, and read back in a fraction of the time of building it |
 | `travel_time_matrix()` | travel times by `"WALK"`, `"BICYCLE"`, `"CAR"` or public transport (`"TRANSIT"` or any of its modes, reached by walking, bicycle or car), with percentiles over a departure window |
 | `accessibility()` | opportunities reachable from each origin, with five decay functions |
 | `expanded_travel_time_matrix()` | the trip of every departure minute, with its breakdown |

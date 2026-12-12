@@ -63,9 +63,12 @@ navbar:
 
 reference:
 - title: Networks
-  desc: Build a network once from a directory with an OpenStreetMap `.pbf` and GTFS feeds.
+  desc: >
+    Build a network once from a directory with an OpenStreetMap `.pbf` and GTFS feeds,
+    and keep it in a file to read it back in later sessions.
   contents:
   - build_network
+  - save_network
 - title: Travel times
   desc: >
     Travel-time matrices by street or by public transport, summarised over the

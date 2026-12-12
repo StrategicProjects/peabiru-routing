@@ -40,6 +40,24 @@ network <- build_network(data_path, n_threads = 2)
 network
 ```
 
+Building is most of the waiting with a large network, and the network
+object does not survive the session (nor `saveRDS()`). `save_network()`
+writes it to a file and `load_network()` reads it back, in a fraction of
+the time of building it and with the same results:
+
+```{r}
+path <- tempfile(fileext = ".network")
+save_network(network, path)
+file.size(path)
+
+network <- load_network(path)
+```
+
+The file is in a format of peabiru's own, which the 'Python' and
+'JavaScript' packages read too. A release of peabiru may change the
+format; a file of another version is then refused with an error that says
+so, and the network is built again from the `.pbf` and GTFS files.
+
 Points are a `data.frame` with `id`, `lon` and `lat` (or a `POINT` `sf`
 object with an `id` column). Here the points also carry opportunity counts,
 used for accessibility below.
