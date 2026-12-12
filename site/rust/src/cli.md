@@ -49,8 +49,10 @@ peabiru matrix --help                # a command's options, with examples
 | `itineraries` | `detailed_itineraries()` | `--all-to-all`, `--shortest-path false` (alternatives), `--suboptimal-minutes`, fares, `--osm-link-ids`, `--drop-geometry` |
 | `pareto` | `pareto_frontier()` | `--fare-structure`, `--fare-cutoffs` |
 | `options` | `trip_options()` | `--criteria`, `--max-options`, `--walk-resolution`; the options to `-o`, `--legs FILE`, `--departures FILE` |
-| `locate` | `locate_facilities()` | `--demand`, `--candidates`, `--existing`, `--demand-column`, `--model max_cover\|set_cover\|p_median\|p_center`, `--n-facilities`, `--cutoff`, `--no-swap`; `--table sites\|candidates\|demand`; the summary on standard error |
-| `catchment` | `floating_catchment()` | `--demand`, `--supply`, `--demand-column`, `--supply-column`, `--cutoff`, `--decay-function`, `--decay-value`; `--table demand\|supply` |
+| `locate` | `locate_facilities()` | `--demand`, `--candidates`, `--existing`, `--demand-column`, `--model max_cover\|set_cover\|p_median\|p_center`, `--n-facilities`, `--cutoff`, `--no-swap`; `--capacity` (a number or a column of the sites), `--coverage`; `--table sites\|candidates\|demand\|flows`; the summary on standard error; `--travel-times` instead of a network |
+| `catchment` | `floating_catchment()` | `--demand`, `--supply`, `--demand-column`, `--supply-column`, `--cutoff`, `--decay-function`, `--decay-value`; `--table demand\|supply`; `--travel-times` instead of a network |
+| `distance` | `distance_matrix()` | `--origins`, `--destinations`, `--max-distance` (metres); no network |
+| `allocate` | `allocate_budget()` | `--curves`, `--groups`, `--budget`, `--criterion utilitarian\|maximin`, `--weights`, `--tiers`, `--eligible` (columns of the groups); `--table steps\|groups`; no network |
 | `snap` | `find_snap()` | `--points`, `--radius`, `--mode` |
 | `network` | `street_network_to_sf()`, `transit_network_to_sf()`, `street_network_bbox()` | `--layer edges\|vertices\|stops\|routes\|bbox` |
 | `fares setup\|read\|write` | `setup_fare_structure()`, `read_fare_structure()`, `write_fare_structure()` | `.zip` files of five CSV tables; `read --output-dir` writes its CSV files, `write` makes the `.zip` from them |
@@ -83,7 +85,40 @@ peabiru pareto data/poa --origins o.csv --destinations d.csv \
 # a congestion scenario
 peabiru matrix data/poa --origins points.csv --mode CAR \
     --new-carspeeds poa_osm_congestion.csv --carspeed-scale 0.8
+
+# five new water points so that the most homes are within 1 km of one, in
+# a straight line: no network, the table of distances instead
+peabiru distance --origins homes.csv --destinations wells.csv --max-distance 1000 -o near.csv
+peabiru locate --travel-times near.csv --demand homes.csv --candidates wells.csv \
+    --n-facilities 5 --cutoff 1000
+
+# ten facilities among districts, the worst covered first
+peabiru allocate --curves curves.csv --groups districts.csv --budget 10 --criterion maximin
 ```
+
+## Tables instead of a network
+
+`locate` and `catchment` route on a network, or read the travel times from
+`--travel-times FILE.csv`: `from_id` (the demand point), `to_id` (the
+site) and the time in `travel_time_pXX` for `--percentile`, else in
+`travel_time`, else a `distance`. That is the table `peabiru matrix`
+writes (with the demand points as origins, the sites as destinations and,
+for the covering models, `--max-trip-duration` at the cutoff, it gives
+what the command gives when it routes by itself) and the one `peabiru
+distance` writes; any other cost that is not negative serves, and
+`--cutoff` is then in its unit. A pair that is absent or has an empty time
+is unreachable, and rows of other points are ignored. The points need only
+their `id` (the result has `lon` and `lat` when the file has both), and
+NETWORK and the options of the network, routing, limits, fares and
+scenarios are refused with the table: nothing is ignored in silence.
+
+`allocate` takes two tables: `--curves` with `group` and `marginal` (what
+each further facility of the group adds; the rows of a group in order, or
+ordered by a column `order`), and optionally `--groups` with `group`,
+`total` and `covered`, plus the columns named in `--weights`, `--tiers`
+and `--eligible` (`true` or `false`). The curve of a group is the `order`
+and `marginal` of `peabiru locate --model max_cover --no-swap` asked for
+as many facilities as it has candidates.
 
 ## Compared with the R package
 
@@ -100,6 +135,11 @@ them; a route through a single linked stop is a point). With
 `--output-dir`, an id that cannot name a file in the directory (a path
 separator, NUL; on Windows also `< > : " | ? *`) is an error, as in the
 packages.
+
+`crates/peabiru-cli/tests/python_parity.py` compares `distance`,
+`allocate`, and `locate` and `catchment` with `--travel-times`, with the
+Python package's `distance_matrix()`, `allocate_budget()` and
+`travel_times=`: the same columns and values.
 
 ## For the repository's scripts
 
