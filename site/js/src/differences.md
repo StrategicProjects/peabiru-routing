@@ -118,8 +118,7 @@ three packages; they are listed here as they apply to JavaScript.
   checkmate does) in JavaScript's terms, with the option names in
   camelCase; see [Coming from R or Python](r-python.md#errors) for the
   terms, the error classes and the few cases worded differently. Messages
-  never name r5r or its network argument: `detailedItineraries()` on a
-  network with frequencies fails with `Assertion on 'network' failed`.
+  never name r5r or its network argument.
 
 <!-- diff:deprecated-args -->
 - **Deprecated arguments**: r5r's deprecated arguments do not exist here:
@@ -150,6 +149,19 @@ three packages; they are listed here as they apply to JavaScript.
   the computer's clock rather than from `departure_datetime`.
   `expandedTravelTimeMatrix()` and `arrivalTravelTimeMatrix()` throw
   `UnsupportedError` there: use `travelTimeMatrix()` for street modes.
+
+<!-- diff:itineraries-frequency -->
+- r5r refuses public transport itineraries on a network whose GTFS has a
+  `frequencies` table (it asks for the feed to be converted with
+  `gtfstools::frequencies_to_stop_times()`), because the departures of a
+  Monte Carlo draw are not trips that run. `detailedItineraries()` routes
+  them with expected waits and no draws: a frequency-based vehicle is
+  boarded a minute plus half the headway after the traveller reaches the
+  stop, the rows have a property `expected_wait` that marks those rides, a
+  warning (`onWarning`) says so once per call, and the result is the same
+  on every run. `suboptimalMinutes` must be 0 there. See
+  [Detailed itineraries](itineraries.md#frequency-based-trips). On a
+  network of timetables the itineraries are r5r's.
 
 ### Warnings peabiru adds
 

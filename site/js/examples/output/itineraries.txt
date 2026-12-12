@@ -32,3 +32,8 @@ option 4: 12 min, fare 4.8 (WALK > BUS 346 > WALK; paid after each leg: 0, 4.8, 
 option 5: 12.2 min, fare 4.8 (WALK > BUS 2821 > WALK; paid after each leg: 0, 4.8, 4.8)
 option 6: 13.1 min, fare 4.8 (WALK > BUS 397 > WALK; paid after each leg: 0, 4.8, 4.8)
 option 7: 13.5 min, fare 4.8 (WALK > BUS 525 > WALK; paid after each leg: 0, 4.8, 4.8)
+1 warning: The network has frequency-based trips
+departure_time  total_duration  segment  mode    segment_duration  wait  expected_wait  route
+14:00:00        22              1        WALK    14.7              0     false
+14:00:00        22              2        SUBWAY  1.9               2     true           METRÔ L1
+14:00:00        22              3        WALK    3.4               0     false

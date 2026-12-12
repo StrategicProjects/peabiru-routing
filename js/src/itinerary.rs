@@ -53,8 +53,11 @@ impl RideColumns {
 /// `alight_stop_id` (empty without; the two stop ids also with
 /// `ride_details`), then `total_fare` and `cumulative_fare`
 /// (Float64Array), the pairs (0-based, Int32Array) whose itineraries in
-/// R5 depend on what ran before (see [`itinerary_warnings`]), and last
-/// the columns of [`RideColumns`] (empty without `ride_details`).
+/// R5 depend on what ran before (see [`itinerary_warnings`]), the columns
+/// of [`RideColumns`] (empty without `ride_details`), and last
+/// `expected_wait` (Uint8Array, 1 for a ride boarded at an expected time)
+/// when public transport was routed on a network with frequency-based
+/// trips, `null` otherwise (see [`expected_wait_note`]).
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn itineraries(
@@ -119,6 +122,7 @@ pub fn itineraries(
     let mut fare_cols: [Vec<f64>; 2] = Default::default();
     let mut texts: [Vec<String>; 7] = Default::default();
     let mut ride = RideColumns::default();
+    let mut expected_wait: Vec<u8> = Vec::new();
     for (k, its) in res.iter().enumerate() {
         for it in its {
             for (j, l) in it.legs.iter().enumerate() {
@@ -135,6 +139,7 @@ pub fn itineraries(
                 nums[0].push(it.total_duration);
                 nums[1].push(l.segment_duration);
                 nums[2].push(l.wait);
+                expected_wait.push(u8::from(l.expected_wait));
                 for c in &l.geometry {
                     nums[3].push(c[0]);
                     nums[4].push(c[1]);
@@ -176,7 +181,22 @@ pub fn itineraries(
     let dependent: Vec<i32> = notes.history_dependent.iter().map(|&i| i as i32).collect();
     out.push(&i32_array(&dependent));
     out.push(&ride.into_array());
+    if notes.expected_waits {
+        out.push(&js_sys::Uint8Array::from(&expected_wait[..]));
+    } else {
+        out.push(&JsValue::NULL);
+    }
     Ok(out)
+}
+
+/// What a call says, once, when it routed public transport on a network
+/// with frequency-based trips (`ItineraryNotes::expected_wait_note` of the
+/// core).
+#[wasm_bindgen]
+pub fn expected_wait_note() -> String {
+    let mut notes = ItineraryNotes::default();
+    notes.expected_waits = true;
+    notes.expected_wait_note().unwrap_or_default()
 }
 
 /// The warnings of a call of `n_pairs` pairs, given the pairs (0-based,

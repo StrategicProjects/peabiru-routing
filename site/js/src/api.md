@@ -391,7 +391,11 @@ export declare function detailedItineraries(
 ): Promise<{ type: "FeatureCollection"; features: ItineraryFeature[] } | ItineraryRow[]>;
 ```
 
-The legs of the trips between pairs of origins and destinations: each walk, ride by bicycle or car and public transport ride, with its duration, wait, distance, route and line. Each pair gets its fastest itinerary over the departure window (the trip by the street mode alone, or by public transport, whichever is faster) or, with `shortestPath: false`, the alternatives found by the multi-criteria router (McRAPTOR). One row per leg, as a GeoJSON [`FeatureCollection`](#FeatureCollection) or, with `dropGeometry`, an array of rows; pairs without an itinerary have none. Every option is in [`DetailedItinerariesOptions`](#DetailedItinerariesOptions) and [`RoutingOptions`](#RoutingOptions). Public transport needs feeds with timetables: a network with frequency-based trips is an error. With `modeEgress: "CAR"`, a pair whose egress crosses a turn restriction with two or more via ways, which can be read in either order, always gets the itinerary of a freshly built network routing that pair alone, with a warning.
+The legs of the trips between pairs of origins and destinations: each walk, ride by bicycle or car and public transport ride, with its duration, wait, distance, route and line. Each pair gets its fastest itinerary over the departure window (the trip by the street mode alone, or by public transport, whichever is faster) or, with `shortestPath: false`, the alternatives found by the multi-criteria router (McRAPTOR). One row per leg, as a GeoJSON [`FeatureCollection`](#FeatureCollection) or, with `dropGeometry`, an array of rows; pairs without an itinerary have none. Every option is in [`DetailedItinerariesOptions`](#DetailedItinerariesOptions) and [`RoutingOptions`](#RoutingOptions).
+
+On a network whose GTFS has frequency-based trips (`frequencies.txt`), public transport is routed by the search of `tripOptions()`, with expected waits and no random draws: a vehicle of such a trip is boarded a minute (the minimum time to board, as for any ride) plus half the headway after the traveller reaches the stop, within the period; where `exact_times` is 1, at its scheduled departures. The itinerary is then the fastest option of `tripOptions()` on total time or, with `shortestPath: false`, the trip by the street mode alone and the fastest trip of each departure minute, one per sequence of routes (`suboptimalMinutes` must be 0). The rows have one more property, `expected_wait`, after `wait`, the result is the same on every call, and a warning (`onWarning`) says once per call that the waits are expected ones.
+
+With `modeEgress: "CAR"`, a pair whose egress crosses a turn restriction with two or more via ways, which can be read in either order, always gets the itinerary of a freshly built network routing that pair alone, with a warning.
 
 ```js
 const back = { id: [...points.id].reverse(), lon: [...points.lon].reverse(), lat: [...points.lat].reverse() };
@@ -415,7 +419,7 @@ Options of `detailedItineraries()`.
 
 - `departureDatetime?: DateTime | null`: Required with public transport; the current time otherwise.
 - `timeWindow?: number`: Minutes of departure times, from `departureDatetime` on (default 10).
-- `suboptimalMinutes?: number`: With `shortestPath: false`, how many minutes after the best arrival at a stop the multi-criteria search still keeps a state there, which widens the set of alternatives (default 0). Must be 0 with `shortestPath: true` or a `fareStructure`.
+- `suboptimalMinutes?: number`: With `shortestPath: false`, how many minutes after the best arrival at a stop the multi-criteria search still keeps a state there, which widens the set of alternatives (default 0). Must be 0 with `shortestPath: true`, with a `fareStructure`, and with public transport on a network with frequency-based trips.
 - `shortestPath?: boolean`: Only the fastest itinerary of each pair (default true); `false` gives the alternatives, one per sequence of routes.
 - `allToAll?: boolean`: Route from every origin to every destination (default false: pair them row by row, a single origin or destination repeated to match the other).
 - `fareStructure?: FareStructure | null`: A fare structure (default null): trips routed with fares, and fare columns in the result.
@@ -466,6 +470,7 @@ Also takes every option of [`RideDetails`](#RideDetails).
 - `cumulative_fare?: number`: With a fare structure only: the fare paid up to the end of the leg.
 - `segment_duration: number`
 - `wait: number`
+- `expected_wait?: boolean`: Only when public transport was routed on a network with frequency-based trips: `true` for a ride boarded at its expected time (its `wait` is the expected one, a minute to board plus half the headway, and its start is not a timetabled departure), `false` for every other leg.
 - `distance: number`
 - `route: string`
 - `osm_id_list?: string`: With `osmLinkIds`: the OpenStreetMap way ids of a street leg's edges, as `"[id1, id2, ...]"` (`"[]"` for a ride; consecutive edges on a roundabout give only their first ids, connectors none).
