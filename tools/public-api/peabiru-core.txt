@@ -883,6 +883,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::Itinerary
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::Itinerary
 #[non_exhaustive] pub struct peabiru_core::ItineraryColumns
 pub peabiru_core::ItineraryColumns::drop_geometry: bool
+pub peabiru_core::ItineraryColumns::expected_wait: bool
 pub peabiru_core::ItineraryColumns::osm_link_ids: bool
 pub peabiru_core::ItineraryColumns::ride_details: bool
 impl core::clone::Clone for peabiru_core::ItineraryColumns
@@ -914,6 +915,7 @@ pub peabiru_core::ItineraryLeg::direction_id: core::option::Option<u8>
 pub peabiru_core::ItineraryLeg::distance: i32
 pub peabiru_core::ItineraryLeg::duration_s: i32
 pub peabiru_core::ItineraryLeg::edge_ids: alloc::vec::Vec<u32>
+pub peabiru_core::ItineraryLeg::expected_wait: bool
 pub peabiru_core::ItineraryLeg::geometry: alloc::vec::Vec<[f64; 2]>
 pub peabiru_core::ItineraryLeg::mode: alloc::string::String
 pub peabiru_core::ItineraryLeg::osm_ids: alloc::vec::Vec<i64>
@@ -943,9 +945,11 @@ impl core::marker::UnsafeUnpin for peabiru_core::ItineraryLeg
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::ItineraryLeg
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::ItineraryLeg
 #[non_exhaustive] pub struct peabiru_core::ItineraryNotes
+pub peabiru_core::ItineraryNotes::expected_waits: bool
 pub peabiru_core::ItineraryNotes::history_dependent: alloc::vec::Vec<usize>
 pub peabiru_core::ItineraryNotes::mcraptor_fallbacks: alloc::vec::Vec<usize>
 impl peabiru_core::ItineraryNotes
+pub fn peabiru_core::ItineraryNotes::expected_wait_note(&self) -> core::option::Option<alloc::string::String>
 pub fn peabiru_core::ItineraryNotes::warnings(&self, usize) -> alloc::vec::Vec<alloc::string::String>
 impl core::clone::Clone for peabiru_core::ItineraryNotes
 pub fn peabiru_core::ItineraryNotes::clone(&self) -> Self
