@@ -45,6 +45,9 @@ pub struct TripSchedule {
     /// GTFS `direction_id` of the trip (0 or 1), `None` when blank or
     /// anything else. Reported, not routed on.
     pub direction_id: Option<u8>,
+    /// GTFS `block_id` of the trip, `None` when blank. Reported
+    /// (`transit_vehicles()`), not routed on.
+    pub block_id: Option<String>,
     pub service: u32,
     pub arrivals: Vec<i32>,
     pub departures: Vec<i32>,
@@ -1074,6 +1077,7 @@ impl TransitLayer {
             p.trips.push(TripSchedule {
                 trip_id: trip_id.to_string(),
                 direction_id: trip.direction_id,
+                block_id: trip.block_id.clone(),
                 service,
                 arrivals,
                 departures,

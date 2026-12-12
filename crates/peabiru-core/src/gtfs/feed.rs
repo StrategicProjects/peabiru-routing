@@ -120,6 +120,9 @@ pub struct Trip {
     /// `direction_id`: 0 or 1; `None` when blank, unreadable or any other
     /// number (reported by `transit_patterns()`, never routed on).
     pub direction_id: Option<u8>,
+    /// `block_id`: the vehicle block of the trip; `None` when blank
+    /// (reported by `transit_vehicles()`, never routed on).
+    pub block_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -345,6 +348,7 @@ impl Feed {
                     .and_then(parse_int)
                     .and_then(|d| u8::try_from(d).ok())
                     .filter(|&d| d <= 1),
+                block_id: f.opt("block_id").map(str::to_string),
             });
         })?;
 

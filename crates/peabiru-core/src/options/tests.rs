@@ -90,6 +90,7 @@ fn instance(seed: u64) -> Instance {
                 let (arrivals, departures) = random_trip(&mut rng, len, start);
                 trips.push(TripSchedule {
                     direction_id: None,
+                    block_id: None,
                     trip_id: format!("p{pi}t{}", trips.len()),
                     service: 0,
                     arrivals,
@@ -115,6 +116,7 @@ fn instance(seed: u64) -> Instance {
                 }
                 trips.push(TripSchedule {
                     direction_id: None,
+                    block_id: None,
                     trip_id: format!("p{pi}f{}", trips.len()),
                     service: 0,
                     arrivals,
