@@ -140,6 +140,7 @@ The other commands:
 | `patterns` | the trip patterns and timetables as tables: `--table patterns`, `stops`, `trips`, `frequencies` or `stop_times` | `transit_patterns()` |
 | `supply` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band on `--date` (`--time-bands 06:00-09:00,09:00-16:00`, `--by route_direction\|route\|pattern`, `--layover`) | `transit_supply()` |
 | `vehicles` | the vehicles that run the trips of `--date` (`--layover`, `--resolution`, `--terminal-radius`; `--table summary`, `blocks` or `in_service`) | `transit_vehicles()` |
+| `scenario` | what each modification of a public transport scenario does, one row per modification; the scenario is a JSON file given with `--transit-scenario`, which every command takes to run on the scenario network (`--save-network` keeps it) | `apply_transit_scenario()`, `transit_scenario_summary()` |
 | `fares setup`, `fares read`, `fares write` | fare structures (`.zip` files of five CSV tables) | `setup_fare_structure()`, `read_fare_structure()`, `write_fare_structure()` |
 | `completions` | shell completions (bash, zsh, fish, elvish, PowerShell) | |
 
@@ -168,6 +169,32 @@ $ peabiru locate --travel-times near.csv --demand homes.csv --candidates wells.c
 Scenarios (`--new-carspeeds`, `--carspeed-scale`, `--new-lts`) take CSV
 tables (`osm_id,max_speed,speed_type`; `osm_id,lts`) or GeoJSON polygons
 (`poly_id`, `scale`, `priority`) and lines (`line_id`, `lts`, `priority`).
+
+A public transport scenario (`--transit-scenario FILE.json`, on every
+command) is a JSON list of modifications, applied in order to the
+timetable; the command then runs on the scenario network, and `peabiru
+scenario` prints what each modification changed:
+
+```console
+$ cat peak.json
+[
+  {"type": "scale_frequency", "route_id": "T9", "factor": 2, "start": "06:00", "end": "09:00"},
+  {"type": "adjust_speed", "route_id": "T9", "factor": 1.2},
+  {"type": "remove_trips", "route_id": ["A141", "A142"], "direction_id": 1}
+]
+$ peabiru scenario data/poa --transit-scenario peak.json --save-network peak.network
+$ peabiru supply peak.network --date 2019-05-13 -o supply.csv
+$ peabiru matrix data/poa --origins points.csv --mode WALK,TRANSIT \
+    --departure 2019-05-13T14:00 --transit-scenario peak.json -o ttm.csv
+```
+
+Each modification has a `type` (`scale_frequency`, `remove_trips` or
+`adjust_speed`) and a `route_id` (one id or a list), and may narrow the
+trips with `direction_id`, `pattern`, `trip_id` and a time of day `start`
+and `end` (`"HH:MM"`); `scale_frequency` and `adjust_speed` take a
+`factor`, and `adjust_speed` a stretch from `from_stop_id` to
+`to_stop_id`. `peabiru scenario --help` has the rules. A key that is not
+one of these, and a modification that selects no trip, are errors.
 
 Differences from the R package: the departure is a date and clock time
 without a time zone, read as the network's local time; without

@@ -263,8 +263,8 @@ Examples:
   peabiru scenario data/poa --transit-scenario peak.json -o summary.csv
   peabiru scenario data/poa --transit-scenario peak.json --save-network peak.network
   peabiru supply peak.network --date 2019-05-13 -o supply.csv
-  peabiru matrix data/poa -o od.csv -d dest.csv --mode WALK,TRANSIT \\
-      --departure 2019-05-13T14:00:00 --transit-scenario peak.json";
+  peabiru matrix data/poa --origins points.csv --mode WALK,TRANSIT \\
+      --departure 2019-05-13T14:00 --transit-scenario peak.json -o ttm.csv";
 
 /// How the network is built.
 #[derive(Args, Clone)]

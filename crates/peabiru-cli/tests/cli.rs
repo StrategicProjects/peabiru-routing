@@ -1584,3 +1584,161 @@ fn itineraries_on_a_frequency_network() {
         .unwrap()
         .ends_with(",wait,distance,route,geometry"));
 }
+
+#[test]
+fn a_transit_scenario_from_a_json_file() {
+    let scenario = file(
+        "scenario.json",
+        r#"[
+  {"type": "scale_frequency", "route_id": "CPTM L07", "factor": 2,
+   "start": "06:00", "end": "10:00"},
+  {"type": "adjust_speed", "route_id": ["CPTM L10"], "factor": 1.2},
+  {"type": "remove_trips", "route_id": "CPTM L11", "direction_id": 1}
+]"#,
+    );
+    // the summary, one row per modification
+    let summary = ok(&run(&[
+        "scenario",
+        SPO,
+        "--transit-scenario",
+        &scenario,
+        "-q",
+    ]));
+    let lines: Vec<&str> = summary.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "modification,type,route_id,factor,patterns,trips_before,trips_after,\
+             departures_before,departures_after",
+            "1,scale_frequency,CPTM L07,2,2,0,0,76,150",
+            "2,adjust_speed,CPTM L10,1.2,2,0,0,364,364",
+            "3,remove_trips,CPTM L11,,1,0,0,223,0",
+        ]
+    );
+    // a network as built has none
+    assert_eq!(ok(&run(&["scenario", SPO, "-q"])).lines().count(), 1);
+
+    // every command runs on the scenario: the supply of the three routes
+    // changes and that of the others does not
+    let supply = |extra: &[&str]| {
+        let mut a = vec!["supply", SPO, "--date", "2019-05-13", "-q"];
+        a.extend(extra);
+        ok(&run(&a))
+    };
+    let before = supply(&[]);
+    let after = supply(&["--transit-scenario", &scenario]);
+    let changed = |l: &&str| {
+        ["CPTM L07,", "CPTM L10,", "CPTM L11,"]
+            .iter()
+            .any(|r| l.starts_with(r))
+    };
+    let rest = |s: &str| -> Vec<String> {
+        s.lines()
+            .filter(|l| !changed(l))
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(rest(&after), rest(&before));
+    assert_eq!(before.lines().filter(changed).count(), 6);
+    assert_eq!(after.lines().filter(changed).count(), 5);
+    assert!(before
+        .lines()
+        .filter(changed)
+        .all(|l| !after.lines().any(|a| a == l) || l.starts_with("CPTM L11,")));
+
+    // a scenario saved with the network: the same answers from the file,
+    // and the summary with it
+    let saved = tmp("scenario.network");
+    let saved = saved.to_str().unwrap();
+    let built = run(&[
+        "scenario",
+        SPO,
+        "--transit-scenario",
+        &scenario,
+        "--save-network",
+        saved,
+    ]);
+    assert_eq!(ok(&built), summary);
+    assert!(String::from_utf8_lossy(&built.stderr).contains("scenario"));
+    assert_eq!(ok(&run(&["scenario", saved, "-q"])), summary);
+    assert_eq!(
+        ok(&run(&["supply", saved, "--date", "2019-05-13", "-q"])),
+        after
+    );
+    let pts = points();
+    let matrix = |net: &str, extra: &[&str]| {
+        let mut a = vec!["matrix", net, "--origins", &pts, "--mode", "WALK,TRANSIT"];
+        a.extend(["--departure", "2019-05-13T14:00", "--seed", "7", "-q"]);
+        a.extend(extra);
+        ok(&run(&a))
+    };
+    let on_scenario = matrix(SPO, &["--transit-scenario", &scenario]);
+    assert!(on_scenario.lines().count() > 100);
+    assert_eq!(matrix(saved, &[]), on_scenario);
+    // a scenario on a scenario: the modifications are numbered on
+    let more = file(
+        "more.json",
+        r#"[{"type": "remove_trips", "route_id": "CPTM L12", "start": "22:00:00"}]"#,
+    );
+    let both = ok(&run(&[
+        "scenario",
+        saved,
+        "--transit-scenario",
+        &more,
+        "-q",
+    ]));
+    assert_eq!(both.lines().count(), 5);
+    assert!(both
+        .lines()
+        .nth(4)
+        .unwrap()
+        .starts_with("4,remove_trips,CPTM L12,,2,"));
+
+    // what cannot be read or applied
+    let bad = |name: &str, text: &str, code: i32, needle: &str| {
+        let f = file(name, text);
+        fails(
+            &run(&["scenario", SPO, "--transit-scenario", &f]),
+            code,
+            needle,
+        );
+    };
+    bad("b1.json", "{", 2, "JSON");
+    bad("b2.json", r#"{"type": "remove_trips"}"#, 2, "list");
+    bad(
+        "b3.json",
+        r#"[{"type": "close", "route_id": "A"}]"#,
+        2,
+        "type",
+    );
+    bad("b4.json", r#"[{"type": "remove_trips"}]"#, 2, "route_id");
+    bad(
+        "b5.json",
+        r#"[{"type": "remove_trips", "route_id": "A", "routeId": "A"}]"#,
+        2,
+        "routeId",
+    );
+    bad(
+        "b6.json",
+        r#"[{"type": "scale_frequency", "route_id": "CPTM L07"}]"#,
+        2,
+        "factor",
+    );
+    bad(
+        "b7.json",
+        r#"[{"type": "remove_trips", "route_id": "CPTM L07", "start": "6h"}]"#,
+        2,
+        "start",
+    );
+    bad(
+        "b8.json",
+        r#"[{"type": "remove_trips", "route_id": "nope"}]"#,
+        2,
+        "modification 1 (remove_trips): the network has no route with the route_id 'nope'",
+    );
+    fails(
+        &run(&["scenario", SPO, "--transit-scenario", "/nowhere/x.json"]),
+        1,
+        "x.json",
+    );
+}
