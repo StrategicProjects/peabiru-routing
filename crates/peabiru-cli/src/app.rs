@@ -100,10 +100,20 @@ pub enum Command {
     #[command(after_help = NETWORK_EXAMPLES)]
     Network(NetworkExportArgs),
     /// The trip patterns and timetables of the network as tables: the
-    /// patterns, the stops of each, the trips or their stop times
-    /// (transit_patterns())
+    /// patterns, the stops of each, the trips, their stop times or the
+    /// periods of the frequency trips (transit_patterns())
     #[command(after_help = PATTERNS_EXAMPLES)]
     Patterns(PatternsArgs),
+    /// What the timetable offers on a date, per route and time band:
+    /// trips, headways, running times, distance, vehicle-hours and
+    /// vehicle-km, cycle time and vehicles (transit_supply())
+    #[command(after_help = SUPPLY_EXAMPLES)]
+    Supply(SupplyArgs),
+    /// The vehicles that run the trips of a date: the trips of each, the
+    /// vehicles in service along the day, or the day of each route
+    /// (transit_vehicles())
+    #[command(after_help = VEHICLES_EXAMPLES)]
+    Vehicles(VehiclesArgs),
     /// Fare structures: set one up for a network, read or check one
     #[command(subcommand)]
     Fares(FaresCommand),
@@ -206,7 +216,18 @@ const PATTERNS_EXAMPLES: &str = "\
 Examples:
   peabiru patterns data/poa -o patterns.csv
   peabiru patterns data/poa --table stops -o pattern_stops.csv
-  peabiru patterns data/poa --table stop_times -o stop_times.csv";
+  peabiru patterns data/poa --table stop_times -o stop_times.csv
+  peabiru patterns data/spo --table frequencies";
+const SUPPLY_EXAMPLES: &str = "\
+Examples:
+  peabiru supply data/poa --date 2019-05-13 -o supply.csv
+  peabiru supply data/poa --date 2019-05-13 --time-bands 05:00-09:00,09:00-16:00,16:00-20:00 \\
+      --by pattern --layover 300";
+const VEHICLES_EXAMPLES: &str = "\
+Examples:
+  peabiru vehicles data/poa --date 2019-05-13 -o summary.csv
+  peabiru vehicles data/poa --date 2019-05-13 --table blocks --terminal-radius 300 -o blocks.csv
+  peabiru vehicles data/poa --date 2019-05-13 --table in_service --resolution 60";
 
 /// How the network is built.
 #[derive(Args, Clone)]
@@ -1268,6 +1289,76 @@ pub enum PatternTable {
     /// The times of each trip at each stop of its pattern
     #[value(name = "stop_times")]
     StopTimes,
+    /// The periods of the frequency trips: start, end, headway
+    Frequencies,
+}
+
+/// What a row of `peabiru supply` is the supply of.
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+pub enum SupplyGroup {
+    /// A route and a direction
+    #[value(name = "route_direction")]
+    RouteDirection,
+    /// A route, both directions together (no cycle time or vehicles)
+    Route,
+    /// A trip pattern
+    Pattern,
+}
+
+#[derive(Args)]
+pub struct SupplyArgs {
+    #[command(flatten)]
+    pub net: NetworkArgs,
+    /// The date, YYYY-MM-DD
+    #[arg(long, value_name = "DATE")]
+    pub date: String,
+    /// Time bands, comma-separated START-END with times HH:MM[:SS], the
+    /// end not included (hours can pass 24) [default: the whole day]
+    #[arg(long, value_name = "BANDS", value_delimiter = ',')]
+    pub time_bands: Option<Vec<String>>,
+    /// What each row is the supply of
+    #[arg(long, value_enum, default_value = "route_direction")]
+    pub by: SupplyGroup,
+    /// Seconds a vehicle stands at each end of a round trip
+    #[arg(long, value_name = "SECONDS", default_value = "600")]
+    pub layover: String,
+    #[command(flatten)]
+    pub out: OutputArgs,
+}
+
+/// A table of `peabiru vehicles`.
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+pub enum VehicleTable {
+    /// One row per route and one for all: trips, vehicles, peak, hours
+    Summary,
+    /// The trips of each vehicle, in the order it runs them
+    Blocks,
+    /// Vehicles on a trip every --resolution seconds, per route and in all
+    #[value(name = "in_service")]
+    InService,
+}
+
+#[derive(Args)]
+pub struct VehiclesArgs {
+    #[command(flatten)]
+    pub net: NetworkArgs,
+    /// The date, YYYY-MM-DD
+    #[arg(long, value_name = "DATE")]
+    pub date: String,
+    /// Seconds a vehicle needs at a terminal before its next trip
+    #[arg(long, value_name = "SECONDS", default_value = "0")]
+    pub layover: String,
+    /// Seconds between the times of the table in_service
+    #[arg(long, value_name = "SECONDS", default_value = "300")]
+    pub resolution: String,
+    /// Metres within which two terminals of a route are one place
+    #[arg(long, value_name = "METRES", default_value = "0")]
+    pub terminal_radius: String,
+    /// The table to write (CSV; times in seconds after midnight)
+    #[arg(long, value_enum, default_value = "summary")]
+    pub table: VehicleTable,
+    #[command(flatten)]
+    pub out: OutputArgs,
 }
 
 #[derive(Args)]

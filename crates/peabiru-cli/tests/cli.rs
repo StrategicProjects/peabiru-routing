@@ -235,6 +235,77 @@ fn geometries_and_the_network() {
     let st = ok(&run(&["patterns", SPO, "--table", "stop_times", "-q"]));
     assert!(st.starts_with("trip_id,pattern,stop_sequence,arrival,departure\n"));
     assert_eq!(st.lines().count(), n_stops + 1); // one trip per pattern in the sample
+    let fq = ok(&run(&["patterns", SPO, "--table", "frequencies", "-q"]));
+    assert!(fq.starts_with(
+        "trip_id,pattern,start,end,headway,exact_times\n2002-10-0,0,0,3540,3600,false\n"
+    ));
+    // the supply and the vehicles of a date: the trips add up
+    let day = ["--date", "2019-05-13", "-q"];
+    let trips = |table: &str, column: usize| -> Vec<u64> {
+        table
+            .lines()
+            .skip(1)
+            .map(|l| l.split(',').nth(column).unwrap().parse().unwrap())
+            .collect()
+    };
+    let su = ok(&run(&[&["supply", SPO], &day[..]].concat()));
+    assert!(su.starts_with(
+        "route_id,route_short_name,mode,direction_id,band,band_start,band_end,trips,"
+    ));
+    assert!(su
+        .lines()
+        .next()
+        .unwrap()
+        .ends_with(",cycle_time,vehicles,cycle_assumed"));
+    let bands = [
+        "--time-bands",
+        "00:00-09:00,09:00-16:00,16:00-30:00",
+        "--by",
+        "pattern",
+    ];
+    let sb = ok(&run(&[&["supply", SPO], &day[..], &bands[..]].concat()));
+    assert!(sb.starts_with("pattern,route_id,route_short_name,mode,band,"));
+    let total: u64 = trips(&su, 7).iter().sum();
+    assert_eq!(trips(&sb, 7).iter().sum::<u64>(), total);
+    let vs = ok(&run(&[&["vehicles", SPO], &day[..]].concat()));
+    assert!(vs.starts_with(
+        "route_id,trips,vehicles,peak_vehicles,peak_time,vehicle_hours,layover_hours\n"
+    ));
+    let all = vs.lines().last().unwrap();
+    assert!(all.starts_with(&format!(",{total},")), "{all}");
+    let vb = ok(&run(
+        &[&["vehicles", SPO, "--table", "blocks"], &day[..]].concat()
+    ));
+    assert!(vb.starts_with("vehicle,route_id,block_id,trip_id,pattern,departure,arrival,from_stop_id,to_stop_id,order\n1,"));
+    assert_eq!(vb.lines().count() as u64, total + 1);
+    let last: u64 = vb
+        .lines()
+        .last()
+        .unwrap()
+        .split(',')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(all.split(',').nth(2).unwrap().parse::<u64>().unwrap(), last);
+    let vt = ok(&run(&[
+        &[
+            "vehicles",
+            SPO,
+            "--table",
+            "in_service",
+            "--resolution",
+            "3600",
+        ],
+        &day[..],
+    ]
+    .concat()));
+    assert!(vt.starts_with("route_id,time,vehicles\n"));
+    assert!(vt.lines().last().unwrap().starts_with(",93600,"));
+    let bad = run(&[&["supply", SPO, "--time-bands", "09:00-08:00"], &day[..]].concat());
+    assert_eq!(bad.status.code(), Some(2));
+    let bad = run(&[&["vehicles", SPO, "--resolution", "0"], &day[..]].concat());
+    assert_eq!(bad.status.code(), Some(2));
     let i = ok(&run(&["info", SPO, "-q"]));
     assert!(i.contains("feeds: spo_gtfs") && i.contains("frequency-based trips: yes"));
     let e = ok(&run(&["info", SPO, "--gtfs-errors", "-q"]));
