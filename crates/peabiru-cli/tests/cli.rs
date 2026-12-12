@@ -1410,3 +1410,106 @@ fn a_saved_network_stands_for_its_directory() {
         "/no/such/dir/x.network",
     );
 }
+
+/// Public transport itineraries on the sample, whose routes run by
+/// frequency: routed with expected waits, with the column and a note that
+/// say so; the fastest option of `peabiru options` on total time.
+#[test]
+fn itineraries_on_a_frequency_network() {
+    let p = points();
+    let mut a = vec!["itineraries", SPO, "--origins", &p, "--all-to-all"];
+    a.extend([
+        "--mode",
+        "WALK,TRANSIT",
+        "--drop-geometry",
+        "--ride-details",
+    ]);
+    a.extend(DEP);
+    let out = run(&a);
+    let text = ok(&out);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("note: The network has frequency-based trips"),
+        "{err}"
+    );
+    let head: Vec<&str> = text.lines().next().unwrap().split(',').collect();
+    let col = |n: &str| head.iter().position(|h| *h == n).expect("column");
+    assert_eq!(col("expected_wait"), col("wait") + 1);
+    assert_eq!(col("distance"), col("wait") + 2);
+    let (wait, flag, trip) = (col("wait"), col("expected_wait"), col("trip_id"));
+    let (mut rides, mut legs) = (0, 0);
+    for l in text.lines().skip(1) {
+        let v: Vec<&str> = l.split(',').collect();
+        legs += 1;
+        if v[trip].is_empty() {
+            assert_eq!((v[wait], v[flag]), ("0", "false"), "{l}");
+        } else {
+            // a minute and half a headway, at least
+            assert!(v[wait].parse::<f64>().unwrap() >= 1.5, "{l}");
+            assert_eq!(v[flag], "true", "{l}");
+            rides += 1;
+        }
+    }
+    assert!(rides > 100 && legs > rides, "{rides} rides, {legs} legs");
+    // quiet: no note; the same table
+    a.push("-q");
+    let quiet = run(&a);
+    assert_eq!(ok(&quiet), text);
+    assert!(quiet.stderr.is_empty());
+    // the files of --output-dir have the column too
+    let dir = tmp("expected-wait-out");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = tmp("expected-wait-points.csv");
+    let all = std::fs::read_to_string(&p).unwrap();
+    let rows: Vec<&str> = all.lines().collect();
+    let pts = format!("{}\n{}\n{}\n", rows[0], rows[1], rows[27]);
+    std::fs::write(&f, pts).unwrap();
+    let (f, d) = (f.to_str().unwrap(), dir.to_str().unwrap());
+    let mut a = vec!["itineraries", SPO, "--origins", f, "--all-to-all", "-q"];
+    a.extend(["--mode", "WALK,TRANSIT", "--output-dir", d]);
+    a.extend(DEP);
+    ok(&run(&a));
+    let mut n = 0;
+    for e in std::fs::read_dir(&dir).unwrap() {
+        let t = std::fs::read_to_string(e.unwrap().path()).unwrap();
+        assert!(t
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with(",segment_duration,wait,expected_wait,distance,route,geometry"));
+        n += 1;
+    }
+    assert!(n >= 1);
+    // GeoJSON: a boolean
+    let mut a = vec!["itineraries", SPO, "--origins", f, "--all-to-all", "-q"];
+    a.extend(["--mode", "WALK,TRANSIT", "--format", "geojson"]);
+    a.extend(DEP);
+    let g = ok(&run(&a));
+    assert!(g.contains("\"expected_wait\":true") || g.contains("\"expected_wait\": true"));
+    // slower alternatives are not kept there
+    let mut a = vec!["itineraries", SPO, "--origins", f, "--all-to-all", "-q"];
+    a.extend(["--mode", "WALK,TRANSIT", "--shortest-path", "false"]);
+    a.extend(DEP);
+    ok(&run(&a));
+    a.extend(["--suboptimal-minutes", "5"]);
+    fails(
+        &run(&a),
+        2,
+        "--suboptimal-minutes must be 0 on a network with frequency-based trips",
+    );
+    // street itineraries on the same network: the columns of before
+    let st = ok(&run(&[
+        "itineraries",
+        SPO,
+        "--origins",
+        f,
+        "--all-to-all",
+        "-q",
+    ]));
+    assert!(st
+        .lines()
+        .next()
+        .unwrap()
+        .ends_with(",wait,distance,route,geometry"));
+}

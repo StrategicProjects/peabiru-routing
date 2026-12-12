@@ -91,6 +91,14 @@ impl Ctx {
     pub fn warn(&self, msg: impl Display) {
         eprintln!("peabiru {}: warning: {msg}", self.cmd);
     }
+
+    /// A note about how the result was computed (nothing to check, unlike
+    /// a warning), unless `--quiet`.
+    pub fn note(&self, msg: impl Display) {
+        if !self.quiet {
+            eprintln!("peabiru {}: note: {msg}", self.cmd);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

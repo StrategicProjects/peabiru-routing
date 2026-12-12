@@ -124,6 +124,9 @@ pub fn run(args: &[String]) {
     for w in notes.warnings(opts.len()) {
         eprintln!("warning: {w}");
     }
+    if let Some(note) = notes.expected_wait_note() {
+        eprintln!("note: {note}");
+    }
     if !notes.mcraptor_fallbacks.is_empty() {
         let pairs: Vec<String> = notes
             .mcraptor_fallbacks

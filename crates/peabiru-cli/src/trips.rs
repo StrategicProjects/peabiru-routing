@@ -178,8 +178,6 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
             "--osm-link-ids needs the geometry: not with --drop-geometry",
         ));
     }
-    let mcraptor = m.has_transit() && !(a.shortest_path && a.fares.fare_structure.is_none());
-    check_draws(1, call.time_window, mcraptor)?;
     let sub = count("suboptimal-minutes", &a.suboptimal_minutes, 0)?;
     if a.fares.fare_structure.is_some() && sub > 0 {
         return Err(usage(
@@ -199,12 +197,20 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
     let built = build(&ctx, &a.net)?;
     if m.has_transit() {
         check_service(&ctx, &built.net, call.when.date)?;
-        if built.net.transit().is_some_and(|t| t.has_frequencies()) {
-            return Err(usage(
-                "detailed itineraries are not computed on networks with frequency-based GTFS \
-                 (a frequencies table): convert the feed to timetables first",
-            ));
-        }
+    }
+    // on a network with frequency-based trips public transport is routed
+    // with expected waits, by a search that draws nothing
+    let expected_waits =
+        m.has_transit() && built.net.transit().is_some_and(|t| t.has_frequencies());
+    let mcraptor = m.has_transit()
+        && !expected_waits
+        && !(a.shortest_path && a.fares.fare_structure.is_none());
+    check_draws(1, call.time_window, mcraptor)?;
+    if expected_waits && sub > 0 {
+        return Err(usage(
+            "--suboptimal-minutes must be 0 on a network with frequency-based trips: its \
+             alternatives are the fastest trip of each departure minute, and none slower is kept",
+        ));
     }
     let (fares, max_fare) = fares(&a.fares, &built.net)?;
     let scen = scenario(&ctx, &a.scenario, &built.net)?;
@@ -234,10 +240,15 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
     p.n_threads = threads(&a.net);
     p.osm_link_ids = a.osm_link_ids;
     p.cancel = cancel_token().clone();
-    let leg_cols = columns(a.drop_geometry, a.osm_link_ids, a.ride_details);
+    let mut leg_cols = columns(a.drop_geometry, a.osm_link_ids, a.ride_details);
     let (res, notes) = detailed_itineraries_noted(&built.net, &o.coords, &d.coords, &p)?;
     for w in notes.warnings(o.len()) {
         ctx.warn(w);
+    }
+    // the column `expected_wait`, and a note that says why it is there
+    leg_cols.expected_wait = notes.expected_waits;
+    if let Some(note) = notes.expected_wait_note() {
+        ctx.note(note);
     }
     if let Some(dir) = dir {
         let ids: Vec<(String, String)> = o.ids.iter().cloned().zip(d.ids.iter().cloned()).collect();
@@ -271,7 +282,11 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
     if with_fare {
         cols.push("cumulative_fare");
     }
-    cols.extend(["segment_duration", "wait", "distance", "route"]);
+    cols.extend(["segment_duration", "wait"]);
+    if leg_cols.expected_wait {
+        cols.push("expected_wait");
+    }
+    cols.extend(["distance", "route"]);
     cols.extend(leg_columns(&leg_cols));
     let out = Out::open(a.out.output.as_deref())?;
     let geojson = a.format == Format::Geojson;
@@ -314,6 +329,9 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
                 }
                 vals.push((num(l.segment_duration), false));
                 vals.push((num(l.wait), false));
+                if leg_cols.expected_wait {
+                    vals.push((l.expected_wait.to_string(), false));
+                }
                 vals.push((l.distance.to_string(), false));
                 vals.push((l.route.clone(), true));
                 vals.extend(leg_values(&leg_cols, l));
@@ -335,6 +353,8 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
                         .map(|(c, (v, text))| {
                             let j = if *text {
                                 J::S(v.as_str())
+                            } else if *c == "expected_wait" {
+                                J::B(v == "true")
                             } else {
                                 v.parse::<f64>().map_or(J::Null, J::N)
                             };
