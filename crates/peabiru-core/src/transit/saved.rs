@@ -14,7 +14,6 @@ use super::layer::{
 };
 use super::matrix::TransitData;
 use crate::saved::io::{all_below, Read, Sink, Source};
-use crate::shared::Shared;
 
 /// A list of (stop or vertex, time or distance) pairs for each stop.
 pub(crate) type Lists = Vec<Vec<(u32, i32)>>;
@@ -467,10 +466,10 @@ pub(crate) fn load_patterns(
         let pattern = Pattern {
             route_id,
             route_type: pattern_types[p],
-            stops: stops[r.clone()].to_vec(),
-            pickups: pickups[r.clone()].to_vec(),
-            dropoffs: dropoffs[r].to_vec(),
-            trips,
+            stops: stops[r.clone()].to_vec().into(),
+            pickups: pickups[r.clone()].to_vec().into(),
+            dropoffs: dropoffs[r].to_vec().into(),
+            trips: trips.into(),
             services: services[service_off.range(p)].to_vec(),
             has_frequencies: has_f[p],
             has_schedules: has_s[p],
@@ -563,7 +562,7 @@ pub(crate) fn load_layer(
     // as `TransitLayer::from_feeds` lists them
     let mut patterns_for_stop = vec![Vec::new(); stops.stop_ids.len()];
     for (pi, p) in patterns.patterns.iter().enumerate() {
-        for &s in &p.stops {
+        for &s in p.stops.iter() {
             let list: &mut Vec<u32> = &mut patterns_for_stop[s as usize];
             if !list.contains(&(pi as u32)) {
                 list.push(pi as u32);
@@ -582,7 +581,7 @@ pub(crate) fn load_layer(
         stop_lon: stops.stop_lon.into(),
         stop_vertex: stops.stop_vertex.into(),
         services: services.services.into(),
-        patterns: patterns.patterns.into_iter().map(Shared::from).collect(),
+        patterns: patterns.patterns,
         patterns_for_stop: patterns_for_stop.into(),
         has_frequencies: patterns.has_frequencies,
         has_schedules: patterns.has_schedules,

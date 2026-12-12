@@ -79,9 +79,9 @@ fn hand_checked_expected_wait() {
         patterns: vec![Pattern {
             route_id: "R".into(),
             route_type: 3,
-            stops: vec![0, 1],
-            pickups: vec![true; 2],
-            dropoffs: vec![true; 2],
+            stops: vec![0, 1].into(),
+            pickups: vec![true; 2].into(),
+            dropoffs: vec![true; 2].into(),
             trips: vec![TripSchedule {
                 direction_id: None,
                 block_id: None,
@@ -95,12 +95,12 @@ fn hand_checked_expected_wait() {
                     headway: 600,
                     exact: false,
                 }],
-            }],
+            }]
+            .into(),
             services: vec![0],
             has_frequencies: true,
             has_schedules: false,
-        }
-        .into()],
+        }],
         has_frequencies: true,
         ..TransitLayer::default()
     };

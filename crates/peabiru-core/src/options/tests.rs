@@ -134,20 +134,17 @@ fn instance(seed: u64) -> Instance {
                 layer.patterns_for_stop[s as usize].push(pi as u32);
             }
         }
-        layer.patterns.push(
-            Pattern {
-                route_id: format!("R{route}"),
-                route_type: layer.routes[route].route_type,
-                pickups: (0..len).map(|_| !rng.chance(1, 8)).collect(),
-                dropoffs: (0..len).map(|_| !rng.chance(1, 8)).collect(),
-                stops,
-                trips,
-                services: vec![0],
-                has_frequencies: has_f,
-                has_schedules: has_s,
-            }
-            .into(),
-        );
+        layer.patterns.push(Pattern {
+            route_id: format!("R{route}"),
+            route_type: layer.routes[route].route_type,
+            pickups: (0..len).map(|_| !rng.chance(1, 8)).collect(),
+            dropoffs: (0..len).map(|_| !rng.chance(1, 8)).collect(),
+            stops: stops.into(),
+            trips: trips.into(),
+            services: vec![0],
+            has_frequencies: has_f,
+            has_schedules: has_s,
+        });
         layer.pattern_route.push(route as u32);
         layer.has_frequencies |= has_f;
         layer.has_schedules |= has_s;

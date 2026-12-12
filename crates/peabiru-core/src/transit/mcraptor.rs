@@ -1599,7 +1599,7 @@ mod tests {
                     layer.patterns_for_stop[s as usize].push(pi as u32);
                 }
             }
-            p.stops = stops;
+            p.stops = stops.into();
         }
         let transfers = (0..n_stops)
             .map(|_| {

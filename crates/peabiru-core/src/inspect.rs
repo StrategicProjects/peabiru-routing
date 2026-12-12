@@ -280,7 +280,7 @@ pub(crate) fn transit_routes(
         match layer.pattern_shape.get(p).copied().flatten() {
             Some(s) => t.geometry.extend_from_slice(&layer.shapes[s as usize]),
             None => {
-                for &s in &pattern.stops {
+                for &s in pattern.stops.iter() {
                     let v = layer.stop_vertex[s as usize];
                     if v >= 0 {
                         let v = v as usize;

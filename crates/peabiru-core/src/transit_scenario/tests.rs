@@ -350,6 +350,16 @@ fn scenario_is(modifications: &[TransitModification], expected: &Feed) -> Networ
     scenario
 }
 
+/// Whether the two patterns hold the same trips in memory (not copies),
+/// and the same stops.
+fn same_memory(a: &Pattern, b: &Pattern) -> bool {
+    let stops = std::sync::Arc::ptr_eq(&a.stops, &b.stops)
+        && std::sync::Arc::ptr_eq(&a.pickups, &b.pickups)
+        && std::sync::Arc::ptr_eq(&a.dropoffs, &b.dropoffs);
+    assert!(stops, "the stops of a pattern were copied");
+    Shared::ptr_eq(&a.trips, &b.trips)
+}
+
 fn period(mut m: TransitModification, start: i32, end: i32) -> TransitModification {
     m.start = Some(start);
     m.end = Some(end);
@@ -718,7 +728,7 @@ fn nothing_to_change_changes_nothing() {
     let before = hand_all(&original);
     let same_patterns = |net: &Network| {
         let (a, b) = (&original.layer().patterns, &net.layer().patterns);
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| Shared::ptr_eq(x, y))
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same_memory(x, y))
     };
     let empty = apply_transit_scenario(&original, &[]).unwrap();
     assert_eq!(hand_all(&empty), before);
@@ -760,7 +770,7 @@ fn only_the_changed_patterns_are_copied() {
     assert!(net.shares_streets_with(&original));
     let (a, b) = (original.layer(), net.layer());
     let shared: Vec<bool> = (0..3)
-        .map(|p| Shared::ptr_eq(&a.patterns[p], &b.patterns[p]))
+        .map(|p| same_memory(&a.patterns[p], &b.patterns[p]))
         .collect();
     assert_eq!(shared, [true, true, false]);
     assert!(Shared::ptr_eq(&a.stop_ids, &b.stop_ids));
@@ -771,7 +781,7 @@ fn only_the_changed_patterns_are_copied() {
     // a clone holds everything
     let copy = original.clone();
     assert!(copy.shares_streets_with(&original));
-    assert!(Shared::ptr_eq(&copy.layer().patterns[2], &a.patterns[2]));
+    assert!(same_memory(&copy.layer().patterns[2], &a.patterns[2]));
 }
 
 #[test]

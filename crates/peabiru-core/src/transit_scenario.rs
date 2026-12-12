@@ -930,7 +930,7 @@ fn apply_one(
     let period = Period::of(m);
     let mut counts = Counts::default();
     for sel in &selected {
-        let pattern = &*layer.patterns[sel.pattern];
+        let pattern = &layer.patterns[sel.pattern];
         let trips = match &m.change {
             TransitChange::ScaleFrequency { factor } => {
                 scale(pattern, &sel.trips, &period, *factor, &mut counts, label)?
@@ -940,10 +940,10 @@ fn apply_one(
                 speed(pattern, sel, &period, *factor, &mut counts, label)?
             }
         };
-        if trips != pattern.trips {
-            // from here on the pattern is this layer's own copy
-            let pattern = &mut *layer.patterns[sel.pattern];
-            pattern.trips = trips;
+        if trips != *pattern.trips {
+            // the trips of this layer's pattern alone
+            let pattern = &mut layer.patterns[sel.pattern];
+            pattern.trips = trips.into();
             refresh(pattern);
             counts.patterns += 1;
         }

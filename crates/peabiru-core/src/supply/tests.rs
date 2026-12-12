@@ -495,7 +495,8 @@ fn a_block_with_overlapping_trips_takes_two_vehicles() {
         trip(100, 200, Some("B")),
         trip(150, 250, Some("B")),
         trip(200, 300, Some("B")),
-    ];
+    ]
+    .into();
     layer.patterns[2].trips.clear();
     let net = Network::new(street, layer);
     let v = crate::transit_vehicles(&net, DATE, &VehiclesParams::default()).unwrap();

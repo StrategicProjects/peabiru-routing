@@ -689,7 +689,7 @@ fn route_as_exact_frequencies(layer: &TransitLayer, route: &str) -> (TransitLaye
                 k = last + 1;
             }
         }
-        pat.trips = templates;
+        pat.trips = templates.into();
         pat.has_frequencies = true;
         pat.has_schedules = false;
     }

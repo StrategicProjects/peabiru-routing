@@ -12,6 +12,7 @@ use crate::street::{parkride, Mode, StreetNetwork};
 use crate::transit::matrix::weekday;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 /// The path and the bytes of a GTFS zip file on disk, for
 /// [`TransitLayer::from_feeds`]; an error naming the file when it cannot
@@ -64,18 +65,23 @@ impl TripSchedule {
 }
 
 /// Trips sharing route, stop sequence and pickup/drop-off types.
+///
+/// The stops and the trips are held by reference count: a clone of a
+/// pattern holds the same ones, and a network derived from another (see
+/// `crate::transit_scenario`) copies the trips of the patterns it
+/// changes and nothing else.
 #[derive(Debug, Clone, Default)]
 pub struct Pattern {
     /// GTFS `route_id`, unscoped (R5 `RouteInfo.route_id`, what the results
     /// report in `routes`).
     pub route_id: String,
     pub route_type: i32,
-    pub stops: Vec<u32>,
+    pub stops: Arc<[u32]>,
     /// Boarding / alighting allowed at each stop (only GTFS type 1 forbids).
-    pub pickups: Vec<bool>,
-    pub dropoffs: Vec<bool>,
+    pub pickups: Arc<[bool]>,
+    pub dropoffs: Arc<[bool]>,
     /// In R5 order: a stable sort by first departure.
-    pub trips: Vec<TripSchedule>,
+    pub trips: Shared<Vec<TripSchedule>>,
     /// Service codes of the trips, sorted.
     pub services: Vec<u32>,
     pub has_frequencies: bool,
@@ -136,10 +142,10 @@ pub struct TransitLayer {
     /// Street vertex created for each stop, or -1 when unlinked.
     pub(crate) stop_vertex: Shared<Vec<i32>>,
     pub(crate) services: Shared<Vec<Service>>,
-    /// Each held by reference count: a network derived from this one
-    /// (see `crate::transit_scenario`) holds the patterns it does not
-    /// change, and copies the others.
-    pub(crate) patterns: Vec<Shared<Pattern>>,
+    /// In one block of memory, as the searches read them; what each
+    /// holds apart (its stops, its trips) is held by reference count
+    /// (see [`Pattern`]).
+    pub(crate) patterns: Vec<Pattern>,
     pub(crate) patterns_for_stop: Shared<Vec<Vec<u32>>>,
     pub(crate) has_frequencies: bool,
     pub(crate) has_schedules: bool,
@@ -728,7 +734,7 @@ impl TransitLayer {
         }
         layer.patterns_for_stop = vec![Vec::new(); layer.stop_ids.len()].into();
         for (pi, p) in layer.patterns.iter().enumerate() {
-            for &s in &p.stops {
+            for &s in p.stops.iter() {
                 let list = &mut layer.patterns_for_stop[s as usize];
                 if !list.contains(&(pi as u32)) {
                     list.push(pi as u32);
@@ -980,17 +986,14 @@ impl TransitLayer {
                             }
                         },
                     };
-                    self.patterns.push(
-                        Pattern {
-                            route_id: route_id.to_string(),
-                            route_type: rtype,
-                            stops: stop_seq.clone(),
-                            pickups: rows.iter().map(|r| r.pickup_type != 1).collect(),
-                            dropoffs: rows.iter().map(|r| r.drop_off_type != 1).collect(),
-                            ..Pattern::default()
-                        }
-                        .into(),
-                    );
+                    self.patterns.push(Pattern {
+                        route_id: route_id.to_string(),
+                        route_type: rtype,
+                        stops: stop_seq.clone().into(),
+                        pickups: rows.iter().map(|r| r.pickup_type != 1).collect(),
+                        dropoffs: rows.iter().map(|r| r.drop_off_type != 1).collect(),
+                        ..Pattern::default()
+                    });
                     self.pattern_route.push(ri);
                     let shape_dists = feed
                         .shape_dists
