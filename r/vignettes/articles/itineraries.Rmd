@@ -178,8 +178,8 @@ trip <- detailed_itineraries(
   departure_datetime = monday,
   drop_geometry = TRUE
 )
-trip[, c("departure_time", "total_duration", "segment", "mode",
-         "segment_duration", "wait", "expected_wait", "route")]
+as.data.frame(trip[, c("departure_time", "total_duration", "segment", "mode",
+                       "segment_duration", "wait", "expected_wait", "route")])
 ```
 
 The metro line runs every two minutes: the wait is the minute to board and
