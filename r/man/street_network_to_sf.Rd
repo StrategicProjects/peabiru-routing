@@ -39,6 +39,7 @@ Other network functions:
 \code{\link[=check_transit_availability]{check_transit_availability()}},
 \code{\link[=find_snap]{find_snap()}},
 \code{\link[=get_gtfs_errors]{get_gtfs_errors()}},
+\code{\link[=save_network]{save_network()}},
 \code{\link[=street_network_bbox]{street_network_bbox()}},
 \code{\link[=transit_network_to_sf]{transit_network_to_sf()}}
 }

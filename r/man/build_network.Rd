@@ -110,10 +110,11 @@ loaded at all is an error too.
 \section{The network object}{
 
 The network is held in memory by the 'Rust' engine and is always built
-anew: there is no cache on disk, and a network cannot be saved with
-\code{saveRDS()} or carried to another session (a reloaded one is refused
-with an error; build it again). More than one \code{.pbf} file in \code{data_path}
-is an error.
+anew: there is no cache on disk. It does not survive \code{saveRDS()} or the
+end of the session (a network read back with \code{readRDS()} is refused
+with an error); to keep one, write it with \code{\link[=save_network]{save_network()}} and read it
+with \code{\link[=load_network]{load_network()}}, which takes a fraction of the time of building
+it. More than one \code{.pbf} file in \code{data_path} is an error.
 }
 
 \examples{
@@ -126,6 +127,7 @@ Other network functions:
 \code{\link[=check_transit_availability]{check_transit_availability()}},
 \code{\link[=find_snap]{find_snap()}},
 \code{\link[=get_gtfs_errors]{get_gtfs_errors()}},
+\code{\link[=save_network]{save_network()}},
 \code{\link[=street_network_bbox]{street_network_bbox()}},
 \code{\link[=street_network_to_sf]{street_network_to_sf()}},
 \code{\link[=transit_network_to_sf]{transit_network_to_sf()}}
