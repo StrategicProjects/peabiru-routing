@@ -407,3 +407,44 @@ def test_transit_vehicles_checks_its_arguments(network):
             peabiru.transit_vehicles(network, **kwargs)
     with pytest.raises(Exception, match="[Nn]etwork"):
         peabiru.transit_vehicles(object(), DATE)
+
+
+# --- routes without direction_id --------------------------------------------
+
+
+def test_no_warning_when_every_route_has_directions(network):
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", peabiru.SupplyDirectionWarning)
+        s = peabiru.transit_supply(network, DATE)
+    assert s["direction_id"].notna().all()
+    assert "direction_note" not in s.columns
+
+
+def test_supply_warns_of_routes_without_direction(poa):
+    import warnings
+
+    note = peabiru.SupplyDirectionWarning
+    assert issubclass(note, UserWarning)
+    _, net = poa
+    with pytest.warns(note) as seen:
+        s = peabiru.transit_supply(net, DATE)
+    mine = [w for w in seen if w.category is note]
+    assert len(mine) == 1 and mine[0].filename == __file__
+    text = str(mine[0].message)
+    # the feed of the Trensurb has no direction_id
+    without = s.loc[s["direction_id"].isna(), "route_id"].unique()
+    assert len(without) > 0
+    assert text.startswith(f"{len(without)} route")
+    assert "trips without direction_id" in text
+    assert 'by="pattern"' in text and "transit_vehicles()" in text
+    assert s.loc[s["direction_id"].isna(), "cycle_assumed"].all()
+    assert "direction_note" not in s.columns
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", note)
+        pd.testing.assert_frame_equal(peabiru.transit_supply(net, DATE), s)
+        # the groups that do not tell directions apart say nothing
+        warnings.simplefilter("error", note)
+        peabiru.transit_supply(net, DATE, by="route_id")
+        peabiru.transit_supply(net, DATE, by="pattern")

@@ -45,7 +45,7 @@ from ._checks import (
     fail_assert,
     unsupported,
 )
-from ._fares import fare_arg
+from ._fares import fare_arg, fare_frequency_warning
 from ._network import Network, assert_network
 
 Mode = Union[str, Sequence[str]]
@@ -234,7 +234,10 @@ def travel_time_matrix(
         public transport is routed with fares by the multi-criteria router
         (McRAPTOR), over ``time_window * draws_per_minute`` departure times
         sampled in the window, and ``max_fare`` limits what a trip may
-        cost (see [Fares](fares.md)).
+        cost (see [Fares](fares.md)). Trips given by frequencies (GTFS
+        ``frequencies.txt``) are then not ridden before the last period
+        each has in the day; on a network with such trips the call warns
+        once ([`FareFrequencyWarning`][peabiru.FareFrequencyWarning]).
     max_fare : float, default math.inf
         The highest fare a trip may cost; a finite value needs a
         ``fare_structure``.
@@ -347,6 +350,7 @@ def travel_time_matrix(
     )
     check_draws(draws_per_minute, time_window, mcraptor=fare_structure is not None)
     fares = fare_arg(fare_structure, max_fare, network)
+    fare_frequency_warning(network, fares, mode_list, departure)
     out_dir = check_output_dir(output_dir)
     scenario = scenario_spec(new_carspeeds, carspeed_scale, new_lts, network)
 
@@ -510,7 +514,10 @@ def accessibility(
         public transport is routed with fares by the multi-criteria router
         (McRAPTOR), over ``time_window * draws_per_minute`` departure times
         sampled in the window, and ``max_fare`` limits what a trip may
-        cost (see [Fares](fares.md)).
+        cost (see [Fares](fares.md)). Trips given by frequencies (GTFS
+        ``frequencies.txt``) are then not ridden before the last period
+        each has in the day; on a network with such trips the call warns
+        once ([`FareFrequencyWarning`][peabiru.FareFrequencyWarning]).
     max_fare : float, default math.inf
         The highest fare a trip may cost; a finite value needs a
         ``fare_structure``.
@@ -633,6 +640,7 @@ def accessibility(
     )
     check_draws(draws_per_minute, time_window, mcraptor=fare_structure is not None)
     fares = fare_arg(fare_structure, max_fare, network)
+    fare_frequency_warning(network, fares, mode_list, departure)
     out_dir = check_output_dir(output_dir)
     scenario = scenario_spec(new_carspeeds, carspeed_scale, new_lts, network)
 

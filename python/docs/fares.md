@@ -94,6 +94,57 @@ times in the window instead of routing at every minute; the
 combinations its sampler cannot meet (exactly 200 draws, or too many for
 the window) are errors.
 
+## Frequency-based trips
+
+The feeds of Porto Alegre are timetables. On a network whose GTFS gives
+trips by frequency (`frequencies.txt`), such as the sample of São Paulo
+that ships with the package, the functions that count fares in the travel
+times ([`travel_time_matrix()`][peabiru.travel_time_matrix],
+[`accessibility()`][peabiru.accessibility] and
+[`pareto_frontier()`][peabiru.pareto_frontier] with a fare structure) board
+a frequency-based trip only in the last period it has in the day, its last
+row in `frequencies.txt`; before that period it is not ridden. The travel
+times are then those of the timetabled trips alone, and where no
+timetabled trip runs, as in that sample, the times by the street mode. The
+call warns once with
+[`FareFrequencyWarning`][peabiru.FareFrequencyWarning], and the result is
+the same with or without the warning:
+
+```python
+import warnings
+
+spo = peabiru.build_network(peabiru.sample_data_path(), n_threads=2)
+spo_points = peabiru.sample_points()
+spo_fares = peabiru.setup_fare_structure(spo, base_fare=4.4)
+spo_args = dict(departure_datetime=dt.datetime(2019, 5, 13, 14, 0), seed=42, n_threads=2)
+
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    with_fares = peabiru.travel_time_matrix(
+        spo, spo_points, spo_points, mode=["WALK", "TRANSIT"],
+        fare_structure=spo_fares, **spo_args,
+    )
+print([w.category.__name__ for w in caught])
+on_foot = peabiru.travel_time_matrix(spo, spo_points, spo_points, mode="WALK", **spo_args)
+no_fares = peabiru.travel_time_matrix(
+    spo, spo_points, spo_points, mode=["WALK", "TRANSIT"], **spo_args,
+)
+print(with_fares.equals(on_foot), no_fares.equals(on_foot))
+```
+
+```text
+['FareFrequencyWarning']
+True False
+```
+
+To silence it:
+`warnings.simplefilter("ignore", peabiru.FareFrequencyWarning)`. To count
+fares on such a network, use
+[`detailed_itineraries()`][peabiru.detailed_itineraries] or
+[`trip_options()`][peabiru.trip_options], which ride frequency-based trips
+at their expected times, or convert the frequencies of the feed to
+timetabled trips before building the network.
+
 ## The Pareto frontier
 
 [`pareto_frontier()`][peabiru.pareto_frontier] gives, for each pair, the

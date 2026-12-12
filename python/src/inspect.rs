@@ -203,7 +203,9 @@ fn nan_bytes<'py>(py: Python<'py>, v: &[Option<f64>]) -> PyResult<Bound<'py, PyB
 /// lists for text and for the whole numbers and flags that can be missing
 /// (`None`). `pattern` and `direction_id` only when the rows are by them.
 /// `by` is `"route_direction"`, `"route"` or `"pattern"`; the bands are
-/// seconds after midnight.
+/// seconds after midnight. `direction_note`: the text of the
+/// `SupplyDirectionWarning` when routes of the result have trips without
+/// `direction_id`, `None` otherwise.
 #[pyfunction]
 fn transit_supply<'py>(
     py: Python<'py>,
@@ -256,6 +258,7 @@ fn transit_supply<'py>(
     out.set_item("cycle_time", nan_bytes(py, &s.cycle_time)?)?;
     out.set_item("vehicles", s.vehicles.clone())?;
     out.set_item("cycle_assumed", s.cycle_assumed.clone())?;
+    out.set_item("direction_note", s.direction_note())?;
     Ok(out)
 }
 

@@ -249,6 +249,18 @@ frequency-based GTFS feeds give random results in both packages; with a
   cycling may be affected by missing elevation; peabiru warns, in its own
   words, only on a network with elevation.
 
+<!-- diff:fares-frequency -->
+- **Fares on a network with frequency-based trips.** With a fare
+  structure, `travel_time_matrix()`, `accessibility()` and
+  `pareto_frontier()` board a trip of `frequencies.txt` only in the last
+  period it has in the day; before that those trips are not ridden, and
+  the travel times are those of the timetabled trips, or of the street
+  mode alone on a feed that is all frequencies. The travel times are the
+  same in the two packages; r5r returns them without a word, peabiru warns
+  once per call
+  ([`FareFrequencyWarning`][peabiru.FareFrequencyWarning]). See
+  [Fares](fares.md#frequency-based-trips).
+
 ### Errors where r5r fails later or routes on corrupted values
 
 <!-- diff:errors-instead-of-failures -->

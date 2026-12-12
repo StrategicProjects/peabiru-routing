@@ -122,3 +122,7 @@ A network with the timetable changed, to compare with the one it came from.
 ::: peabiru.UnsupportedError
 
 ::: peabiru.ExpectedWaitWarning
+
+::: peabiru.FareFrequencyWarning
+
+::: peabiru.SupplyDirectionWarning

@@ -41,7 +41,12 @@ in the documentation); the R package of the same name has the same
 functions and gives the same results.
 """
 
-from ._checks import ExpectedWaitWarning, UnsupportedError
+from ._checks import (
+    ExpectedWaitWarning,
+    FareFrequencyWarning,
+    SupplyDirectionWarning,
+    UnsupportedError,
+)
 from ._data import sample_data_path, sample_points
 from ._fares import (
     pareto_frontier,
@@ -115,6 +120,8 @@ __all__ = [
     "Network",
     "TripOptions",
     "ExpectedWaitWarning",
+    "FareFrequencyWarning",
+    "SupplyDirectionWarning",
     "UnsupportedError",
     "__version__",
     "accessibility",
