@@ -11,6 +11,7 @@
 - [Elevation](elevation.md)
 - [Scenarios](scenarios.md)
 - [Inspecting a network and GTFS errors](network.md)
+- [Loading demand on public transport](demand-assignment.md)
 - [Threads and workers](threads.md)
 - [Bundlers and loading the module](bundlers.md)
 - [Coming from R or Python](r-python.md)

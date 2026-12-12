@@ -2035,6 +2035,210 @@ export declare function transitVehicles(network: Network, options: TransitVehicl
   summary: VehiclesSummaryRow[];
 }>;
 
+/**
+ * The demand of `assignDemand()`: an object of columns `from_id`, `to_id`
+ * and `trips`, or an array of `{from_id, to_id, trips}` objects, one row
+ * per pair. The ids are those of the origins and of the destinations
+ * (ids that are not strings are converted with `String()`, as the points'
+ * are); `trips` are the trips of the pair that leave during the time
+ * window, which can be fractional and cannot be negative, missing or
+ * infinite. A pair with 0 trips is not routed. An id that is not among
+ * the points and a pair that is there more than once are errors.
+ */
+export type Demand =
+  | { from_id: ArrayLike<string | number>; to_id: ArrayLike<string | number>; trips: Numbers }
+  | Array<{ from_id: string | number; to_id: string | number; trips: number }>;
+
+/** Options of `assignDemand()`, with their defaults. */
+export interface AssignDemandOptions {
+  /** How the trips are chosen: `"shortest"` (default), the only method (see `assignDemand()`). */
+  method?: string;
+  /**
+   * Public transport and the street mode that reaches it, as `mode` of
+   * the routing functions (default `["WALK", "TRANSIT"]`). A street mode
+   * alone throws `UnsupportedError`.
+   */
+  mode?: string | string[];
+  /** `"WALK"` (default), `"BICYCLE"` or `"CAR"`: from public transport to the destinations. */
+  modeEgress?: string;
+  /** The start of the time window. Required. */
+  departureDatetime?: DateTime | null;
+  /** Minutes of departures, from `departureDatetime` on, over which the trips of each pair are spread (default 60). */
+  timeWindow?: number;
+  /** Minutes of walking to, from or between stops; `Infinity` (default) means the trip limit. */
+  maxWalkTime?: number;
+  /** Minutes by bicycle to or from public transport; `Infinity` (default) means the trip limit. */
+  maxBikeTime?: number;
+  /** Minutes by car to or from public transport; `Infinity` (default) means the trip limit. */
+  maxCarTime?: number;
+  /** The longest trip, in whole minutes (default 120). */
+  maxTripDuration?: number;
+  /** Walking speed, km/h (default 3.6). */
+  walkSpeed?: number;
+  /** Cycling speed, km/h (default 12). */
+  bikeSpeed?: number;
+  /** Most public transport vehicles boarded in a trip (default 3). */
+  maxRides?: number;
+  /** Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2). */
+  maxLts?: number;
+  /**
+   * Checked as in the routing functions (a whole number from 1, null or
+   * Infinity), and without effect: one worker of the network (or the
+   * calling thread) works the whole table out, so that the sums are added
+   * in one order and the tables are the same on any network.
+   */
+  nThreads?: number | null;
+  /** Stops the call, as `signal` of the routing functions. */
+  signal?: AbortSignal | null;
+  /** Must be a boolean (default false); nothing is printed. */
+  verbose?: boolean;
+  /** Must be a boolean (default true); no progress is shown. */
+  progress?: boolean;
+  /** Receives the warnings of the call; by default `console.warn`. */
+  onWarning?: WarningHandler;
+}
+
+/** The passengers a trip pattern carries between two consecutive stops. */
+export interface AssignedSegmentRow {
+  /** The pattern, as in `transitPatterns()`. */
+  pattern: number;
+  route_id: string;
+  /** GTFS `direction_id` of the pattern; null without one. */
+  direction_id: number | null;
+  /** The position in the pattern of the stop the segment starts at, from 1, as in `pattern_stops` of `transitPatterns()`; the segment ends at the next stop. */
+  stop_sequence: number;
+  /** `"feed:stop_id"`. */
+  from_stop_id: string;
+  to_stop_id: string;
+  /** Passengers on board between the two stops, all the departures of the window together. */
+  load: number;
+}
+
+/** The passengers at a stop. */
+export interface AssignedStopRow {
+  /** `"feed:stop_id"`. */
+  stop_id: string;
+  /** Passengers who board a vehicle at the stop. */
+  boardings: number;
+  /** Passengers who leave a vehicle at the stop. */
+  alightings: number;
+  /** The boardings that follow another ride, at this stop or after a walk from another. */
+  transfers_in: number;
+  /** The boardings of the first ride of a trip. */
+  first_boardings: number;
+}
+
+/** The passengers of a route and direction. */
+export interface AssignedRouteRow {
+  route_id: string;
+  /** GTFS `direction_id`; null for the patterns without one. */
+  direction_id: number | null;
+  /** Passengers who board a vehicle of the route. */
+  boardings: number;
+  /** Each load times the length of its segment (`shape_dist` of `pattern_stops`); null when a pattern with passengers has no `shape_dist`. */
+  passenger_km: number | null;
+  /** Passengers times the hours they ride. */
+  passenger_hours: number;
+  /** The largest load between two consecutive stops, the patterns of the route and direction added up where they run between the same two stops. */
+  max_load: number;
+  /** The two stops of `max_load`, `"feed:stop_id"`. */
+  max_load_from_stop_id: string;
+  max_load_to_stop_id: string;
+}
+
+/** What became of the demand of a pair. */
+export interface AssignedPairRow {
+  from_id: string;
+  to_id: string;
+  /** The demand of the pair, as given. */
+  trips: number;
+  /** The trips loaded on public transport. */
+  assigned: number;
+  /** The trips of the departure minutes whose fastest trip rides no vehicle (the access mode all the way); they load nothing. */
+  direct: number;
+  /** The trips of the minutes without a trip within the limits. */
+  unassigned: number;
+  /** Mean door-to-door minutes of the assigned trips; null when none is assigned, as the four after it. */
+  travel_time: number | null;
+  /** Mean number of vehicles boarded. */
+  rides: number | null;
+  /** Mean minutes waiting at stops, the first boarding included. */
+  wait_time: number | null;
+  /** Mean minutes on the streets: to the first stop, between stops and from the last one. */
+  walk_time: number | null;
+  /** Mean minutes in vehicles; `travel_time` is the sum of the three. */
+  ride_time: number | null;
+}
+
+/** The result of `assignDemand()`. */
+export interface DemandAssignment {
+  /** One row per trip pattern and pair of consecutive stops of it with passengers, by pattern and position. */
+  segments: AssignedSegmentRow[];
+  /** One row per stop where someone boards or alights, in the order of the stops of the network. */
+  stops: AssignedStopRow[];
+  /** One row per route and direction with boardings, routes in the order of the network. */
+  routes: AssignedRouteRow[];
+  /** One row per row of the demand, in its order. */
+  pairs: AssignedPairRow[];
+}
+
+/**
+ * Loads a table of demand on the public transport network: the passengers
+ * each trip pattern carries between consecutive stops, the boardings,
+ * alightings and transfers at each stop, totals per route, and what
+ * became of the demand of each pair. Passengers are in the unit of
+ * `trips` (trips in the time window).
+ *
+ * The trips of a pair are spread evenly over the departure minutes of the
+ * time window, and the trips of a minute all take the fastest trip that
+ * leaves at that minute, the one `expandedTravelTimeMatrix()` reports for
+ * it. This is an all-or-nothing assignment per departure minute: vehicles
+ * have no capacity, travel times do not change with the loads (no
+ * crowding, no queue to board), and the passengers of a pair are not
+ * divided among lines that would serve them about as well (two lines
+ * share the demand of a pair only as far as each is the fastest at some
+ * departure minute). A trip that takes as long by the access mode alone
+ * as by public transport counts as `direct`.
+ *
+ * On a network with frequency-based trips (`frequencies.txt`) there are no
+ * random draws, so no seed: a vehicle of such a trip is boarded after its
+ * expected wait, half a headway, as `tripOptions()` boards it.
+ *
+ * The tables add up: for each pair, `assigned + direct + unassigned` is
+ * its `trips`; the `first_boardings` of all stops are the `assigned` of
+ * all pairs; the boardings of the stops, of the routes and the alightings
+ * have the same total; and along a pattern the load after a stop is the
+ * load before it plus the passengers who board that pattern there less
+ * those who alight (sums of floating-point numbers: to about 1e-9 of the
+ * totals). The segments join to `pattern_stops` of `transitPatterns()` by
+ * `pattern` and `stop_sequence`.
+ *
+ * Each origin is searched once for all its destinations, so the time
+ * grows with the number of origins with demand rather than with the
+ * number of pairs. Points without demand cost nothing; the demand of a
+ * point with missing coordinates is unassigned.
+ *
+ * ```js
+ * const demand = [
+ *   { from_id: "a", to_id: "c", trips: 120 },
+ *   { from_id: "b", to_id: "c", trips: 45.5 },
+ *   { from_id: "c", to_id: "a", trips: 80 },
+ * ];
+ * const loads = await peabiru.assignDemand(network, demand, points, points, {
+ *   departureDatetime: "2019-05-13 14:00:00", timeWindow: 30,
+ * });
+ * for (const p of loads.pairs) console.log(p.from_id, p.to_id, p.trips, p.assigned, p.direct, p.unassigned);
+ * for (const r of loads.routes) console.log(r.route_id, r.direction_id, r.boardings, r.max_load);
+ * ```
+ */
+export declare function assignDemand(
+  network: Network,
+  demand: Demand,
+  origins: Points,
+  destinations: Points,
+  options: AssignDemandOptions,
+): Promise<DemandAssignment>;
+
 /** Options of `checkTransitAvailability()`: none (discovery), `dates`, or `startDate` and `endDate`. */
 export interface TransitAvailabilityOptions {
   /** Dates to check: `"YYYY-MM-DD"` strings or Dates (their local date). */

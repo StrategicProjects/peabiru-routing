@@ -1,0 +1,22 @@
+[ 'segments', 'stops', 'routes', 'pairs' ]
+trips 10290.0, assigned 4143.2, direct 6146.8, unassigned 0.0
+trips  assigned  direct  unassigned  travel_time  rides  wait_time  walk_time  ride_time
+24     23.2      0.8     0           21.9         1      2          18.1       1.9
+19     18.7      0.3     0           26.9         1      2.0        21.2       3.7
+22     21.6      0.4     0           27.7         1.9    4.4        18.3       4.9
+pattern  stop_sequence  stop_id         load
+27       9              spo_gtfs:18872  5.6
+27       10             spo_gtfs:18870  788.6
+27       11             spo_gtfs:19000  818.9
+27       12             spo_gtfs:18868  166.1
+27       13             spo_gtfs:18863  0
+27       14             spo_gtfs:18862  0
+stop_id         boardings  alightings  transfers_in  first_boardings
+spo_gtfs:18870  783.0      758.1       0             783.0
+spo_gtfs:18869  736.2      701.4       281.1         455.2
+spo_gtfs:19000  716.5      716.5       285.4         431.0
+route_id  direction_id  boardings  passenger_hours  max_load
+METRÔ L1  1             1172.0     55.4             818.9
+METRÔ L1  0             1121.5     53.2             788.4
+METRÔ L3  1             999.3      71.3             782.6
+true true true

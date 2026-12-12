@@ -85,6 +85,7 @@ route on several threads, build the network with workers:
 | `transitVehicles(network, options)` | the vehicles that run the trips of a date: the trips of each vehicle, the vehicles in service along the day and a summary per route |
 | `checkTransitAvailability(network, options)` | the services active on dates |
 | `getGtfsErrors(gtfs)` | the errors gtfs-lib reports in GTFS feeds |
+| `assignDemand(network, demand, origins, destinations, options)` | a table of demand loaded on public transport: passengers per route segment, boardings and transfers per stop, totals per route (all or nothing per departure minute, without capacity) |
 | `tripOptions(network, origins, destinations, options)` | the trips not dominated on time, fare, transfers and walking |
 | `locateFacilities(network, demand, candidates, options)` | where to open new facilities: maximal covering (with capacities, and a bound on the optimum), full or partial set covering, p-median, p-center |
 | `floatingCatchment(network, demand, supply, options)` | supply against demand around each place: the two-step floating catchment area |

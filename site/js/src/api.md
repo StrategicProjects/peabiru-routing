@@ -25,6 +25,7 @@ package (`node site/js/run_examples.mjs` runs each of them after it):
 | Facility location | [`locateFacilities`](#locateFacilities), [`LocateFacilitiesOptions`](#LocateFacilitiesOptions), [`FacilityLocation`](#FacilityLocation), [`floatingCatchment`](#floatingCatchment), [`FloatingCatchmentOptions`](#FloatingCatchmentOptions), [`FloatingCatchment`](#FloatingCatchment), [`TravelTimes`](#TravelTimes), [`LocationRoutingOptions`](#LocationRoutingOptions), [`distanceMatrix`](#distanceMatrix), [`DistanceMatrixOptions`](#DistanceMatrixOptions), [`DistanceTable`](#DistanceTable), [`allocateBudget`](#allocateBudget), [`AllocateBudgetOptions`](#AllocateBudgetOptions), [`BudgetAllocation`](#BudgetAllocation), [`Table`](#Table) |
 | Isochrones | [`isochrone`](#isochrone), [`IsochroneOptions`](#IsochroneOptions), [`IsochronePolygonProperties`](#IsochronePolygonProperties), [`IsochroneLineProperties`](#IsochroneLineProperties), [`FeatureCollection`](#FeatureCollection), [`Feature`](#Feature), [`MultiPolygon`](#MultiPolygon), [`LineString`](#LineString) |
 | Inspecting a network | [`findSnap`](#findSnap), [`FindSnapOptions`](#FindSnapOptions), [`SnapTable`](#SnapTable), [`streetNetworkBbox`](#streetNetworkBbox), [`Polygon`](#Polygon), [`Point`](#Point), [`streetNetworkToSf`](#streetNetworkToSf), [`StreetVertexProperties`](#StreetVertexProperties), [`StreetEdgeProperties`](#StreetEdgeProperties), [`InspectOptions`](#InspectOptions), [`transitNetworkToSf`](#transitNetworkToSf), [`TransitStopProperties`](#TransitStopProperties), [`TransitRouteProperties`](#TransitRouteProperties), [`checkTransitAvailability`](#checkTransitAvailability), [`TransitAvailabilityOptions`](#TransitAvailabilityOptions), [`TransitAvailabilityTable`](#TransitAvailabilityTable), [`getGtfsErrors`](#getGtfsErrors), [`GtfsErrorsTable`](#GtfsErrorsTable) |
+| Demand on public transport | [`assignDemand`](#assignDemand), [`Demand`](#Demand), [`AssignDemandOptions`](#AssignDemandOptions), [`DemandAssignment`](#DemandAssignment), [`AssignedSegmentRow`](#AssignedSegmentRow), [`AssignedStopRow`](#AssignedStopRow), [`AssignedRouteRow`](#AssignedRouteRow), [`AssignedPairRow`](#AssignedPairRow) |
 | Points, dates, scenarios and shared options | [`Points`](#Points), [`Numbers`](#Numbers), [`DateTime`](#DateTime), [`RoutingOptions`](#RoutingOptions), [`ScenarioTable`](#ScenarioTable), [`GeoJsonFeatureCollection`](#GeoJsonFeatureCollection) |
 | Missing values and errors | [`NA_INT32`](#NA_INT32), [`UnsupportedError`](#UnsupportedError) |
 | Loading the module and versions | [`init`](#init), [`initSync`](#initSync), [`InitInput`](#InitInput), [`coreVersion`](#coreVersion), [`version`](#version) |
@@ -1330,6 +1331,176 @@ The errors gtfs-lib reports in GTFS feeds: one row per error.
 - `field: (string | null)[]`
 - `id: (string | null)[]`: The key concerned, for duplicate keys and suspect stop locations.
 - `priority: string[]`: `"HIGH"` (`buildNetwork()` refuses the feed), `"MEDIUM"`, `"LOW"` or `"UNKNOWN"`.
+
+## Demand on public transport
+
+### assignDemand {#assignDemand}
+
+*function*
+
+```typescript
+export declare function assignDemand(
+  network: Network,
+  demand: Demand,
+  origins: Points,
+  destinations: Points,
+  options: AssignDemandOptions,
+): Promise<DemandAssignment>;
+```
+
+Loads a table of demand on the public transport network: the passengers each trip pattern carries between consecutive stops, the boardings, alightings and transfers at each stop, totals per route, and what became of the demand of each pair. Passengers are in the unit of `trips` (trips in the time window).
+
+The trips of a pair are spread evenly over the departure minutes of the time window, and the trips of a minute all take the fastest trip that leaves at that minute, the one `expandedTravelTimeMatrix()` reports for it. This is an all-or-nothing assignment per departure minute: vehicles have no capacity, travel times do not change with the loads (no crowding, no queue to board), and the passengers of a pair are not divided among lines that would serve them about as well (two lines share the demand of a pair only as far as each is the fastest at some departure minute). A trip that takes as long by the access mode alone as by public transport counts as `direct`.
+
+On a network with frequency-based trips (`frequencies.txt`) there are no random draws, so no seed: a vehicle of such a trip is boarded after its expected wait, half a headway, as `tripOptions()` boards it.
+
+The tables add up: for each pair, `assigned + direct + unassigned` is its `trips`; the `first_boardings` of all stops are the `assigned` of all pairs; the boardings of the stops, of the routes and the alightings have the same total; and along a pattern the load after a stop is the load before it plus the passengers who board that pattern there less those who alight (sums of floating-point numbers: to about 1e-9 of the totals). The segments join to `pattern_stops` of `transitPatterns()` by `pattern` and `stop_sequence`.
+
+Each origin is searched once for all its destinations, so the time grows with the number of origins with demand rather than with the number of pairs. Points without demand cost nothing; the demand of a point with missing coordinates is unassigned.
+
+```js
+const demand = [
+  { from_id: "a", to_id: "c", trips: 120 },
+  { from_id: "b", to_id: "c", trips: 45.5 },
+  { from_id: "c", to_id: "a", trips: 80 },
+];
+const loads = await peabiru.assignDemand(network, demand, points, points, {
+  departureDatetime: "2019-05-13 14:00:00", timeWindow: 30,
+});
+for (const p of loads.pairs) console.log(p.from_id, p.to_id, p.trips, p.assigned, p.direct, p.unassigned);
+for (const r of loads.routes) console.log(r.route_id, r.direction_id, r.boardings, r.max_load);
+```
+
+### Demand {#Demand}
+
+*type*
+
+```typescript
+export type Demand =
+  | { from_id: ArrayLike<string | number>; to_id: ArrayLike<string | number>; trips: Numbers }
+  | Array<{ from_id: string | number; to_id: string | number; trips: number }>;
+```
+
+The demand of `assignDemand()`: an object of columns `from_id`, `to_id` and `trips`, or an array of `{from_id, to_id, trips}` objects, one row per pair. The ids are those of the origins and of the destinations (ids that are not strings are converted with `String()`, as the points' are); `trips` are the trips of the pair that leave during the time window, which can be fractional and cannot be negative, missing or infinite. A pair with 0 trips is not routed. An id that is not among the points and a pair that is there more than once are errors.
+
+### AssignDemandOptions {#AssignDemandOptions}
+
+*interface*
+
+```typescript
+export interface AssignDemandOptions
+```
+
+Options of `assignDemand()`, with their defaults.
+
+- `method?: string`: How the trips are chosen: `"shortest"` (default), the only method (see `assignDemand()`).
+- `mode?: string | string[]`: Public transport and the street mode that reaches it, as `mode` of the routing functions (default `["WALK", "TRANSIT"]`). A street mode alone throws [`UnsupportedError`](#UnsupportedError).
+- `modeEgress?: string`: `"WALK"` (default), `"BICYCLE"` or `"CAR"`: from public transport to the destinations.
+- `departureDatetime?: DateTime | null`: The start of the time window. Required.
+- `timeWindow?: number`: Minutes of departures, from `departureDatetime` on, over which the trips of each pair are spread (default 60).
+- `maxWalkTime?: number`: Minutes of walking to, from or between stops; `Infinity` (default) means the trip limit.
+- `maxBikeTime?: number`: Minutes by bicycle to or from public transport; `Infinity` (default) means the trip limit.
+- `maxCarTime?: number`: Minutes by car to or from public transport; `Infinity` (default) means the trip limit.
+- `maxTripDuration?: number`: The longest trip, in whole minutes (default 120).
+- `walkSpeed?: number`: Walking speed, km/h (default 3.6).
+- `bikeSpeed?: number`: Cycling speed, km/h (default 12).
+- `maxRides?: number`: Most public transport vehicles boarded in a trip (default 3).
+- `maxLts?: number`: Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2).
+- `nThreads?: number | null`: Checked as in the routing functions (a whole number from 1, null or Infinity), and without effect: one worker of the network (or the calling thread) works the whole table out, so that the sums are added in one order and the tables are the same on any network.
+- `signal?: AbortSignal | null`: Stops the call, as `signal` of the routing functions.
+- `verbose?: boolean`: Must be a boolean (default false); nothing is printed.
+- `progress?: boolean`: Must be a boolean (default true); no progress is shown.
+- `onWarning?: WarningHandler`: Receives the warnings of the call; by default `console.warn`.
+
+### DemandAssignment {#DemandAssignment}
+
+*interface*
+
+```typescript
+export interface DemandAssignment
+```
+
+The result of `assignDemand()`.
+
+- `segments: AssignedSegmentRow[]`: One row per trip pattern and pair of consecutive stops of it with passengers, by pattern and position.
+- `stops: AssignedStopRow[]`: One row per stop where someone boards or alights, in the order of the stops of the network.
+- `routes: AssignedRouteRow[]`: One row per route and direction with boardings, routes in the order of the network.
+- `pairs: AssignedPairRow[]`: One row per row of the demand, in its order.
+
+### AssignedSegmentRow {#AssignedSegmentRow}
+
+*interface*
+
+```typescript
+export interface AssignedSegmentRow
+```
+
+The passengers a trip pattern carries between two consecutive stops.
+
+- `pattern: number`: The pattern, as in `transitPatterns()`.
+- `route_id: string`
+- `direction_id: number | null`: GTFS `direction_id` of the pattern; null without one.
+- `stop_sequence: number`: The position in the pattern of the stop the segment starts at, from 1, as in `pattern_stops` of `transitPatterns()`; the segment ends at the next stop.
+- `from_stop_id: string`: `"feed:stop_id"`.
+- `to_stop_id: string`
+- `load: number`: Passengers on board between the two stops, all the departures of the window together.
+
+### AssignedStopRow {#AssignedStopRow}
+
+*interface*
+
+```typescript
+export interface AssignedStopRow
+```
+
+The passengers at a stop.
+
+- `stop_id: string`: `"feed:stop_id"`.
+- `boardings: number`: Passengers who board a vehicle at the stop.
+- `alightings: number`: Passengers who leave a vehicle at the stop.
+- `transfers_in: number`: The boardings that follow another ride, at this stop or after a walk from another.
+- `first_boardings: number`: The boardings of the first ride of a trip.
+
+### AssignedRouteRow {#AssignedRouteRow}
+
+*interface*
+
+```typescript
+export interface AssignedRouteRow
+```
+
+The passengers of a route and direction.
+
+- `route_id: string`
+- `direction_id: number | null`: GTFS `direction_id`; null for the patterns without one.
+- `boardings: number`: Passengers who board a vehicle of the route.
+- `passenger_km: number | null`: Each load times the length of its segment (`shape_dist` of `pattern_stops`); null when a pattern with passengers has no `shape_dist`.
+- `passenger_hours: number`: Passengers times the hours they ride.
+- `max_load: number`: The largest load between two consecutive stops, the patterns of the route and direction added up where they run between the same two stops.
+- `max_load_from_stop_id: string`: The two stops of `max_load`, `"feed:stop_id"`.
+- `max_load_to_stop_id: string`
+
+### AssignedPairRow {#AssignedPairRow}
+
+*interface*
+
+```typescript
+export interface AssignedPairRow
+```
+
+What became of the demand of a pair.
+
+- `from_id: string`
+- `to_id: string`
+- `trips: number`: The demand of the pair, as given.
+- `assigned: number`: The trips loaded on public transport.
+- `direct: number`: The trips of the departure minutes whose fastest trip rides no vehicle (the access mode all the way); they load nothing.
+- `unassigned: number`: The trips of the minutes without a trip within the limits.
+- `travel_time: number | null`: Mean door-to-door minutes of the assigned trips; null when none is assigned, as the four after it.
+- `rides: number | null`: Mean number of vehicles boarded.
+- `wait_time: number | null`: Mean minutes waiting at stops, the first boarding included.
+- `walk_time: number | null`: Mean minutes on the streets: to the first stop, between stops and from the last one.
+- `ride_time: number | null`: Mean minutes in vehicles; `travel_time` is the sum of the three.
 
 ## Points, dates, scenarios and shared options
 

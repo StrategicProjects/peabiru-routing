@@ -1,0 +1,73 @@
+// A table of demand loaded on the public transport of the sample: what
+// became of each pair, the load along a line, the stops and the routes.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import * as peabiru from "peabiru";
+import { parsePoints } from "./sample.mjs";
+
+/** Print rows (objects) as an aligned table of the given columns, numbers to one decimal. */
+function show(rows, columns) {
+  const text = (v) => (typeof v === "number" && !Number.isInteger(v) ? v.toFixed(1) : String(v));
+  const cells = [columns, ...rows.map((r) => columns.map((c) => text(r[c])))];
+  const width = columns.map((_, k) => Math.max(...cells.map((r) => r[k].length)));
+  for (const r of cells) console.log(r.map((v, k) => v.padEnd(width[k])).join("  ").trimEnd());
+}
+
+// ANCHOR: setup
+const network = await peabiru.buildNetwork({
+  pbf: await readFile("spo_osm.pbf"),
+  gtfs: [{ name: "spo_gtfs.zip", data: await readFile("spo_gtfs.zip") }],
+});
+const points = parsePoints(await readFile("spo_points.csv", "utf8"));
+
+// from every point to every other, as many trips as a made-up rule gives
+const demand = [];
+points.id.forEach((from, i) => points.id.forEach((to, j) => {
+  if (i !== j) demand.push({ from_id: from, to_id: to, trips: 5 + ((i * 7 + j * 3) % 20) });
+}));
+
+const loads = await peabiru.assignDemand(network, demand, points, points, {
+  departureDatetime: "2019-05-13 14:00:00", timeWindow: 60,
+});
+console.log(Object.keys(loads));
+// ANCHOR_END: setup
+
+// ANCHOR: pairs
+const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
+const { pairs } = loads;
+console.log(["trips", "assigned", "direct", "unassigned"].map((k) => `${k} ${sum(pairs, k).toFixed(1)}`).join(", "));
+show(pairs.filter((p) => p.assigned > 0).slice(0, 3),
+  ["trips", "assigned", "direct", "unassigned", "travel_time", "rides", "wait_time", "walk_time", "ride_time"]);
+// ANCHOR_END: pairs
+
+// ANCHOR: line
+// the pattern with the most passenger-segments
+const total = new Map();
+for (const s of loads.segments) total.set(s.pattern, (total.get(s.pattern) ?? 0) + s.load);
+const busiest = [...total].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+
+// its stops, each with the load of the segment that starts there
+const load = new Map(loads.segments.filter((s) => s.pattern === busiest).map((s) => [s.stop_sequence, s.load]));
+const { pattern_stops } = await peabiru.transitPatterns(network);
+const line = pattern_stops
+  .filter((s) => s.pattern === busiest)
+  .map((s) => ({ pattern: s.pattern, stop_sequence: s.stop_sequence, stop_id: s.stop_id, load: load.get(s.stop_sequence) ?? 0 }));
+show(line.slice(8, 14), ["pattern", "stop_sequence", "stop_id", "load"]);
+// ANCHOR_END: line
+
+// ANCHOR: stops-routes
+const by = (k) => (a, b) => b[k] - a[k];
+show([...loads.stops].sort(by("boardings")).slice(0, 3), ["stop_id", "boardings", "alightings", "transfers_in", "first_boardings"]);
+show([...loads.routes].sort(by("boardings")).slice(0, 3), ["route_id", "direction_id", "boardings", "passenger_hours", "max_load"]);
+// ANCHOR_END: stops-routes
+
+// ANCHOR: sums
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+console.log(
+  near(sum(loads.stops, "first_boardings"), sum(pairs, "assigned")),
+  near(sum(loads.stops, "boardings"), sum(loads.routes, "boardings")),
+  pairs.every((p) => near(p.assigned + p.direct + p.unassigned, p.trips)),
+);
+// ANCHOR_END: sums
+
+assert.ok(sum(pairs, "assigned") > 0 && line.some((s) => s.load > 0));
