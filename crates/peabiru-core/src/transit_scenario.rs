@@ -385,7 +385,7 @@ fn select(
                 label,
                 format!(
                     "the network has no route with the route_id '{id}' (ids are those of the \
-                     feed, as transit_patterns() shows them)"
+                     feed, as in the table of trip patterns)"
                 ),
             ));
         }
@@ -512,7 +512,7 @@ fn select(
                             label,
                             format!(
                                 "the network has no stop with the stop_id '{id}' (ids are \
-                                 feed_id:stop_id, as transit_patterns() shows them)"
+                                 feed_id:stop_id, as in the table of pattern stops)"
                             ),
                         )
                     })
