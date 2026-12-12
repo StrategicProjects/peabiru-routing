@@ -122,7 +122,8 @@
 //! pattern ([`transit_stops`], [`transit_routes`]), the patterns and their
 //! timetables as tables ([`transit_patterns`]), what the timetable offers
 //! on a date per route and time band and the vehicles that run it
-//! ([`transit_supply`], [`transit_vehicles`]), the dates with service
+//! ([`transit_supply`], [`transit_vehicles`]), a table of demand loaded
+//! on the routes ([`assign_demand`]), the dates with service
 //! ([`transit_service_dates`], [`TransitLayer::n_services_active_on`]) and
 //! the errors gtfs-lib reports loading a feed ([`gtfs_errors`]).
 //!
@@ -218,6 +219,7 @@
 
 #![warn(missing_docs)]
 
+mod assign;
 mod cancel;
 mod elevation;
 mod error;
@@ -248,6 +250,10 @@ mod review_tests;
 #[cfg(test)]
 mod sample_data;
 
+pub use assign::{
+    AssignMethod, AssignParams, AssignedPairs, AssignedRoutes, AssignedSegments, AssignedStops,
+    DemandAssignment,
+};
 pub use cancel::{CancelToken, RouteError};
 pub use elevation::Elevation;
 pub use error::NetworkError;
@@ -270,6 +276,7 @@ pub use location::{
     BudgetAllocation, BudgetCriterion, BudgetGroup, BudgetRules, CostTable, DistancePairs,
     FloatingCatchment, FloatingCatchmentParams, LocationModel, LocationParams, LocationSolution,
 };
+pub use network::assign_demand;
 pub use network::{
     arrival_travel_time_matrix, build_from_bytes, build_from_bytes_with_elevation, build_from_dir,
     build_network, detailed_itineraries, detailed_itineraries_noted, expanded_travel_time_matrix,

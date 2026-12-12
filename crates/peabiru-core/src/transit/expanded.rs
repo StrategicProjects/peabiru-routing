@@ -143,6 +143,12 @@ fn minutes_f32(seconds: i32) -> f64 {
     f64::from(seconds as f32 / 60.0f32)
 }
 
+/// The minutes the matrices report for a time in seconds, one decimal.
+#[cfg(test)]
+pub(crate) fn reported_minutes(seconds: i32) -> f64 {
+    round1(minutes_f32(seconds))
+}
+
 /// The ported `TravelTimeMatrixComputer$PathBreakdown` with its raw
 /// (unrounded) minute fields.
 #[derive(Debug, Clone)]
@@ -179,6 +185,24 @@ impl PathBreakdown {
         Self::walk(walk_routes, f64::from(i32::MAX))
     }
 
+    /// The `total_time` of the row of the result: the rounded sum of the
+    /// rounded components when positive (`getCombinedTravelTime`), else
+    /// the rounded total.
+    fn reported_total(&self) -> f64 {
+        let combined = round1(
+            round1(self.access)
+                + round1(self.wait)
+                + round1(self.ride)
+                + round1(self.transfer)
+                + round1(self.egress),
+        );
+        if combined > 0.0 {
+            combined
+        } else {
+            round1(self.total)
+        }
+    }
+
     /// The row of the result (`addPathToDataframe`): `total_time` is the
     /// rounded sum of the rounded components when positive
     /// (`getCombinedTravelTime`), else the rounded total; the caller then
@@ -191,12 +215,7 @@ impl PathBreakdown {
             round1(self.transfer),
             round1(self.egress),
         );
-        let combined = round1(a + w + r + t + e);
-        let total = if combined > 0.0 {
-            combined
-        } else {
-            round1(self.total)
-        };
+        let total = self.reported_total();
         (total <= f64::from(max_trip_min)).then(|| Breakdown {
             access_time: a,
             wait_time: w,
@@ -225,7 +244,6 @@ fn path_order(a: &PathBreakdown, b: &PathBreakdown) -> Ordering {
 
 /// The records of one destination: transit records per departure minute
 /// (sorted by `PATH_ORDER`) and walk-only records (`DIRECT_KEY = -1`).
-#[derive(Default)]
 struct DestinationPaths {
     /// Indexed by minute of the window (0 = first departure); a minute's
     /// list is filled when [`Records::minute`] first asks for it.
@@ -233,6 +251,19 @@ struct DestinationPaths {
     /// Whether `by_minute[k]` has been filled.
     built: Vec<bool>,
     walk: Vec<PathBreakdown>,
+    /// An empty route list, for records whose routes are not read.
+    no_routes: Arc<str>,
+}
+
+impl Default for DestinationPaths {
+    fn default() -> Self {
+        DestinationPaths {
+            by_minute: Vec::new(),
+            built: Vec::new(),
+            walk: Vec::new(),
+            no_routes: "".into(),
+        }
+    }
 }
 
 /// What the transit records of a destination are built from: the best
@@ -255,14 +286,90 @@ struct TransitSource<'a> {
 /// records, built and sorted on first request. The arrival search usually
 /// reads only the last minutes of its window, so the other minutes are
 /// never built; the expanded matrix reads them all.
-struct Records<'a> {
+pub(crate) struct Records<'a> {
     dp: &'a mut DestinationPaths,
     src: Option<TransitSource<'a>>,
     /// Whether some iteration reached the destination by transit.
     has_transit: bool,
 }
 
+/// The trip of one departure minute of a search with one iteration per
+/// minute, as [`Records::minute_trip`] gives it.
+pub(crate) enum MinuteTrip<'a> {
+    /// No trip within the limits: the expanded matrix has no row for the
+    /// minute, or a row without a trip.
+    None,
+    /// The trip without public transport.
+    Direct,
+    /// A trip by public transport; the times in seconds.
+    Transit {
+        /// The path's index in the origin's arena: the same index is the
+        /// same rides.
+        path: u32,
+        legs: &'a [Leg],
+        access: i32,
+        wait: i32,
+        ride: i32,
+        transfer: i32,
+        egress: i32,
+        total: i32,
+    },
+}
+
 impl Records<'_> {
+    /// The trip the expanded matrix reports for departure minute `k`
+    /// (0 = first departure) when every minute has one iteration (a
+    /// network of scheduled trips, or the search with expected waits): its
+    /// transit record when the minute has one, else the walk-only record,
+    /// and neither when the `total_time` reported is over
+    /// `max_trip_min`.
+    pub(crate) fn minute_trip(
+        &self,
+        k: usize,
+        max_trip_min: i32,
+    ) -> Result<MinuteTrip<'_>, String> {
+        let limit = f64::from(max_trip_min);
+        if let Some(s) = &self.src {
+            debug_assert_eq!(s.per_minute, 1);
+            // iterations run from the latest minute down
+            let block = self.dp.built.len() - 1 - k;
+            if let Some(&path_k) = s.best_path.get(block).filter(|&&p| p != NO_PATH) {
+                let legs = s.paths.legs(path_k);
+                let dep = s.to_time - 60 * (1 + block as i32);
+                let [access, wait, ride, transfer] = transit_seconds(legs, dep, s.access_time)?;
+                let (egress, total) = (s.best_egress[block], s.best[block]);
+                let pb = PathBreakdown {
+                    access: minutes_f32(access),
+                    wait: minutes_f32(wait),
+                    ride: minutes_f32(ride),
+                    transfer: minutes_f32(transfer),
+                    egress: minutes_f32(egress),
+                    total: minutes_f32(total),
+                    routes: self.dp.no_routes.clone(),
+                    n_rides: legs.len() as u32,
+                };
+                return Ok(if pb.reported_total() <= limit {
+                    MinuteTrip::Transit {
+                        path: path_k,
+                        legs,
+                        access,
+                        wait,
+                        ride,
+                        transfer,
+                        egress,
+                        total,
+                    }
+                } else {
+                    MinuteTrip::None
+                });
+            }
+        }
+        Ok(match self.dp.walk.first() {
+            Some(pb) if pb.reported_total() <= limit => MinuteTrip::Direct,
+            _ => MinuteTrip::None,
+        })
+    }
+
     fn is_empty(&self) -> bool {
         self.dp.walk.is_empty() && !self.has_transit
     }
@@ -311,7 +418,7 @@ impl Records<'_> {
 }
 
 /// What every origin shares.
-struct Context<'a> {
+pub(crate) struct Context<'a> {
     net: &'a StreetNetwork,
     /// The scenario's network, which the access and direct searches run on
     /// (`None`: they run on `net`).
@@ -338,6 +445,10 @@ struct Context<'a> {
     /// The draws per minute (`populateExpandedResults` offs 13-46):
     /// `numberOfMonteCarloDraws / timeWindowSize` with frequencies, else 1.
     draws_per_minute: usize,
+    /// Frequency-based vehicles are boarded at their expected times, one
+    /// iteration per minute, instead of at random offsets
+    /// ([`Context::with_expected_waits`]).
+    expected: bool,
 }
 
 impl<'a> Context<'a> {
@@ -348,7 +459,34 @@ impl<'a> Context<'a> {
         destinations: &[(f64, f64)],
         p: &'a TransitParams,
     ) -> Result<Self, RouteError> {
-        validate(layer, destinations.len(), p).map_err(RouteError::Invalid)?;
+        validate(layer, destinations.len(), p, false).map_err(RouteError::Invalid)?;
+        Self::build(net, layer, data, destinations, p, false)
+    }
+
+    /// The context of a search without random draws
+    /// (`raptor::route_expected_paths_into`): one iteration per departure
+    /// minute on any network, whatever `p.draws_per_minute` and `p.seed`.
+    /// The number of destinations is not limited (each origin asks only
+    /// for those it wants, see [`Context::origin_paths`]).
+    pub(crate) fn with_expected_waits(
+        net: &'a StreetNetwork,
+        layer: &'a TransitLayer,
+        data: &'a TransitData,
+        destinations: &[(f64, f64)],
+        p: &'a TransitParams,
+    ) -> Result<Self, RouteError> {
+        validate(layer, destinations.len(), p, true).map_err(RouteError::Invalid)?;
+        Self::build(net, layer, data, destinations, p, true)
+    }
+
+    fn build(
+        net: &'a StreetNetwork,
+        layer: &'a TransitLayer,
+        data: &'a TransitData,
+        destinations: &[(f64, f64)],
+        p: &'a TransitParams,
+        expected: bool,
+    ) -> Result<Self, RouteError> {
         let active = layer.active_services(p.date, weekday(p.date));
         let filtered =
             Filtered::new(layer, &active, &p.transit_modes).map_err(RouteError::Invalid)?;
@@ -422,7 +560,7 @@ impl<'a> Context<'a> {
                     .collect()
             })
             .collect();
-        let draws_per_minute = if layer.has_frequencies {
+        let draws_per_minute = if layer.has_frequencies && !expected {
             ((p.time_window * p.draws_per_minute) / p.time_window) as usize
         } else {
             1
@@ -441,17 +579,20 @@ impl<'a> Context<'a> {
             walk_routes: format!("[{}]", access.mode().r5_name()).into(),
             access,
             draws_per_minute,
+            expected,
         })
     }
 
-    /// The records of every destination from origin `(lat, lon)`, handed to
-    /// `on_destination(j, records)` in destination order; `false` when the
-    /// origin is not linked (R5 then reports nothing).
-    fn origin_paths(
+    /// The records of every destination `j` with `wanted(j)` from origin
+    /// `(lat, lon)`, handed to `on_destination(j, records)` in destination
+    /// order; `false` when the origin is not linked (R5 then reports
+    /// nothing).
+    pub(crate) fn origin_paths(
         &self,
         lat: f64,
         lon: f64,
         sc: &mut OriginScratch,
+        wanted: impl Fn(usize) -> bool,
         mut on_destination: impl FnMut(usize, &mut Records) -> Result<(), String>,
     ) -> Result<bool, String> {
         let p = self.p;
@@ -486,6 +627,9 @@ impl<'a> Context<'a> {
             // (`extractPathResults` offs 528-604; totalTime is `(double)
             // minutes`).
             for (j, &d) in direct.iter().enumerate() {
+                if !wanted(j) {
+                    continue;
+                }
                 clear(dp);
                 let minutes = if d == UNREACHED { UNREACHED } else { d / 60 };
                 if minutes <= m {
@@ -508,11 +652,20 @@ impl<'a> Context<'a> {
             max_duration: max_t,
             walk_mms: self.walk_mms,
             max_walk_min: p.max_walk_time,
-            monte_carlo_draws: p.time_window * p.draws_per_minute,
+            monte_carlo_draws: if self.expected {
+                0
+            } else {
+                p.time_window * p.draws_per_minute
+            },
             seed: p.seed,
             origin: (lat, lon),
         };
-        raptor::route_paths_into(
+        let search = if self.expected {
+            raptor::route_expected_paths_into
+        } else {
+            raptor::route_paths_into
+        };
+        search(
             self.layer,
             &self.data.transfers,
             &self.filtered,
@@ -540,7 +693,11 @@ impl<'a> Context<'a> {
             }
         }
         let stop_min = &*stop_min;
-        let per_minute = req.iterations_per_minute(self.layer.has_frequencies)?;
+        let per_minute = if self.expected {
+            1
+        } else {
+            req.iterations_per_minute(self.layer.has_frequencies)?
+        };
         let n_iter = times.len() / n_stops.max(1);
         let to_time = p.departure_time + p.time_window * 60;
         let mut access_time = vec![-1; self.layer.stop_ids.len()];
@@ -555,6 +712,9 @@ impl<'a> Context<'a> {
         for (j, &d) in direct.iter().enumerate() {
             if p.cancel.is_cancelled() {
                 return Ok(true);
+            }
+            if !wanted(j) {
+                continue;
             }
             best.iter_mut().for_each(|t| *t = d);
             best_path.iter_mut().for_each(|x| *x = NO_PATH);
@@ -602,7 +762,7 @@ impl<'a> Context<'a> {
 
 /// Per-thread buffers reused across origins.
 #[derive(Default)]
-struct OriginScratch {
+pub(crate) struct OriginScratch {
     split: Vec<u32>,
     search: Option<Search>,
     direct: Vec<i32>,
@@ -680,6 +840,22 @@ fn transit_breakdown(
     egress: i32,
     total: i32,
 ) -> Result<PathBreakdown, String> {
+    let [access, wait, ride, transfer] = transit_seconds(path, departure, access_time)?;
+    Ok(PathBreakdown {
+        access: minutes_f32(access),
+        wait: minutes_f32(wait),
+        ride: minutes_f32(ride),
+        transfer: minutes_f32(transfer),
+        egress: minutes_f32(egress),
+        total: minutes_f32(total),
+        routes,
+        n_rides: path.len() as u32,
+    })
+}
+
+/// The seconds of access, waiting, riding and walking between stops of a
+/// transit path left at `departure`.
+fn transit_seconds(path: &[Leg], departure: i32, access_time: &[i32]) -> Result<[i32; 4], String> {
     let access = path
         .first()
         .map(|l| access_time[l.board_stop as usize])
@@ -697,20 +873,23 @@ fn transit_breakdown(
         wait += w;
         ready = l.board_time + l.ride_time;
     }
-    Ok(PathBreakdown {
-        access: minutes_f32(access),
-        wait: minutes_f32(wait),
-        ride: minutes_f32(path.iter().map(|l| l.ride_time).sum()),
-        transfer: minutes_f32(path.iter().map(|l| l.transfer_time).sum()),
-        egress: minutes_f32(egress),
-        total: minutes_f32(total),
-        routes,
-        n_rides: path.len() as u32,
-    })
+    Ok([
+        access,
+        wait,
+        path.iter().map(|l| l.ride_time).sum(),
+        path.iter().map(|l| l.transfer_time).sum(),
+    ])
 }
 
-fn validate(layer: &TransitLayer, n_destinations: usize, p: &TransitParams) -> Result<(), String> {
-    if n_destinations > MAX_PATH_DESTINATIONS {
+/// `expected`: the checks of [`Context::with_expected_waits`], whose
+/// destinations are not limited and whose minutes have one iteration.
+fn validate(
+    layer: &TransitLayer,
+    n_destinations: usize,
+    p: &TransitParams,
+    expected: bool,
+) -> Result<(), String> {
+    if !expected && n_destinations > MAX_PATH_DESTINATIONS {
         return Err(format!(
             "at most {MAX_PATH_DESTINATIONS} destinations are supported with paths"
         ));
@@ -718,7 +897,7 @@ fn validate(layer: &TransitLayer, n_destinations: usize, p: &TransitParams) -> R
     // the bounds shared with the plain matrix (they also keep the walk
     // speed a non-zero divisor); percentiles are not used here
     p.check()?;
-    let per_minute = if layer.has_frequencies {
+    let per_minute = if layer.has_frequencies && !expected {
         p.draws_per_minute as u64
     } else {
         1
@@ -779,40 +958,46 @@ pub(crate) fn expanded_travel_time_matrix(
     let m = p.max_trip_duration;
     per_origin(origins, p.n_threads, &p.cancel, |lat, lon, scratch| {
         let mut rows = Vec::new();
-        ctx.origin_paths(lat, lon, scratch, |j, dp| {
-            if dp.is_empty() {
-                return Ok(());
-            }
-            let walk_first = dp.walk().first().cloned();
-            for k in 0..p.time_window as usize {
-                let departure = p.departure_time + 60 * k as i32;
-                let mut draw = 0;
-                for pb in dp.minute(k)? {
-                    draw += 1;
-                    rows.push(ExpandedRow {
-                        to: j as u32,
-                        departure,
-                        draw,
-                        trip: pb.report(m),
-                    });
+        ctx.origin_paths(
+            lat,
+            lon,
+            scratch,
+            |_| true,
+            |j, dp| {
+                if dp.is_empty() {
+                    return Ok(());
                 }
-                if (draw as usize) < dpm {
-                    let filler = walk_first
-                        .clone()
-                        .unwrap_or_else(|| PathBreakdown::unreachable(&ctx.walk_routes));
-                    let trip = filler.report(m);
-                    for d in draw as usize + 1..=dpm {
+                let walk_first = dp.walk().first().cloned();
+                for k in 0..p.time_window as usize {
+                    let departure = p.departure_time + 60 * k as i32;
+                    let mut draw = 0;
+                    for pb in dp.minute(k)? {
+                        draw += 1;
                         rows.push(ExpandedRow {
                             to: j as u32,
                             departure,
-                            draw: d as u32,
-                            trip: trip.clone(),
+                            draw,
+                            trip: pb.report(m),
                         });
                     }
+                    if (draw as usize) < dpm {
+                        let filler = walk_first
+                            .clone()
+                            .unwrap_or_else(|| PathBreakdown::unreachable(&ctx.walk_routes));
+                        let trip = filler.report(m);
+                        for d in draw as usize + 1..=dpm {
+                            rows.push(ExpandedRow {
+                                to: j as u32,
+                                departure,
+                                draw: d as u32,
+                                trip: trip.clone(),
+                            });
+                        }
+                    }
                 }
-            }
-            Ok(())
-        })?;
+                Ok(())
+            },
+        )?;
         Ok(rows)
     })
     .map(ExpandedMatrix)
@@ -873,41 +1058,47 @@ pub(crate) fn arrival_travel_time_matrix(
         |dep: i32, pb: &PathBreakdown| i64::from(dep) + java_round(pb.total * 60.0) as i64;
     per_origin(origins, p.n_threads, &p.cancel, |lat, lon, scratch| {
         let mut rows = Vec::new();
-        ctx.origin_paths(lat, lon, scratch, |j, dp| {
-            if dp.is_empty() {
-                return Ok(());
-            }
-            for k in (0..p.time_window as usize).rev() {
-                let departure = p.departure_time + 60 * k as i32;
-                let mut count = 0;
-                for pb in dp.minute(k)? {
-                    count += 1;
-                    if arrives(departure, pb) <= arrival {
-                        rows.push(ExpandedRow {
-                            to: j as u32,
-                            departure,
-                            draw: count,
-                            trip: pb.report(m),
-                        });
-                        return Ok(());
-                    }
+        ctx.origin_paths(
+            lat,
+            lon,
+            scratch,
+            |_| true,
+            |j, dp| {
+                if dp.is_empty() {
+                    return Ok(());
                 }
-                if (count as usize) < dpm {
-                    if let Some(pb) = dp.walk().first() {
+                for k in (0..p.time_window as usize).rev() {
+                    let departure = p.departure_time + 60 * k as i32;
+                    let mut count = 0;
+                    for pb in dp.minute(k)? {
+                        count += 1;
                         if arrives(departure, pb) <= arrival {
                             rows.push(ExpandedRow {
                                 to: j as u32,
                                 departure,
-                                draw: 1,
+                                draw: count,
                                 trip: pb.report(m),
                             });
                             return Ok(());
                         }
                     }
+                    if (count as usize) < dpm {
+                        if let Some(pb) = dp.walk().first() {
+                            if arrives(departure, pb) <= arrival {
+                                rows.push(ExpandedRow {
+                                    to: j as u32,
+                                    departure,
+                                    draw: 1,
+                                    trip: pb.report(m),
+                                });
+                                return Ok(());
+                            }
+                        }
+                    }
                 }
-            }
-            Ok(())
-        })?;
+                Ok(())
+            },
+        )?;
         Ok(rows)
     })
     .map(ExpandedMatrix)

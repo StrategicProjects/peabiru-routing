@@ -2,6 +2,7 @@
 //! functions that route on it. The work of each function is done in its
 //! module; this file holds the public signatures and their documentation.
 
+use crate::assign::{AssignParams, DemandAssignment};
 use crate::transit::layer::TransitLayer;
 use crate::transit::matrix::TransitData;
 use crate::{
@@ -740,6 +741,63 @@ pub fn transit_vehicles(
     params: &VehiclesParams,
 ) -> Result<TransitVehicles, RouteError> {
     crate::supply::transit_vehicles(network.layer(), date, params)
+}
+
+/// Load a table of demand on the public transport network: the
+/// passengers each pattern carries between consecutive stops, the
+/// boardings, alightings and transfers at each stop, totals per route, and
+/// what became of the demand of each pair (see [`DemandAssignment`] for
+/// the tables). `demand` holds `(origin, destination, trips)`: indices
+/// into `origins` and `destinations` (points as `(lat, lon)` degrees) and
+/// a number of trips that is not negative and may be fractional. A pair
+/// may appear once; one with 0 trips is not routed.
+///
+/// With [`AssignMethod::Shortest`](crate::AssignMethod::Shortest), the only method, the trips of a pair
+/// are spread evenly over the departure minutes of the window
+/// ([`AssignParams::time_window`]), and those of a minute all take the
+/// fastest trip of that minute: the trip
+/// [`expanded_travel_time_matrix`] reports for it on a network of
+/// scheduled trips (of trips of equal time, the one that search keeps).
+/// On a network with frequency-based trips there are no random draws: a
+/// vehicle of such a trip is boarded at its expected time, 60 s after the
+/// stop is reached and then half a headway (with `exact_times`, at its
+/// next scheduled departure), as [`trip_options`](crate::trip_options)
+/// boards it. The trips of a minute whose fastest trip rides no vehicle
+/// (the access mode all the way, which also wins when a trip by public
+/// transport takes as long) are counted as
+/// [`direct`](crate::AssignedPairs::direct) and load nothing; those of a minute
+/// without a trip within the limits are
+/// [`unassigned`](crate::AssignedPairs::unassigned).
+///
+/// It is not an equilibrium: vehicles have no capacity, travel times do
+/// not change with the loads, and two lines share the demand of a pair
+/// only as far as each is the fastest at some departure minute.
+///
+/// Each origin is searched once for all its destinations, on
+/// [`AssignParams::n_threads`] threads; the tables do not depend on the
+/// number of threads.
+///
+/// [`RouteError::Invalid`] when the network has no public transport, the
+/// parameters are invalid, an index of `demand` is out of range, a number
+/// of trips is negative or not finite, or a pair appears twice;
+/// [`RouteError::Cancelled`] when `params.cancel` is cancelled.
+pub fn assign_demand(
+    network: &Network,
+    origins: &[(f64, f64)],
+    destinations: &[(f64, f64)],
+    demand: &[(u32, u32, f64)],
+    params: &AssignParams,
+) -> Result<DemandAssignment, RouteError> {
+    let (layer, data) = network.transit_parts()?;
+    crate::assign::assign_demand(
+        &network.street,
+        layer,
+        data,
+        origins,
+        destinations,
+        demand,
+        params,
+    )
 }
 
 /// The dates (`yyyymmdd`, ascending) on which some service of a trip in

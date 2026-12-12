@@ -1,0 +1,981 @@
+//! A table of demand loaded on the public transport network
+//! ([`assign_demand`](crate::assign_demand)): passengers per pattern and
+//! pair of consecutive stops, boardings, alightings and transfers per
+//! stop, totals per route, and what became of the demand of each pair.
+//!
+//! The trips of a pair are spread evenly over the departure minutes of the
+//! window, and those of a minute all take the fastest trip of that minute:
+//! the trip the expanded travel-time matrix reports for it (range RAPTOR
+//! from the origin, one search per origin for all its destinations). On a
+//! network with frequency-based trips the search has no random draws: a
+//! vehicle of such a trip is boarded at its expected time, as
+//! `trip_options()` boards it.
+//!
+//! Each origin is worked out on its own (the weight of every distinct
+//! sequence of rides its trips take), and the origins are added to the
+//! tables one after another in the order they were given, so the sums do
+//! not depend on the number of threads.
+
+use crate::street::router::worker_threads;
+use crate::street::{Mode, StreetNetwork};
+use crate::transit::expanded::{Context, MinuteTrip, OriginScratch};
+use crate::transit::layer::Pattern;
+use crate::transit::matrix::{weekday, TransitData, TransitParams};
+use crate::transit::raptor::Leg;
+use crate::{CancelToken, RouteError, TransitLayer, TransitMode};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// How [`assign_demand`](crate::assign_demand) chooses the trips the
+/// demand rides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum AssignMethod {
+    /// All or nothing per departure minute: the trips of a pair are spread
+    /// evenly over the departure minutes of the window, and those of a
+    /// minute all take the fastest trip of that minute. Lines share the
+    /// demand of a pair only as far as each is the fastest at some minute;
+    /// vehicles have no capacity, and travel times do not depend on the
+    /// loads.
+    #[default]
+    Shortest,
+}
+
+/// Parameters of [`assign_demand`](crate::assign_demand): those of the
+/// public transport search of
+/// [`expanded_travel_time_matrix`](crate::expanded_travel_time_matrix)
+/// (see the fields of the same name of
+/// [`TransitParams`](crate::TransitParams)), without random draws.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct AssignParams {
+    /// How the trips are chosen.
+    pub method: AssignMethod,
+    /// Service date `yyyymmdd`; there is no default date (0 is refused).
+    pub date: u32,
+    /// Start of the departure window, seconds after midnight of `date`.
+    pub departure_time: i32,
+    /// Departure window in minutes (default 60): the trips of each pair
+    /// are spread evenly over the minutes of `[departure_time,
+    /// departure_time + time_window)`.
+    pub time_window: i32,
+    /// Longest walk in minutes at each end of a trip and in each transfer
+    /// (default 120).
+    pub max_walk_time: i32,
+    /// Trip limit in whole minutes (default 120).
+    pub max_trip_duration: i32,
+    /// Walking speed, km/h (default 3.6).
+    pub walk_speed: f64,
+    /// The street mode that reaches public transport, also the mode of the
+    /// trip without it (default [`Mode::Walk`]).
+    pub mode: Mode,
+    /// The street mode from public transport to the destinations (default
+    /// [`Mode::Walk`]).
+    pub egress_mode: Mode,
+    /// Cycling speed, km/h (default 12).
+    pub bike_speed: f64,
+    /// Highest level of traffic stress a cyclist rides on, 1 to 4
+    /// (default 2).
+    pub max_lts: i32,
+    /// Longest bicycle access or egress in minutes (default 120).
+    pub max_bike_time: i32,
+    /// Longest car access or egress in minutes (default 120).
+    pub max_car_time: i32,
+    /// Most vehicles boarded in one trip (default 3).
+    pub max_rides: usize,
+    /// The public transport modes to ride (default: all of them); it must
+    /// not be empty.
+    pub transit_modes: Vec<TransitMode>,
+    /// Worker threads; 0 means all cores. The tables do not depend on it.
+    pub n_threads: usize,
+    /// Stops the computation when cancelled (see [`CancelToken`]).
+    pub cancel: CancelToken,
+}
+
+impl Default for AssignParams {
+    fn default() -> Self {
+        let t = TransitParams::default();
+        AssignParams {
+            method: AssignMethod::default(),
+            date: t.date,
+            departure_time: t.departure_time,
+            time_window: 60,
+            max_walk_time: t.max_walk_time,
+            max_trip_duration: t.max_trip_duration,
+            walk_speed: t.walk_speed,
+            mode: t.mode,
+            egress_mode: t.egress_mode,
+            bike_speed: t.bike_speed,
+            max_lts: t.max_lts,
+            max_bike_time: t.max_bike_time,
+            max_car_time: t.max_car_time,
+            max_rides: t.max_rides,
+            transit_modes: t.transit_modes,
+            n_threads: t.n_threads,
+            cancel: CancelToken::default(),
+        }
+    }
+}
+
+impl AssignParams {
+    /// The parameters of the search.
+    fn transit(&self) -> TransitParams {
+        TransitParams {
+            date: self.date,
+            departure_time: self.departure_time,
+            time_window: self.time_window,
+            max_walk_time: self.max_walk_time,
+            max_trip_duration: self.max_trip_duration,
+            walk_speed: self.walk_speed,
+            mode: self.mode,
+            egress_mode: self.egress_mode,
+            bike_speed: self.bike_speed,
+            max_lts: self.max_lts,
+            max_bike_time: self.max_bike_time,
+            max_car_time: self.max_car_time,
+            max_rides: self.max_rides,
+            transit_modes: self.transit_modes.clone(),
+            draws_per_minute: 1,
+            seed: None,
+            n_threads: self.n_threads,
+            cancel: self.cancel.clone(),
+            ..TransitParams::default()
+        }
+    }
+}
+
+/// The tables of [`assign_demand`](crate::assign_demand). Passengers are
+/// in the unit of the demand (trips in the window), and they add up: for
+/// each pair, `assigned + direct + unassigned` is its `trips`; the
+/// `first_boardings` of all stops are the `assigned` of all pairs; along a
+/// pattern, the load after a stop is the load before it plus those who
+/// board there less those who alight (up to floating point).
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct DemandAssignment {
+    /// The load of each pattern between consecutive stops.
+    pub segments: AssignedSegments,
+    /// Boardings, alightings and transfers per stop.
+    pub stops: AssignedStops,
+    /// Totals per route and direction.
+    pub routes: AssignedRoutes,
+    /// What became of the demand of each pair.
+    pub pairs: AssignedPairs,
+}
+
+/// The loads of [`DemandAssignment`]: one row per pattern and pair of
+/// consecutive stops of it with passengers, by pattern and position. The
+/// rows join to those of [`PatternStops`](crate::PatternStops) by
+/// `pattern` and `stop_sequence`.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct AssignedSegments {
+    /// The pattern's index, from 0, as in
+    /// [`PatternRows::pattern`](crate::PatternRows::pattern).
+    pub pattern: Vec<u32>,
+    /// GTFS `route_id` of the pattern, as in the feed (not prefixed).
+    pub route_id: Vec<String>,
+    /// GTFS `direction_id` of the pattern's trips, as
+    /// [`PatternRows::direction_id`](crate::PatternRows::direction_id).
+    pub direction_id: Vec<Option<u8>>,
+    /// The position in the pattern of the stop the segment starts at, from
+    /// 1 ([`PatternStops::stop_sequence`](crate::PatternStops::stop_sequence));
+    /// it ends at the next one.
+    pub stop_sequence: Vec<u32>,
+    /// The stops the segment runs between, `feed_id:stop_id`.
+    pub from_stop_id: Vec<String>,
+    #[allow(missing_docs)]
+    pub to_stop_id: Vec<String>,
+    /// Passengers on board between the two stops, all departures of the
+    /// window together.
+    pub load: Vec<f64>,
+}
+
+/// The stops of [`DemandAssignment`]: one row per stop where someone
+/// boards or alights, in the order of the stops of the network
+/// ([`TransitStops`](crate::TransitStops)).
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct AssignedStops {
+    /// The stop, `feed_id:stop_id`.
+    pub stop_id: Vec<String>,
+    /// Passengers who board a vehicle at the stop.
+    pub boardings: Vec<f64>,
+    /// Passengers who leave a vehicle at the stop.
+    pub alightings: Vec<f64>,
+    /// The boardings that follow another ride (at this stop or, after a
+    /// walk, at another).
+    pub transfers_in: Vec<f64>,
+    /// The boardings of the first ride of a trip: `boardings -
+    /// transfers_in`, added up on its own.
+    pub first_boardings: Vec<f64>,
+}
+
+/// The routes of [`DemandAssignment`]: one row per route and direction
+/// with boardings, routes in the order of the network, directions 0, 1 and
+/// then none. The direction is that of the pattern
+/// ([`PatternRows::direction_id`](crate::PatternRows::direction_id)), and
+/// routes of two feeds with the same id are separate rows.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct AssignedRoutes {
+    /// GTFS `route_id`, as in the feed (not prefixed).
+    pub route_id: Vec<String>,
+    /// GTFS `direction_id`, `None` for the patterns without one.
+    pub direction_id: Vec<Option<u8>>,
+    /// Passengers who board a vehicle of the route.
+    pub boardings: Vec<f64>,
+    /// Passengers times the kilometres they ride: each load times the
+    /// length of its segment
+    /// ([`PatternStops::shape_dist`](crate::PatternStops::shape_dist)).
+    /// `None` when a pattern with passengers cannot be measured.
+    pub passenger_km: Vec<Option<f64>>,
+    /// Passengers times the hours they ride, from boarding to alighting.
+    pub passenger_hours: Vec<f64>,
+    /// The largest load between two consecutive stops, the patterns of the
+    /// row added up where they run between the same two stops.
+    pub max_load: Vec<f64>,
+    /// The two stops of `max_load` (`feed_id:stop_id`); of equal loads,
+    /// the pair met first by pattern and position.
+    pub max_load_from_stop_id: Vec<String>,
+    #[allow(missing_docs)]
+    pub max_load_to_stop_id: Vec<String>,
+}
+
+/// The pairs of [`DemandAssignment`]: one row per row of the demand, in
+/// its order.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct AssignedPairs {
+    /// Indices of the origin and of the destination, as given.
+    pub origin: Vec<u32>,
+    #[allow(missing_docs)]
+    pub destination: Vec<u32>,
+    /// The demand of the pair, as given.
+    pub trips: Vec<f64>,
+    /// The trips loaded on public transport: those of the departure
+    /// minutes whose fastest trip rides at least one vehicle.
+    pub assigned: Vec<f64>,
+    /// The trips of the minutes whose fastest trip uses no public
+    /// transport (the access mode all the way): they load nothing.
+    pub direct: Vec<f64>,
+    /// The trips of the minutes without a trip within the limits.
+    pub unassigned: Vec<f64>,
+    /// Mean door-to-door minutes of the assigned trips; `None` when none
+    /// is assigned, as the four columns after it.
+    pub travel_time: Vec<Option<f64>>,
+    /// Mean number of vehicles boarded.
+    pub rides: Vec<Option<f64>>,
+    /// Mean minutes waiting at stops, the first boarding included.
+    pub wait_time: Vec<Option<f64>>,
+    /// Mean minutes on the streets: to the first stop, between stops and
+    /// from the last stop (by the access and egress modes).
+    pub walk_time: Vec<Option<f64>>,
+    /// Mean minutes in vehicles; `travel_time` is the sum of the three.
+    pub ride_time: Vec<Option<f64>>,
+}
+
+/// The demand, checked and grouped by origin.
+struct Plan {
+    /// Destinations with demand, ascending: the destinations of the search.
+    dests: Vec<u32>,
+    /// Origins with demand, ascending.
+    origins: Vec<u32>,
+    /// Per origin of `origins`: `(index into dests, demand row)`, by
+    /// destination.
+    wanted: Vec<Vec<(u32, u32)>>,
+}
+
+impl Plan {
+    fn new(
+        n_origins: usize,
+        n_destinations: usize,
+        demand: &[(u32, u32, f64)],
+    ) -> Result<Plan, RouteError> {
+        let bad = |msg: String| Err(RouteError::Invalid(msg));
+        if demand.len() > u32::MAX as usize {
+            return bad("the demand has too many rows".into());
+        }
+        let mut seen: HashSet<(u32, u32)> = HashSet::with_capacity(demand.len());
+        let mut dest_used = vec![false; n_destinations];
+        let mut by_origin: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+        for (row, &(o, d, trips)) in demand.iter().enumerate() {
+            if o as usize >= n_origins || d as usize >= n_destinations {
+                return bad(format!(
+                    "demand row {}: origin {o} or destination {d} is not one of the {n_origins} \
+                     origins and {n_destinations} destinations",
+                    row + 1
+                ));
+            }
+            if !(trips.is_finite() && trips >= 0.0) {
+                return bad(format!(
+                    "demand row {}: trips must be a number that is not negative, got {trips}",
+                    row + 1
+                ));
+            }
+            if !seen.insert((o, d)) {
+                return bad(format!(
+                    "demand row {}: the pair of origin {o} and destination {d} is in the demand \
+                     more than once",
+                    row + 1
+                ));
+            }
+            if trips > 0.0 {
+                dest_used[d as usize] = true;
+                by_origin.entry(o).or_default().push((d, row as u32));
+            }
+        }
+        let dests: Vec<u32> = (0..n_destinations as u32)
+            .filter(|&d| dest_used[d as usize])
+            .collect();
+        let mut slot = vec![u32::MAX; n_destinations];
+        for (k, &d) in dests.iter().enumerate() {
+            slot[d as usize] = k as u32;
+        }
+        let mut origins = Vec::with_capacity(by_origin.len());
+        let mut wanted = Vec::with_capacity(by_origin.len());
+        for (o, mut list) in by_origin {
+            for e in &mut list {
+                e.0 = slot[e.0 as usize];
+            }
+            list.sort_unstable();
+            origins.push(o);
+            wanted.push(list);
+        }
+        Ok(Plan {
+            dests,
+            origins,
+            wanted,
+        })
+    }
+}
+
+/// The trips of `minutes` of the `window` departure minutes of a pair with
+/// `trips`: all of them exactly when every minute is counted.
+fn minutes_share(trips: f64, minutes: u32, window: usize) -> f64 {
+    if minutes as usize == window {
+        trips
+    } else {
+        trips * f64::from(minutes) / window as f64
+    }
+}
+
+/// One ride of a trip in the terms of the tables: positions in the
+/// pattern, from 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Ride {
+    pub(crate) pattern: u32,
+    pub(crate) board_pos: u32,
+    pub(crate) alight_pos: u32,
+    pub(crate) ride_time: i32,
+}
+
+/// What became of one departure minute of a pair, for the tests.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(crate) enum MinuteChoice {
+    Unassigned,
+    Direct,
+    /// Seconds of access, waiting, riding, walking between stops, egress
+    /// and in all, and the rides.
+    Transit {
+        access: i32,
+        wait: i32,
+        ride: i32,
+        transfer: i32,
+        egress: i32,
+        total: i32,
+        rides: Vec<Ride>,
+    },
+}
+
+/// The sums of one pair over its departure minutes (seconds, and counts
+/// of minutes and of rides): whole numbers, so their order does not matter.
+#[derive(Debug, Clone, Copy, Default)]
+struct PairSums {
+    row: u32,
+    assigned: u32,
+    direct: u32,
+    unassigned: u32,
+    total: i64,
+    wait: i64,
+    street: i64,
+    ride: i64,
+    rides: i64,
+}
+
+/// What one origin loads: its distinct sequences of rides, each with the
+/// passengers that take it, in the order its destinations and minutes met
+/// them.
+#[derive(Default)]
+struct OriginLoad {
+    pairs: Vec<PairSums>,
+    rides: Vec<Ride>,
+    /// `(range of rides, passengers)`.
+    paths: Vec<(u32, u32, f64)>,
+}
+
+/// A worker's buffers.
+#[derive(Default)]
+struct Scratch {
+    search: OriginScratch,
+    /// Per destination of the search, the entry of the origin's list, or
+    /// `u32::MAX`.
+    want: Vec<u32>,
+    /// Per path of the search, its entry in `OriginLoad::paths`.
+    slot: Vec<u32>,
+    touched: Vec<u32>,
+}
+
+/// What every origin shares.
+struct Assigner<'a> {
+    ctx: Context<'a>,
+    layer: &'a TransitLayer,
+    active: Vec<bool>,
+    plan: &'a Plan,
+    demand: &'a [(u32, u32, f64)],
+    time_window: usize,
+    max_trip_duration: i32,
+}
+
+impl Assigner<'_> {
+    /// The positions in its pattern of a ride between two stops: the only
+    /// pair of positions of those stops or, in a pattern that calls at one
+    /// of them more than once, the first pair a running trip rides in that
+    /// time.
+    fn ride(&self, leg: &Leg) -> Result<Ride, String> {
+        let pat: &Pattern = &self.layer.patterns[leg.pattern as usize];
+        let ride = |i: usize, j: usize| Ride {
+            pattern: leg.pattern,
+            board_pos: i as u32,
+            alight_pos: j as u32,
+            ride_time: leg.ride_time,
+        };
+        let mut found: Option<(usize, usize)> = None;
+        let mut several = false;
+        for (i, &s) in pat.stops.iter().enumerate() {
+            if s != leg.board_stop {
+                continue;
+            }
+            for (j, &t) in pat.stops.iter().enumerate().skip(i + 1) {
+                if t == leg.alight_stop {
+                    several |= found.is_some();
+                    found.get_or_insert((i, j));
+                }
+            }
+        }
+        let Some((i, j)) = found else {
+            return Err("a ride between stops that are not of its pattern".into());
+        };
+        if !several {
+            return Ok(ride(i, j));
+        }
+        let alight_time = leg.board_time.wrapping_add(leg.ride_time);
+        for (i, &s) in pat.stops.iter().enumerate() {
+            if s != leg.board_stop {
+                continue;
+            }
+            for (j, &t) in pat.stops.iter().enumerate().skip(i + 1) {
+                if t != leg.alight_stop {
+                    continue;
+                }
+                let rides = pat.trips.iter().any(|trip| {
+                    if !self
+                        .active
+                        .get(trip.service as usize)
+                        .copied()
+                        .unwrap_or(false)
+                    {
+                        return false;
+                    }
+                    let (Some(&dep), Some(&arr)) = (trip.departures.get(i), trip.arrivals.get(j))
+                    else {
+                        return false;
+                    };
+                    if trip.is_frequency() {
+                        arr.wrapping_sub(dep) == leg.ride_time
+                    } else {
+                        dep == leg.board_time && arr == alight_time
+                    }
+                });
+                if rides {
+                    return Ok(ride(i, j));
+                }
+            }
+        }
+        Err("a ride that no running trip of its pattern makes".into())
+    }
+
+    /// The load of origin `k` of the plan; with `trace`, also what became
+    /// of each minute of each of its pairs `(demand row, minute)`.
+    fn origin(
+        &self,
+        k: usize,
+        origins: &[(f64, f64)],
+        sc: &mut Scratch,
+        mut trace: Option<&mut Vec<(u32, u32, MinuteChoice)>>,
+    ) -> Result<OriginLoad, String> {
+        let list = &self.plan.wanted[k];
+        let (lat, lon) = origins[self.plan.origins[k] as usize];
+        let tw = self.time_window;
+        let mut out = OriginLoad::default();
+        // every pair starts with no trip at any minute
+        out.pairs.extend(list.iter().map(|&(_, row)| PairSums {
+            row,
+            unassigned: tw as u32,
+            ..PairSums::default()
+        }));
+        sc.want.clear();
+        sc.want.resize(self.plan.dests.len(), u32::MAX);
+        for (e, &(d, _)) in list.iter().enumerate() {
+            sc.want[d as usize] = e as u32;
+        }
+        let Scratch {
+            search,
+            want,
+            slot,
+            touched,
+        } = sc;
+        let want = &*want;
+        let result = self.ctx.origin_paths(
+            lat,
+            lon,
+            search,
+            |j| want[j] != u32::MAX,
+            |j, rec| {
+                let e = want[j] as usize;
+                let row = list[e].1;
+                let trips = self.demand[row as usize].2;
+                let mut sums = PairSums {
+                    row,
+                    ..PairSums::default()
+                };
+                // consecutive minutes on the same rides are added at once:
+                // `(entry of out.paths, minutes)`
+                let mut run: (u32, u32) = (u32::MAX, 0);
+                let flush = |paths: &mut Vec<(u32, u32, f64)>, run: (u32, u32)| {
+                    if run.1 > 0 {
+                        paths[run.0 as usize].2 += minutes_share(trips, run.1, tw);
+                    }
+                };
+                for minute in 0..tw {
+                    let choice = match rec.minute_trip(minute, self.max_trip_duration)? {
+                        MinuteTrip::None => {
+                            sums.unassigned += 1;
+                            MinuteChoice::Unassigned
+                        }
+                        MinuteTrip::Direct => {
+                            sums.direct += 1;
+                            MinuteChoice::Direct
+                        }
+                        MinuteTrip::Transit {
+                            path,
+                            legs,
+                            access,
+                            wait,
+                            ride,
+                            transfer,
+                            egress,
+                            total,
+                        } => {
+                            sums.assigned += 1;
+                            sums.total += i64::from(total);
+                            sums.wait += i64::from(wait);
+                            sums.street +=
+                                i64::from(access) + i64::from(transfer) + i64::from(egress);
+                            sums.ride += i64::from(ride);
+                            sums.rides += legs.len() as i64;
+                            let path = path as usize;
+                            if path >= slot.len() {
+                                slot.resize(path + 1, u32::MAX);
+                            }
+                            if slot[path] == u32::MAX {
+                                let start = out.rides.len();
+                                for leg in legs {
+                                    out.rides.push(self.ride(leg)?);
+                                }
+                                touched.push(path as u32);
+                                // the rides of the minute before, boarded
+                                // at other times (as every minute's are on
+                                // a network with frequencies): one entry
+                                let before = out.paths.get(run.0 as usize).map(|&(a, b, _)| {
+                                    out.rides[a as usize..b as usize] == out.rides[start..]
+                                });
+                                if before == Some(true) {
+                                    out.rides.truncate(start);
+                                    slot[path] = run.0;
+                                } else {
+                                    slot[path] = out.paths.len() as u32;
+                                    out.paths.push((start as u32, out.rides.len() as u32, 0.0));
+                                }
+                            }
+                            if run.0 != slot[path] {
+                                flush(&mut out.paths, run);
+                                run = (slot[path], 0);
+                            }
+                            run.1 += 1;
+                            let entry = &out.paths[slot[path] as usize];
+                            if trace.is_some() {
+                                MinuteChoice::Transit {
+                                    access,
+                                    wait,
+                                    ride,
+                                    transfer,
+                                    egress,
+                                    total,
+                                    rides: out.rides[entry.0 as usize..entry.1 as usize].to_vec(),
+                                }
+                            } else {
+                                MinuteChoice::Unassigned
+                            }
+                        }
+                    };
+                    if let Some(t) = trace.as_deref_mut() {
+                        t.push((row, minute as u32, choice));
+                    }
+                }
+                flush(&mut out.paths, run);
+                out.pairs[e] = sums;
+                Ok(())
+            },
+        );
+        for &p in touched.iter() {
+            slot[p as usize] = u32::MAX;
+        }
+        touched.clear();
+        if let (Some(t), Ok(false)) = (trace, &result) {
+            // an origin that is not linked to the streets: no trip at all
+            for &(_, row) in list {
+                t.extend((0..tw as u32).map(|m| (row, m, MinuteChoice::Unassigned)));
+            }
+        }
+        result.map(|_| out)
+    }
+}
+
+/// The sums of the tables, the origins added one after another.
+struct Totals {
+    /// Per pattern, where its segments start in `load`.
+    offset: Vec<usize>,
+    load: Vec<f64>,
+    boardings: Vec<f64>,
+    alightings: Vec<f64>,
+    transfers_in: Vec<f64>,
+    first_boardings: Vec<f64>,
+    pattern_boardings: Vec<f64>,
+    /// Passengers times seconds on board.
+    pattern_seconds: Vec<f64>,
+    pairs: Vec<PairSums>,
+}
+
+impl Totals {
+    fn new(layer: &TransitLayer, n_pairs: usize) -> Totals {
+        let mut offset = Vec::with_capacity(layer.patterns.len() + 1);
+        let mut n = 0;
+        for p in &layer.patterns {
+            offset.push(n);
+            n += p.stops.len().saturating_sub(1);
+        }
+        offset.push(n);
+        let n_stops = layer.stop_ids.len();
+        Totals {
+            offset,
+            load: vec![0.0; n],
+            boardings: vec![0.0; n_stops],
+            alightings: vec![0.0; n_stops],
+            transfers_in: vec![0.0; n_stops],
+            first_boardings: vec![0.0; n_stops],
+            pattern_boardings: vec![0.0; layer.patterns.len()],
+            pattern_seconds: vec![0.0; layer.patterns.len()],
+            pairs: (0..n_pairs as u32)
+                .map(|row| PairSums {
+                    row,
+                    ..PairSums::default()
+                })
+                .collect(),
+        }
+    }
+
+    fn add(&mut self, layer: &TransitLayer, o: &OriginLoad) {
+        for s in &o.pairs {
+            self.pairs[s.row as usize] = *s;
+        }
+        for &(a, b, w) in &o.paths {
+            for (k, r) in o.rides[a as usize..b as usize].iter().enumerate() {
+                let pat = &layer.patterns[r.pattern as usize];
+                let board = pat.stops[r.board_pos as usize] as usize;
+                let alight = pat.stops[r.alight_pos as usize] as usize;
+                self.boardings[board] += w;
+                self.alightings[alight] += w;
+                if k == 0 {
+                    self.first_boardings[board] += w;
+                } else {
+                    self.transfers_in[board] += w;
+                }
+                self.pattern_boardings[r.pattern as usize] += w;
+                self.pattern_seconds[r.pattern as usize] += w * f64::from(r.ride_time);
+                let at = self.offset[r.pattern as usize];
+                for l in &mut self.load[at + r.board_pos as usize..at + r.alight_pos as usize] {
+                    *l += w;
+                }
+            }
+        }
+    }
+
+    fn tables(
+        self,
+        net: &StreetNetwork,
+        layer: &TransitLayer,
+        demand: &[(u32, u32, f64)],
+        time_window: usize,
+    ) -> DemandAssignment {
+        let mut out = DemandAssignment::default();
+        let direction = |pat: &Pattern| {
+            let mut directions = pat.trips.iter().map(|trip| trip.direction_id);
+            directions
+                .next()
+                .flatten()
+                .filter(|d| directions.all(|other| other == Some(*d)))
+        };
+
+        // a row of the routes being added up
+        struct Group {
+            boardings: f64,
+            seconds: f64,
+            metres: Option<f64>,
+            /// Per pair of consecutive stops, in the order met: the load.
+            pairs: Vec<((u32, u32), f64)>,
+            index: HashMap<(u32, u32), usize>,
+        }
+        let mut groups: BTreeMap<(u32, u8), (Option<u8>, Group)> = BTreeMap::new();
+
+        for (p, pat) in layer.patterns.iter().enumerate() {
+            let loads = &self.load[self.offset[p]..self.offset[p + 1]];
+            if self.pattern_boardings[p] <= 0.0 {
+                continue;
+            }
+            let dir = direction(pat);
+            let seg = &mut out.segments;
+            for (i, &l) in loads.iter().enumerate() {
+                if l > 0.0 {
+                    seg.pattern.push(p as u32);
+                    seg.route_id.push(pat.route_id.clone());
+                    seg.direction_id.push(dir);
+                    seg.stop_sequence.push(i as u32 + 1);
+                    seg.from_stop_id
+                        .push(layer.stop_ids[pat.stops[i] as usize].clone());
+                    seg.to_stop_id
+                        .push(layer.stop_ids[pat.stops[i + 1] as usize].clone());
+                    seg.load.push(l);
+                }
+            }
+            let route = layer.pattern_route.get(p).copied().unwrap_or(u32::MAX);
+            let rank = dir.map_or(2, |d| d.min(1));
+            let (_, g) = groups.entry((route, rank)).or_insert_with(|| {
+                (
+                    dir,
+                    Group {
+                        boardings: 0.0,
+                        seconds: 0.0,
+                        metres: Some(0.0),
+                        pairs: Vec::new(),
+                        index: HashMap::new(),
+                    },
+                )
+            });
+            g.boardings += self.pattern_boardings[p];
+            g.seconds += self.pattern_seconds[p];
+            let dists = crate::itinerary::stop_distances(net, layer, p);
+            for (i, &l) in loads.iter().enumerate() {
+                if l <= 0.0 {
+                    continue;
+                }
+                g.metres = match (g.metres, &dists) {
+                    (Some(m), Some(d)) => Some(m + l * (d[i + 1] - d[i])),
+                    _ => None,
+                };
+                let key = (pat.stops[i], pat.stops[i + 1]);
+                let n = g.pairs.len();
+                let at = *g.index.entry(key).or_insert(n);
+                if at == n {
+                    g.pairs.push((key, 0.0));
+                }
+                g.pairs[at].1 += l;
+            }
+        }
+        for ((route, _), (dir, g)) in groups {
+            let r = &mut out.routes;
+            r.route_id.push(
+                layer
+                    .routes
+                    .get(route as usize)
+                    .map(|x| x.route_id.clone())
+                    .unwrap_or_default(),
+            );
+            r.direction_id.push(dir);
+            r.boardings.push(g.boardings);
+            r.passenger_km.push(g.metres.map(|m| m / 1000.0));
+            r.passenger_hours.push(g.seconds / 3600.0);
+            // the first of the largest
+            let mut best: Option<((u32, u32), f64)> = None;
+            for &(key, l) in &g.pairs {
+                if best.map_or(true, |(_, b)| l > b) {
+                    best = Some((key, l));
+                }
+            }
+            let ((a, b), l) = best.unwrap_or(((0, 0), 0.0));
+            r.max_load.push(l);
+            let id = |s: u32| layer.stop_ids.get(s as usize).cloned().unwrap_or_default();
+            r.max_load_from_stop_id.push(id(a));
+            r.max_load_to_stop_id.push(id(b));
+        }
+
+        let st = &mut out.stops;
+        for (s, id) in layer.stop_ids.iter().enumerate() {
+            if self.boardings[s] > 0.0 || self.alightings[s] > 0.0 {
+                st.stop_id.push(id.clone());
+                st.boardings.push(self.boardings[s]);
+                st.alightings.push(self.alightings[s]);
+                st.transfers_in.push(self.transfers_in[s]);
+                st.first_boardings.push(self.first_boardings[s]);
+            }
+        }
+
+        let pr = &mut out.pairs;
+        for (s, &(o, d, trips)) in self.pairs.iter().zip(demand) {
+            pr.origin.push(o);
+            pr.destination.push(d);
+            pr.trips.push(trips);
+            let part = |n: u32| minutes_share(trips, n, time_window);
+            pr.assigned.push(part(s.assigned));
+            pr.direct.push(part(s.direct));
+            pr.unassigned.push(part(if trips > 0.0 {
+                s.unassigned
+            } else {
+                time_window as u32
+            }));
+            let mean = |sum: i64, per: f64| {
+                (s.assigned > 0).then(|| sum as f64 / (f64::from(s.assigned) * per))
+            };
+            pr.travel_time.push(mean(s.total, 60.0));
+            pr.rides.push(mean(s.rides, 1.0));
+            pr.wait_time.push(mean(s.wait, 60.0));
+            pr.walk_time.push(mean(s.street, 60.0));
+            pr.ride_time.push(mean(s.ride, 60.0));
+        }
+        out
+    }
+}
+
+/// What is set up once per call.
+fn prepare<'a>(
+    layer: &'a TransitLayer,
+    plan: &'a Plan,
+    demand: &'a [(u32, u32, f64)],
+    tp: &'a TransitParams,
+    ctx: Context<'a>,
+) -> Assigner<'a> {
+    Assigner {
+        ctx,
+        layer,
+        active: layer.active_services(tp.date, weekday(tp.date)),
+        plan,
+        demand,
+        time_window: tp.time_window as usize,
+        max_trip_duration: tp.max_trip_duration,
+    }
+}
+
+/// The work of [`crate::assign_demand`].
+pub(crate) fn assign_demand(
+    net: &StreetNetwork,
+    layer: &TransitLayer,
+    data: &TransitData,
+    origins: &[(f64, f64)],
+    destinations: &[(f64, f64)],
+    demand: &[(u32, u32, f64)],
+    p: &AssignParams,
+) -> Result<DemandAssignment, RouteError> {
+    let tp = p.transit();
+    tp.validate()?;
+    let plan = Plan::new(origins.len(), destinations.len(), demand)?;
+    let dest_points: Vec<(f64, f64)> = plan
+        .dests
+        .iter()
+        .map(|&d| destinations[d as usize])
+        .collect();
+    let ctx = Context::with_expected_waits(net, layer, data, &dest_points, &tp)?;
+    let a = prepare(layer, &plan, demand, &tp, ctx);
+    let mut totals = Totals::new(layer, demand.len());
+    let n = plan.origins.len();
+    let threads = worker_threads(p.n_threads, n);
+    let mut scratch: Vec<Scratch> = (0..threads).map(|_| Scratch::default()).collect();
+    // The origins are worked out a block at a time, by all the workers,
+    // and each block is added to the sums in the order of its origins: the
+    // loads of a few origins are held at a time, not of all of them.
+    let block = (threads * 16).max(16);
+    let cancel = &p.cancel;
+    let mut start = 0;
+    while start < n {
+        let end = (start + block).min(n);
+        let next = AtomicUsize::new(start);
+        let done: Vec<Vec<(usize, Result<OriginLoad, String>)>> =
+            crate::sys::scoped(scratch.iter_mut(), |sc| {
+                let mut done = Vec::new();
+                while !cancel.is_cancelled() {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k >= end {
+                        break;
+                    }
+                    done.push((k, a.origin(k, origins, sc, None)));
+                }
+                done
+            });
+        cancel.check()?;
+        let mut loads: Vec<Option<OriginLoad>> = (start..end).map(|_| None).collect();
+        for (k, r) in done.into_iter().flatten() {
+            loads[k - start] = Some(r.map_err(RouteError::Invalid)?);
+        }
+        for o in loads {
+            totals.add(layer, &o.expect("every origin of the block is worked out"));
+        }
+        start = end;
+    }
+    cancel.check()?;
+    Ok(totals.tables(net, layer, demand, tp.time_window as usize))
+}
+
+/// What became of every departure minute of every pair with demand:
+/// `(demand row, minute of the window, choice)`, by origin, destination
+/// and minute. For the tests, which compare it with the other functions.
+#[cfg(test)]
+pub(crate) fn minute_choices(
+    net: &StreetNetwork,
+    layer: &TransitLayer,
+    data: &TransitData,
+    origins: &[(f64, f64)],
+    destinations: &[(f64, f64)],
+    demand: &[(u32, u32, f64)],
+    p: &AssignParams,
+) -> Result<Vec<(u32, u32, MinuteChoice)>, RouteError> {
+    let tp = p.transit();
+    tp.validate()?;
+    let plan = Plan::new(origins.len(), destinations.len(), demand)?;
+    let dest_points: Vec<(f64, f64)> = plan
+        .dests
+        .iter()
+        .map(|&d| destinations[d as usize])
+        .collect();
+    let ctx = Context::with_expected_waits(net, layer, data, &dest_points, &tp)?;
+    let a = prepare(layer, &plan, demand, &tp, ctx);
+    let mut sc = Scratch::default();
+    let mut out = Vec::new();
+    for k in 0..plan.origins.len() {
+        a.origin(k, origins, &mut sc, Some(&mut out))
+            .map_err(RouteError::Invalid)?;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests;

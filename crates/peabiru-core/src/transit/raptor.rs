@@ -537,6 +537,14 @@ impl Offsets {
 enum FreqMode {
     MonteCarlo,
     UpperBound,
+    /// peabiru's own, for [`route_expected_paths_into`]: a vehicle of a
+    /// frequency entry is boarded at its expected time (half a headway
+    /// after the traveller is ready, or after the start of the period), or
+    /// with `exact_times` at its next scheduled departure, as
+    /// `crate::options::search::frequency_board` gives them. The times are
+    /// a function of the time the stop is reached that never decreases,
+    /// so the search carries from minute to minute as the scheduled one.
+    Expected,
 }
 
 /// What a RAPTOR search needs besides the network.
@@ -805,7 +813,7 @@ impl Worker<'_> {
         mode: FreqMode,
         offsets: &Offsets,
     ) {
-        let within_minute = mode == FreqMode::UpperBound;
+        let within_minute = mode != FreqMode::MonteCarlo;
         let patterns = self.patterns_to_explore(
             states,
             r - 1,
@@ -865,6 +873,9 @@ impl Worker<'_> {
                             }
                             FreqMode::UpperBound => {
                                 (end - h + i64::from(max_tt), start + h + i64::from(min_tt))
+                            }
+                            FreqMode::Expected => {
+                                (end + i64::from(max_tt), start + i64::from(min_tt))
                             }
                         };
                         if last_board < earliest_any || (monotone && first_board >= dep + dur) {
@@ -926,6 +937,10 @@ impl Worker<'_> {
                                             .wrapping_add(h)
                                             .max(entry.start.wrapping_add(h).wrapping_add(tt))
                                     }
+                                }
+                                FreqMode::Expected => {
+                                    crate::options::search::frequency_board(entry, tt, earliest)
+                                        .unwrap_or(-1)
                                 }
                             };
                             let stay = if board_time > -1 {
@@ -1233,6 +1248,7 @@ pub fn route(
         req,
         &CancelToken::default(),
         &mut arena,
+        false,
         |_, arr| out.push(arr.to_vec()),
     );
     Ok(out)
@@ -1314,6 +1330,7 @@ pub(crate) fn route_stop_major(
         req,
         cancel,
         &mut arena,
+        false,
         |_, arr| {
             for (s, &t) in arr.iter().enumerate() {
                 out.data[s * n_iter + k] = t;
@@ -1353,6 +1370,7 @@ pub fn route_with_paths(
         req,
         &CancelToken::default(),
         &mut arena,
+        false,
         |_, arr| times.push(arr.to_vec()),
     );
     Ok((times, arena.to_results()))
@@ -1383,6 +1401,41 @@ pub(crate) fn route_paths_into(
         req,
         cancel,
         arena,
+        false,
+        |_, arr| times.extend_from_slice(arr),
+    );
+}
+
+/// [`route_paths_into`] without random draws, one iteration per departure
+/// minute whatever the network: a vehicle of a frequency-based trip is
+/// boarded at its expected time (60 s after the stop is reached, then half
+/// a headway; with `exact_times`, at its next scheduled departure), as the
+/// search of `trip_options()` boards it. `req.monte_carlo_draws` and
+/// `req.seed` are not read. peabiru's own: R5 has no such search with
+/// paths.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn route_expected_paths_into(
+    layer: &TransitLayer,
+    transfers: &[Vec<(u32, i32)>],
+    filtered: &Filtered,
+    access: &[(u32, i32)],
+    req: &RaptorRequest,
+    retain: &[bool],
+    cancel: &CancelToken,
+    times: &mut Vec<i32>,
+    arena: &mut PathArena,
+) {
+    times.clear();
+    arena.reset(layer.stop_ids.len(), retain);
+    route_impl::<true>(
+        layer,
+        transfers,
+        filtered,
+        access,
+        req,
+        cancel,
+        arena,
+        true,
         |_, arr| times.extend_from_slice(arr),
     );
 }
@@ -1400,6 +1453,7 @@ fn route_impl<const P: bool>(
     req: &RaptorRequest,
     cancel: &CancelToken,
     arena: &mut PathArena,
+    expected: bool,
     mut sink: impl FnMut(i32, &[i32]),
 ) {
     let n_stops = layer.stop_ids.len();
@@ -1410,6 +1464,8 @@ fn route_impl<const P: bool>(
         req,
         n_stops,
     };
+    // without frequency-based trips the two searches are the same one
+    let expected = expected && layer.has_frequencies;
     let per_minute = req.per_minute(layer.has_frequencies);
     let mt = match req.seed {
         Some(seed) => {
@@ -1447,19 +1503,24 @@ fn route_impl<const P: bool>(
         for &(stop, t) in access {
             sched[0].set_time_at_stop(stop as usize, t.saturating_add(dep), -1, -1, -1, true);
         }
-        if layer.has_schedules {
+        if layer.has_schedules || expected {
             for r in 1..=req.max_rides {
                 min_merge_previous(&mut sched, r);
                 w.scheduled_round(&mut sched, r);
                 if layer.has_frequencies {
-                    w.frequency_round(&mut sched, r, FreqMode::UpperBound, &offsets);
+                    let mode = if expected {
+                        FreqMode::Expected
+                    } else {
+                        FreqMode::UpperBound
+                    };
+                    w.frequency_round(&mut sched, r, mode, &offsets);
                 }
                 if r < req.max_rides {
                     w.transfers_round(&mut sched[r]);
                 }
             }
         }
-        if layer.has_frequencies {
+        if layer.has_frequencies && !expected {
             for _ in 0..per_minute {
                 if cancel.is_cancelled() {
                     return;
@@ -1489,7 +1550,10 @@ fn route_impl<const P: bool>(
             }
         } else {
             if P {
-                arena.add_row(&sched, true);
+                // a path with expected boarding times is rebuilt at every
+                // minute: one kept from a later minute would wait longer
+                // for its first vehicle than the expected wait
+                arena.add_row(&sched, !expected);
             }
             emit(&sched[req.max_rides].best_nt, dep, &mut sink);
         }
