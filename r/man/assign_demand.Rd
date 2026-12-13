@@ -24,7 +24,8 @@ assign_demand(
   max_lts = 2,
   n_threads = Inf,
   verbose = FALSE,
-  progress = TRUE
+  progress = TRUE,
+  wait_factor = 0.5
 )
 }
 \arguments{
@@ -42,8 +43,11 @@ there more than once are errors.}
 an \code{id} column. They can be the same table. Points without demand cost
 nothing; the demand of a point with missing coordinates is unassigned.}
 
-\item{method}{A string, how the trips are chosen. \code{"shortest"},
-described above, is the only method.}
+\item{method}{A string, how the trips are chosen: \code{"shortest"} (the
+default), the fastest trip of each departure minute by the timetable,
+or \code{"frequency_share"}, the strategy of least expected time on the
+lines of the window, the demand shared among the attractive lines of
+each stop by frequency (see the section below).}
 
 \item{mode}{A character vector, public transport and the street mode
 that reaches it (see the section "Transport modes" of
@@ -73,8 +77,8 @@ minutes. Defaults to 120.}
 \item{walk_speed, bike_speed}{Average speeds in km/h, 3.6 and 12 by
 default.}
 
-\item{max_rides}{An integer, the maximum number of public transport rides
-in a trip. Defaults to 3.}
+\item{max_rides}{An integer, the maximum number of public transport
+rides. Defaults to 3. At most 8 with \code{method = "frequency_share"}.}
 
 \item{max_lts}{An integer from 1 to 4, the highest level of traffic stress
 a cyclist rides on (see the section "Level of traffic stress").
@@ -86,6 +90,14 @@ depend on it.}
 
 \item{verbose, progress}{Logicals, checked but without effect: no progress
 counter or routing log is printed.}
+
+\item{wait_factor}{A number, for \code{method = "frequency_share"}: the
+expected wait for the first vehicle of lines that together pass every
+\code{h} minutes is \code{wait_factor * h} (after the 60 s of every boarding).
+The default 0.5 is that of vehicles evenly spaced and travellers who
+reach the stop at any moment; 1 is that of vehicles that come at
+random. It must be positive, and any value but 0.5 is an error with
+\code{method = "shortest"}, which reads the waits from the timetable.}
 }
 \value{
 A named list of four tables. Passengers are in the unit of
@@ -123,7 +135,10 @@ limits), and, as means over the assigned trips, in minutes,
 (at stops, the first boarding included), \code{walk_time} (on the streets:
 to the first stop, between stops and from the last one) and
 \code{ride_time} (in vehicles). The five are \code{NA} where nothing is
-assigned, and \code{travel_time} is the sum of the last three.
+assigned, and \code{travel_time} is the sum of the last three. With
+\code{method = "frequency_share"} all the trips of a pair are in one of
+\code{assigned}, \code{direct} and \code{unassigned}, and the five are the expected
+values of the strategy of the pair.
 }
 
 The tables add up: for each pair, \code{assigned + direct + unassigned} is
@@ -144,7 +159,8 @@ between consecutive stops, the boardings, alightings and transfers at
 each stop, totals per route, and what became of the demand of each pair.
 }
 \details{
-The trips of a pair are spread evenly over the departure minutes of the
+There are two methods. With \code{method = "shortest"}, the default, the
+trips of a pair are spread evenly over the departure minutes of the
 time window, and the trips of a minute all take the fastest trip that
 leaves at that minute, the one \code{\link[=expanded_travel_time_matrix]{expanded_travel_time_matrix()}} reports
 for it. This is an all-or-nothing assignment per departure minute, and
@@ -175,6 +191,57 @@ Each origin is searched once for all its destinations, so the time grows
 with the number of origins with demand rather than with the number of
 pairs.
 }
+\section{Sharing the demand among lines by frequency}{
+
+With \code{method = "frequency_share"} the service of the time window is read
+as lines with frequencies, and a traveller follows a strategy instead of
+a trip (Spiess and Florian, 1989):
+\itemize{
+\item each trip pattern with departures in the time window is a line. Its
+frequency is the number of its trips that leave their first stop in
+the window (as \code{\link[=transit_supply]{transit_supply()}} counts them) over the length of the
+window, and its times between stops are the means of those of these
+trips. A trip of 'frequencies.txt' counts, for each of its periods,
+the part of the period inside the window over its headway. A pattern
+without departures in the window is not there;
+\item at a stop, a traveller boards the first vehicle to come of a set of
+attractive lines: the set that makes the expected time to the
+destination least. The line with the shortest time from the stop is
+always in it; another is when riding it takes less than the expected
+time, wait included, of the better ones together. The wait is 60 s,
+as at every boarding of the other method, plus \code{wait_factor} times the
+headway of the lines of the set together; with the default 0.5, half
+of it, the wait with which the other method boards a frequency-based
+trip. The passengers at the stop are shared among the lines of the set
+in proportion to their frequencies;
+\item the streets are those of the other method, within the same limits:
+\code{mode} from the origin to one stop (the one of least expected time),
+a walk from a stop to another between two rides, \code{mode_egress} from
+the last stop, and at most \code{max_rides} rides;
+\item all the trips of a pair follow one strategy, so a pair is \code{assigned}
+whole, or \code{direct} when the access mode all the way takes no longer
+than the expected time of the best strategy, or \code{unassigned} when
+neither is within \code{max_trip_duration}, which limits the expected time.
+The times and rides of \code{pairs} are the expected values of the
+strategy.
+}
+
+Each destination is worked out once for all its origins, so with this
+method the time grows with the number of destinations with demand.
+
+The departure times within the window play no part, only how many
+departures there are. \code{"shortest"} suits a service with few departures,
+which travellers look up before leaving, and transfers that are timed:
+it loads each departure minute on the trip the timetable gives.
+\code{"frequency_share"} suits frequent lines that run in parallel, where
+travellers go to the stop and take what comes first: it shares the
+demand among them, where \code{"shortest"} shares it only as far as each line
+is the fastest at some minute. A line with two departures in an hour is
+for it a line every 30 minutes, and a connection that the timetable
+holds is a wait of half a headway like any other. Neither method has
+capacity or crowding.
+}
+
 \examples{
 data_path <- system.file("extdata/spo", package = "peabiru")
 network <- build_network(data_path, n_threads = 2)
@@ -203,6 +270,23 @@ line <- merge(stops[stops$pattern == busiest, ],
               all.x = TRUE)
 line <- line[order(line$stop_sequence), c("stop_sequence", "stop_id", "load")]
 line[!is.na(line$load), ]
+
+# the same demand shared among the attractive lines by frequency
+shared <- assign_demand(
+  network, demand, points, points,
+  method = "frequency_share",
+  departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+                                  tz = "America/Sao_Paulo"),
+  time_window = 30,
+  n_threads = 2
+)
+c(shortest = sum(loads$routes$boardings),
+  frequency_share = sum(shared$routes$boardings))
+}
+\references{
+Spiess, H. and Florian, M. (1989). Optimal strategies: a new assignment
+model for transit networks. \emph{Transportation Research Part B:
+Methodological}, 23(2), 83-102. \doi{10.1016/0191-2615(89)90034-9}
 }
 \seealso{
 \code{\link[=transit_patterns]{transit_patterns()}} for the stops of each pattern, to which

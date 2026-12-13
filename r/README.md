@@ -51,7 +51,7 @@ package's documentation is at
 | `transit_vehicles()` | the vehicles that run the trips of a date: the trips of each vehicle, the vehicles in service along the day and a summary per route |
 | `apply_transit_scenario()`, with `scale_frequency()`, `remove_trips()` and `adjust_speed()` | a new network with the timetable changed (more or fewer departures, trips removed, faster or slower running), to compare with the one it came from; `transit_scenario_summary()` counts what changed |
 | `check_transit_availability()`, `get_gtfs_errors()` | the dates with service, and the errors in the GTFS feeds |
-| `assign_demand()` | a table of demand loaded on public transport: passengers per route segment, boardings and transfers per stop, totals per route (all or nothing per departure minute, without capacity) |
+| `assign_demand()` | a table of demand loaded on public transport: passengers per route segment, boardings and transfers per stop, totals per route (by the timetable, all or nothing per departure minute, or shared among lines by frequency; without capacity) |
 | `trip_options()` | the trips not dominated on time, fare, transfers and walking |
 | `locate_facilities()` | where to open new facilities: maximal covering (with capacities, and a bound on the optimum), full or partial set covering, p-median, p-center |
 | `floating_catchment()` | supply against demand around each place: the two-step floating catchment area |
