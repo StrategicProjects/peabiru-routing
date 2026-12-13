@@ -622,6 +622,16 @@ pub fn street_edges(network: &Network) -> StreetEdges {
 /// (FastRaptor), otherwise the trips McRAPTOR finds, with their fares when
 /// `p.fare_structure` is given.
 ///
+/// A point away from the streets is reached on foot (at `p.walk_speed`,
+/// whatever the mode) from where it meets the nearest street, at both ends
+/// of a trip: the duration and distance of the trip by the street mode
+/// alone count the walk from the origin to the street and from the street
+/// to the destination, so that on foot it takes the time of
+/// [`street_travel_time_matrix`](crate::street_travel_time_matrix) within a second
+/// (which gives whole minutes, rounded down); a public transport trip
+/// counts them in its first and last legs. The lines run along the
+/// streets.
+///
 /// On a network with frequency-based trips (GTFS `frequencies.txt`;
 /// [`TransitLayer::has_frequencies`](crate::TransitLayer::has_frequencies))
 /// public transport is routed with expected waits and no random draws, by

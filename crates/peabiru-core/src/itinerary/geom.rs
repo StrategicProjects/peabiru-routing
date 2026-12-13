@@ -2,6 +2,7 @@
 //! `Edge.getGeometry()` gives them, `Utils.getLinestringLength`, the
 //! `TripLeg.getGeometry()` clean-up and the rounding of minutes.
 
+use crate::street::link::Split;
 use crate::street::StreetNetwork;
 
 /// A line as `(lon, lat)` degrees.
@@ -23,11 +24,35 @@ pub(crate) fn edge_line(net: &StreetNetwork, e: usize) -> Line {
 /// `Utils.getLinestringLength`: the haversine metres of every segment
 /// (R5's `GeometryUtils.distance`), summed and rounded (`Math.round`).
 pub(crate) fn line_length_m(line: &[[f64; 2]]) -> i32 {
+    java_round(line_length_raw(line)) as i32
+}
+
+/// [`line_length_m`] before rounding.
+pub(crate) fn line_length_raw(line: &[[f64; 2]]) -> f64 {
     let mut acc = 0.0f64;
     for w in line.windows(2) {
         acc += crate::fastmath_trig::haversine_m(w[0][1], w[0][0], w[1][1], w[1][0]);
     }
-    java_round(acc) as i32
+    acc
+}
+
+/// The off-street stretch between a point `(lat, lon)` and where it meets
+/// the street (its split), in haversine metres, as the last leg's line
+/// measures it when it ends at the point.
+pub(crate) fn off_street_m(split: &Split, point: (f64, f64)) -> f64 {
+    crate::fastmath_trig::haversine_m(
+        point.0,
+        point.1,
+        f64::from(split.fixed_lat) / 1e7,
+        f64::from(split.fixed_lon) / 1e7,
+    )
+}
+
+/// The seconds on foot of the off-street stretch of a split at `walk` m/s,
+/// as the travel-time matrices and the start of a street search count
+/// them: `distance_to_edge_mm / (int)(walk * 1000)`.
+pub(crate) fn off_street_s(split: &Split, walk: f32) -> i32 {
+    split.distance_to_edge_mm / ((walk * 1000.0f32) as i32)
 }
 
 /// `Math.round(double)` for the values met here (finite, not huge).

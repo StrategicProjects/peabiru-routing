@@ -786,6 +786,15 @@ export interface ItineraryFeature {
  * none. Every option is in `DetailedItinerariesOptions` and
  * `RoutingOptions`.
  *
+ * A point away from the streets is reached on foot (at `walkSpeed`,
+ * whatever the mode) from where it meets the nearest street, at both ends
+ * of a trip: the duration and distance of the trip by the street mode
+ * alone count the walk from the origin to the street and from the street
+ * to the destination, so that on foot it takes the time of
+ * `travelTimeMatrix()` (which gives whole minutes, rounded down); a public
+ * transport trip counts them in its first and last legs. The lines run
+ * along the streets.
+ *
  * On a network whose GTFS has frequency-based trips (`frequencies.txt`),
  * public transport is routed by the search of `tripOptions()`, with
  * expected waits and no random draws: a vehicle of such a trip is boarded

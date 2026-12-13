@@ -150,7 +150,8 @@ test_that("scenarios equal r5r's", {
     pb <- suppressWarnings(do.call(detailed_itineraries, c(list(n$pb), args, n_threads = 2)))
     r5 <- suppressWarnings(do.call(r5r::detailed_itineraries,
                                    c(list(n$r5), args, n_threads = 2, progress = FALSE)))
-    expect_identical_r5r(pb, r5)
+    # r5r's but for the walk off the street at the destination (helper-r5r.R)
+    expect_itineraries_r5r(pb, r5, n$pb, s$mode)
   }
   dirs <- c(tempfile(), tempfile())
   for (x in dirs) dir.create(x)
@@ -159,16 +160,15 @@ test_that("scenarios equal r5r's", {
   suppressWarnings(do.call(detailed_itineraries, c(list(n$pb), args, output_dir = dirs[1])))
   suppressWarnings(do.call(r5r::detailed_itineraries,
                            c(list(n$r5), args, output_dir = dirs[2], progress = FALSE)))
-  files <- list.files(dirs[2])
-  expect_identical(list.files(dirs[1]), files)
-  for (f in files) {
-    expect_identical(readBin(file.path(dirs[1], f), "raw", 1e7),
-                     readBin(file.path(dirs[2], f), "raw", 1e7))
-  }
+  expect_itinerary_files_r5r(dirs[1], dirs[2], n$pb, "CAR")
 })
 
-# Identical, the sf data.table's class and the geometry included.
-# bench/compare/itinerary_parity.R covers public transport (Porto Alegre).
+# Identical, the sf data.table's class and the geometry included, but for
+# the walk off the street at the end of a direct trip, which peabiru counts
+# at both ends (r5r at the origin only): expect_itineraries_r5r() in
+# helper-r5r.R checks the relation of those durations and distances to
+# r5r's. bench/compare/itinerary_parity.R covers public transport (Porto
+# Alegre).
 test_that("detailed itineraries equal r5r's", {
   skip_if_not_installed("sf")
   local_output("data.table")
@@ -186,21 +186,18 @@ test_that("detailed itineraries equal r5r's", {
     args <- c(list(origins = o, destinations = d, departure_datetime = departure), a)
     pb <- do.call(detailed_itineraries, c(list(n$pb), args, n_threads = 2))
     r5 <- do.call(r5r::detailed_itineraries, c(list(n$r5), args, n_threads = 2, progress = FALSE))
-    expect_identical_r5r(pb, r5)
+    walk <- if (is.null(a$walk_speed)) 3.6 else a$walk_speed
+    expect_itineraries_r5r(pb, r5, n$pb, a$mode, walk_speed = walk,
+                           limit = min(a$max_walk_time, 120))
   }
-  # output_dir: the same files, byte for byte, with the geometry
+  # output_dir: the same files and lines, with the geometry
   dirs <- c(tempfile(), tempfile())
   for (x in dirs) dir.create(x)
   args <- list(origins = o[1:20, ], destinations = d[1:20, ], mode = "BICYCLE",
                departure_datetime = departure)
   do.call(detailed_itineraries, c(list(n$pb), args, output_dir = dirs[1]))
   do.call(r5r::detailed_itineraries, c(list(n$r5), args, output_dir = dirs[2], progress = FALSE))
-  files <- list.files(dirs[2])
-  expect_identical(list.files(dirs[1]), files)
-  for (f in files) {
-    expect_identical(readBin(file.path(dirs[1], f), "raw", 1e7),
-                     readBin(file.path(dirs[2], f), "raw", 1e7))
-  }
+  expect_itinerary_files_r5r(dirs[1], dirs[2], n$pb, "BICYCLE")
   # a deliberate difference: r5r refuses public transport on a
   # frequency-based GTFS; peabiru routes it with expected waits and says so
   tr <- list(origins = o[1, ], destinations = d[1, ], mode = c("WALK", "TRANSIT"),

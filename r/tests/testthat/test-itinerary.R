@@ -15,10 +15,14 @@ test_that("street itineraries have their columns, types and order", {
   expect_identical(unique(it$departure_time), "14:00:00")
   expect_identical(as.character(sf::st_geometry_type(it, by_geometry = FALSE)), "LINESTRING")
   expect_identical(sf::st_crs(it), sf::st_crs(4326))
-  # one walking leg per pair, its distance along its line
+  # one walking leg per pair, its distance along its line plus the walk off
+  # the street at both ends
   expect_true(all(it$segment == 1L & it$mode == "WALK"))
   len <- as.numeric(sf::st_length(it))
-  expect_true(all(abs(len - it$distance) <= 0.01 * it$distance + 2))
+  off <- function(p) find_snap(fixture_network(), as.data.frame(p))$distance
+  off_street <- off(pts[1:5, ]) + off(pts[6:10, ])
+  expect_true(all(off_street > 0))
+  expect_true(all(abs(len + off_street - it$distance) <= 0.01 * it$distance + 2))
 
   df <- detailed_itineraries(fixture_network(), pts[1:5, ], pts[6:10, ], mode = "WALK",
                              departure_datetime = departure, drop_geometry = TRUE,

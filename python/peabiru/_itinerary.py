@@ -126,6 +126,15 @@ def detailed_itineraries(
     With a ``fare_structure``, the trips are routed with fares and get
     ``total_fare`` and ``cumulative_fare`` columns (see [Fares](fares.md)).
 
+    A point away from the streets is reached on foot (at ``walk_speed``,
+    whatever the mode) from where it meets the nearest street, at both
+    ends of a trip: the duration and distance of the trip by the street
+    mode alone count the walk from the origin to the street and from the
+    street to the destination, so that on foot it takes the time of
+    [`travel_time_matrix()`][peabiru.travel_time_matrix] (which gives whole
+    minutes, rounded down); a public transport trip counts them in its
+    first and last legs. The lines run along the streets.
+
     On a network whose GTFS has frequency-based trips, public transport
     is routed with expected waits and no random draws, the result has an
     ``expected_wait`` column and the call warns once

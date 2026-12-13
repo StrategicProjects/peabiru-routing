@@ -48,6 +48,9 @@ ITEMS: dict[str, frozenset[str]] = {
     "street-expanded": ALL,
     # r5r refuses; peabiru routes with expected waits
     "itineraries-frequency": ALL,
+    # r5r's itineraries leave out the walk off the street at the destination
+    # of a direct trip, its matrices count it; peabiru counts it in both
+    "itineraries-off-street": ALL,
     "platform-order": ALL,
     # warnings peabiru adds
     "elevation-wrapped": ALL,

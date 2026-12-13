@@ -73,7 +73,9 @@ test_that("rides along shapes cut by shape_dist_traveled equal r5r's", {
     x <- do.call(detailed_itineraries, c(list(pb), args, n_threads = 2))
     y <- do.call(r5r::detailed_itineraries, c(list(r5), args, n_threads = 2, progress = FALSE))
     expect_true(any(x$mode == "BUS"))
-    expect_identical_r5r(x, y)
+    # r5r's but for the walk off the street (helper-r5r.R): the first leg's
+    # distance, and direct walks timed with the walk to the destination
+    expect_itineraries_r5r(x, y, pb, "WALK")
   }
   # transit_network_to_sf() draws whole shapes: the distances play no part
   expect_identical_r5r(transit_network_to_sf(pb), r5r::transit_network_to_sf(r5))

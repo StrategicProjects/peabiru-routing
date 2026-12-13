@@ -39,13 +39,13 @@ print(trips.drop(columns=["from_lat", "from_lon", "to_lat", "to_lon", "geometry"
 
 ```text
                from_id                to_id  option departure_time  total_duration  total_distance  segment  mode  segment_duration  wait  distance route
-0        public_market  santa_casa_hospital       1       14:00:00            13.1             792        1  WALK              13.1   0.0       792      
-1  bus_central_station             townhall       1       14:06:00            10.9            1792        1  WALK               3.6   0.0       206      
-2  bus_central_station             townhall       1       14:06:00            10.9            1792        2   BUS               4.0   1.4      1475  2441
-3  bus_central_station             townhall       1       14:06:00            10.9            1792        3  WALK               1.9   0.0       111      
-4     gasometer_museum      piratini_palace       1       14:01:00            12.6            1393        1  WALK               4.1   0.0       224      
-5     gasometer_museum      piratini_palace       1       14:01:00            12.6            1393        2   BUS               4.1   1.6      1001    C1
-6     gasometer_museum      piratini_palace       1       14:01:00            12.6            1393        3  WALK               2.8   0.0       168
+0        public_market  santa_casa_hospital       1       14:00:00            13.7             826        1  WALK              13.7   0.0       826      
+1  bus_central_station             townhall       1       14:06:00            10.9            1799        1  WALK               3.6   0.0       213      
+2  bus_central_station             townhall       1       14:06:00            10.9            1799        2   BUS               4.0   1.4      1475  2441
+3  bus_central_station             townhall       1       14:06:00            10.9            1799        3  WALK               1.9   0.0       111      
+4     gasometer_museum      piratini_palace       1       14:01:00            12.6            1410        1  WALK               4.1   0.0       241      
+5     gasometer_museum      piratini_palace       1       14:01:00            12.6            1410        2   BUS               4.1   1.6      1001    C1
+6     gasometer_museum      piratini_palace       1       14:01:00            12.6            1410        3  WALK               2.8   0.0       168
 ```
 
 Origins and destinations are paired row by row (a single origin or
@@ -101,7 +101,7 @@ print(alternatives(0)[["option", "departure_time", "total_duration", "segment", 
 1 minutes: 10 options
 5 minutes: 19 options
     option departure_time  total_duration  segment  mode  segment_duration  wait route
-0        1       14:00:00            23.4        1  WALK              23.4   0.0      
+0        1       14:00:00            23.9        1  WALK              23.9   0.0      
 1        2       14:04:18            10.8        1  WALK               3.6   0.0      
 2        2       14:04:18            10.8        2   BUS               3.6   1.1   255
 3        2       14:04:18            10.8        3  WALK               2.6   0.0      
@@ -186,7 +186,7 @@ print(bike[["mode", "distance", "osm_id_list"]].to_string())
 
 ```text
       mode  distance                                                                                                                                                                                                     osm_id_list
-0  BICYCLE      1268  [424630871, 424630809, 8579169, 779662527, 16975352, 565942870, 565942869, 211060855, 841434976, 231281385, 231281386, 153916352, 153916347, 153916351, 153878962, 436639672, 431397815, 431397814, 368723480]
+0  BICYCLE      1449  [424630871, 424630809, 8579169, 779662527, 16975352, 565942870, 565942869, 211060855, 841434976, 231281385, 231281386, 153916352, 153916347, 153916351, 153878962, 436639672, 431397815, 431397814, 368723480]
 ```
 
 ## Car egress and turn restrictions

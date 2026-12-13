@@ -96,7 +96,7 @@ print(res.options[cols].to_string(index=False))
       2        35.1   4.8          0       24.7       14:05:00             8            WALK > BUS T4 > WALK
       3        35.8   7.2          1       20.4       14:00:00             5 WALK > BUS T11 > BUS T1D > WALK
       4        42.1   4.8          0       33.8       14:07:00             2            WALK > BUS T4 > WALK
-      5        57.7   0.0          0       57.7       14:00:00            10                            WALK
+      5        59.5   0.0          0       59.5       14:00:00            10                            WALK
 ```
 
 Each row is an *option*: trips with the same street modes, the same routes
@@ -124,9 +124,9 @@ print(res.departures.to_string(index=False))
 89a90128053ffff 89a90129c9bffff       3       14:00:00     14:40:03        40.1
 89a90128053ffff 89a90129c9bffff       3       14:01:00     14:40:03        39.1
 89a90128053ffff 89a90129c9bffff       3       14:02:00     14:40:03        38.1
-89a90128053ffff 89a90129c9bffff       4       14:00:00     14:57:40        57.7
-89a90128053ffff 89a90129c9bffff       4       14:01:00     14:58:40        57.7
-89a90128053ffff 89a90129c9bffff       4       14:02:00     14:59:40        57.7
+89a90128053ffff 89a90129c9bffff       4       14:00:00     14:59:32        59.5
+89a90128053ffff 89a90129c9bffff       4       14:01:00     15:00:32        59.5
+89a90128053ffff 89a90129c9bffff       4       14:02:00     15:01:32        59.5
 ```
 
 ## All four criteria and the legs
@@ -151,7 +151,7 @@ print(legs[legs["option"] == 1][["segment", "mode", "cumulative_fare", "segment_
 ```text
 4 options
  segment mode  cumulative_fare  segment_duration  wait  distance route
-       1 WALK              0.0              10.9   0.0       694      
+       1 WALK              0.0              10.9   0.0       718      
        2  BUS              4.8               7.4   1.2      2113    T4
        3  BUS              7.2               2.7   2.9      1392   T1D
        4 WALK              7.2               5.8   0.0       350

@@ -479,6 +479,8 @@ struct StopSearches<'a> {
     egress_split: Option<Split>,
     access_legs: Vec<StopLeg>,
     egress_legs: Vec<StopLeg>,
+    /// The origin `(lat, lon)`.
+    origin: (f64, f64),
 }
 
 fn stop_searches<'a>(
@@ -555,6 +557,7 @@ fn stop_searches<'a>(
         egress_split,
         access_legs,
         egress_legs,
+        origin: o,
     })
 }
 
@@ -811,6 +814,7 @@ fn build_trip(
         &ss.access,
         &ss.egress,
         ss.egress_split.as_ref(),
+        ss.origin,
         d,
         sh.calc.is_some(),
         scratch,

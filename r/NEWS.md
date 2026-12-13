@@ -1,3 +1,25 @@
+# peabiru (development version)
+
+* `detailed_itineraries()`: the trip by the street mode alone counts the
+  walk off the street at both ends. A point away from the streets is
+  reached on foot (at `walk_speed`, whatever the mode) from where it meets
+  the nearest street; `travel_time_matrix()` counted that walk at both
+  ends, the itinerary at the origin only. Its `segment_duration`,
+  `total_duration`, `distance` and `total_distance` now include the walk
+  from the street to the destination, and its distance the walk from the
+  origin to the street too, so that on foot an itinerary takes the
+  matrix's time (which is given in whole minutes, rounded down). On the
+  Porto Alegre sample, 382 of 1,104 pairs of a grid with points far from
+  the streets walked more than 2 minutes less in the itinerary than in
+  the matrix, up to 24 minutes; now 2 do, both of points on the same
+  street segment. A public transport itinerary therefore takes the ride
+  where the direct trip was faster only because it left that walk out, and
+  `trip_options()` times its direct option the same way. The first leg of
+  a public transport trip counts the walk from the origin to the street in
+  its `distance` (its duration counted it already). The lines do not
+  change. This is a difference from r5r, whose itineraries leave the walk
+  at the destination out (see the article "Compared with r5r").
+
 # peabiru 0.1.8
 
 * New function `assign_demand()`: a table of demand (`from_id`, `to_id`,

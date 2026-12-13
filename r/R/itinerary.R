@@ -17,6 +17,15 @@
 #' `max_fare` kept), and the result gets `total_fare` and `cumulative_fare`
 #' columns.
 #'
+#' A point away from the streets is reached on foot (at `walk_speed`,
+#' whatever the mode) from where it meets the nearest street, at both ends
+#' of a trip: the duration and distance of the trip by the street mode
+#' alone count the walk from the origin to the street and from the street
+#' to the destination, so that on foot it takes the time of
+#' [travel_time_matrix()] (which gives whole minutes, rounded down); a
+#' public transport trip counts them in its first and last legs. The lines
+#' run along the streets.
+#'
 #' @section Frequency-based trips:
 #' On a network whose 'GTFS' has frequency-based trips (`frequencies.txt`),
 #' public transport itineraries are routed with expected waits and no
