@@ -9,6 +9,7 @@ pub(crate) mod build;
 mod ch;
 pub(crate) mod geom;
 pub(crate) mod labels;
+mod landmarks;
 pub(crate) mod link;
 pub(crate) mod p2p;
 pub(crate) mod parkride;
@@ -152,6 +153,10 @@ pub struct StreetNetwork {
     /// Links of the cells of travel-time surface grids, kept for later
     /// surfaces; a clone shares them.
     pub(crate) grid_links: crate::isochrone::linkage::Cache,
+    /// What the estimate of a car search toward a destination needs (the
+    /// fastest car edge, the latitudes of the network), derived from the
+    /// arrays on the first such search and kept; never saved.
+    pub(crate) car_bound: std::sync::OnceLock<p2p::CarBound>,
 }
 
 impl StreetNetwork {
@@ -201,6 +206,13 @@ impl StreetNetwork {
     pub(crate) fn forget_kept(&mut self) {
         self.hierarchies = ch::Cache::default();
         self.grid_links = Default::default();
+        self.car_bound = Default::default();
+    }
+
+    /// The bound the estimate of a car search toward a destination uses,
+    /// computed on the first call (see [`p2p::CarBound`]).
+    pub(crate) fn car_bound(&self) -> &p2p::CarBound {
+        self.car_bound.get_or_init(|| p2p::CarBound::of(self))
     }
 
     /// Indices of the restrictions that start on edge `e`.
