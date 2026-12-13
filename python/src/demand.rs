@@ -40,7 +40,9 @@ fn u32_bytes<'py>(py: Python<'py>, v: &[u32]) -> PyResult<Bound<'py, PyBytes>> {
 /// of the four dicts of columns `segments`, `stops`, `routes` and
 /// `pairs`. Whole numbers are int32 bytes, the others float64 bytes (NaN
 /// where missing), strings and `direction_id` are lists (`None` where
-/// missing); `pairs` has `from` and `to` as the indices given.
+/// missing); `pairs` has `from` and `to` as the indices given. With
+/// `by_trip`, a fifth dict `trips` (`frequency_start` a list, `None` for a
+/// trip of the timetable).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assign_demand<'py>(
@@ -70,6 +72,7 @@ pub(crate) fn assign_demand<'py>(
     max_lts: i32,
     n_threads: usize,
     wait_factor: f64,
+    by_trip: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let method = match method {
         "shortest" => AssignMethod::Shortest,
@@ -93,6 +96,7 @@ pub(crate) fn assign_demand<'py>(
     let mut p = AssignParams::default();
     p.method = method;
     p.wait_factor = wait_factor;
+    p.by_trip = by_trip;
     p.mode = street_mode(access_mode)?;
     p.transit_modes = parse_transit_modes(transit_modes)?;
     p.egress_mode = transit_street_mode(egress_mode)?;
@@ -159,5 +163,20 @@ pub(crate) fn assign_demand<'py>(
     pairs.set_item("walk_time", nan_bytes(py, &r.walk_time)?)?;
     pairs.set_item("ride_time", nan_bytes(py, &r.ride_time)?)?;
     out.set_item("pairs", pairs)?;
+
+    if let Some(r) = &t.trips {
+        let trips = PyDict::new(py);
+        trips.set_item("pattern", u32_bytes(py, &r.pattern)?)?;
+        trips.set_item("route_id", r.route_id.clone())?;
+        trips.set_item("direction_id", r.direction_id.clone())?;
+        trips.set_item("trip_id", r.trip_id.clone())?;
+        trips.set_item("frequency_start", r.frequency_start.clone())?;
+        trips.set_item("stop_sequence", u32_bytes(py, &r.stop_sequence)?)?;
+        trips.set_item("from_stop_id", r.from_stop_id.clone())?;
+        trips.set_item("to_stop_id", r.to_stop_id.clone())?;
+        trips.set_item("departure", i32_bytes(py, &r.departure)?)?;
+        trips.set_item("load", f64_bytes(py, &r.load)?)?;
+        out.set_item("trips", trips)?;
+    }
     Ok(out)
 }

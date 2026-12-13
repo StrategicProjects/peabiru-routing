@@ -320,6 +320,7 @@ def from_itineraries(network, demand, points, departure, **kw):
     ridden = {k: set(zip(g["pattern"], g["stop_sequence"]))
               for k, g in seg.groupby(["from_id", "to_id"])}
     segments = seg.groupby(["pattern", "stop_sequence"], as_index=False)["trips"].sum()
+    by_trip = seg.groupby(["pattern", "trip_id", "stop_sequence"], as_index=False)["trips"].sum()
     board = on[on["stop_sequence"] == on["board_stop_sequence"]]
     alight = on[on["stop_sequence"] == on["alight_stop_sequence"]]
     stops = pd.DataFrame({
@@ -356,7 +357,7 @@ def from_itineraries(network, demand, points, departure, **kw):
     routes["max_load"] = between.groupby(["route_id", "dir"]).max()
     per_pair = rides.groupby(["from_id", "to_id"]).agg(
         rides=("trips", "size"), ride_time=("hours", "sum"))
-    return kind, segments, stops, routes, per_pair, ridden
+    return kind, segments, stops, routes, per_pair, ridden, by_trip
 
 
 def compare_with_itineraries(network, points, demand, departure, **kw):
@@ -369,7 +370,7 @@ def compare_with_itineraries(network, points, demand, departure, **kw):
     first = peabiru.assign_demand(
         network, demand, points, points, departure_datetime=departure, time_window=1,
         n_threads=2, **kw)
-    kind, *_, ridden = from_itineraries(network, demand, points, departure, **kw)
+    kind, *_, ridden, _ = from_itineraries(network, demand, points, departure, **kw)
     p = first["pairs"]
     mine = np.where(p["assigned"] > 0, "transit", np.where(p["direct"] > 0, "direct", "none"))
     agree = mine == kind["kind"].to_numpy()
@@ -386,9 +387,16 @@ def compare_with_itineraries(network, points, demand, departure, **kw):
     part = demand[agree].reset_index(drop=True)
     res = peabiru.assign_demand(
         network, part, points, points, departure_datetime=departure, time_window=1,
-        n_threads=2, **kw)
-    _, segments, stops, routes, per_pair, _ = from_itineraries(
+        n_threads=2, by_trip=True, **kw)
+    _, segments, stops, routes, per_pair, _, by_trip = from_itineraries(
         network, part, points, departure, **kw)
+    # the loads of each trip are those of the trips of the itineraries
+    # (all the periods of a frequency-based trip together: an itinerary
+    # names the trip, not the period)
+    t = res["trips"].groupby(["pattern", "trip_id", "stop_sequence"], as_index=False)["load"].sum()
+    j = t.merge(by_trip, on=["pattern", "trip_id", "stop_sequence"], how="outer")
+    assert j["load"].notna().all() and j["trips"].notna().all()
+    np.testing.assert_allclose(j["load"], j["trips"], rtol=1e-9)
     j = res["segments"].merge(segments, on=["pattern", "stop_sequence"], how="outer")
     np.testing.assert_allclose(j["load"], j["trips"], rtol=1e-9)
     s = res["stops"].set_index("stop_id")
@@ -502,3 +510,67 @@ def test_timetables_one_minute_is_the_itineraries(poa):
     print("timetables: other kind, other rides, same, same and riding:", n)
     assert n[3] > 300
     assert n[0] + n[1] <= 0.02 * n[:3].sum()
+
+
+def check_trips(res, network):
+    """The table of trips against the other tables and the timetable."""
+    trips, seg = res["trips"], res["segments"]
+    assert list(trips.columns) == [
+        "pattern", "route_id", "direction_id", "trip_id", "frequency_start", "stop_sequence",
+        "from_stop_id", "to_stop_id", "departure", "load"]
+    assert str(trips["direction_id"].dtype) == "Int32"
+    assert str(trips["frequency_start"].dtype) == "Int32"
+    assert trips["departure"].dtype == np.int32 and trips["pattern"].dtype == np.int32
+    assert (trips["load"] > 0).all()
+    sums = trips.groupby(["pattern", "stop_sequence"], as_index=False)["load"].sum()
+    assert len(sums) == len(seg)
+    np.testing.assert_array_equal(sums["pattern"], seg["pattern"])
+    np.testing.assert_array_equal(sums["stop_sequence"], seg["stop_sequence"])
+    np.testing.assert_allclose(sums["load"], seg["load"], rtol=1e-9)
+    tables = peabiru.transit_patterns(network, stop_times=True)
+    j = trips.merge(tables["stop_times"], on=["pattern", "trip_id", "stop_sequence"],
+                    suffixes=("", "_st"), validate="many_to_one")
+    assert len(j) == len(trips)
+    np.testing.assert_array_equal(j["departure"], j["departure_st"])
+    t = trips.merge(tables["trips"], on=["pattern", "trip_id"], suffixes=("", "_t"),
+                    validate="many_to_one")
+    assert len(t) == len(trips)
+    assert (t["direction_id"].fillna(-1) == t["direction_id_t"].fillna(-1)).all()
+    assert (t["frequency_start"].isna() == ~t["frequency"]).all()
+    fr = trips[trips["frequency_start"].notna()]
+    f = fr.merge(tables["frequencies"], left_on=["pattern", "trip_id", "frequency_start"],
+                 right_on=["pattern", "trip_id", "start"])
+    assert len(f) == len(fr)
+
+
+def test_the_load_of_each_trip(network, points):
+    """by_trip=True: a fifth table that adds up to the segments and joins
+    to the timetable; the other tables unchanged; refused with
+    frequency_share."""
+    demand = some_demand(points, share=0.4, seed=8)
+    res = assign(network, demand, points)
+    with_trips = assign(network, demand, points, by_trip=True)
+    assert list(with_trips) == ["segments", "stops", "routes", "pairs", "trips"]
+    for k in res:
+        pd.testing.assert_frame_equal(res[k], with_trips[k])
+    check_trips(with_trips, network)
+    assert with_trips["trips"]["frequency_start"].notna().any()
+    one = assign(network, demand, points, by_trip=True, n_threads=1)
+    pd.testing.assert_frame_equal(one["trips"], with_trips["trips"])
+    with pytest.raises(ValueError, match="'by_trip' is an argument of method"):
+        assign(network, demand, points, method="frequency_share", by_trip=True)
+    with pytest.raises((TypeError, ValueError), match="by_trip"):
+        assign(network, demand, points, by_trip="yes")
+
+
+def test_the_load_of_each_trip_on_timetables(poa):
+    points = poa_points()
+    demand = some_demand(points, share=0.15, seed=5)
+    kw = dict(departure_datetime=DEPARTURE, time_window=30, max_walk_time=20,
+              max_trip_duration=70, n_threads=2)
+    res = peabiru.assign_demand(poa, demand, points, points, by_trip=True, **kw)
+    check_trips(res, poa)
+    assert res["trips"]["frequency_start"].isna().all()
+    # the same vehicle of a line carries the passengers of several minutes:
+    # fewer trips than departure minutes x pairs
+    assert res["trips"]["trip_id"].nunique() > 10

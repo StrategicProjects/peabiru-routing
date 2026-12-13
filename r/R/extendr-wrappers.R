@@ -183,10 +183,12 @@ rs_gtfs_errors <- function(paths) .Call(wrap__rs_gtfs_errors, paths)
 #' direction_id, boardings, passenger_km, passenger_hours, max_load,
 #' max_load_from_stop_id, max_load_to_stop_id), pairs = list(from, to,
 #' trips, assigned, direct, unassigned, travel_time, rides, wait_time,
-#' walk_time, ride_time))`; `NA` where a value is missing, `from` and `to`
-#' of `pairs` 1-based.
+#' walk_time, ride_time))` and, with `by_trip`, `trips = list(pattern,
+#' route_id, direction_id, trip_id, frequency_start, stop_sequence,
+#' from_stop_id, to_stop_id, departure, load)`; `NA` where a value is
+#' missing, `from` and `to` of `pairs` 1-based.
 #' @noRd
-rs_assign_demand <- function(ptr, olat, olon, dlat, dlon, from, to, trips, method, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, wait_factor) .Call(wrap__rs_assign_demand, ptr, olat, olon, dlat, dlon, from, to, trips, method, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, wait_factor)
+rs_assign_demand <- function(ptr, olat, olon, dlat, dlon, from, to, trips, method, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, wait_factor, by_trip) .Call(wrap__rs_assign_demand, ptr, olat, olon, dlat, dlon, from, to, trips, method, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, wait_factor, by_trip)
 
 #' Check a fare structure against the
 #' network's routes (`NULL` passes).

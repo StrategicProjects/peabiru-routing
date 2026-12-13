@@ -4,8 +4,10 @@ use super::{
     err, f64_array, i32_array, parse_transit_modes, points, route_err, street_mode, strings,
     Network,
 };
-use js_sys::Array;
-use peabiru_core::{assign_demand as assign_demand_core, AssignMethod, AssignParams};
+use js_sys::{Array, Uint8Array};
+use peabiru_core::{
+    assign_demand as assign_demand_core, unstable, AssignMethod, AssignParams, DemandAssignment,
+};
 use wasm_bindgen::prelude::*;
 
 fn u32_array(v: &[u32]) -> JsValue {
@@ -21,13 +23,93 @@ fn nan_array<T: Copy + Into<f64>>(v: &[Option<T>]) -> JsValue {
     )
 }
 
+/// The arguments of `assign_demand` the three functions share.
+#[allow(clippy::too_many_arguments)]
+fn call(
+    olat: &[f64],
+    olon: &[f64],
+    dlat: &[f64],
+    dlon: &[f64],
+    from: &[i32],
+    to: &[i32],
+    trips: &[f64],
+    method: &str,
+    access_mode: &str,
+    transit_modes: &str,
+    egress_mode: &str,
+    date: u32,
+    departure_time: i32,
+    time_window: i32,
+    max_walk_time: i32,
+    max_bike_time: i32,
+    max_car_time: i32,
+    max_trip_duration: i32,
+    walk_speed: f64,
+    bike_speed: f64,
+    max_rides: usize,
+    max_lts: i32,
+    wait_factor: f64,
+    by_trip: bool,
+) -> Result<Call, JsError> {
+    let method = match method {
+        "shortest" => AssignMethod::Shortest,
+        "frequency_share" => AssignMethod::FrequencyShare,
+        _ => return Err(err(format!("unknown method '{method}'"))),
+    };
+    let (o, d) = (points(olat, olon)?, points(dlat, dlon)?);
+    if from.len() != to.len() || from.len() != trips.len() {
+        return Err(err("the columns of the demand differ in length"));
+    }
+    let row = |v: i32, len: usize, what: &str| -> Result<u32, JsError> {
+        if v < 0 || v as usize >= len {
+            return Err(err(format!("a row of the {what} is out of range")));
+        }
+        Ok(v as u32)
+    };
+    let mut demand = Vec::with_capacity(from.len());
+    for k in 0..from.len() {
+        demand.push((
+            row(from[k], o.len(), "origins")?,
+            row(to[k], d.len(), "destinations")?,
+            trips[k],
+        ));
+    }
+    let mut p = AssignParams::default();
+    p.method = method;
+    p.wait_factor = wait_factor;
+    p.by_trip = by_trip;
+    p.mode = street_mode(access_mode)?;
+    p.transit_modes = parse_transit_modes(transit_modes)?;
+    p.egress_mode = street_mode(egress_mode)?;
+    p.date = date;
+    p.departure_time = departure_time;
+    p.time_window = time_window;
+    p.max_walk_time = max_walk_time;
+    p.max_bike_time = max_bike_time;
+    p.max_car_time = max_car_time;
+    p.max_trip_duration = max_trip_duration;
+    p.walk_speed = walk_speed;
+    p.bike_speed = bike_speed;
+    p.max_rides = max_rides;
+    p.max_lts = max_lts;
+    p.n_threads = 1;
+    Ok(Call { o, d, demand, p })
+}
+
+struct Call {
+    o: Vec<(f64, f64)>,
+    d: Vec<(f64, f64)>,
+    demand: Vec<(u32, u32, f64)>,
+    p: AssignParams,
+}
+
 /// The demand (`from` and `to`, 0-based rows of the origins and of the
 /// destinations, and `trips`) loaded on the network: an array of four
 /// arrays of columns in the order of each table, `[segments, stops,
-/// routes, pairs]`. Whole numbers are Int32Array, the others Float64Array
-/// (NaN where missing, `direction_id` too), text arrays of strings;
-/// `pairs` starts with the rows of the origins and of the destinations as
-/// given.
+/// routes, pairs]` (and `trips` fifth with `by_trip`). Whole numbers are
+/// Int32Array, the others Float64Array (NaN where missing, `direction_id`
+/// and `frequency_start` too), text arrays of strings; `pairs` starts with
+/// the rows of the origins and of the destinations as given.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn assign_demand(
@@ -55,49 +137,169 @@ pub fn assign_demand(
     max_rides: usize,
     max_lts: i32,
     wait_factor: f64,
+    by_trip: bool,
 ) -> Result<Array, JsError> {
-    let method = match method {
-        "shortest" => AssignMethod::Shortest,
-        "frequency_share" => AssignMethod::FrequencyShare,
-        _ => return Err(err(format!("unknown method '{method}'"))),
-    };
-    let (o, d) = (points(olat, olon)?, points(dlat, dlon)?);
-    if from.len() != to.len() || from.len() != trips.len() {
-        return Err(err("the columns of the demand differ in length"));
-    }
-    let row = |v: i32, len: usize, what: &str| -> Result<u32, JsError> {
-        if v < 0 || v as usize >= len {
-            return Err(err(format!("a row of the {what} is out of range")));
-        }
-        Ok(v as u32)
-    };
-    let mut demand = Vec::with_capacity(from.len());
-    for k in 0..from.len() {
-        demand.push((
-            row(from[k], o.len(), "origins")?,
-            row(to[k], d.len(), "destinations")?,
-            trips[k],
-        ));
-    }
-    let mut p = AssignParams::default();
-    p.method = method;
-    p.wait_factor = wait_factor;
-    p.mode = street_mode(access_mode)?;
-    p.transit_modes = parse_transit_modes(transit_modes)?;
-    p.egress_mode = street_mode(egress_mode)?;
-    p.date = date;
-    p.departure_time = departure_time;
-    p.time_window = time_window;
-    p.max_walk_time = max_walk_time;
-    p.max_bike_time = max_bike_time;
-    p.max_car_time = max_car_time;
-    p.max_trip_duration = max_trip_duration;
-    p.walk_speed = walk_speed;
-    p.bike_speed = bike_speed;
-    p.max_rides = max_rides;
-    p.max_lts = max_lts;
-    p.n_threads = 1;
-    let t = assign_demand_core(&network.net, &o, &d, &demand, &p).map_err(route_err)?;
+    let c = call(
+        olat,
+        olon,
+        dlat,
+        dlon,
+        from,
+        to,
+        trips,
+        method,
+        access_mode,
+        transit_modes,
+        egress_mode,
+        date,
+        departure_time,
+        time_window,
+        max_walk_time,
+        max_bike_time,
+        max_car_time,
+        max_trip_duration,
+        walk_speed,
+        bike_speed,
+        max_rides,
+        max_lts,
+        wait_factor,
+        by_trip,
+    )?;
+    let t = assign_demand_core(&network.net, &c.o, &c.d, &c.demand, &c.p).map_err(route_err)?;
+    Ok(tables(&t))
+}
+
+/// Part `part` of `parts` of `assign_demand` (the same arguments): the
+/// loads of a share of the origins or destinations, as bytes for
+/// `assign_demand_merge`, for the workers of a pool.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn assign_demand_part(
+    network: &Network,
+    olat: &[f64],
+    olon: &[f64],
+    dlat: &[f64],
+    dlon: &[f64],
+    from: &[i32],
+    to: &[i32],
+    trips: &[f64],
+    method: &str,
+    access_mode: &str,
+    transit_modes: &str,
+    egress_mode: &str,
+    date: u32,
+    departure_time: i32,
+    time_window: i32,
+    max_walk_time: i32,
+    max_bike_time: i32,
+    max_car_time: i32,
+    max_trip_duration: i32,
+    walk_speed: f64,
+    bike_speed: f64,
+    max_rides: usize,
+    max_lts: i32,
+    wait_factor: f64,
+    by_trip: bool,
+    part: usize,
+    parts: usize,
+) -> Result<Vec<u8>, JsError> {
+    let c = call(
+        olat,
+        olon,
+        dlat,
+        dlon,
+        from,
+        to,
+        trips,
+        method,
+        access_mode,
+        transit_modes,
+        egress_mode,
+        date,
+        departure_time,
+        time_window,
+        max_walk_time,
+        max_bike_time,
+        max_car_time,
+        max_trip_duration,
+        walk_speed,
+        bike_speed,
+        max_rides,
+        max_lts,
+        wait_factor,
+        by_trip,
+    )?;
+    unstable::assign_demand_part(&network.net, &c.o, &c.d, &c.demand, &c.p, part, parts)
+        .map_err(route_err)
+}
+
+/// The tables of `assign_demand` (the same arguments) from the bytes of
+/// all its parts, in order: the same tables as `assign_demand`.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn assign_demand_merge(
+    network: &Network,
+    olat: &[f64],
+    olon: &[f64],
+    dlat: &[f64],
+    dlon: &[f64],
+    from: &[i32],
+    to: &[i32],
+    trips: &[f64],
+    method: &str,
+    access_mode: &str,
+    transit_modes: &str,
+    egress_mode: &str,
+    date: u32,
+    departure_time: i32,
+    time_window: i32,
+    max_walk_time: i32,
+    max_bike_time: i32,
+    max_car_time: i32,
+    max_trip_duration: i32,
+    walk_speed: f64,
+    bike_speed: f64,
+    max_rides: usize,
+    max_lts: i32,
+    wait_factor: f64,
+    by_trip: bool,
+    parts: Array,
+) -> Result<Array, JsError> {
+    let c = call(
+        olat,
+        olon,
+        dlat,
+        dlon,
+        from,
+        to,
+        trips,
+        method,
+        access_mode,
+        transit_modes,
+        egress_mode,
+        date,
+        departure_time,
+        time_window,
+        max_walk_time,
+        max_bike_time,
+        max_car_time,
+        max_trip_duration,
+        walk_speed,
+        bike_speed,
+        max_rides,
+        max_lts,
+        wait_factor,
+        by_trip,
+    )?;
+    let bytes: Vec<Vec<u8>> = parts.iter().map(|v| Uint8Array::new(&v).to_vec()).collect();
+    let refs: Vec<&[u8]> = bytes.iter().map(Vec::as_slice).collect();
+    let t = unstable::assign_demand_merge(&network.net, &c.o, &c.d, &c.demand, &c.p, &refs)
+        .map_err(route_err)?;
+    Ok(tables(&t))
+}
+
+/// The tables as arrays of columns.
+fn tables(t: &DemandAssignment) -> Array {
     let table = |cols: Vec<JsValue>| -> JsValue { cols.into_iter().collect::<Array>().into() };
     let s = &t.segments;
     let segments = table(vec![
@@ -142,5 +344,20 @@ pub fn assign_demand(
         nan_array(&r.walk_time),
         nan_array(&r.ride_time),
     ]);
-    Ok([segments, stops, routes, pairs].into_iter().collect())
+    let mut out = vec![segments, stops, routes, pairs];
+    if let Some(r) = &t.trips {
+        out.push(table(vec![
+            u32_array(&r.pattern),
+            strings(&r.route_id),
+            nan_array(&r.direction_id),
+            strings(&r.trip_id),
+            nan_array(&r.frequency_start),
+            u32_array(&r.stop_sequence),
+            strings(&r.from_stop_id),
+            strings(&r.to_stop_id),
+            i32_array(&r.departure),
+            f64_array(&r.load),
+        ]));
+    }
+    out.into_iter().collect()
 }

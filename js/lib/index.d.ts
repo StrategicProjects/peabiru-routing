@@ -2103,6 +2103,13 @@ export interface AssignDemandOptions {
    */
   waitFactor?: number;
   /**
+   * Whether to add the table `trips`, the load of each trip (default
+   * false; see `assignDemand()`). `true` throws with `method:
+   * "frequency_share"`, which shares the passengers of a stop among lines
+   * by their frequencies and puts none on a given trip.
+   */
+  byTrip?: boolean;
+  /**
    * Public transport and the street mode that reaches it, as `mode` of
    * the routing functions (default `["WALK", "TRANSIT"]`). A street mode
    * alone throws `UnsupportedError`.
@@ -2131,10 +2138,12 @@ export interface AssignDemandOptions {
   /** Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2). */
   maxLts?: number;
   /**
-   * Checked as in the routing functions (a whole number from 1, null or
-   * Infinity), and without effect: one worker of the network (or the
-   * calling thread) works the whole table out, so that the sums are added
-   * in one order and the tables are the same on any network.
+   * On a network with workers, how many of them share out the origins
+   * (`method: "shortest"`) or the destinations (`"frequency_share"`) with
+   * demand: all of them by default (null or Infinity), else a whole
+   * number from 1. The tables do not depend on it: each worker works out
+   * the loads of its share, and one adds the shares up in the order a
+   * single worker would.
    */
   nThreads?: number | null;
   /** Stops the call, as `signal` of the routing functions. */
@@ -2219,6 +2228,32 @@ export interface AssignedPairRow {
   ride_time: number | null;
 }
 
+/**
+ * The passengers on a trip between two consecutive stops of its pattern
+ * (`byTrip`). For a frequency-based trip, on all the vehicles of a period
+ * together.
+ */
+export interface AssignedTripRow {
+  /** The pattern, as in `transitPatterns()`. */
+  pattern: number;
+  route_id: string;
+  /** GTFS `direction_id` of the trip, as in `trips` of `transitPatterns()`; null without one. */
+  direction_id: number | null;
+  /** GTFS `trip_id`, as in `transitPatterns()`: a trip is named by `pattern` and `trip_id` together. */
+  trip_id: string;
+  /** For a frequency-based trip, the start of the period, seconds after midnight (`start` in `frequencies` of `transitPatterns()`); null for a trip of the timetable. */
+  frequency_start: number | null;
+  /** The position in the pattern of the stop the segment starts at, from 1. */
+  stop_sequence: number;
+  /** `"feed:stop_id"`. */
+  from_stop_id: string;
+  to_stop_id: string;
+  /** When the trip leaves `from_stop_id`, as `departure` in `stop_times` of `transitPatterns()`: seconds after midnight of the service day or, for a frequency-based trip, after the start of each vehicle. */
+  departure: number;
+  /** Passengers on board between the two stops. */
+  load: number;
+}
+
 /** The result of `assignDemand()`. */
 export interface DemandAssignment {
   /** One row per trip pattern and pair of consecutive stops of it with passengers, by pattern and position. */
@@ -2229,6 +2264,12 @@ export interface DemandAssignment {
   routes: AssignedRouteRow[];
   /** One row per row of the demand, in its order. */
   pairs: AssignedPairRow[];
+  /**
+   * With `byTrip`: one row per trip and pair of consecutive stops of its
+   * pattern with passengers, by pattern, trip (in the order of `trips` of
+   * `transitPatterns()`), period and position. Absent without `byTrip`.
+   */
+  trips?: AssignedTripRow[];
 }
 
 /**
@@ -2318,7 +2359,23 @@ export interface DemandAssignment {
  * Each origin is searched once for all its destinations, so the time
  * grows with the number of origins with demand rather than with the
  * number of pairs. Points without demand cost nothing; the demand of a
- * point with missing coordinates is unassigned.
+ * point with missing coordinates is unassigned. On a network with
+ * workers, the origins (or, with `"frequency_share"`, the destinations)
+ * are shared out among them, and the tables are the same as on one.
+ *
+ * With `byTrip: true` (method `"shortest"` only) the result has a fifth
+ * table, `trips`: the passengers on each trip between consecutive stops,
+ * to see which vehicle runs full and not only which line. A trip of the
+ * timetable is one vehicle. A frequency-based trip is a template that
+ * vehicles repeat during each period of `frequencies.txt`, and the search
+ * boards it at an expected time rather than on a given vehicle: its rows
+ * are per period (`frequency_start`), all the vehicles of the period that
+ * the trips of the window ride together, and the load per vehicle is not
+ * known. A ride is put on the first trip of its pattern (and period) that
+ * runs on the date with its times, as the ride details of
+ * `detailedItineraries()` name it. Summed over the trips, the loads are
+ * those of `segments` (to about 1e-9); the other tables are the same with
+ * and without `byTrip`.
  *
  * ```js
  * const demand = [
@@ -2336,6 +2393,12 @@ export interface DemandAssignment {
  * const shared = await peabiru.assignDemand(network, demand, points, points, {
  *   method: "frequency_share", departureDatetime: "2019-05-13 14:00:00", timeWindow: 30,
  * });
+ *
+ * // the load of each trip: the fullest between two stops
+ * const byTrip = await peabiru.assignDemand(network, demand, points, points, {
+ *   departureDatetime: "2019-05-13 14:00:00", timeWindow: 30, byTrip: true,
+ * });
+ * const fullest = byTrip.trips.reduce((a, b) => (b.load > a.load ? b : a));
  * ```
  */
 export declare function assignDemand(
