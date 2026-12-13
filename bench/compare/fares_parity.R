@@ -1,7 +1,11 @@
 # Fares in peabiru against r5r 2.5.0, with identical(): the fare structure
 # functions, fare_structure and max_fare in travel_time_matrix() and
 # accessibility(), pareto_frontier(), and detailed_itineraries() with fares
-# and alternatives (shortest_path = FALSE, suboptimal_minutes).
+# and alternatives (shortest_path = FALSE, suboptimal_minutes). The
+# itineraries are compared as itineraries_match_r5r() of
+# testthat/helper-r5r.R does: identical but for the walk off the street at
+# the destination of a direct trip, which peabiru counts and r5r does not
+# (the difference "itineraries-off-street").
 #
 #   PEABIRU_R_LIB=<lib with peabiru> Rscript bench/compare/fares_parity.R [poa] [spo] [city] [n_origins]
 #
@@ -34,8 +38,11 @@ if (is.null(getOption("java.parameters"))) options(java.parameters = "-Xmx8G")
 suppressMessages({
   library(data.table)
   library(peabiru)
+  library(testthat)
 })
 root <- normalizePath(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))), "..", ".."))
+# itineraries_match_r5r(): r5r's itineraries but for the walk off the street
+source(file.path(root, "bench", "compare", "testthat", "helper-r5r.R"))
 
 plain <- function(x) {
   if (is.data.frame(x)) {
@@ -49,7 +56,8 @@ plain <- function(x) {
 }
 
 ok <- 0L; bad <- 0L; rows <- 0L
-same <- function(name, a, b) {
+# `match(a, b)`: whether the two (plain) results match; identical() by default.
+same <- function(name, a, b, match = identical) {
   if (inherits(a, "error") || inherits(b, "error")) {
     both <- inherits(a, "error") && inherits(b, "error")
     if (both) ok <<- ok + 1L else bad <<- bad + 1L
@@ -57,18 +65,25 @@ same <- function(name, a, b) {
     if (!both) cat("  peabiru:", conditionMessage(a)[1], "\n  r5r:    ", conditionMessage(b)[1], "\n")
     return(invisible())
   }
-  r <- identical(plain(a), plain(b))
+  r <- match(plain(a), plain(b))
   if (r) ok <<- ok + 1L else {
     bad <<- bad + 1L
-    print(all.equal(plain(a), plain(b)))
+    if (identical(match, identical)) print(all.equal(plain(a), plain(b)))
   }
   rows <<- rows + NROW(a)
-  cat(sprintf("%-46s %s (%d rows)\n", name, if (r) "identical" else "DIFFERENT", NROW(a)))
+  word <- if (identical(match, identical)) "identical" else "as r5r's"
+  cat(sprintf("%-46s %s (%d rows)\n", name, if (r) word else "DIFFERENT", NROW(a)))
 }
 both <- function(name, fun, ...) {
   a <- tryCatch(getExportedValue("peabiru", fun)(pn, ...), error = identity)
   b <- tryCatch(getExportedValue("r5r", fun)(rn, ..., progress = FALSE), error = identity)
-  same(name, a, b)
+  match <- if (fun == "detailed_itineraries") {
+    args <- list(...)
+    function(x, y) itineraries_match_r5r(x, y, pn, args)
+  } else {
+    identical
+  }
+  same(name, a, b, match)
 }
 
 ext <- system.file("extdata", package = "r5r")
@@ -167,14 +182,17 @@ for (city in cities) {
   both(paste(city, "itineraries, fares, alternatives, osm_link_ids"), "detailed_itineraries", oo, dd, mode = M, departure_datetime = t14, fare_structure = fs, shortest_path = FALSE, osm_link_ids = TRUE)
   both(paste(city, "itineraries, alternatives, osm_link_ids"), "detailed_itineraries", oo, dd, mode = M, departure_datetime = t14, shortest_path = FALSE, suboptimal_minutes = 3, osm_link_ids = TRUE)
   if (city != "spo") {
-    # output_dir: every file byte for byte (with the geometry's WKT and the fare columns)
+    # output_dir: the same file names and header lines (with the geometry's WKT
+    # and the fare columns), the rows as itineraries_match_r5r(files = TRUE)
+    # compares them
     op <- tempfile(); orr <- tempfile(); dir.create(op); dir.create(orr)
     ids_o <- copy(oo); ids_d <- copy(dd); ids_o$id <- paste0("o", seq_len(nrow(oo))); ids_d$id <- paste0("d", seq_len(nrow(dd)))
     a <- tryCatch(peabiru::detailed_itineraries(pn, ids_o, ids_d, mode = M, departure_datetime = t14, fare_structure = fs, shortest_path = FALSE, output_dir = op), error = identity)
     b <- tryCatch(r5r::detailed_itineraries(rn, ids_o, ids_d, mode = M, departure_datetime = t14, fare_structure = fs, shortest_path = FALSE, output_dir = orr, progress = FALSE), error = identity)
-    read_dir <- function(dir) { f <- sort(list.files(dir)); setNames(lapply(f, function(x) readBin(file.path(dir, x), "raw", 1e8)), f) }
+    args <- list(mode = M)
     same(paste(city, "itineraries, fares, alternatives, output_dir files"),
-         if (inherits(a, "error")) a else read_dir(op), if (inherits(b, "error")) b else read_dir(orr))
+         if (inherits(a, "error")) a else op, if (inherits(b, "error")) b else orr,
+         function(x, y) itineraries_match_r5r(x, y, pn, args, files = TRUE))
   }
   both(paste(city, "itineraries, fare cap, geometry"), "detailed_itineraries", oo, dd, mode = M, departure_datetime = t14, fare_structure = fs_cap, shortest_path = FALSE)
 }

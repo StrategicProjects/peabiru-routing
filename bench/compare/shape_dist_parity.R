@@ -1,7 +1,12 @@
 # Rides along GTFS shapes cut by shape_dist_traveled: detailed_itineraries()
 # (plain, osm_link_ids, a public transport mode, alternatives, fares,
 # output_dir with geometry) and transit_network_to_sf() of peabiru against
-# r5r 2.5.0, with identical() (output_dir: the files byte for byte).
+# r5r 2.5.0: the itineraries as itineraries_match_r5r() of
+# testthat/helper-r5r.R compares them (identical but for the walk off the
+# street at the destination of a direct trip, which peabiru counts and r5r
+# does not: the difference "itineraries-off-street"; output_dir: the same
+# file names and header lines, the rows read back), transit_network_to_sf()
+# with identical().
 #
 #   PEABIRU_R_LIB=<lib with peabiru> Rscript bench/compare/shape_dist_parity.R [variant...]
 #
@@ -16,7 +21,7 @@ variants <- commandArgs(TRUE)
 lib <- Sys.getenv("PEABIRU_R_LIB")
 if (nzchar(lib)) .libPaths(c(lib, .libPaths()))
 if (is.null(getOption("java.parameters"))) options(java.parameters = "-Xmx6G")
-suppressMessages({ library(r5r); library(peabiru); library(sf) })
+suppressMessages({ library(r5r); library(peabiru); library(sf); library(testthat) })
 n <- as.integer(Sys.getenv("N_PAIRS", "150"))
 plain <- function(x) {
   class(x) <- setdiff(class(x), "data.table")
@@ -26,6 +31,8 @@ plain <- function(x) {
 src <- system.file("extdata/poa", package = "r5r")
 feeds <- file.path(tempdir(), "shape-dist-feeds")
 here <- dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)))
+# itineraries_match_r5r(): r5r's itineraries but for the walk off the street
+source(file.path(here, "testthat", "helper-r5r.R"))
 st <- system2("python3", c(shQuote(file.path(here, "shape_dist_feeds.py")), shQuote(src),
                            shQuote(feeds), variants))
 if (st != 0) stop("shape_dist_feeds.py failed")
@@ -33,7 +40,8 @@ if (!length(variants)) variants <- list.files(feeds)
 pts <- read.csv(file.path(src, "poa_hexgrid.csv"))
 dep <- as.POSIXct("2019-05-13 14:00:00")
 total <- 0; bad <- 0; rows <- 0
-report <- function(v, tag, r, q) {
+# `match(q, r)`: whether peabiru's result `q` matches r5r's `r`.
+report <- function(v, tag, r, q, match = identical) {
   total <<- total + 1
   if (inherits(r, "error") || inherits(q, "error")) {
     same <- inherits(r, "error") && inherits(q, "error")
@@ -43,13 +51,13 @@ report <- function(v, tag, r, q) {
     if (!same) bad <<- bad + 1
     return(invisible())
   }
-  ok <- identical(q, r)
+  ok <- match(q, r)
   rows <<- rows + nrow(r)
   if (!ok) {
     bad <<- bad + 1
     saveRDS(list(r = r, q = q), file.path(tempdir(), paste0("diff-", v, "-", tag, ".rds")))
   }
-  message(sprintf("%-12s %-14s %5d rows %s", v, tag, nrow(r), if (ok) "identical" else "DIFFERENT"))
+  message(sprintf("%-12s %-14s %5d rows %s", v, tag, nrow(r), if (ok) "as r5r's" else "DIFFERENT"))
 }
 for (v in variants) {
   dir <- file.path(tempdir(), paste0("sdt-", v))
@@ -71,7 +79,7 @@ for (v in variants) {
                   error = function(e) e)
     q <- tryCatch(suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a))),
                   error = function(e) e)
-    report(v, tag, r, q)
+    report(v, tag, r, q, function(x, y) itineraries_match_r5r(x, y, pb, a))
   }
   run("plain")
   run("links", list(osm_link_ids = TRUE))
@@ -80,18 +88,19 @@ for (v in variants) {
   fs <- r5r::setup_fare_structure(r5, base_fare = 4.8, by = "MODE")
   run("fares", list(shortest_path = FALSE, fare_structure = fs, max_fare = 10,
                     origins = o[1:40, ], destinations = d[1:40, ]))
-  # output_dir with geometry: files byte for byte
+  # output_dir with geometry: the files as itineraries_match_r5r(files = TRUE)
+  # reads them
   od1 <- file.path(tempdir(), paste0("od-r-", v)); od2 <- file.path(tempdir(), paste0("od-p-", v))
   unlink(c(od1, od2), recursive = TRUE); dir.create(od1); dir.create(od2)
   a <- base; a$origins <- o[1:60, ]; a$destinations <- d[1:60, ]
   r <- tryCatch(suppressWarnings(do.call(r5r::detailed_itineraries, c(list(r5), a, output_dir = od1, progress = FALSE))), error = function(e) e)
   q <- tryCatch(suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a, output_dir = od2))), error = function(e) e)
-  f1 <- sort(list.files(od1)); f2 <- sort(list.files(od2))
-  same <- identical(f1, f2) && all(vapply(f1, function(f) identical(
-    readBin(file.path(od1, f), "raw", 1e8), readBin(file.path(od2, f), "raw", 1e8)), TRUE))
+  f1 <- sort(list.files(od1))
+  same <- !inherits(r, "error") && !inherits(q, "error") &&
+    itineraries_match_r5r(od2, od1, pb, a, files = TRUE)
   total <- total + 1
   if (!same || inherits(q, "error")) bad <- bad + 1
-  message(sprintf("%-12s %-14s %d files %s", v, "output_dir", length(f1), if (same && !inherits(q, "error")) "identical" else "DIFFERENT"))
+  message(sprintf("%-12s %-14s %d files %s", v, "output_dir", length(f1), if (same) "as r5r's" else "DIFFERENT"))
   # transit network
   r <- tryCatch(r5r::transit_network_to_sf(r5), error = function(e) e)
   q <- tryCatch(peabiru::transit_network_to_sf(pb), error = function(e) e)

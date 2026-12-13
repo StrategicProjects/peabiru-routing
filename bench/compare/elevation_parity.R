@@ -1,8 +1,11 @@
 # Parity of the peabiru R package with r5r 2.5.0 on networks built with an
 # elevation raster: the same calls through peabiru:: and r5r::, compared with
 # identical() (r5r's data.table turned into a data.frame; its sf results lose
-# the data.table class). Any difference is reported and makes the script stop
-# with an error.
+# the data.table class), but detailed_itineraries(), which is compared as
+# itineraries_match_r5r() of testthat/helper-r5r.R does: identical but for the
+# walk off the street at the destination of a direct trip, which peabiru
+# counts and r5r does not (the difference "itineraries-off-street"). Any
+# difference is reported and makes the script stop with an error.
 #
 # Usage (from the repository root; r5r needs a JDK 21):
 #   JAVA_HOME=/path/to/jdk21 Rscript bench/compare/elevation_parity.R [poa] [poa-city]
@@ -39,7 +42,10 @@ suppressPackageStartupMessages({
   library(r5r)
   library(peabiru)
   library(sf)
+  library(testthat)
 })
+# itineraries_match_r5r(): r5r's itineraries but for the walk off the street
+source(file.path("bench", "compare", "testthat", "helper-r5r.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 cities <- if (length(args) > 0) args else "poa"
@@ -71,7 +77,8 @@ as_plain <- function(x) {
   }
 }
 
-compare <- function(label, call_pb, call_r5) {
+# `same(pb, r5)`: whether the two results match (identical() by default).
+compare <- function(label, call_pb, call_r5, same_fn = identical) {
   t0 <- proc.time()[["elapsed"]]
   w_pb <- character(0)
   pb <- withCallingHandlers(call_pb(), warning = function(w) {
@@ -90,14 +97,15 @@ compare <- function(label, call_pb, call_r5) {
   # only (here, always), in its own words: both must warn, or neither
   w_r5 <- gsub("\\s+", " ", grep("missing elevation", w_r5, value = TRUE))
   w_pb <- gsub("\\s+", " ", grep("without the slope costs", w_pb, value = TRUE))
-  same <- identical(pb, r5)
+  same <- same_fn(pb, r5)
   same_w <- identical(length(w_pb), length(w_r5))
   n_compared <<- n_compared + 1L
-  message(sprintf("%-46s rows %8d  peabiru %6.2f s  r5r %6.2f s  identical %s%s",
-                  label, nrow(r5), t_pb, t_r5, same,
+  word <- if (identical(same_fn, identical)) "identical" else "as r5r's"
+  message(sprintf("%-46s rows %8d  peabiru %6.2f s  r5r %6.2f s  %s %s%s",
+                  label, nrow(r5), t_pb, t_r5, word, same,
                   if (length(w_r5) || length(w_pb)) sprintf("  warnings %s", same_w) else ""))
   if (!same) {
-    print(all.equal(pb, r5))
+    if (identical(same_fn, identical)) print(all.equal(pb, r5))
     failures <<- c(failures, label)
   }
   if (!same_w) {
@@ -162,11 +170,17 @@ for (city in cities) {
                        if (length(rasters) > 1) paste0(" [", basename(raster), "]") else "")
       f5 <- getExportedValue("r5r", fun)
       extra_r5 <- if ("progress" %in% names(formals(f5))) list(progress = FALSE) else list()
+      same_fn <- if (fun == "detailed_itineraries") {
+        function(x, y) itineraries_match_r5r(x, y, pb, a)
+      } else {
+        identical
+      }
       compare(label,
               function() do.call(getExportedValue("peabiru", fun),
                                  c(list(pb), a, n_threads = n_threads)),
               function() do.call(f5,
-                                 c(list(r5), a, n_threads = n_threads, extra_r5)))
+                                 c(list(r5), a, n_threads = n_threads, extra_r5)),
+              same_fn)
     }
     walk <- "WALK"
     bike <- "BICYCLE"
@@ -231,7 +245,8 @@ for (city in cities) {
         destinations = d[1:15, ], mode = c("WALK", "TRANSIT"), osm_link_ids = TRUE,
         departure_datetime = departure)
     if (wanted("itin_output_dir")) {
-      # the CSV files written with geometry, compared byte for byte
+      # the CSV files written with geometry: the same names and header lines,
+      # the rows as itineraries_match_r5r(files = TRUE) compares them
       d_pb <- tempfile("pb")
       d_r5 <- tempfile("r5")
       dir.create(d_pb)
@@ -241,13 +256,10 @@ for (city in cities) {
       do.call(peabiru::detailed_itineraries, c(list(pb), a, output_dir = d_pb))
       suppressMessages(do.call(r5r::detailed_itineraries,
                                c(list(r5), a, output_dir = d_r5, progress = FALSE)))
-      f_pb <- sort(list.files(d_pb))
       f_r5 <- sort(list.files(d_r5))
-      same <- identical(f_pb, f_r5) &&
-        all(unname(tools::md5sum(file.path(d_pb, f_pb))) ==
-              unname(tools::md5sum(file.path(d_r5, f_r5))))
+      same <- itineraries_match_r5r(d_pb, d_r5, pb, a, files = TRUE)
       n_compared <- n_compared + 1L
-      message(sprintf("%-46s files %6d  identical %s",
+      message(sprintf("%-46s files %6d  as r5r's %s",
                       sprintf("%s/%s/itin_output_dir", city, tolower(model)), length(f_r5), same))
       if (!same) failures <- c(failures, sprintf("%s/%s/itin_output_dir", city, model))
     }
