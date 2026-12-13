@@ -1,4 +1,4 @@
-# peabiru (development version)
+# peabiru 0.1.9
 
 * `detailed_itineraries()`: the trip by car takes the fastest route (also
   the direct car trip with `mode = c("CAR", "TRANSIT")`, and the direct

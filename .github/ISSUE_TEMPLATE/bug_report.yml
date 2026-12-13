@@ -22,7 +22,7 @@ body:
     attributes:
       label: Package and version
       description: Which package you ran, its version and the operating system.
-      placeholder: "R peabiru 0.1.8 on Windows, PyPI peabiru 0.1.8, npm peabiru 0.1.8, crate peabiru-core 0.1.8, the peabiru CLI…"
+      placeholder: "R peabiru 0.1.9 on Windows, PyPI peabiru 0.1.9, npm peabiru 0.1.9, crate peabiru-core 0.1.9, the peabiru CLI…"
     validations:
       required: true
   - type: textarea
