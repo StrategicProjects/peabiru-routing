@@ -1862,6 +1862,33 @@ fn assign_loads_a_table_of_demand() {
         2,
         "max_rides must be at most 8",
     );
+    // the table of trips: the segments, trip by trip
+    let trips = table("trips", &[]);
+    assert!(trips.starts_with(
+        "pattern,route_id,direction_id,trip_id,frequency_start,stop_sequence,from_stop_id,\
+         to_stop_id,departure,load\n"
+    ));
+    let mut by_segment: std::collections::BTreeMap<(u32, u32), f64> = Default::default();
+    for l in trips.lines().skip(1) {
+        let f: Vec<&str> = l.split(',').collect();
+        let key = (f[0].parse().unwrap(), f[5].parse().unwrap());
+        *by_segment.entry(key).or_insert(0.0) += f[9].parse::<f64>().unwrap();
+    }
+    assert_eq!(by_segment.len(), seg.lines().count() - 1);
+    for (l, (key, load)) in seg.lines().skip(1).zip(&by_segment) {
+        let f: Vec<&str> = l.split(',').collect();
+        assert_eq!((f[0].parse().unwrap(), f[3].parse().unwrap()), *key);
+        assert!(near(f[6].parse().unwrap(), *load), "{l}");
+    }
+    assert_eq!(table("trips", &["--threads", "1"]), trips);
+    fails(
+        &bad(
+            &demand,
+            &["--method", "frequency_share", "--table", "trips"],
+        ),
+        2,
+        "--table trips is a table of --method shortest",
+    );
     let mut a = vec!["assign", SPO, "--origins", &p, "--demand", &demand, "-q"];
     a.extend(["--departure", "2019-05-13T14:00", "--table", "loads"]);
     assert_eq!(run(&a).status.code(), Some(2));

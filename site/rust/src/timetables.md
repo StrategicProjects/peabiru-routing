@@ -63,6 +63,15 @@ mode alone is as fast) or `unassigned` (nothing within the limits).
   `wait_factor` is the share of the combined headway that is waited (0.5
   by default).
 
+With `AssignParams::by_trip` the result has a fifth table,
+`DemandAssignment::trips`: the passengers of each trip between consecutive
+stops, with the trip's departure from the stop. A trip of the timetable is
+one vehicle; a frequency trip has one row per period, all the vehicles of
+the period together. Summed over the trips the loads are those of
+`segments`. It is a table of `AssignMethod::Shortest` only: asking for it
+with `FrequencyShare` is an error, as no passenger is on a given trip
+there.
+
 The first follows timed transfers and suits services with few departures;
 the second suits corridors where several frequent lines run together.
 Neither has vehicle capacities: the loads are what the travellers would
@@ -97,5 +106,6 @@ Shortest: 2843 trips on public transport, 4177 direct, 0 unassigned; 3280 boardi
   the busiest segment: route METRÔ L1, spo_gtfs:19000 to spo_gtfs:18868, 557 passengers
 FrequencyShare: 2870 trips on public transport, 4150 direct, 0 unassigned; 3320 boardings on 7 routes
   the busiest segment: route METRÔ L1, spo_gtfs:19000 to spo_gtfs:18868, 560 passengers
+the fullest trip: METRÔ L1-1 (period from 14:00), spo_gtfs:19000 to spo_gtfs:18868, 495 passengers
 saved in 1.4 MB; the network read back has the same trips: true
 ```

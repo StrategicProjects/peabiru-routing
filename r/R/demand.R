@@ -36,6 +36,21 @@
 #' with the number of origins with demand rather than with the number of
 #' pairs.
 #'
+#' @section The load of each trip:
+#' With `by_trip = TRUE` (method `"shortest"` only) the result has a fifth
+#' table, `trips`: the passengers on each trip between consecutive stops,
+#' to see which vehicle runs full and not only which line. A trip of the
+#' timetable is one vehicle. A frequency-based trip ('frequencies.txt') is
+#' a template that vehicles repeat during each period of that file, and the
+#' search boards it at an expected time rather than on a given vehicle: its
+#' rows are per period (`frequency_start`), all the vehicles of the period
+#' that the trips of the window ride together, and the load per vehicle is
+#' not known. A ride is put on the first trip of its pattern (and period)
+#' that runs on the date with its times, as the ride details of
+#' [detailed_itineraries()] name it. Summed over the trips, the loads are
+#' those of `segments` (to about 1e-9); the other tables are the same with
+#' and without `by_trip`.
+#'
 #' @section Sharing the demand among lines by frequency:
 #' With `method = "frequency_share"` the service of the time window is read
 #' as lines with frequencies, and a traveller follows a strategy instead of
@@ -114,6 +129,11 @@
 #'   reach the stop at any moment; 1 is that of vehicles that come at
 #'   random. It must be positive, and any value but 0.5 is an error with
 #'   `method = "shortest"`, which reads the waits from the timetable.
+#' @param by_trip A logical. Whether to add the table `trips`, the load of
+#'   each trip (see the section "The load of each trip"). Defaults to
+#'   `FALSE`; `TRUE` is an error with `method = "frequency_share"`, which
+#'   shares the passengers of a stop among lines by their frequencies and
+#'   puts none on a given trip.
 #' @param mode A character vector, public transport and the street mode
 #'   that reaches it (see the section "Transport modes" of
 #'   [travel_time_matrix()]). Defaults to `c("WALK", "TRANSIT")`; a street
@@ -127,8 +147,9 @@
 #'   (two under `R CMD check` when it limits the cores). The tables do not
 #'   depend on it.
 #'
-#' @return A named list of four tables. Passengers are in the unit of
-#'   `trips` (trips in the time window), as doubles:
+#' @return A named list of four tables (five with `by_trip = TRUE`).
+#'   Passengers are in the unit of `trips` (trips in the time window), as
+#'   doubles:
 #'
 #'   * `segments`, one row per trip pattern and pair of consecutive stops of
 #'     it with passengers, by pattern and position: `pattern` and
@@ -166,6 +187,21 @@
 #'     `method = "frequency_share"` all the trips of a pair are in one of
 #'     `assigned`, `direct` and `unassigned`, and the five are the expected
 #'     values of the strategy of the pair.
+#'   * `trips`, with `by_trip = TRUE`: one row per trip and pair of
+#'     consecutive stops of its pattern with passengers, by pattern, trip
+#'     (in the order of the table `trips` of [transit_patterns()]), period
+#'     and position: `pattern`, `route_id`, `direction_id` (of the trip),
+#'     `trip_id` (as in [transit_patterns()]: a trip is named by `pattern`
+#'     and `trip_id` together), `frequency_start` (for a frequency-based
+#'     trip, the start of the period in seconds after midnight, as `start`
+#'     in the table `frequencies` of [transit_patterns()]; `NA` for a trip
+#'     of the timetable), `stop_sequence`, `from_stop_id`, `to_stop_id`,
+#'     `departure` (when the trip leaves `from_stop_id`, as `departure` in
+#'     the table `stop_times` of [transit_patterns()]: seconds after
+#'     midnight of the service day or, for a frequency-based trip, after the
+#'     start of each vehicle) and `load`, the passengers on board between
+#'     the two stops (on all the vehicles of the period together, for a
+#'     frequency-based trip).
 #'
 #'   The tables add up: for each pair, `assigned + direct + unassigned` is
 #'   its `trips`; the `first_boardings` of all stops are the `assigned` of
@@ -173,8 +209,8 @@
 #'   have the same total; and along a pattern the load after a stop is the
 #'   load before it plus the passengers who board that pattern there less
 #'   those who alight. Sums of floating-point numbers, they hold to about
-#'   1e-9 of the totals. `pattern`, `stop_sequence` and `direction_id` are
-#'   integers.
+#'   1e-9 of the totals. `pattern`, `stop_sequence`, `direction_id`,
+#'   `frequency_start` and `departure` are integers.
 #'
 #'   `r doc_output_class()`
 #' @seealso [transit_patterns()] for the stops of each pattern, to which
@@ -222,6 +258,19 @@
 #' )
 #' c(shortest = sum(loads$routes$boardings),
 #'   frequency_share = sum(shared$routes$boardings))
+#'
+#' # the load of each trip: the five fullest trips between two stops
+#' by_trip <- assign_demand(
+#'   network, demand, points, points,
+#'   departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+#'                                   tz = "America/Sao_Paulo"),
+#'   time_window = 30,
+#'   by_trip = TRUE,
+#'   n_threads = 2
+#' )
+#' trips <- by_trip$trips
+#' head(trips[order(-trips$load), c("route_id", "trip_id", "frequency_start",
+#'                                  "from_stop_id", "to_stop_id", "load")], 5)
 assign_demand <- function(network,
                           demand,
                           origins,
@@ -242,7 +291,8 @@ assign_demand <- function(network,
                           n_threads = Inf,
                           verbose = FALSE,
                           progress = TRUE,
-                          wait_factor = 0.5) {
+                          wait_factor = 0.5,
+                          by_trip = FALSE) {
   kind <- output_class()
   origins <- assign_points_input(origins, "origins")
   destinations <- assign_points_input(destinations, "destinations")
@@ -262,6 +312,12 @@ assign_demand <- function(network,
     stop("'wait_factor' is an argument of method = \"frequency_share\": with ",
          "method = \"shortest\" the waits are those of the timetable. Leave it ",
          "at 0.5.", call. = FALSE)
+  }
+  assert_flag(by_trip, "by_trip")
+  if (method == "frequency_share" && by_trip) {
+    stop("'by_trip' is an argument of method = \"shortest\": with method = ",
+         "\"frequency_share\" the passengers of a stop are shared among lines by ",
+         "their frequencies, and no passenger is on a given trip.", call. = FALSE)
   }
   dem <- demand_input(demand, origins, destinations)
   mode_list <- assign_mode(mode, mode_egress)
@@ -301,7 +357,7 @@ assign_demand <- function(network,
     departure$yyyymmdd, departure$seconds, as.integer(time_window),
     max_walk_time, max_bike_time, max_car_time, max_trip_duration,
     as.double(walk_speed), as.double(bike_speed), as.integer(max_rides),
-    as.integer(max_lts), threads, as.double(wait_factor)
+    as.integer(max_lts), threads, as.double(wait_factor), isTRUE(by_trip)
   ))
   p <- res$pairs
   res$pairs <- c(

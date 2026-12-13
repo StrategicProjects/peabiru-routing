@@ -24,7 +24,7 @@ from ._assign import (
     check_speed,
     check_transit_availability_on_date,
 )
-from ._checks import assert_count, core_errors, fail_assert, unsupported
+from ._checks import assert_count, assert_flag, core_errors, fail_assert, unsupported
 from ._network import Network, assert_network
 from ._routing import Mode, Number, _f64, _i32, _street_limits, _strings
 
@@ -118,6 +118,7 @@ def assign_demand(
     verbose: bool = False,
     progress: bool = True,
     wait_factor: float = 0.5,
+    by_trip: bool = False,
 ) -> Dict[str, pd.DataFrame]:
     """Load a table of demand on the public transport network.
 
@@ -219,12 +220,18 @@ def assign_demand(
         random. It must be positive, and any value but 0.5 is an error
         with ``method="shortest"``, which reads the waits from the
         timetable.
+    by_trip : bool, default False
+        Whether to add the table ``"trips"``, the load of each trip (see
+        the notes). ``True`` is an error with
+        ``method="frequency_share"``, which shares the passengers of a
+        stop among lines by their frequencies and puts none on a given
+        trip.
 
     Returns
     -------
     dict of pandas.DataFrame
-        Four tables. Passengers are in the unit of ``trips`` (trips in the
-        time window), as ``float64``:
+        Four tables (five with ``by_trip=True``). Passengers are in the
+        unit of ``trips`` (trips in the time window), as ``float64``:
 
         - ``"segments"``, one row per trip pattern and pair of consecutive
           stops of it with passengers, by pattern and position:
@@ -269,6 +276,23 @@ def assign_demand(
           all the trips of a pair are in one of ``assigned``, ``direct``
           and ``unassigned``, and the five are the expected values of the
           strategy of the pair.
+        - ``"trips"``, with ``by_trip=True``: one row per trip and pair of
+          consecutive stops of its pattern with passengers, by pattern,
+          trip (in the order of the table ``"trips"`` of
+          [`transit_patterns()`][peabiru.transit_patterns]), period and
+          position: ``pattern``, ``route_id``, ``direction_id`` (of the
+          trip), ``trip_id`` (as in ``transit_patterns()``: a trip is
+          named by ``pattern`` and ``trip_id`` together),
+          ``frequency_start`` (for a frequency-based trip, the start of
+          the period in seconds after midnight, as ``start`` in the table
+          ``"frequencies"``; missing for a trip of the timetable),
+          ``stop_sequence``, ``from_stop_id``, ``to_stop_id``,
+          ``departure`` (when the trip leaves ``from_stop_id``, as
+          ``departure`` in the table ``"stop_times"``: seconds after
+          midnight of the service day or, for a frequency-based trip,
+          after the start of each vehicle) and ``load``, the passengers on
+          board between the two stops (on all the vehicles of the period
+          together, for a frequency-based trip).
 
         The tables add up: for each pair, ``assigned + direct +
         unassigned`` is its ``trips``; the ``first_boardings`` of all
@@ -277,9 +301,9 @@ def assign_demand(
         along a pattern the load after a stop is the load before it plus
         the passengers who board that pattern there less those who
         alight. Sums of floating-point numbers, they hold to about 1e-9
-        of the totals. ``direction_id`` is the nullable ``Int32``,
-        ``pattern`` and ``stop_sequence`` are ``int32``, and text columns
-        are of object dtype.
+        of the totals. ``direction_id`` and ``frequency_start`` are the
+        nullable ``Int32``, ``pattern``, ``stop_sequence`` and
+        ``departure`` are ``int32``, and text columns are of object dtype.
 
     Notes
     -----
@@ -307,6 +331,21 @@ def assign_demand(
     Each origin is searched once for all its destinations, so the time
     grows with the number of origins with demand rather than with the
     number of pairs.
+
+    **The load of each trip.** With ``by_trip=True`` (method
+    ``"shortest"`` only) the result has a fifth table, ``"trips"``: the
+    passengers on each trip between consecutive stops, to see which
+    vehicle runs full and not only which line. A trip of the timetable is
+    one vehicle. A frequency-based trip (``frequencies.txt``) is a
+    template that vehicles repeat during each period of that file, and the
+    search boards it at an expected time rather than on a given vehicle:
+    its rows are per period (``frequency_start``), all the vehicles of the
+    period that the trips of the window ride together, and the load per
+    vehicle is not known. A ride is put on the first trip of its pattern
+    (and period) that runs on the date with its times, as the ride details
+    of [`detailed_itineraries()`][peabiru.detailed_itineraries] name it.
+    Summed over the trips, the loads are those of ``"segments"`` (to about
+    1e-9); the other tables are the same with and without ``by_trip``.
 
     **Sharing the demand among lines by frequency.** With
     ``method="frequency_share"`` the service of the time window is read as
@@ -402,6 +441,21 @@ def assign_demand(
     ... )
     >>> list(shared["segments"].columns) == list(result["segments"].columns)
     True
+
+    The load of each trip, summed over the trips, is that of the segments:
+
+    >>> by_trip = peabiru.assign_demand(
+    ...     network, demand, points, points,
+    ...     departure_datetime=dt.datetime(2019, 5, 13, 14, 0),
+    ...     time_window=30,
+    ...     by_trip=True,
+    ...     n_threads=2,
+    ... )
+    >>> list(by_trip)
+    ['segments', 'stops', 'routes', 'pairs', 'trips']
+    >>> sums = by_trip["trips"].groupby(["pattern", "stop_sequence"])["load"].sum()
+    >>> bool((abs(sums.to_numpy() - result["segments"]["load"].to_numpy()) < 1e-9).all())
+    True
     """
     o = assign_points_input(origins, "origins")
     d = assign_points_input(destinations, "destinations")
@@ -423,6 +477,13 @@ def assign_demand(
         raise ValueError(
             "'wait_factor' is an argument of method = \"frequency_share\": with "
             "method = \"shortest\" the waits are those of the timetable. Leave it at 0.5."
+        )
+    assert_flag(by_trip, "by_trip")
+    if method == "frequency_share" and by_trip:
+        raise ValueError(
+            "'by_trip' is an argument of method = \"shortest\": with method = "
+            "\"frequency_share\" the passengers of a stop are shared among lines by their "
+            "frequencies, and no passenger is on a given trip."
         )
     dem = _demand_input(demand, o, d)
     mode_list = assign_mode(mode, mode_egress)
@@ -461,7 +522,7 @@ def assign_demand(
             departure.yyyymmdd, departure.seconds, int(time_window),
             lim["walk"], lim["bike"], lim["car"], lim["trip"],
             float(walk_speed), float(bike_speed), int(max_rides), int(max_lts), threads,
-            float(wait_factor),
+            float(wait_factor), bool(by_trip),
         )
 
     def num(b: bytes) -> np.ndarray:
@@ -510,4 +571,19 @@ def assign_demand(
         "walk_time": num(s["walk_time"]),
         "ride_time": num(s["ride_time"]),
     })
-    return {"segments": segments, "stops": stops, "routes": routes, "pairs": pairs}
+    out = {"segments": segments, "stops": stops, "routes": routes, "pairs": pairs}
+    if "trips" in r:
+        s = r["trips"]
+        out["trips"] = pd.DataFrame({
+            "pattern": _i32(s["pattern"]).copy(),
+            "route_id": _text(s["route_id"]),
+            "direction_id": _direction(s["direction_id"]),
+            "trip_id": _text(s["trip_id"]),
+            "frequency_start": _direction(s["frequency_start"]),
+            "stop_sequence": _i32(s["stop_sequence"]).copy(),
+            "from_stop_id": _text(s["from_stop_id"]),
+            "to_stop_id": _text(s["to_stop_id"]),
+            "departure": _i32(s["departure"]).copy(),
+            "load": num(s["load"]),
+        })
+    return out

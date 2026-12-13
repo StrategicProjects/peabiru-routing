@@ -30,7 +30,7 @@ package (`node site/js/run_examples.mjs` runs each of them after it):
 | Points, dates, scenarios and shared options | [`Points`](#Points), [`Numbers`](#Numbers), [`DateTime`](#DateTime), [`RoutingOptions`](#RoutingOptions), [`ScenarioTable`](#ScenarioTable), [`GeoJsonFeatureCollection`](#GeoJsonFeatureCollection) |
 | Missing values and errors | [`NA_INT32`](#NA_INT32), [`UnsupportedError`](#UnsupportedError) |
 | Loading the module and versions | [`init`](#init), [`initSync`](#initSync), [`InitInput`](#InitInput), [`coreVersion`](#coreVersion), [`version`](#version) |
-| Other declarations | [`LoadNetworkOptions`](#LoadNetworkOptions), [`loadNetwork`](#loadNetwork), [`RideDetails`](#RideDetails), [`TripCriterion`](#TripCriterion), [`TripOptionsOptions`](#TripOptionsOptions), [`TripOptionRow`](#TripOptionRow), [`TripDepartureRow`](#TripDepartureRow), [`TripLegRow`](#TripLegRow), [`TripLegFeature`](#TripLegFeature), [`TripOptions`](#TripOptions), [`tripOptions`](#tripOptions), [`TransitPatternsOptions`](#TransitPatternsOptions), [`PatternRow`](#PatternRow), [`PatternStopRow`](#PatternStopRow), [`PatternTripRow`](#PatternTripRow), [`PatternFrequencyRow`](#PatternFrequencyRow), [`PatternStopTimeRow`](#PatternStopTimeRow), [`transitPatterns`](#transitPatterns), [`TimeBandObject`](#TimeBandObject), [`TimeBand`](#TimeBand), [`TransitSupplyOptions`](#TransitSupplyOptions), [`TransitSupplyRow`](#TransitSupplyRow), [`transitSupply`](#transitSupply), [`TransitVehiclesOptions`](#TransitVehiclesOptions), [`VehicleBlockRow`](#VehicleBlockRow), [`VehiclesInServiceRow`](#VehiclesInServiceRow), [`VehiclesSummaryRow`](#VehiclesSummaryRow), [`transitVehicles`](#transitVehicles), [`NewStop`](#NewStop), [`HeadwayPeriod`](#HeadwayPeriod), [`TransitScenarioFileModification`](#TransitScenarioFileModification) |
+| Other declarations | [`LoadNetworkOptions`](#LoadNetworkOptions), [`loadNetwork`](#loadNetwork), [`RideDetails`](#RideDetails), [`TripCriterion`](#TripCriterion), [`TripOptionsOptions`](#TripOptionsOptions), [`TripOptionRow`](#TripOptionRow), [`TripDepartureRow`](#TripDepartureRow), [`TripLegRow`](#TripLegRow), [`TripLegFeature`](#TripLegFeature), [`TripOptions`](#TripOptions), [`tripOptions`](#tripOptions), [`TransitPatternsOptions`](#TransitPatternsOptions), [`PatternRow`](#PatternRow), [`PatternStopRow`](#PatternStopRow), [`PatternTripRow`](#PatternTripRow), [`PatternFrequencyRow`](#PatternFrequencyRow), [`PatternStopTimeRow`](#PatternStopTimeRow), [`transitPatterns`](#transitPatterns), [`TimeBandObject`](#TimeBandObject), [`TimeBand`](#TimeBand), [`TransitSupplyOptions`](#TransitSupplyOptions), [`TransitSupplyRow`](#TransitSupplyRow), [`transitSupply`](#transitSupply), [`TransitVehiclesOptions`](#TransitVehiclesOptions), [`VehicleBlockRow`](#VehicleBlockRow), [`VehiclesInServiceRow`](#VehiclesInServiceRow), [`VehiclesSummaryRow`](#VehiclesSummaryRow), [`transitVehicles`](#transitVehicles), [`AssignedTripRow`](#AssignedTripRow), [`NewStop`](#NewStop), [`HeadwayPeriod`](#HeadwayPeriod), [`TransitScenarioFileModification`](#TransitScenarioFileModification) |
 
 ## Networks
 
@@ -1367,7 +1367,9 @@ Reference: Spiess, H. and Florian, M. (1989). Optimal strategies: a new assignme
 
 The tables add up: for each pair, `assigned + direct + unassigned` is its `trips`; the `first_boardings` of all stops are the `assigned` of all pairs; the boardings of the stops, of the routes and the alightings have the same total; and along a pattern the load after a stop is the load before it plus the passengers who board that pattern there less those who alight (sums of floating-point numbers: to about 1e-9 of the totals). The segments join to `pattern_stops` of `transitPatterns()` by `pattern` and `stop_sequence`.
 
-Each origin is searched once for all its destinations, so the time grows with the number of origins with demand rather than with the number of pairs. Points without demand cost nothing; the demand of a point with missing coordinates is unassigned.
+Each origin is searched once for all its destinations, so the time grows with the number of origins with demand rather than with the number of pairs. Points without demand cost nothing; the demand of a point with missing coordinates is unassigned. On a network with workers, the origins (or, with `"frequency_share"`, the destinations) are shared out among them, and the tables are the same as on one.
+
+With `byTrip: true` (method `"shortest"` only) the result has a fifth table, `trips`: the passengers on each trip between consecutive stops, to see which vehicle runs full and not only which line. A trip of the timetable is one vehicle. A frequency-based trip is a template that vehicles repeat during each period of `frequencies.txt`, and the search boards it at an expected time rather than on a given vehicle: its rows are per period (`frequency_start`), all the vehicles of the period that the trips of the window ride together, and the load per vehicle is not known. A ride is put on the first trip of its pattern (and period) that runs on the date with its times, as the ride details of `detailedItineraries()` name it. Summed over the trips, the loads are those of `segments` (to about 1e-9); the other tables are the same with and without `byTrip`.
 
 ```js
 const demand = [
@@ -1385,6 +1387,12 @@ for (const r of loads.routes) console.log(r.route_id, r.direction_id, r.boarding
 const shared = await peabiru.assignDemand(network, demand, points, points, {
   method: "frequency_share", departureDatetime: "2019-05-13 14:00:00", timeWindow: 30,
 });
+
+// the load of each trip: the fullest between two stops
+const byTrip = await peabiru.assignDemand(network, demand, points, points, {
+  departureDatetime: "2019-05-13 14:00:00", timeWindow: 30, byTrip: true,
+});
+const fullest = [...byTrip.trips].sort((a, b) => b.load - a.load).slice(0, 5);
 ```
 
 ### Demand {#Demand}
@@ -1411,6 +1419,7 @@ Options of `assignDemand()`, with their defaults.
 
 - `method?: string`: How the trips are chosen: `"shortest"` (default), the fastest trip of each departure minute by the timetable, or `"frequency_share"`, the strategy of least expected time on the lines of the window, the demand shared among the attractive lines of each stop by frequency (see `assignDemand()`).
 - `waitFactor?: number`: For `method: "frequency_share"`: the expected wait for the first vehicle of lines that together pass every `h` minutes is `waitFactor * h` (after the 60 s of every boarding). The default 0.5 is that of vehicles evenly spaced and travellers who reach the stop at any moment; 1 is that of vehicles that come at random. It must be positive, and any value but 0.5 throws with `method: "shortest"`, which reads the waits from the timetable.
+- `byTrip?: boolean`: Whether to add the table `trips`, the load of each trip (default false; see `assignDemand()`). `true` throws with `method: "frequency_share"`, which shares the passengers of a stop among lines by their frequencies and puts none on a given trip.
 - `mode?: string | string[]`: Public transport and the street mode that reaches it, as `mode` of the routing functions (default `["WALK", "TRANSIT"]`). A street mode alone throws [`UnsupportedError`](#UnsupportedError).
 - `modeEgress?: string`: `"WALK"` (default), `"BICYCLE"` or `"CAR"`: from public transport to the destinations.
 - `departureDatetime?: DateTime | null`: The start of the time window. Required.
@@ -1423,7 +1432,7 @@ Options of `assignDemand()`, with their defaults.
 - `bikeSpeed?: number`: Cycling speed, km/h (default 12).
 - `maxRides?: number`: Most public transport vehicles boarded in a trip (default 3). At most 8 with `method: "frequency_share"`.
 - `maxLts?: number`: Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2).
-- `nThreads?: number | null`: Checked as in the routing functions (a whole number from 1, null or Infinity), and without effect: one worker of the network (or the calling thread) works the whole table out, so that the sums are added in one order and the tables are the same on any network.
+- `nThreads?: number | null`: On a network with workers, how many of them share out the origins (`method: "shortest"`) or the destinations (`"frequency_share"`) with demand: all of them by default (null or Infinity), else a whole number from 1. The tables do not depend on it: each worker works out the loads of its share, and one adds the shares up in the order a single worker would.
 - `signal?: AbortSignal | null`: Stops the call, as `signal` of the routing functions.
 - `verbose?: boolean`: Must be a boolean (default false); nothing is printed.
 - `progress?: boolean`: Must be a boolean (default true); no progress is shown.
@@ -1443,6 +1452,7 @@ The result of `assignDemand()`.
 - `stops: AssignedStopRow[]`: One row per stop where someone boards or alights, in the order of the stops of the network.
 - `routes: AssignedRouteRow[]`: One row per route and direction with boardings, routes in the order of the network.
 - `pairs: AssignedPairRow[]`: One row per row of the demand, in its order.
+- `trips?: AssignedTripRow[]`: With `byTrip`: one row per trip and pair of consecutive stops of its pattern with passengers, by pattern, trip (in the order of `trips` of `transitPatterns()`), period and position. Absent without `byTrip`.
 
 ### AssignedSegmentRow {#AssignedSegmentRow}
 
@@ -2368,6 +2378,27 @@ const { blocks, in_service, summary } = await peabiru.transitVehicles(network, {
 const all = summary[summary.length - 1];
 console.log(all.trips, "trips,", all.vehicles, "vehicles, peak", all.peak_vehicles, "at", all.peak_time);
 ```
+
+### AssignedTripRow {#AssignedTripRow}
+
+*interface*
+
+```typescript
+export interface AssignedTripRow
+```
+
+The passengers on a trip between two consecutive stops of its pattern (`byTrip`). For a frequency-based trip, on all the vehicles of a period together.
+
+- `pattern: number`: The pattern, as in `transitPatterns()`.
+- `route_id: string`
+- `direction_id: number | null`: GTFS `direction_id` of the trip, as in `trips` of `transitPatterns()`; null without one.
+- `trip_id: string`: GTFS `trip_id`, as in `transitPatterns()`: a trip is named by `pattern` and `trip_id` together.
+- `frequency_start: number | null`: For a frequency-based trip, the start of the period, seconds after midnight (`start` in `frequencies` of `transitPatterns()`); null for a trip of the timetable.
+- `stop_sequence: number`: The position in the pattern of the stop the segment starts at, from 1.
+- `from_stop_id: string`: `"feed:stop_id"`.
+- `to_stop_id: string`
+- `departure: number`: When the trip leaves `from_stop_id`, as `departure` in `stop_times` of `transitPatterns()`: seconds after midnight of the service day or, for a frequency-based trip, after the start of each vehicle.
+- `load: number`: Passengers on board between the two stops.
 
 ### NewStop {#NewStop}
 

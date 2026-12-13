@@ -1510,6 +1510,11 @@ pub enum AssignTable {
     /// One row per row of the demand: trips assigned, direct and
     /// unassigned, mean times of the assigned
     Pairs,
+    /// One row per trip and pair of consecutive stops with passengers: the
+    /// load of each vehicle of the timetable (of each period of a
+    /// frequency-based trip); --method shortest only (joins to `peabiru
+    /// patterns --table stop_times`)
+    Trips,
 }
 
 #[derive(Args)]

@@ -254,7 +254,7 @@ mod sample_data;
 
 pub use assign::{
     AssignMethod, AssignParams, AssignedPairs, AssignedRoutes, AssignedSegments, AssignedStops,
-    DemandAssignment,
+    AssignedTrips, DemandAssignment,
 };
 pub use cancel::{CancelToken, RouteError};
 pub use elevation::Elevation;
@@ -355,6 +355,58 @@ pub mod unstable {
     }
     pub use crate::isochrone::CxxLibrary;
     pub use crate::transit_scenario::ModificationFields;
+
+    /// Part `part` of `parts` (from 0) of
+    /// [`assign_demand`](crate::assign_demand): the loads of a contiguous
+    /// share of the origins (method shortest) or of the destinations
+    /// (method frequency_share), as bytes for [`assign_demand_merge`], for
+    /// the packages whose workers each hold a copy of the network.
+    #[allow(clippy::too_many_arguments)]
+    pub fn assign_demand_part(
+        network: &crate::Network,
+        origins: &[(f64, f64)],
+        destinations: &[(f64, f64)],
+        demand: &[(u32, u32, f64)],
+        params: &crate::AssignParams,
+        part: usize,
+        parts: usize,
+    ) -> Result<Vec<u8>, crate::RouteError> {
+        let (layer, data) = network.transit_parts()?;
+        crate::assign::assign_demand_part(
+            network.street(),
+            layer,
+            data,
+            origins,
+            destinations,
+            demand,
+            params,
+            part,
+            parts,
+        )
+    }
+
+    /// The tables of [`assign_demand`](crate::assign_demand) from all the
+    /// parts of [`assign_demand_part`], in order, worked out with the same
+    /// arguments: the same tables, to the last bit, as a call in one piece.
+    pub fn assign_demand_merge(
+        network: &crate::Network,
+        origins: &[(f64, f64)],
+        destinations: &[(f64, f64)],
+        demand: &[(u32, u32, f64)],
+        params: &crate::AssignParams,
+        parts: &[&[u8]],
+    ) -> Result<crate::DemandAssignment, crate::RouteError> {
+        let (layer, _) = network.transit_parts()?;
+        crate::assign::assign_demand_merge(
+            network.street(),
+            layer,
+            origins,
+            destinations,
+            demand,
+            params,
+            parts,
+        )
+    }
     /// [`isochrone_polygons`](crate::isochrone_polygons) with the rings in
     /// the order isoband gives them when built with `lib`, whatever the
     /// platform (for comparing results across platforms).

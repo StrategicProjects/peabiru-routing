@@ -132,6 +132,45 @@ all.equal(sum(loads$stops$boardings), sum(loads$routes$boardings))
 all.equal(pairs$assigned + pairs$direct + pairs$unassigned, pairs$trips)
 ```
 
+## The load of each trip
+
+The segments add up all the vehicles of a pattern in the window. To see
+which vehicle runs full, ask for the table `trips` with `by_trip = TRUE`
+(method `"shortest"` only): one row per trip and segment with passengers.
+
+```{r}
+by_trip <- assign_demand(
+  network, demand, points, points,
+  departure_datetime = departure,
+  time_window = 60,
+  by_trip = TRUE,
+  n_threads = 2
+)
+trips <- by_trip$trips
+head(trips[order(-trips$load),
+           c("route_id", "trip_id", "frequency_start", "from_stop_id", "to_stop_id", "load")], 4)
+```
+
+On a timetable, each row is one vehicle: `departure` is its time at
+`from_stop_id` (as in the table `stop_times` of `transit_patterns()`, to
+which the rows join by `pattern`, `trip_id` and `stop_sequence`) and
+`load` the passengers it carries to the next stop. The trips of the Sao
+Paulo sample all run by frequency: such a trip is a template that vehicles
+repeat during each period of `frequencies.txt`, boarded at its expected
+time rather than on a given vehicle, so its rows are per period
+(`frequency_start`), all the vehicles of the period that the trips of the
+window ride together, and `departure` counts from the start of each
+vehicle. The load per vehicle of such a trip is not known.
+
+The other four tables are the same with and without `by_trip`, and the
+trips add up to the segments:
+
+```{r}
+per_segment <- aggregate(load ~ pattern + stop_sequence, data = trips, FUN = sum)
+per_segment <- per_segment[order(per_segment$pattern, per_segment$stop_sequence), ]
+all.equal(per_segment$load, loads$segments$load)
+```
+
 ## Two methods
 
 What was loaded above is `method = "shortest"`, the default: the timetable

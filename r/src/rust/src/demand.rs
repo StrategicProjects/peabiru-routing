@@ -13,8 +13,10 @@ use peabiru_core::{assign_demand, AssignMethod, AssignParams};
 /// direction_id, boardings, passenger_km, passenger_hours, max_load,
 /// max_load_from_stop_id, max_load_to_stop_id), pairs = list(from, to,
 /// trips, assigned, direct, unassigned, travel_time, rides, wait_time,
-/// walk_time, ride_time))`; `NA` where a value is missing, `from` and `to`
-/// of `pairs` 1-based.
+/// walk_time, ride_time))` and, with `by_trip`, `trips = list(pattern,
+/// route_id, direction_id, trip_id, frequency_start, stop_sequence,
+/// from_stop_id, to_stop_id, departure, load)`; `NA` where a value is
+/// missing, `from` and `to` of `pairs` 1-based.
 /// @noRd
 #[extendr]
 #[allow(clippy::too_many_arguments)]
@@ -44,6 +46,7 @@ fn rs_assign_demand(
     max_lts: i32,
     n_threads: i32,
     wait_factor: f64,
+    by_trip: bool,
 ) -> Result<Robj> {
     let method = match method {
         "shortest" => AssignMethod::Shortest,
@@ -72,6 +75,7 @@ fn rs_assign_demand(
     let mut p = AssignParams::default();
     p.method = method;
     p.wait_factor = wait_factor;
+    p.by_trip = by_trip;
     p.mode = street_mode(mode)?;
     p.transit_modes = transit_modes(transit)?;
     p.egress_mode = street_mode(egress_mode)?;
@@ -138,11 +142,33 @@ fn rs_assign_demand(
         walk_time = r.walk_time.clone(),
         ride_time = r.ride_time.clone()
     );
+    let Some(r) = &t.trips else {
+        return Ok(list!(
+            segments = segments,
+            stops = stops,
+            routes = routes,
+            pairs = pairs
+        )
+        .into());
+    };
+    let trips = list!(
+        pattern = int(&r.pattern),
+        route_id = r.route_id.clone(),
+        direction_id = direction(&r.direction_id),
+        trip_id = r.trip_id.clone(),
+        frequency_start = r.frequency_start.clone(),
+        stop_sequence = int(&r.stop_sequence),
+        from_stop_id = r.from_stop_id.clone(),
+        to_stop_id = r.to_stop_id.clone(),
+        departure = r.departure.clone(),
+        load = r.load.clone()
+    );
     Ok(list!(
         segments = segments,
         stops = stops,
         routes = routes,
-        pairs = pairs
+        pairs = pairs,
+        trips = trips
     )
     .into())
 }

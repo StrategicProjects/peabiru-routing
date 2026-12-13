@@ -1103,7 +1103,7 @@ const snakeCase = (s) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 function engineError(e) {
   if (!(e instanceof Error) || e.name === "AbortError") return e;
   const options = new Set([...Object.keys(DEFAULTS), "fareStructure", "maxFare", "fareCutoffs", "suboptimalMinutes",
-    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
+    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "byTrip", "waitFactor", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
     "cutoffs", "breakdown", "arrivalDatetime", "zoom", "polygonOutput", "radius", "baseFare", "nFacilities", "minGain",
     "unreachableTime"].map(snakeCase));
   let message = e.message.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, (w) => {
@@ -1569,6 +1569,42 @@ export class Network {
     if (signal && signal.aborted) throw abortError(signal);
     if (this.#raw) return RAW[fn](this.#raw, ...args);
     const [r] = await this.#pool.run(fn, [{ args }], signal);
+    return r;
+  }
+
+  /**
+   * @internal assign_demand(network, ...args): inline, on one worker, or
+   * on up to `nThreads` workers when there are `units` origins (method
+   * shortest) or destinations (frequency_share) with demand to share out.
+   * Each worker works out the loads of a contiguous share of them
+   * (assign_demand_part) and one adds the shares up in their order
+   * (assign_demand_merge): the sums are added in the order of a call in
+   * one piece, so the tables are the same whatever the number of workers.
+   */
+  async _assign(args, units, nThreads, signal) {
+    try {
+      return await this.#assign(args, units, nThreads, signal);
+    } catch (e) {
+      throw engineError(e);
+    }
+  }
+
+  async #assign(args, units, nThreads, signal) {
+    this.#alive();
+    if (signal && signal.aborted) throw abortError(signal);
+    if (this.#raw) return RAW.assign_demand(this.#raw, ...args);
+    const pool = this.#pool;
+    const wanted = nThreads === null || nThreads === undefined || !Number.isFinite(nThreads) ? pool.size : Math.round(nThreads);
+    const k = Math.max(1, Math.min(pool.size, wanted, units));
+    if (k === 1) {
+      const [r] = await pool.run("assign_demand", [{ args }], signal);
+      return r;
+    }
+    const calls = [];
+    for (let c = 0; c < k; c++) calls.push({ args: [...args, c, k] });
+    const parts = await pool.run("assign_demand_part", calls, signal);
+    if (signal && signal.aborted) throw abortError(signal);
+    const [r] = await pool.run("assign_demand_merge", [{ args: [...args, parts], transfer: parts.map((b) => b.buffer) }], signal);
     return r;
   }
 
@@ -3415,11 +3451,12 @@ function demandInput(demand, o, d) {
 
 /**
  * A table of demand loaded on the public transport network, as four
- * tables (arrays of rows): `segments`, `stops`, `routes` and `pairs`; see
- * index.d.ts.
+ * tables (arrays of rows): `segments`, `stops`, `routes` and `pairs`, and
+ * `trips` with `byTrip`; see index.d.ts. On a network with workers, the
+ * origins (or destinations) are shared out among them.
  */
 export async function assignDemand(network, demand, origins, destinations, options) {
-  const opt = withDefaults(options, { method: "shortest", mode: ["WALK", "TRANSIT"], timeWindow: 60, waitFactor: 0.5 }, [
+  const opt = withDefaults(options, { method: "shortest", mode: ["WALK", "TRANSIT"], timeWindow: 60, waitFactor: 0.5, byTrip: false }, [
     "modeEgress", "departureDatetime", "maxWalkTime", "maxBikeTime", "maxCarTime", "maxTripDuration", "walkSpeed",
     "bikeSpeed", "maxRides", "maxLts", "nThreads", "verbose", "progress",
   ]);
@@ -3436,6 +3473,12 @@ export async function assignDemand(network, demand, origins, destinations, optio
   if (opt.method === "shortest" && opt.waitFactor !== 0.5) {
     throw new RangeError(
       `'waitFactor' is an option of method "frequency_share": with method "shortest" the waits are those of the timetable. Leave it at 0.5.`,
+    );
+  }
+  assertFlag(opt.byTrip, "byTrip");
+  if (opt.method === "frequency_share" && opt.byTrip) {
+    throw new RangeError(
+      `'byTrip' is an option of method "shortest": with method "frequency_share" the passengers of a stop are shared among lines by their frequencies, and no passenger is on a given trip.`,
     );
   }
   const dem = demandInput(demand, o, d);
@@ -3458,13 +3501,16 @@ export async function assignDemand(network, demand, origins, destinations, optio
   checkThreads(opt.nThreads);
   assertFlag(opt.verbose, "verbose");
   assertFlag(opt.progress, "progress");
-  // one instance works the whole table out, so that the sums are added in
-  // one order: the tables are the same with and without workers
-  const [s, st, r, p] = await network._one("assign_demand", [
+  // the origins (shortest) or destinations (frequency_share) with demand,
+  // which the workers share out; the tables do not depend on the workers
+  const units = new Set();
+  const by = opt.method === "shortest" ? dem.from : dem.to;
+  for (let i = 0; i < by.length; i++) if (dem.trips[i] > 0) units.add(by[i]);
+  const [s, st, r, p, tr] = await network._assign([
     o.lat, o.lon, d.lat, d.lon, dem.from, dem.to, dem.trips, opt.method, modeList.accessMode, modeList.transitMode,
     modeList.egressMode, departure.yyyymmdd, departure.seconds, Math.round(opt.timeWindow), lim.walk, lim.bike, lim.car,
-    lim.trip, opt.walkSpeed, opt.bikeSpeed, Math.round(opt.maxRides), Math.round(opt.maxLts), opt.waitFactor,
-  ], opt.signal);
+    lim.trip, opt.walkSpeed, opt.bikeSpeed, Math.round(opt.maxRides), Math.round(opt.maxLts), opt.waitFactor, opt.byTrip,
+  ], units.size, opt.nThreads, opt.signal);
   const table = (cols, names, missing) => {
     const rows = new Array(cols[0].length);
     for (let i = 0; i < rows.length; i++) {
@@ -3486,7 +3532,12 @@ export async function assignDemand(network, demand, origins, destinations, optio
     row.from_id = o.ids[row.from_id];
     row.to_id = d.ids[row.to_id];
   }
-  return { segments, stops, routes, pairs };
+  if (!tr) return { segments, stops, routes, pairs };
+  const trips = table(tr, [
+    "pattern", "route_id", "direction_id", "trip_id", "frequency_start", "stop_sequence", "from_stop_id", "to_stop_id",
+    "departure", "load",
+  ], ["direction_id", "frequency_start"]);
+  return { segments, stops, routes, pairs, trips };
 }
 
 /** A single date, a "YYYY-MM-DD" string or a Date (its local date), as the number yyyymmdd. */

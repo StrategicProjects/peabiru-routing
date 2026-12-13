@@ -203,3 +203,87 @@ test("assignDemand: arguments", async () => {
   const r = await peabiru.assignDemand(net, [{ from_id: 0, to_id: 20, trips: 1 }], numbered, numbered, { ...OPTIONS, onWarning: () => {} });
   assert.deepEqual([r.pairs[0].from_id, r.pairs[0].to_id], ["0", "20"]);
 });
+
+test("assignDemand: byTrip, the load of each trip", async () => {
+  const net = await sampleNetwork();
+  const points = samplePoints();
+  const demand = someDemand(points, 4);
+  const x = await peabiru.assignDemand(net, demand, points, points, OPTIONS);
+  const y = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, byTrip: true });
+  assert.deepEqual(Object.keys(y), ["segments", "stops", "routes", "pairs", "trips"]);
+  for (const t of ["segments", "stops", "routes", "pairs"]) assert.deepEqual(y[t], x[t]);
+  assert.deepEqual(Object.keys(y.trips[0]), [
+    "pattern", "route_id", "direction_id", "trip_id", "frequency_start", "stop_sequence", "from_stop_id", "to_stop_id", "departure", "load",
+  ]);
+  // summed over the trips, the segments
+  const sums = new Map();
+  for (const r of y.trips) {
+    assert.ok(r.load > 0);
+    const k = `${r.pattern} ${r.stop_sequence}`;
+    sums.set(k, (sums.get(k) ?? 0) + r.load);
+  }
+  assert.equal(sums.size, x.segments.length);
+  for (const s of x.segments) assert.ok(close(sums.get(`${s.pattern} ${s.stop_sequence}`), s.load));
+  // the trips and their departures are those of the timetable
+  const tp = await peabiru.transitPatterns(net, { stopTimes: true });
+  const st = new Map(tp.stop_times.map((r) => [`${r.pattern} ${r.trip_id} ${r.stop_sequence}`, r.departure]));
+  const periods = new Set(tp.frequencies.map((r) => `${r.pattern} ${r.trip_id} ${r.start}`));
+  for (const r of y.trips) {
+    assert.equal(st.get(`${r.pattern} ${r.trip_id} ${r.stop_sequence}`), r.departure);
+    assert.ok(r.frequency_start === null || periods.has(`${r.pattern} ${r.trip_id} ${r.frequency_start}`));
+  }
+  assert.ok(y.trips.some((r) => r.frequency_start !== null));
+  await assert.rejects(
+    peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, method: "frequency_share", byTrip: true }),
+    /'byTrip' is an option of method "shortest"/,
+  );
+  await assert.rejects(peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, byTrip: 1 }), /byTrip/);
+});
+
+test("assignDemand: the workers share out the work, and the tables are those of one", async () => {
+  const points = samplePoints();
+  const demand = someDemand(points, 3);
+  const inline = await sampleNetwork();
+  const input = () => ({ pbf: read("spo_osm.pbf"), gtfs: [{ name: "spo_gtfs.zip", data: read("spo_gtfs.zip") }] });
+  const pool = await peabiru.buildNetwork({ ...input(), nThreads: 4 });
+  try {
+    for (const opts of [OPTIONS, { ...OPTIONS, byTrip: true }, { ...OPTIONS, method: "frequency_share", timeWindow: 30 }]) {
+      const ref = await peabiru.assignDemand(inline, demand, points, points, opts);
+      for (const nThreads of [1, 2, 3, null]) {
+        assert.deepEqual(await peabiru.assignDemand(pool, demand, points, points, { ...opts, nThreads }), ref, `${opts.method} ${nThreads}`);
+      }
+      // fewer origins (or destinations) than workers
+      const few = demand.slice(0, 2);
+      assert.deepEqual(await peabiru.assignDemand(pool, few, points, points, opts), await peabiru.assignDemand(inline, few, points, points, opts));
+    }
+    // a scenario network, built on workers of its own
+    const mods = [{ type: "scale_frequency", routeId: "CPTM L07", factor: 2 }, { type: "remove_trips", routeId: "CPTM L11", directionId: 1 }];
+    const scInline = await peabiru.applyTransitScenario(inline, mods);
+    const scPool = await peabiru.applyTransitScenario(pool, mods);
+    try {
+      assert.equal(scPool.workers, 4);
+      const opts = { ...OPTIONS, byTrip: true };
+      const ref = await peabiru.assignDemand(scInline, demand, points, points, opts);
+      assert.deepEqual(await peabiru.assignDemand(scPool, demand, points, points, opts), ref);
+      const tp = await peabiru.transitPatterns(scInline, { stopTimes: true });
+      const st = new Set(tp.stop_times.map((r) => `${r.pattern} ${r.trip_id} ${r.stop_sequence}`));
+      assert.ok(ref.trips.every((r) => st.has(`${r.pattern} ${r.trip_id} ${r.stop_sequence}`)));
+    } finally {
+      scInline.free();
+      scPool.free();
+    }
+    // a call stopped half-way rejects with an AbortError, and the network routes on
+    const all = [];
+    for (const from of points.id) for (const to of points.id) if (from !== to) all.push({ from_id: from, to_id: to, trips: 1 });
+    // (the first takes some 250 ms on four workers, the second some 60)
+    for (const [method, after] of [["shortest", 20], ["frequency_share", 0]]) {
+      const controller = new AbortController();
+      const call = peabiru.assignDemand(pool, all, points, points, { ...OPTIONS, method, timeWindow: 120, signal: controller.signal });
+      setTimeout(() => controller.abort(), after);
+      await assert.rejects(call, (e) => e.name === "AbortError");
+    }
+    assert.deepEqual(await peabiru.assignDemand(pool, demand, points, points, OPTIONS), await peabiru.assignDemand(inline, demand, points, points, OPTIONS));
+  } finally {
+    pool.free();
+  }
+});

@@ -262,3 +262,49 @@ test_that("assign_demand returns the class of options(peabiru.output = )", {
     expect_identical(as.data.frame(dt[[n]]), df[[n]])
   }
 })
+
+test_that("assign_demand gives the load of each trip with by_trip = TRUE", {
+  points <- fixture_points()
+  demand <- demand_fixture(points)
+  x <- assign_fixture(demand)
+  y <- assign_fixture(demand, by_trip = TRUE)
+  expect_identical(names(y), c("segments", "stops", "routes", "pairs", "trips"))
+  # the other tables are the same
+  expect_identical(y[1:4], x)
+  t <- y$trips
+  expect_identical(vapply(t, typeof, ""), c(
+    pattern = "integer", route_id = "character", direction_id = "integer",
+    trip_id = "character", frequency_start = "integer", stop_sequence = "integer",
+    from_stop_id = "character", to_stop_id = "character", departure = "integer",
+    load = "double"
+  ))
+  expect_true(all(t$load > 0))
+  # summed over the trips, the segments
+  s <- stats::aggregate(load ~ pattern + stop_sequence, data = as.data.frame(t), FUN = sum)
+  s <- s[order(s$pattern, s$stop_sequence), ]
+  expect_identical(s$pattern, x$segments$pattern)
+  expect_identical(s$stop_sequence, x$segments$stop_sequence)
+  expect_equal(s$load, x$segments$load, tolerance = 1e-9)
+  # the trips join to the timetable: the departure is the stop time
+  tp <- transit_patterns(fixture_network(), stop_times = TRUE)
+  j <- merge(as.data.frame(t), as.data.frame(tp$stop_times),
+             by = c("pattern", "trip_id", "stop_sequence"), suffixes = c("", ".st"))
+  expect_identical(nrow(j), nrow(t))
+  expect_identical(j$departure, j$departure.st)
+  tr <- as.data.frame(tp$trips)
+  k <- match(paste(t$pattern, t$trip_id), paste(tr$pattern, tr$trip_id))
+  expect_false(anyNA(k))
+  expect_identical(t$direction_id, tr$direction_id[k])
+  expect_identical(is.na(t$frequency_start), !tr$frequency[k])
+  f <- as.data.frame(tp$frequencies)
+  fr <- !is.na(t$frequency_start)
+  expect_true(any(fr))
+  expect_true(all(paste(t$pattern, t$trip_id, t$frequency_start)[fr] %in%
+                    paste(f$pattern, f$trip_id, f$start)))
+  # the threads change nothing
+  expect_identical(assign_fixture(demand, by_trip = TRUE, n_threads = 1), y)
+  # not with frequency_share
+  expect_error(assign_fixture(demand, method = "frequency_share", by_trip = TRUE),
+               "'by_trip' is an argument of method = \"shortest\"", fixed = TRUE)
+  expect_error(assign_fixture(demand, by_trip = NA), "'by_trip'")
+})

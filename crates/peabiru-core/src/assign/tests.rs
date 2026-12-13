@@ -412,6 +412,150 @@ fn check_conservation(t: &DemandAssignment) {
     }
 }
 
+/// The assignment worked out in `parts` parts (from the core's own split)
+/// and merged.
+fn in_parts(
+    net: &Network,
+    o: &[(f64, f64)],
+    d: &[(f64, f64)],
+    demand: &[(u32, u32, f64)],
+    p: &AssignParams,
+    parts: usize,
+) -> Result<DemandAssignment, RouteError> {
+    let bytes: Vec<Vec<u8>> = (0..parts)
+        .map(|k| crate::unstable::assign_demand_part(net, o, d, demand, p, k, parts))
+        .collect::<Result<_, _>>()?;
+    let refs: Vec<&[u8]> = bytes.iter().map(Vec::as_slice).collect();
+    crate::unstable::assign_demand_merge(net, o, d, demand, p, &refs)
+}
+
+/// Worked out in parts, as the workers of the JavaScript package do, the
+/// tables are those of the call in one piece to the last bit; parts out
+/// of order or missing are refused.
+fn check_parts(
+    net: &Network,
+    o: &[(f64, f64)],
+    d: &[(f64, f64)],
+    demand: &[(u32, u32, f64)],
+    p: &AssignParams,
+    whole: &DemandAssignment,
+) {
+    let whole = format!("{whole:?}");
+    for parts in [1, 2, 3, 7, 64] {
+        let t = in_parts(net, o, d, demand, p, parts).unwrap();
+        assert_eq!(format!("{t:?}"), whole, "{parts} parts");
+    }
+    let bytes: Vec<Vec<u8>> = (0..3)
+        .map(|k| crate::unstable::assign_demand_part(net, o, d, demand, p, k, 3).unwrap())
+        .collect();
+    let merge = |parts: &[&[u8]]| crate::unstable::assign_demand_merge(net, o, d, demand, p, parts);
+    assert!(merge(&[&bytes[1], &bytes[0], &bytes[2]]).is_err());
+    assert!(merge(&[&bytes[1], &bytes[2]]).is_err());
+    assert!(merge(&[&bytes[0], &bytes[1][..bytes[1].len() - 1], &bytes[2]]).is_err());
+    let mut other = p.clone();
+    other.by_trip = !p.by_trip && p.method == AssignMethod::Shortest;
+    if other.by_trip {
+        assert!(crate::unstable::assign_demand_merge(
+            net,
+            o,
+            d,
+            demand,
+            &other,
+            &[&bytes[0], &bytes[1], &bytes[2]]
+        )
+        .is_err());
+    }
+}
+
+/// The table of trips against the other tables and the tables of
+/// `transit_patterns()`: summed over the trips it is `segments`; every
+/// row is a trip of its pattern, with its route, direction, stops and
+/// departure, and a period of it for a frequency-based trip; the rows
+/// are in order and once each.
+fn check_trips(net: &Network, t: &DemandAssignment) {
+    let tr = t.trips.as_ref().expect("a table of trips");
+    let n = tr.load.len();
+    for v in [
+        tr.pattern.len(),
+        tr.route_id.len(),
+        tr.direction_id.len(),
+        tr.trip_id.len(),
+        tr.frequency_start.len(),
+        tr.stop_sequence.len(),
+        tr.from_stop_id.len(),
+        tr.to_stop_id.len(),
+        tr.departure.len(),
+    ] {
+        assert_eq!(v, n);
+    }
+    let pat = transit_patterns(net, true).unwrap();
+    let st = pat.stop_times.as_ref().unwrap();
+    let first = first_rows(&pat);
+    // (pattern, trip_id) -> (row of trips, first row of stop_times)
+    let mut trips: BTreeMap<(u32, &str), (usize, usize)> = BTreeMap::new();
+    let mut at = 0;
+    for k in 0..pat.trips.trip_id.len() {
+        let key = (pat.trips.pattern[k], pat.trips.trip_id[k].as_str());
+        assert!(trips.insert(key, (k, at)).is_none(), "{key:?} named once");
+        at += pat.patterns.n_stops[key.0 as usize] as usize;
+    }
+    let mut sums: BTreeMap<(u32, u32), f64> = BTreeMap::new();
+    let mut last: Option<(u32, usize, i32, u32)> = None;
+    for k in 0..n {
+        let (p, seq) = (tr.pattern[k], tr.stop_sequence[k]);
+        assert!(tr.load[k] > 0.0);
+        *sums.entry((p, seq)).or_insert(0.0) += tr.load[k];
+        let (row, times) = trips[&(p, tr.trip_id[k].as_str())];
+        assert_eq!(tr.route_id[k], pat.patterns.route_id[p as usize]);
+        assert_eq!(tr.direction_id[k], pat.trips.direction_id[row]);
+        let base = first[p as usize] + seq as usize - 1;
+        assert_eq!(tr.from_stop_id[k], pat.pattern_stops.stop_id[base]);
+        assert_eq!(tr.to_stop_id[k], pat.pattern_stops.stop_id[base + 1]);
+        let sti = times + seq as usize - 1;
+        assert_eq!(
+            (
+                st.pattern[sti],
+                st.trip_id[sti].as_str(),
+                st.stop_sequence[sti]
+            ),
+            (p, tr.trip_id[k].as_str(), seq)
+        );
+        assert_eq!(tr.departure[k], st.departure[sti], "row {k}");
+        let f = &pat.frequencies;
+        match tr.frequency_start[k] {
+            None => assert!(!pat.trips.frequency[row]),
+            Some(start) => {
+                assert!(pat.trips.frequency[row]);
+                assert!((0..f.start.len()).any(|i| f.pattern[i] == p
+                    && f.trip_id[i] == tr.trip_id[k]
+                    && f.start[i] == start));
+            }
+        }
+        let key = (p, row, tr.frequency_start[k].unwrap_or(i32::MIN), seq);
+        if let Some(before) = last {
+            assert!(before < key, "rows in order: {before:?} {key:?}");
+        }
+        last = Some(key);
+    }
+    let seg = &t.segments;
+    assert_eq!(sums.len(), seg.load.len());
+    for (k, (&(p, seq), &load)) in sums.iter().enumerate() {
+        assert_eq!((seg.pattern[k], seg.stop_sequence[k]), (p, seq));
+        assert!(
+            close(seg.load[k], load),
+            "{p} {seq}: {} {load}",
+            seg.load[k]
+        );
+    }
+}
+
+/// With the table of trips, the other four tables are those without it.
+fn without_trips(t: &DemandAssignment) -> DemandAssignment {
+    let mut t = t.clone();
+    t.trips = None;
+    t
+}
+
 /// Every minute of every pair is the trip the expanded matrix reports
 /// for it: the same routes, the same times. For networks of scheduled
 /// trips, where that matrix has no random draws.
@@ -827,6 +971,23 @@ fn check_properties(net: &Network, pts: &[(f64, f64)], demand: &[(u32, u32, f64)
         assert_eq!(format!("{t:?}"), format!("{one:?}"), "{threads} threads");
     }
     p.n_threads = 0;
+    check_parts(net, pts, pts, demand, &p, &one);
+
+    // the table of trips changes no other table, adds up to the segments,
+    // and does not depend on the threads or the parts either
+    p.by_trip = true;
+    p.n_threads = 1;
+    let trips = assign_demand(net, pts, pts, demand, &p).unwrap();
+    assert_eq!(format!("{:?}", without_trips(&trips)), format!("{one:?}"));
+    check_trips(net, &trips);
+    for threads in [2, 8] {
+        p.n_threads = threads;
+        let t = assign_demand(net, pts, pts, demand, &p).unwrap();
+        assert_eq!(format!("{t:?}"), format!("{trips:?}"), "{threads} threads");
+    }
+    p.n_threads = 0;
+    check_parts(net, pts, pts, demand, &p, &trips);
+    p.by_trip = false;
 
     // twice the demand, twice every load, to the last bit
     let double = assign_demand(net, pts, pts, &scaled(demand, 2.0), &p).unwrap();
@@ -1108,3 +1269,4 @@ fn a_minute_on_the_sample_with_timetables_against_the_itineraries() {
 }
 
 mod frequency_share;
+mod trips;

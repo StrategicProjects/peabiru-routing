@@ -466,6 +466,7 @@ fn check_strategy_properties(
         assert_eq!(format!("{t:?}"), format!("{one:?}"), "{threads} threads");
     }
     p.n_threads = 0;
+    check_parts(net, pts, pts, demand, &p, &one);
 
     // twice the demand, twice every load, to the last bit
     let double = assign_demand(net, pts, pts, &scaled(demand, 2.0), &p).unwrap();

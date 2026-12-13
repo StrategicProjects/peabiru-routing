@@ -25,7 +25,8 @@ assign_demand(
   n_threads = Inf,
   verbose = FALSE,
   progress = TRUE,
-  wait_factor = 0.5
+  wait_factor = 0.5,
+  by_trip = FALSE
 )
 }
 \arguments{
@@ -98,10 +99,17 @@ The default 0.5 is that of vehicles evenly spaced and travellers who
 reach the stop at any moment; 1 is that of vehicles that come at
 random. It must be positive, and any value but 0.5 is an error with
 \code{method = "shortest"}, which reads the waits from the timetable.}
+
+\item{by_trip}{A logical. Whether to add the table \code{trips}, the load of
+each trip (see the section "The load of each trip"). Defaults to
+\code{FALSE}; \code{TRUE} is an error with \code{method = "frequency_share"}, which
+shares the passengers of a stop among lines by their frequencies and
+puts none on a given trip.}
 }
 \value{
-A named list of four tables. Passengers are in the unit of
-\code{trips} (trips in the time window), as doubles:
+A named list of four tables (five with \code{by_trip = TRUE}).
+Passengers are in the unit of \code{trips} (trips in the time window), as
+doubles:
 \itemize{
 \item \code{segments}, one row per trip pattern and pair of consecutive stops of
 it with passengers, by pattern and position: \code{pattern} and
@@ -139,6 +147,21 @@ assigned, and \code{travel_time} is the sum of the last three. With
 \code{method = "frequency_share"} all the trips of a pair are in one of
 \code{assigned}, \code{direct} and \code{unassigned}, and the five are the expected
 values of the strategy of the pair.
+\item \code{trips}, with \code{by_trip = TRUE}: one row per trip and pair of
+consecutive stops of its pattern with passengers, by pattern, trip
+(in the order of the table \code{trips} of \code{\link[=transit_patterns]{transit_patterns()}}), period
+and position: \code{pattern}, \code{route_id}, \code{direction_id} (of the trip),
+\code{trip_id} (as in \code{\link[=transit_patterns]{transit_patterns()}}: a trip is named by \code{pattern}
+and \code{trip_id} together), \code{frequency_start} (for a frequency-based
+trip, the start of the period in seconds after midnight, as \code{start}
+in the table \code{frequencies} of \code{\link[=transit_patterns]{transit_patterns()}}; \code{NA} for a trip
+of the timetable), \code{stop_sequence}, \code{from_stop_id}, \code{to_stop_id},
+\code{departure} (when the trip leaves \code{from_stop_id}, as \code{departure} in
+the table \code{stop_times} of \code{\link[=transit_patterns]{transit_patterns()}}: seconds after
+midnight of the service day or, for a frequency-based trip, after the
+start of each vehicle) and \code{load}, the passengers on board between
+the two stops (on all the vehicles of the period together, for a
+frequency-based trip).
 }
 
 The tables add up: for each pair, \code{assigned + direct + unassigned} is
@@ -147,8 +170,8 @@ all pairs; the boardings of the stops, of the routes and the alightings
 have the same total; and along a pattern the load after a stop is the
 load before it plus the passengers who board that pattern there less
 those who alight. Sums of floating-point numbers, they hold to about
-1e-9 of the totals. \code{pattern}, \code{stop_sequence} and \code{direction_id} are
-integers.
+1e-9 of the totals. \code{pattern}, \code{stop_sequence}, \code{direction_id},
+\code{frequency_start} and \code{departure} are integers.
 
 Tables are tibbles by default; \code{options(peabiru.output = "data.frame")} gives base \code{data.frame}s and \code{options(peabiru.output = "data.table")} gives \code{data.table}s (see \link{peabiru-package}).
 }
@@ -191,6 +214,23 @@ Each origin is searched once for all its destinations, so the time grows
 with the number of origins with demand rather than with the number of
 pairs.
 }
+\section{The load of each trip}{
+
+With \code{by_trip = TRUE} (method \code{"shortest"} only) the result has a fifth
+table, \code{trips}: the passengers on each trip between consecutive stops,
+to see which vehicle runs full and not only which line. A trip of the
+timetable is one vehicle. A frequency-based trip ('frequencies.txt') is
+a template that vehicles repeat during each period of that file, and the
+search boards it at an expected time rather than on a given vehicle: its
+rows are per period (\code{frequency_start}), all the vehicles of the period
+that the trips of the window ride together, and the load per vehicle is
+not known. A ride is put on the first trip of its pattern (and period)
+that runs on the date with its times, as the ride details of
+\code{\link[=detailed_itineraries]{detailed_itineraries()}} name it. Summed over the trips, the loads are
+those of \code{segments} (to about 1e-9); the other tables are the same with
+and without \code{by_trip}.
+}
+
 \section{Sharing the demand among lines by frequency}{
 
 With \code{method = "frequency_share"} the service of the time window is read
@@ -282,6 +322,19 @@ shared <- assign_demand(
 )
 c(shortest = sum(loads$routes$boardings),
   frequency_share = sum(shared$routes$boardings))
+
+# the load of each trip: the five fullest trips between two stops
+by_trip <- assign_demand(
+  network, demand, points, points,
+  departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+                                  tz = "America/Sao_Paulo"),
+  time_window = 30,
+  by_trip = TRUE,
+  n_threads = 2
+)
+trips <- by_trip$trips
+head(trips[order(-trips$load), c("route_id", "trip_id", "frequency_start",
+                                 "from_stop_id", "to_stop_id", "load")], 5)
 }
 \references{
 Spiess, H. and Florian, M. (1989). Optimal strategies: a new assignment

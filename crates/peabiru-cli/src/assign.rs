@@ -67,6 +67,14 @@ pub fn assign(a: AssignArgs) -> Res<()> {
             "--wait-factor is an option of --method frequency_share",
         ));
     }
+    let by_trip = matches!(a.table, AssignTable::Trips);
+    if by_trip && method != AssignMethod::Shortest {
+        return Err(usage(
+            "--table trips is a table of --method shortest: frequency_share shares the \
+             passengers of a stop among lines by their frequencies, and no passenger is on a \
+             given trip",
+        ));
+    }
     let (o, d) = read_od(
         &ctx,
         &a.points.origins,
@@ -90,6 +98,7 @@ pub fn assign(a: AssignArgs) -> Res<()> {
     check_service(&ctx, &built.net, when.date)?;
     let mut p = AssignParams::default();
     p.method = method;
+    p.by_trip = by_trip;
     if let Some(w) = a.wait_factor {
         p.wait_factor = w;
     }
@@ -215,6 +224,38 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                 ])?;
             }
             r.trips.len()
+        }
+        AssignTable::Trips => {
+            let Some(r) = &t.trips else {
+                return Err(runtime("the assignment has no table of trips"));
+            };
+            out.row(&[
+                "pattern",
+                "route_id",
+                "direction_id",
+                "trip_id",
+                "frequency_start",
+                "stop_sequence",
+                "from_stop_id",
+                "to_stop_id",
+                "departure",
+                "load",
+            ])?;
+            for k in 0..r.load.len() {
+                out.row(&[
+                    r.pattern[k].to_string(),
+                    r.route_id[k].clone(),
+                    int(r.direction_id[k]),
+                    r.trip_id[k].clone(),
+                    r.frequency_start[k].map_or_else(String::new, |v| v.to_string()),
+                    r.stop_sequence[k].to_string(),
+                    r.from_stop_id[k].clone(),
+                    r.to_stop_id[k].clone(),
+                    r.departure[k].to_string(),
+                    num(r.load[k]),
+                ])?;
+            }
+            r.load.len()
         }
     };
     out.finish()?;
