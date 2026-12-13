@@ -86,7 +86,7 @@ route on several threads, build the network with workers:
 | `applyTransitScenario(network, modifications)` | a new network with the timetable changed by modifications given as plain objects (`scale_frequency`, `remove_trips`, `adjust_speed`: more or fewer departures, trips removed, faster or slower running), to compare with the one it came from; `transitScenarioSummary()` counts what changed |
 | `checkTransitAvailability(network, options)` | the services active on dates |
 | `getGtfsErrors(gtfs)` | the errors gtfs-lib reports in GTFS feeds |
-| `assignDemand(network, demand, origins, destinations, options)` | a table of demand loaded on public transport: passengers per route segment, boardings and transfers per stop, totals per route (all or nothing per departure minute, without capacity) |
+| `assignDemand(network, demand, origins, destinations, options)` | a table of demand loaded on public transport: passengers per route segment, boardings and transfers per stop, totals per route (by the timetable, all or nothing per departure minute, or shared among lines by frequency; without capacity) |
 | `tripOptions(network, origins, destinations, options)` | the trips not dominated on time, fare, transfers and walking |
 | `locateFacilities(network, demand, candidates, options)` | where to open new facilities: maximal covering (with capacities, and a bound on the optimum), full or partial set covering, p-median, p-center |
 | `floatingCatchment(network, demand, supply, options)` | supply against demand around each place: the two-step floating catchment area |

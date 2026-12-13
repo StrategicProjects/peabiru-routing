@@ -76,6 +76,50 @@ test("assignDemand: four tables that add up", async () => {
   assert.deepEqual(twice.pairs.map((p) => p.travel_time), x.pairs.map((p) => p.travel_time));
 });
 
+test("assignDemand: the demand shared by frequency", async () => {
+  const net = await sampleNetwork();
+  const points = samplePoints();
+  const demand = someDemand(points, 4);
+  const byTimetable = await peabiru.assignDemand(net, demand, points, points, OPTIONS);
+  const fs = { ...OPTIONS, method: "frequency_share" };
+  const x = await peabiru.assignDemand(net, demand, points, points, fs);
+  for (const t of ["segments", "stops", "routes", "pairs"]) {
+    assert.deepEqual(Object.keys(x[t][0]), Object.keys(byTimetable[t][0]));
+  }
+  assert.ok(x.segments.length > 10);
+  assert.notDeepEqual(x.segments, byTimetable.segments);
+  // every pair is whole in one of the three
+  for (const p of x.pairs) {
+    assert.equal([p.assigned, p.direct, p.unassigned].filter((v) => v === p.trips).length, 1);
+    assert.equal(p.travel_time === null, p.assigned === 0);
+    if (p.assigned > 0) {
+      assert.ok(close(p.wait_time + p.walk_time + p.ride_time, p.travel_time));
+      assert.ok(p.rides >= 1 && p.rides <= 3 + 1e-9 && p.wait_time > 1);
+    }
+  }
+  const assigned = sum(x.pairs, "assigned");
+  assert.ok(close(sum(x.stops, "first_boardings"), assigned));
+  assert.ok(close(sum(x.stops, "boardings"), sum(x.stops, "alightings")));
+  assert.ok(close(sum(x.stops, "boardings"), sum(x.routes, "boardings")));
+  assert.ok(close(sum(x.stops, "boardings"), x.pairs.reduce((a, p) => a + (p.rides ?? 0) * p.assigned, 0)));
+  // twice the demand, twice the loads; waits of a whole headway never make a pair faster
+  const twice = await peabiru.assignDemand(net, demand.map((r) => ({ ...r, trips: r.trips * 2 })), points, points, fs);
+  assert.deepEqual(twice.segments.map((s) => s.load), x.segments.map((s) => s.load * 2));
+  const random = await peabiru.assignDemand(net, demand, points, points, { ...fs, waitFactor: 1 });
+  random.pairs.forEach((p, k) => {
+    if (p.travel_time !== null && x.pairs[k].travel_time !== null) assert.ok(p.travel_time > x.pairs[k].travel_time);
+  });
+  // the same on workers
+  const pool = await peabiru.buildNetwork({
+    pbf: read("spo_osm.pbf"), gtfs: [{ name: "spo_gtfs.zip", data: read("spo_gtfs.zip") }], nThreads: 2,
+  });
+  try {
+    assert.deepEqual(await peabiru.assignDemand(pool, demand, points, points, fs), x);
+  } finally {
+    pool.free?.();
+  }
+});
+
 test("assignDemand: the same on workers as inline", async () => {
   const points = samplePoints();
   const demand = someDemand(points, 4);
@@ -127,7 +171,11 @@ test("assignDemand: arguments", async () => {
   const points = samplePoints();
   const demand = someDemand(points).slice(0, 20);
   const call = (d, more = {}) => peabiru.assignDemand(net, d, points, points, { ...OPTIONS, ...more });
-  await assert.rejects(call(demand, { method: "frequency_share" }), { name: "RangeError", message: /the only method/ });
+  await assert.rejects(call(demand, { method: "capacity" }), { name: "RangeError", message: /"shortest" or "frequency_share"/ });
+  await assert.rejects(call(demand, { waitFactor: 1 }), { name: "RangeError", message: /method "frequency_share"/ });
+  await assert.rejects(call(demand, { method: "frequency_share", waitFactor: 0 }), /'waitFactor'/);
+  await assert.rejects(call(demand, { method: "frequency_share", waitFactor: "a" }), { name: "TypeError", message: /'waitFactor'/ });
+  await assert.rejects(call(demand, { method: "frequency_share", maxRides: 9 }), { name: "RangeError", message: /at most 8/ });
   await assert.rejects(call(demand, { method: 1 }), { name: "TypeError", message: /'method'/ });
   await assert.rejects(call(demand, { mode: "WALK" }), { name: "UnsupportedError", message: /alone/ });
   await assert.rejects(peabiru.assignDemand(net, demand, points, points, {}), /departureDatetime/);

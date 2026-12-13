@@ -3402,7 +3402,7 @@ function demandInput(demand, o, d) {
  * index.d.ts.
  */
 export async function assignDemand(network, demand, origins, destinations, options) {
-  const opt = withDefaults(options, { method: "shortest", mode: ["WALK", "TRANSIT"], timeWindow: 60 }, [
+  const opt = withDefaults(options, { method: "shortest", mode: ["WALK", "TRANSIT"], timeWindow: 60, waitFactor: 0.5 }, [
     "modeEgress", "departureDatetime", "maxWalkTime", "maxBikeTime", "maxCarTime", "maxTripDuration", "walkSpeed",
     "bikeSpeed", "maxRides", "maxLts", "nThreads", "verbose", "progress",
   ]);
@@ -3411,8 +3411,15 @@ export async function assignDemand(network, demand, origins, destinations, optio
   const d = pointsInput(destinations, "destinations", warn);
   destinationIds(d);
   if (typeof opt.method !== "string") fail("method", "Must be of type 'string'", TypeError);
-  if (opt.method !== "shortest") {
-    throw new RangeError(`'method' must be "shortest", the only method of assignDemand(), not "${opt.method}".`);
+  if (opt.method !== "shortest" && opt.method !== "frequency_share") {
+    throw new RangeError(`'method' must be "shortest" or "frequency_share", not "${opt.method}".`);
+  }
+  if (typeof opt.waitFactor !== "number") fail("waitFactor", "Must be of type 'number'", TypeError);
+  if (!(Number.isFinite(opt.waitFactor) && opt.waitFactor > 0)) fail("waitFactor", "Must be a positive number");
+  if (opt.method === "shortest" && opt.waitFactor !== 0.5) {
+    throw new RangeError(
+      `'waitFactor' is an option of method "frequency_share": with method "shortest" the waits are those of the timetable. Leave it at 0.5.`,
+    );
   }
   const dem = demandInput(demand, o, d);
   const modeList = assignMode(opt.mode, opt.modeEgress);
@@ -3427,6 +3434,9 @@ export async function assignDemand(network, demand, origins, destinations, optio
   checkSpeed(opt.walkSpeed, "walk");
   checkSpeed(opt.bikeSpeed, "bike");
   assertCount(opt.maxRides, "maxRides", true);
+  if (opt.method === "frequency_share" && opt.maxRides > 8) {
+    throw new RangeError(`'maxRides' must be at most 8 with method "frequency_share", not ${opt.maxRides}.`);
+  }
   checkMaxLts(opt.maxLts);
   checkThreads(opt.nThreads);
   assertFlag(opt.verbose, "verbose");
@@ -3436,7 +3446,7 @@ export async function assignDemand(network, demand, origins, destinations, optio
   const [s, st, r, p] = await network._one("assign_demand", [
     o.lat, o.lon, d.lat, d.lon, dem.from, dem.to, dem.trips, opt.method, modeList.accessMode, modeList.transitMode,
     modeList.egressMode, departure.yyyymmdd, departure.seconds, Math.round(opt.timeWindow), lim.walk, lim.bike, lim.car,
-    lim.trip, opt.walkSpeed, opt.bikeSpeed, Math.round(opt.maxRides), Math.round(opt.maxLts),
+    lim.trip, opt.walkSpeed, opt.bikeSpeed, Math.round(opt.maxRides), Math.round(opt.maxLts), opt.waitFactor,
   ], opt.signal);
   const table = (cols, names, missing) => {
     const rows = new Array(cols[0].length);

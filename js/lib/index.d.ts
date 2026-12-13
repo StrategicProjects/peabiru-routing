@@ -2061,8 +2061,24 @@ export type Demand =
 
 /** Options of `assignDemand()`, with their defaults. */
 export interface AssignDemandOptions {
-  /** How the trips are chosen: `"shortest"` (default), the only method (see `assignDemand()`). */
+  /**
+   * How the trips are chosen: `"shortest"` (default), the fastest trip of
+   * each departure minute by the timetable, or `"frequency_share"`, the
+   * strategy of least expected time on the lines of the window, the
+   * demand shared among the attractive lines of each stop by frequency
+   * (see `assignDemand()`).
+   */
   method?: string;
+  /**
+   * For `method: "frequency_share"`: the expected wait for the first
+   * vehicle of lines that together pass every `h` minutes is `waitFactor
+   * * h` (after the 60 s of every boarding). The default 0.5 is that of
+   * vehicles evenly spaced and travellers who reach the stop at any
+   * moment; 1 is that of vehicles that come at random. It must be
+   * positive, and any value but 0.5 throws with `method: "shortest"`,
+   * which reads the waits from the timetable.
+   */
+  waitFactor?: number;
   /**
    * Public transport and the street mode that reaches it, as `mode` of
    * the routing functions (default `["WALK", "TRANSIT"]`). A street mode
@@ -2087,7 +2103,7 @@ export interface AssignDemandOptions {
   walkSpeed?: number;
   /** Cycling speed, km/h (default 12). */
   bikeSpeed?: number;
-  /** Most public transport vehicles boarded in a trip (default 3). */
+  /** Most public transport vehicles boarded in a trip (default 3). At most 8 with `method: "frequency_share"`. */
   maxRides?: number;
   /** Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2). */
   maxLts?: number;
@@ -2199,7 +2215,8 @@ export interface DemandAssignment {
  * became of the demand of each pair. Passengers are in the unit of
  * `trips` (trips in the time window).
  *
- * The trips of a pair are spread evenly over the departure minutes of the
+ * There are two methods. With `method: "shortest"`, the default, the
+ * trips of a pair are spread evenly over the departure minutes of the
  * time window, and the trips of a minute all take the fastest trip that
  * leaves at that minute, the one `expandedTravelTimeMatrix()` reports for
  * it. This is an all-or-nothing assignment per departure minute: vehicles
@@ -2213,6 +2230,58 @@ export interface DemandAssignment {
  * On a network with frequency-based trips (`frequencies.txt`) there are no
  * random draws, so no seed: a vehicle of such a trip is boarded after its
  * expected wait, half a headway, as `tripOptions()` boards it.
+ *
+ * With `method: "frequency_share"` the service of the time window is read
+ * as lines with frequencies, and a traveller follows a strategy instead
+ * of a trip (Spiess and Florian, 1989):
+ *
+ * - each trip pattern with departures in the time window is a line. Its
+ *   frequency is the number of its trips that leave their first stop in
+ *   the window (as `transitSupply()` counts them) over the length of the
+ *   window, and its times between stops are the means of those of these
+ *   trips. A trip of `frequencies.txt` counts, for each of its periods,
+ *   the part of the period inside the window over its headway. A pattern
+ *   without departures in the window is not there;
+ * - at a stop, a traveller boards the first vehicle to come of a set of
+ *   attractive lines: the set that makes the expected time to the
+ *   destination least. The line with the shortest time from the stop is
+ *   always in it; another is when riding it takes less than the expected
+ *   time, wait included, of the better ones together. The wait is 60 s,
+ *   as at every boarding of the other method, plus `waitFactor` times the
+ *   headway of the lines of the set together; with the default 0.5, half
+ *   of it, the wait with which the other method boards a frequency-based
+ *   trip. The passengers at the stop are shared among the lines of the
+ *   set in proportion to their frequencies;
+ * - the streets are those of the other method, within the same limits:
+ *   `mode` from the origin to one stop (the one of least expected time),
+ *   a walk from a stop to another between two rides, `modeEgress` from
+ *   the last stop, and at most `maxRides` rides;
+ * - all the trips of a pair follow one strategy, so a pair is `assigned`
+ *   whole, or `direct` when the access mode all the way takes no longer
+ *   than the expected time of the best strategy, or `unassigned` when
+ *   neither is within `maxTripDuration`, which limits the expected time.
+ *   The times and rides of `pairs` are the expected values of the
+ *   strategy.
+ *
+ * Each destination is worked out once for all its origins, so with this
+ * method the time grows with the number of destinations with demand.
+ *
+ * The departure times within the window play no part, only how many
+ * departures there are. `"shortest"` suits a service with few departures,
+ * which travellers look up before leaving, and transfers that are timed:
+ * it loads each departure minute on the trip the timetable gives.
+ * `"frequency_share"` suits frequent lines that run in parallel, where
+ * travellers go to the stop and take what comes first: it shares the
+ * demand among them, where `"shortest"` shares it only as far as each
+ * line is the fastest at some minute. A line with two departures in an
+ * hour is for it a line every 30 minutes, and a connection that the
+ * timetable holds is a wait of half a headway like any other. Neither
+ * method has capacity or crowding.
+ *
+ * Reference: Spiess, H. and Florian, M. (1989). Optimal strategies: a new
+ * assignment model for transit networks. Transportation Research Part B:
+ * Methodological, 23(2), 83-102.
+ * https://doi.org/10.1016/0191-2615(89)90034-9
  *
  * The tables add up: for each pair, `assigned + direct + unassigned` is
  * its `trips`; the `first_boardings` of all stops are the `assigned` of
@@ -2239,6 +2308,11 @@ export interface DemandAssignment {
  * });
  * for (const p of loads.pairs) console.log(p.from_id, p.to_id, p.trips, p.assigned, p.direct, p.unassigned);
  * for (const r of loads.routes) console.log(r.route_id, r.direction_id, r.boardings, r.max_load);
+ *
+ * // the same demand shared among the attractive lines by frequency
+ * const shared = await peabiru.assignDemand(network, demand, points, points, {
+ *   method: "frequency_share", departureDatetime: "2019-05-13 14:00:00", timeWindow: 30,
+ * });
  * ```
  */
 export declare function assignDemand(

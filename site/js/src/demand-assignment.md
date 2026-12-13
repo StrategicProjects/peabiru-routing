@@ -10,6 +10,8 @@ results.
 
 ## What is loaded
 
+There are two methods; this section and the next ones are about the
+default, `method: "shortest"`, and [the other](#two-methods) comes after.
 The trips of a pair are spread evenly over the departure minutes of the
 time window, and the trips of a minute all take the fastest trip that
 leaves at that minute: the trip
@@ -114,12 +116,96 @@ The tables add up, to the rounding of sums of floating-point numbers:
 {{#include ../examples/output/demand.txt:22:22}}
 ```
 
+## Two methods
+
+What was loaded above is `method: "shortest"`, the default: the timetable
+decides. The other method, `method: "frequency_share"`, reads the service
+of the time window as lines with frequencies, and a traveller follows a
+strategy instead of a trip (Spiess and Florian, 1989):
+
+- Each trip pattern with departures in the window is a line. Its frequency
+  is the number of its trips that leave their first stop in the window
+  (as [`transitSupply()`](api.md#transitSupply) counts them) over the length of the window; its
+  times between stops are the means of those of these trips. A trip of
+  `frequencies.txt` counts, for each of its periods, the part of the
+  period inside the window over its headway.
+- At a stop, a traveller boards the first vehicle to come of a set of
+  attractive lines, the set that makes the expected time to the
+  destination least. The fastest line from the stop is always in it;
+  another is when riding it takes less than the expected time, wait
+  included, of the better ones together. The wait is 60 s, as at every
+  boarding of the other method, plus `waitFactor` times the headway of
+  the lines of the set together (0.5 by default: half of it, vehicles
+  evenly spaced; 1 for vehicles that come at random).
+- The passengers at a stop are shared among its attractive lines in
+  proportion to their frequencies.
+- The streets, the walks between stops and the limits (`maxWalkTime`,
+  `maxRides`, at most 8 here) are those of the other method.
+  `maxTripDuration` limits the expected time of the pair.
+
+All the trips of a pair follow one strategy, so in the table of pairs a
+pair is whole in `assigned`, in `direct` (the access mode all the way
+takes no longer than the expected time of the best strategy) or in
+`unassigned`, and its times and rides are expected values: a pair whose
+strategy rides one vehicle half of the time and two the other half has
+1.5 `rides`.
+
+The same demand by both methods, route by route:
+
+```js
+{{#include ../examples/demand.mjs:methods}}
+```
+
+```text
+{{#include ../examples/output/demand.txt:23:}}
+```
+
+On this sample the two agree closely, as they should: its trips are
+frequency-based, which both methods board after the same expected wait,
+and almost every pair of stops is served by one line. They part where
+lines run in parallel, and for two reasons that pull apart:
+
+- with `"shortest"`, a traveller knows the timetable and takes, at each
+  departure minute, the trip that arrives first, so every line that is
+  the fastest at some minute gets the demand of that minute, a slow line
+  included when it happens to leave next;
+- with `"frequency_share"`, a traveller knows only how often each line
+  passes, takes the first vehicle of the attractive lines, and never a
+  line whose ride is longer than the expected time of the others; among
+  the attractive ones the demand follows the frequencies, whichever
+  would have arrived first.
+
+## Which method
+
+`"shortest"` suits a service with few departures, which travellers look
+up before leaving, and transfers that are timed: it loads each departure
+minute on the trip the timetable gives, and its times are those of
+[`expandedTravelTimeMatrix()`](api.md#expandedTravelTimeMatrix). `"frequency_share"` suits frequent lines that run in
+parallel, where travellers go to the stop and take what comes first; it
+depends on the timetable only through the number of departures of each
+pattern in the window and their mean times. What it loses is the
+timetable itself: a line with
+two departures in an hour is a line every 30 minutes whenever they leave,
+a connection that the timetable holds is a wait of half a headway like
+any other, and a trip that left its first stop before the window does
+not count, even if it passes later.
+
+Neither method has capacity: vehicles are never full and travel times do
+not change with the loads.
+
+Reference: Spiess, H. and Florian, M. (1989). Optimal strategies: a new
+assignment model for transit networks. *Transportation Research Part B:
+Methodological*, 23(2), 83-102.
+[doi:10.1016/0191-2615(89)90034-9](https://doi.org/10.1016/0191-2615(89)90034-9)
+
 ## Size, time and workers
 
 Each origin is searched once for all its destinations, so the time grows
 with the number of origins that have demand, not with the number of pairs.
 Origins and destinations can be the same table of zones; points without
-demand cost nothing.
+demand cost nothing. With `method: "frequency_share"` each destination is
+worked out once for all its origins, so the time grows with the number of
+destinations that have demand.
 
 Unlike the routing functions, `assignDemand()` does not share the origins
 among the workers of the network: one worker (or the calling thread, on a
