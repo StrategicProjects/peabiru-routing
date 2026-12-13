@@ -101,9 +101,10 @@ crossed South America from the Atlantic to the Andes.
   `assign_demand()` takes a table of trips between zones and gives the
   passengers on each segment of each line, the boardings, alightings and
   transfers at each stop and the totals of each route. Each departure
-  minute's trips take the fastest trip of that minute: there is no
-  capacity, no crowding and no split among lines that serve a pair about
-  as well.
+  minute's trips take the fastest trip of that minute, or, with
+  `method = "frequency_share"`, the demand is shared among the attractive
+  lines of each stop by frequency (optimal strategies); there is no
+  capacity and no crowding.
 - **Public transport scenarios** (development version):
   `apply_transit_scenario()` gives a new network with the timetable
   changed (more or fewer departures on a route, trips removed, faster or
