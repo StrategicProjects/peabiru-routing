@@ -673,6 +673,29 @@ pub fn pareto_frontier(
     )
 }
 
+/// What the packages say, once per call, when a fare structure is given
+/// to [`transit_travel_time_matrix`], [`transit_accessibility`] or
+/// [`pareto_frontier`] and the network has frequency-based trips (GTFS
+/// `frequencies.txt`) of `transit_modes` running on `date` (`yyyymmdd`):
+/// with fares these functions route with the multi-criteria router, which
+/// boards a frequency-based trip in the last of its periods that still
+/// has a departure, so that earlier in the day those trips are not ridden
+/// and the travel times are those of the timetabled trips (of the street
+/// mode alone when no timetabled trip of the modes runs on the date).
+/// `None` otherwise: no public transport, no mode, a date that is not
+/// one, or no frequency-based trip of the modes on the date. The results
+/// are the same with or without the note; [`detailed_itineraries`] and
+/// [`trip_options`](crate::trip_options) ride those trips with fares, and
+/// have no such note.
+pub fn fare_frequency_note(
+    network: &Network,
+    date: u32,
+    transit_modes: &[crate::TransitMode],
+) -> Option<String> {
+    let (layer, _) = network.transit_pair()?;
+    crate::transit::matrix::fare_frequency_note(layer, date, transit_modes)
+}
+
 /// Where each point (`(lat, lon)` degrees) snaps to the streets `mode` may
 /// use: the nearest point of an edge within
 /// `radius_m` metres, looked for first within 300 m when `radius_m` is

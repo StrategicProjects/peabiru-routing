@@ -232,6 +232,22 @@ or many per minute over a long window (such as 8 per minute in a
 combinations are an error.
 }
 
+\section{Fares and frequency-based trips}{
+
+With a \code{fare_structure}, a trip given by frequencies (\code{frequencies.txt})
+is boarded only in the last period it has in the day (its last row in
+\code{frequencies.txt}). Earlier in the day those trips are not ridden: the
+travel times only use the timetabled trips, and are the times by the
+street mode alone when the network has no timetabled trip of the modes
+asked for on the date, as on the sample network of Sao Paulo. When the
+call has a fare structure and public transport and such trips run on the
+date, a message of class \code{peabiru_fare_frequency} says so once per call
+(\code{suppressMessages()} silences it); the result is the same with or
+without it. \code{\link[=accessibility]{accessibility()}} and \code{\link[=pareto_frontier]{pareto_frontier()}} do the same.
+\code{\link[=detailed_itineraries]{detailed_itineraries()}} and \code{\link[=trip_options]{trip_options()}} ride frequency-based
+trips with fares, at their expected times.
+}
+
 \section{Walking with more origins than destinations}{
 
 With \code{"WALK"} alone, more origins than destinations and a network built

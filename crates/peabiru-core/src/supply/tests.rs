@@ -22,13 +22,13 @@ const DATE: u32 = 20190513;
 /// trips A-B-C, four C-B-A; three of them in the block `X`, one trip of a
 /// service that does not run on [`DATE`]); `R2` has one frequency trip
 /// A-C without a direction, every 20 minutes from 10:00 to 11:00.
-fn hand() -> Network {
+pub(crate) fn hand() -> Network {
     let (street, layer) = hand_parts();
     Network::new(street, layer)
 }
 
 /// The streets and the layer of [`hand`].
-fn hand_parts() -> (StreetNetwork, TransitLayer) {
+pub(crate) fn hand_parts() -> (StreetNetwork, TransitLayer) {
     use crate::gtfs::zip::tests::make_zip;
     let (lat0, lon0, step) = (-30.0, -51.2, 0.002);
     let mut street = network_from_extract(jittered_grid(&mut Rng(7), 8, lat0, lon0, step));
@@ -782,6 +782,78 @@ fn the_tables_of_the_scheduled_sample_add_up() {
         .trip_id
         .is_empty());
     sample_checks(&net, "poa");
+}
+
+/// The routes with trips without `direction_id` are counted by route and
+/// direction, and only there; the note says how many.
+#[test]
+fn the_routes_without_direction_are_counted() {
+    let net = hand();
+    // R2 has one trip, without direction; R1 has both directions
+    for p in [SupplyParams::default(), three_bands()] {
+        let s = crate::transit_supply(&net, DATE, &p).unwrap();
+        assert_eq!(s.routes_without_direction, 1);
+        let note = s.direction_note().unwrap();
+        assert!(
+            note.starts_with("1 route of the result has trips without direction_id. Its row "),
+            "{note}"
+        );
+        for by in [SupplyBy::Route, SupplyBy::Pattern] {
+            let mut q = p.clone();
+            q.by = by;
+            let other = crate::transit_supply(&net, DATE, &q).unwrap();
+            assert_eq!(other.routes_without_direction, 0);
+            assert_eq!(other.direction_note(), None);
+        }
+    }
+    // bands that leave the trips of R2 out: every route of the result has
+    // its directions
+    let mut p = SupplyParams::default();
+    p.time_bands = vec![(6 * H, 7 * H), (7 * H, 9 * H)];
+    let s = crate::transit_supply(&net, DATE, &p).unwrap();
+    assert!(!s.route_id.is_empty() && !s.route_id.iter().any(|r| r == "R2"));
+    assert_eq!(s.routes_without_direction, 0);
+    assert_eq!(s.direction_note(), None);
+    // a date without service, and no public transport
+    let s = crate::transit_supply(&net, 20190512, &SupplyParams::default()).unwrap();
+    assert_eq!((s.trips.len(), s.direction_note()), (0, None));
+}
+
+/// On the frequency sample every route has directions; in Porto Alegre
+/// the feed of the Trensurb has none, and its route is the one counted,
+/// with one row per band where there would be two.
+#[test]
+fn the_routes_without_direction_of_the_samples() {
+    let p = SupplyParams::default();
+    if let Some(spo) = crate::sample_data::spo() {
+        let net = crate::build_from_dir(spo, &crate::BuildOptions::default()).unwrap();
+        let s = crate::transit_supply(&net, DATE, &p).unwrap();
+        assert!(s.direction_id.as_ref().unwrap().iter().all(Option::is_some));
+        assert_eq!(s.direction_note(), None);
+    }
+    let Some(poa) = crate::sample_data::poa() else {
+        return;
+    };
+    let net = crate::build_from_dir(poa, &crate::BuildOptions::default()).unwrap();
+    let s = crate::transit_supply(&net, DATE, &p).unwrap();
+    let d = s.direction_id.as_ref().unwrap();
+    let mut without: Vec<&str> = (0..d.len())
+        .filter(|&k| d[k].is_none())
+        .map(|k| s.route_id[k].as_str())
+        .collect();
+    without.dedup();
+    assert!(!without.is_empty());
+    assert_eq!(s.routes_without_direction, without.len());
+    let note = s.direction_note().unwrap();
+    assert!(
+        note.starts_with(&format!("{} route", without.len())),
+        "{note}"
+    );
+    // those rows are marked as assuming the way back
+    assert!((0..d.len()).all(|k| d[k].is_some() || s.cycle_assumed[k] == Some(true)));
+    use std::io::Write as _;
+    let line = format!("poa on {DATE}: {without:?}: {note}\n");
+    let _ = std::io::stderr().write_all(line.as_bytes());
 }
 
 #[test]

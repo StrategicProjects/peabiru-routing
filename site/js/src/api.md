@@ -30,7 +30,7 @@ package (`node site/js/run_examples.mjs` runs each of them after it):
 | Points, dates, scenarios and shared options | [`Points`](#Points), [`Numbers`](#Numbers), [`DateTime`](#DateTime), [`RoutingOptions`](#RoutingOptions), [`ScenarioTable`](#ScenarioTable), [`GeoJsonFeatureCollection`](#GeoJsonFeatureCollection) |
 | Missing values and errors | [`NA_INT32`](#NA_INT32), [`UnsupportedError`](#UnsupportedError) |
 | Loading the module and versions | [`init`](#init), [`initSync`](#initSync), [`InitInput`](#InitInput), [`coreVersion`](#coreVersion), [`version`](#version) |
-| Other declarations | [`LoadNetworkOptions`](#LoadNetworkOptions), [`loadNetwork`](#loadNetwork), [`RideDetails`](#RideDetails), [`TripCriterion`](#TripCriterion), [`TripOptionsOptions`](#TripOptionsOptions), [`TripOptionRow`](#TripOptionRow), [`TripDepartureRow`](#TripDepartureRow), [`TripLegRow`](#TripLegRow), [`TripLegFeature`](#TripLegFeature), [`TripOptions`](#TripOptions), [`tripOptions`](#tripOptions), [`TransitPatternsOptions`](#TransitPatternsOptions), [`PatternRow`](#PatternRow), [`PatternStopRow`](#PatternStopRow), [`PatternTripRow`](#PatternTripRow), [`PatternFrequencyRow`](#PatternFrequencyRow), [`PatternStopTimeRow`](#PatternStopTimeRow), [`transitPatterns`](#transitPatterns), [`TimeBandObject`](#TimeBandObject), [`TimeBand`](#TimeBand), [`TransitSupplyOptions`](#TransitSupplyOptions), [`TransitSupplyRow`](#TransitSupplyRow), [`transitSupply`](#transitSupply), [`TransitVehiclesOptions`](#TransitVehiclesOptions), [`VehicleBlockRow`](#VehicleBlockRow), [`VehiclesInServiceRow`](#VehiclesInServiceRow), [`VehiclesSummaryRow`](#VehiclesSummaryRow), [`transitVehicles`](#transitVehicles) |
+| Other declarations | [`LoadNetworkOptions`](#LoadNetworkOptions), [`loadNetwork`](#loadNetwork), [`RideDetails`](#RideDetails), [`TripCriterion`](#TripCriterion), [`TripOptionsOptions`](#TripOptionsOptions), [`TripOptionRow`](#TripOptionRow), [`TripDepartureRow`](#TripDepartureRow), [`TripLegRow`](#TripLegRow), [`TripLegFeature`](#TripLegFeature), [`TripOptions`](#TripOptions), [`tripOptions`](#tripOptions), [`TransitPatternsOptions`](#TransitPatternsOptions), [`PatternRow`](#PatternRow), [`PatternStopRow`](#PatternStopRow), [`PatternTripRow`](#PatternTripRow), [`PatternFrequencyRow`](#PatternFrequencyRow), [`PatternStopTimeRow`](#PatternStopTimeRow), [`transitPatterns`](#transitPatterns), [`TimeBandObject`](#TimeBandObject), [`TimeBand`](#TimeBand), [`TransitSupplyOptions`](#TransitSupplyOptions), [`TransitSupplyRow`](#TransitSupplyRow), [`transitSupply`](#transitSupply), [`TransitVehiclesOptions`](#TransitVehiclesOptions), [`VehicleBlockRow`](#VehicleBlockRow), [`VehiclesInServiceRow`](#VehiclesInServiceRow), [`VehiclesSummaryRow`](#VehiclesSummaryRow), [`transitVehicles`](#transitVehicles), [`TransitScenarioFileModification`](#TransitScenarioFileModification) |
 
 ## Networks
 
@@ -192,7 +192,7 @@ Also takes every option of [`RoutingOptions`](#RoutingOptions).
 - `departureDatetime?: DateTime | null`: Required with public transport; the current time otherwise (default null).
 - `timeWindow?: number`: Minutes of departure times, from `departureDatetime` on (default 10).
 - `percentiles?: number | number[]`: 1 to 5 distinct whole numbers from 1 to 99 (default 50): the percentiles of the travel times over the window.
-- `fareStructure?: FareStructure | null`: A fare structure (see `setupFareStructure()`), or null (default): no fares. With one, public transport is routed with the multi-criteria router (McRAPTOR) over `timeWindow * drawsPerMinute` sampled departure times.
+- `fareStructure?: FareStructure | null`: A fare structure (see `setupFareStructure()`), or null (default): no fares. With one, public transport is routed with the multi-criteria router (McRAPTOR) over `timeWindow * drawsPerMinute` sampled departure times. Trips given by frequencies (GTFS `frequencies.txt`) are then boarded only in the last period each has in the day: before it they are not ridden, and the travel times are those of the timetabled trips, or of the street mode alone where there are none. On a network with such trips a warning (`onWarning`) says so once per call; the result is the same with or without it.
 - `maxFare?: number`: The highest fare of a trip (default Infinity); a finite value needs a `fareStructure`.
 
 ### TravelTimeMatrix {#TravelTimeMatrix}
@@ -620,7 +620,7 @@ Options of `paretoFrontier()`.
 - `departureDatetime?: DateTime | null`: Required with public transport.
 - `timeWindow?: number`: Minutes of departure times, from `departureDatetime` on (default 10), sampled once a minute.
 - `percentiles?: number | number[]`: 1 to 5 distinct whole numbers from 1 to 99 (default 50).
-- `fareStructure?: FareStructure`: Required: the fare structure.
+- `fareStructure?: FareStructure`: Required: the fare structure. Trips given by frequencies (GTFS `frequencies.txt`) are not ridden when fares are counted, except in the last period each has in the day (see `fareStructure` of `travelTimeMatrix()`); on a network with such trips a warning (`onWarning`) says so once per call.
 - `fareCutoffs?: number | number[]`: Required: the fare cutoffs, at least 0, distinct.
 
 ### ParetoFrontierTable {#ParetoFrontierTable}
@@ -1512,7 +1512,10 @@ What became of the demand of a pair.
 ```typescript
 export declare function applyTransitScenario(
   network: Network,
-  modifications: TransitModification | TransitModification[],
+  modifications:
+    | TransitModification
+    | TransitScenarioFileModification
+    | (TransitModification | TransitScenarioFileModification)[],
   options?: InspectOptions,
 ): Promise<Network>;
 ```
@@ -1552,6 +1555,8 @@ A scheduled trip is in the period from `start` to `end` when it leaves its first
 `"remove_trips"` takes the selected scheduled trips out; of a trip of `frequencies.txt`, the selected part of its periods, and the trip when no period is left. A pattern left without trips stays in the tables of `transitPatterns()` (with `n_trips` 0 and `direction_id` null), so that the pattern numbers of the scenario are those of the network it came from.
 
 `"adjust_speed"` divides the running time of the selected trips by `factor`: the time from the departure from the first stop of the stretch to the arrival at each stop after it, rounded to the second (halves up). The time a trip stands at each stop and its departure from the first stop are kept, so every stop after the start of the stretch is reached earlier (`factor` above 1) or later. Without `fromStopId` and `toStopId` the stretch is the whole trip. With them it goes from the first time the pattern calls at `fromStopId` to the next time it calls at `toStopId`, and the stops after the stretch are shifted by the time gained or lost in it; patterns that do not call at the two stops in that order are not selected. A trip of `frequencies.txt` whose periods are only in part inside `start` and `end` is split in two: the trip itself keeps the periods outside, with the old times, and a trip named `"[trip_id]:a1"` has the periods inside, with the new ones.
+
+The keys of the scenario file of the command line (`route_id`, `direction_id`, `trip_id`, `from_stop_id`, `to_stop_id`) are accepted too, so that such a file, read with `JSON.parse`, is a list of modifications as it is ([`TransitScenarioFileModification`](#TransitScenarioFileModification)); the two spellings of a key in one object are an error.
 
 - `type: "scale_frequency" | "remove_trips" | "adjust_speed"`: What changes.
 - `routeId: string | string[]`: The GTFS `route_id` of the routes (as in `transitPatterns()`). An id that two feeds share names the routes of both.
@@ -2174,6 +2179,7 @@ Also takes every option of [`InspectOptions`](#InspectOptions).
 - `timeBands?: TimeBand[]`: The time bands. A band holds its start and not its end; times can pass `"24:00"`, as GTFS times do after midnight; bands must not overlap. Left out: the whole service day in one band, from 00:00 to 24:00, stretched to whole hours to hold every departure when some are outside it.
 - `by?: ["route_id", "direction_id"] | ["direction_id", "route_id"] | "route_id" | "pattern" | ["route_id"] | ["pattern"]`: What a row is the supply of: `["route_id", "direction_id"]` (the default), `"route_id"` or `"pattern"` (the trip patterns of `transitPatterns()`).
 - `layover?: number`: Seconds a vehicle stands at each end of a round trip, in `cycle_time` (default 600).
+- `onWarning?: WarningHandler`: Receives the warning about routes without `direction_id`; by default `console.warn`.
 
 ### TransitSupplyRow {#TransitSupplyRow}
 
@@ -2222,6 +2228,8 @@ What the timetable of a network offers on a date: for each route and direction (
 The trips are those whose service runs on the date. A trip belongs to the band in which it leaves its first stop, and to none when that time is in no band. A trip of `frequencies.txt` counts as its departures: one at the start of each of its periods and every headway after it, before the period's end (the table `frequencies` of `transitPatterns()`), each with the running time of the trip.
 
 `cycle_time` and `vehicles` are a planning formula, not a schedule. By route and direction, for a route with trips of both directions in the band, the cycle is the median running time of direction 0, plus that of direction 1, plus two layovers, on both rows. Where the other direction is not there (one direction in the band, trips without `direction_id`, or rows that are patterns) it is twice the row's median running time plus two layovers, and `cycle_assumed` is true. `vehicles` is `cycle_time / headway_mean` rounded up, with the row's own headway. With `by: "route_id"` the two directions are in one row, their headways cannot be told apart, and the three are null. For the vehicles the timetable itself needs, see `transitVehicles()`.
+
+Where the trips of a route have no GTFS `direction_id`, the default `by` cannot tell its two directions apart: the route has one row per band, with `direction_id` null, that holds the trips of both directions. Its `headway_mean` and `headway_max` are then about half those of each direction, and `vehicles` about twice. A warning (`onWarning`) says once per call how many routes of the result are so; the rows are the same with or without it. For those routes use `by: "pattern"`, whose rows are of one direction, and `transitVehicles()` for the vehicles.
 
 The median and the percentiles of running times are taken from the sorted values without interpolation, the mean of the two neighbours where the quantile falls exactly between two values; they are whole or half seconds.
 
@@ -2328,3 +2336,24 @@ const { blocks, in_service, summary } = await peabiru.transitVehicles(network, {
 const all = summary[summary.length - 1];
 console.log(all.trips, "trips,", all.vehicles, "vehicles, peak", all.peak_vehicles, "at", all.peak_time);
 ```
+
+### TransitScenarioFileModification {#TransitScenarioFileModification}
+
+*interface*
+
+```typescript
+export interface TransitScenarioFileModification
+```
+
+A [`TransitModification`](#TransitModification) with its keys as the scenario file of the command line (`peabiru --transit-scenario FILE.json`) spells them: `route_id` for `routeId`, `direction_id` for `directionId`, `trip_id` for `tripId`, `from_stop_id` for `fromStopId` and `to_stop_id` for `toStopId`; the other keys are the same, and so are the values.
+
+- `type: "scale_frequency" | "remove_trips" | "adjust_speed"`: What changes.
+- `route_id: string | string[]`: As `routeId`.
+- `factor?: number`: As in [`TransitModification`](#TransitModification).
+- `direction_id?: 0 | 1`: As `directionId`.
+- `pattern?: number | number[]`: As in [`TransitModification`](#TransitModification).
+- `trip_id?: string | string[]`: As `tripId`.
+- `start?: string`: As in [`TransitModification`](#TransitModification).
+- `end?: string`: As in [`TransitModification`](#TransitModification).
+- `from_stop_id?: string`: As `fromStopId`.
+- `to_stop_id?: string`: As `toStopId`.

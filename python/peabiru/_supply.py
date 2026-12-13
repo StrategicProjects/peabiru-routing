@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+import warnings
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
 
 from . import _peabiru
-from ._checks import assert_count, assert_number, core_errors
+from ._checks import SupplyDirectionWarning, assert_count, assert_number, core_errors
 from ._network import Network, assert_network
 from ._routing import _f64, _i32, _strings
 
@@ -194,6 +195,17 @@ def transit_supply(
     needs, trip by trip, see
     [`transit_vehicles()`][peabiru.transit_vehicles].
 
+    Where the trips of a route have no GTFS ``direction_id``, the default
+    ``by`` cannot tell its two directions apart: the route has one row per
+    band, with ``direction_id`` missing, that holds the trips of both
+    directions. Its ``headway_mean`` and ``headway_max`` are then about
+    half those of each direction, and ``vehicles`` about twice. The call
+    warns once ([`SupplyDirectionWarning`][peabiru.SupplyDirectionWarning])
+    with the number of routes of the result that are so; the table is the
+    same with or without the warning. For those routes use
+    ``by="pattern"``, whose rows are of one direction, and
+    ``transit_vehicles()`` for the vehicles.
+
     The median and the percentiles of running times are taken from the
     sorted values without interpolation, the mean of the two neighbours
     where the quantile falls exactly between two values: what
@@ -229,6 +241,13 @@ def transit_supply(
     assert_count(layover, "layover")
     with core_errors("transit_supply"):
         r = _peabiru.transit_supply(network._core, day, bands, group, int(layover))
+    note = r.pop("direction_note")
+    if note is not None:
+        warnings.warn(
+            f'{note} Use by="pattern" for rows of one direction, and transit_vehicles() '
+            "for the vehicles the timetable needs.",
+            SupplyDirectionWarning, stacklevel=2,
+        )
     cols: Dict[str, Any] = {}
     for name, v in r.items():
         if name in ("route_id", "route_short_name", "mode"):

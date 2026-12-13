@@ -173,6 +173,15 @@ three packages; they are listed here as they apply to JavaScript.
   the samples equal to the raster's no-data value, where r5r is silent.
   The pixel read with `StrictMath` (above) also warns.
 
+<!-- diff:fares-frequency -->
+- With a fare structure, `travelTimeMatrix()`, `accessibility()` and
+  `paretoFrontier()` board a trip of `frequencies.txt` only in the last
+  period it has in the day; before that those trips are not ridden, and
+  the travel times are those of the timetabled trips, or of the street
+  mode alone on a feed that is all frequencies. The travel times are the
+  same as r5r's; r5r returns them without a word, peabiru says so once per
+  call (`onWarning`). See [Fares](fares.md).
+
 ### Errors where r5r fails later or routes on corrupted values
 
 <!-- diff:errors-instead-of-failures -->

@@ -56,8 +56,8 @@ the section "Date and time"). Required with public transport.}
 \code{departure_datetime} on, over which travel times are computed.
 Defaults to 10.}
 
-\item{seed}{An integer or \code{NULL}: the seed of the Monte Carlo draws of
-frequency-based routes.}
+\item{seed}{An integer or \code{NULL}: the seed of the sampled departure
+times and of the draws of frequency-based routes.}
 
 \item{percentiles}{An integer vector of up to 5 values from 1 to 99, the
 percentiles of the travel time over the departures of the window to
@@ -111,8 +111,17 @@ sampled departure times) when no trip may cost more than the cutoff; a
 destination and percentile gets a row at each cutoff where its travel
 time changes and is below \code{max_trip_duration}. \code{monetary_cost} is the
 cutoff as the router reads it, a 32-bit float (\code{4.8} is
-\code{4.800000190734863}). Routes given by frequencies are routed with Monte
-Carlo draws: pass \code{seed} for reproducible results.
+\code{4.800000190734863}). The departure times are sampled at random: pass
+\code{seed} for reproducible results.
+}
+\details{
+Trips given by frequencies (\code{frequencies.txt}) are not ridden when fares
+are counted, except in the last period each of them has in the day (see
+the section "Fares and frequency-based trips" of
+\code{\link[=travel_time_matrix]{travel_time_matrix()}}): on a network with such trips a message of
+class \code{peabiru_fare_frequency} says so once per call, and the frontier
+only has the trips of the timetabled routes, or the trip by the street
+mode alone.
 }
 \examples{
 data_path <- system.file("extdata/spo", package = "peabiru")

@@ -133,7 +133,17 @@ test("applyTransitScenario refuses what it cannot apply", async () => {
   const bad = [
     [null, TypeError, /'modifications' must be an object/],
     [["CPTM L07"], TypeError, /'modifications\[0\]' must be an object/],
-    [{ type: "remove_trips", routeId: "A", route_id: "A" }, TypeError, /unknown key 'route_id'/],
+    [{ type: "remove_trips", routeId: "A", route_id: "A" }, TypeError, /'routeId' and 'route_id' are two spellings of the same key/],
+    [{ type: "remove_trips", route_id: "A", routeId: undefined }, TypeError, /'route_id' and 'routeId' are two spellings/],
+    [{ type: "remove_trips", route_id: "A", direction_id: 1, directionId: 1 }, TypeError, /'direction_id' and 'directionId'/],
+    [{ type: "remove_trips", route_id: "A", routeID: "A" }, TypeError, /unknown key 'routeID'/],
+    [{ type: "remove_trips", route_id: "A", route: "A" }, TypeError, /unknown key 'route'/],
+    [{ type: "remove_trips", route_id: "A", Type: "x" }, TypeError, /unknown key 'Type'/],
+    [{ type: "remove_trips", route_id: 7 }, TypeError, /'modifications\.route_id' must be a string/],
+    [{ type: "remove_trips", route_id: "A", direction_id: 2 }, RangeError, /direction_id' must be 0 or 1/],
+    [{ type: "remove_trips", route_id: "A", trip_id: 3 }, TypeError, /trip_id/],
+    [{ type: "adjust_speed", route_id: "A", factor: 2, from_stop_id: "f:1" }, RangeError, /'from_stop_id' and 'toStopId' must be given together/],
+    [{ type: "scale_frequency", route_id: "A", factor: 2, from_stop_id: "f:1", to_stop_id: "f:2" }, TypeError, /only adjust_speed takes 'from_stop_id'/],
     [{ type: "close", routeId: "A" }, RangeError, /type/],
     [{ type: "remove_trips" }, TypeError, /routeId/],
     [{ type: "remove_trips", routeId: [] }, TypeError, /routeId/],
@@ -166,4 +176,47 @@ test("applyTransitScenario refuses what it cannot apply", async () => {
     [{ type: "adjust_speed", routeId: "CPTM L07", factor: 2, fromStopId: "x:1", toStopId: "x:2" }, /stop/],
   ];
   for (const [m, text] of engine) await assert.rejects(() => peabiru.applyTransitScenario(net, m), text);
+});
+
+test("the keys of the command line's scenario file are accepted", async () => {
+  const net = await sampleNetwork();
+  const tables = async (mods) => {
+    const sc = await peabiru.applyTransitScenario(net, mods);
+    try {
+      return await probe(sc);
+    } finally {
+      sc.free();
+    }
+  };
+  const expected = await tables(MODS);
+  // the same scenario in the other spelling, and in a mix of the two
+  const snake = [
+    { type: "scale_frequency", route_id: "CPTM L07", factor: 2, start: "06:00", end: "10:00" },
+    { type: "adjust_speed", route_id: "CPTM L10", factor: 1.2 },
+    { type: "remove_trips", route_id: "CPTM L11", direction_id: 1 },
+  ];
+  assert.deepEqual(await tables(snake), expected);
+  assert.deepEqual(await tables([MODS[0], snake[1], { type: "remove_trips", routeId: "CPTM L11", direction_id: 1 }]), expected);
+  // a file written for `peabiru --transit-scenario` (that of the tests of the command line)
+  const file = `[
+  {"type": "scale_frequency", "route_id": "CPTM L07", "factor": 2,
+   "start": "06:00", "end": "10:00"},
+  {"type": "adjust_speed", "route_id": ["CPTM L10"], "factor": 1.2},
+  {"type": "remove_trips", "route_id": "CPTM L11", "direction_id": 1}
+]`;
+  assert.deepEqual(await tables(JSON.parse(file)), expected);
+
+  // every key that has two spellings: a stretch and the trips of a pattern
+  const { patterns, pattern_stops: stops, trips } = await peabiru.transitPatterns(net);
+  const p = patterns.find((r) => r.route_id === "CPTM L07" && r.direction_id === 0).pattern;
+  const of = stops.filter((r) => r.pattern === p);
+  const [from, to] = [of[1].stop_id, of[of.length - 2].stop_id];
+  const trip = trips.find((r) => r.pattern === p).trip_id;
+  const camel = { type: "adjust_speed", routeId: "CPTM L07", factor: 1.5, directionId: 0, pattern: p, tripId: trip, fromStopId: from, toStopId: to };
+  const other = { type: "adjust_speed", route_id: "CPTM L07", factor: 1.5, direction_id: 0, pattern: p, trip_id: trip, from_stop_id: from, to_stop_id: to };
+  const stretch = await tables(camel);
+  assert.deepEqual(await tables(other), stretch);
+  assert.notDeepEqual(stretch.patterns, (await probe(net)).patterns);
+  // the engine's refusals are the same
+  await assert.rejects(() => peabiru.applyTransitScenario(net, { type: "remove_trips", route_id: "nope" }), /modification 1 \(remove_trips\): the network has no route with the route_id 'nope'/);
 });

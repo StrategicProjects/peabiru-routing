@@ -221,7 +221,9 @@ fn nan_array<T: Copy + Into<f64>>(v: &[Option<T>]) -> JsValue {
 /// Float64Array (NaN where missing; `direction_id` too), `cycle_assumed`
 /// as Int32Array (1, 0, or -1 where missing), text as arrays (null where
 /// missing). `by` is `"route_direction"`, `"route"` or `"pattern"`; the
-/// bands are seconds after midnight.
+/// bands are seconds after midnight. After the columns, the text of the
+/// note when routes of the result have trips without `direction_id`
+/// (`TransitSupply::direction_note` of the core), null otherwise.
 #[wasm_bindgen]
 pub fn transit_supply(
     network: &Network,
@@ -276,6 +278,8 @@ pub fn transit_supply(
         nan_array(&s.cycle_time),
         nan_array(&s.vehicles),
         i32_array(&assumed),
+        s.direction_note()
+            .map_or(JsValue::NULL, |note| JsValue::from_str(&note)),
     ]
     .into_iter()
     .collect())

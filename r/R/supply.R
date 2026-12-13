@@ -106,6 +106,18 @@ supply_bands <- function(time_bands) {
 #' `NA`. For the vehicles the timetable itself needs, trip by trip, see
 #' [transit_vehicles()].
 #'
+#' @section Routes without `direction_id`:
+#' Where the trips of a route have no 'GTFS' `direction_id`, the default
+#' `by` cannot tell its two directions apart: the route has one row per
+#' band, with `direction_id` `NA`, that holds the trips of both
+#' directions. Its `headway_mean` and `headway_max` are then about half
+#' those of each direction, and `vehicles` about twice (the cycle assumes
+#' a way back, which the row already counts). A message of class
+#' `peabiru_supply_direction` says once per call how many routes of the
+#' result are so (`suppressMessages()` silences it); the table is the same
+#' with or without it. For those routes use `by = "pattern"`, whose rows
+#' are of one direction, and [transit_vehicles()] for the vehicles.
+#'
 #' @section Quantiles:
 #' The median and the percentiles of running times are taken from the
 #' sorted values without interpolation, the mean of the two neighbours
@@ -193,6 +205,13 @@ transit_supply <- function(network,
   assert_count(layover, "layover")
   res <- rs_transit_supply(network$ptr, day, bands$start, bands$end, group,
                            as.integer(layover))
+  if (!is.null(res$direction_note)) {
+    peabiru_note(paste0(
+      res$direction_note, " Use `by = \"pattern\"` for rows of one direction, and ",
+      "transit_vehicles() for the vehicles the timetable needs."
+    ), "peabiru_supply_direction")
+  }
+  res$direction_note <- NULL
   as_output(new_df(Filter(Negate(is.null), res)), kind)
 }
 

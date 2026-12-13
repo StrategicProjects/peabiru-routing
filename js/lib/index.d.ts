@@ -436,7 +436,12 @@ export interface TravelTimeMatrixOptions extends RoutingOptions {
    * A fare structure (see `setupFareStructure()`), or null (default): no
    * fares. With one, public transport is routed with the multi-criteria
    * router (McRAPTOR) over `timeWindow * drawsPerMinute` sampled
-   * departure times.
+   * departure times. Trips given by frequencies (GTFS `frequencies.txt`)
+   * are then boarded only in the last period each has in the day: before
+   * it they are not ridden, and the travel times are those of the
+   * timetabled trips, or of the street mode alone where there are none.
+   * On a network with such trips a warning (`onWarning`) says so once per
+   * call; the result is the same with or without it.
    */
   fareStructure?: FareStructure | null;
   /** The highest fare of a trip (default Infinity); a finite value needs a `fareStructure`. */
@@ -1373,7 +1378,13 @@ export interface ParetoFrontierOptions
   timeWindow?: number;
   /** 1 to 5 distinct whole numbers from 1 to 99 (default 50). */
   percentiles?: number | number[];
-  /** Required: the fare structure. */
+  /**
+   * Required: the fare structure. Trips given by frequencies (GTFS
+   * `frequencies.txt`) are not ridden when fares are counted, except in
+   * the last period each has in the day (see `fareStructure` of
+   * `travelTimeMatrix()`); on a network with such trips a warning
+   * (`onWarning`) says so once per call.
+   */
   fareStructure?: FareStructure;
   /** Required: the fare cutoffs, at least 0, distinct. */
   fareCutoffs?: number | number[];
@@ -1837,6 +1848,8 @@ export interface TransitSupplyOptions extends InspectOptions {
   by?: ["route_id", "direction_id"] | ["direction_id", "route_id"] | "route_id" | "pattern" | ["route_id"] | ["pattern"];
   /** Seconds a vehicle stands at each end of a round trip, in `cycle_time` (default 600). */
   layover?: number;
+  /** Receives the warning about routes without `direction_id`; by default `console.warn`. */
+  onWarning?: WarningHandler;
 }
 
 /** The supply of one group (a route and direction, a route or a pattern) in one time band. */
@@ -1914,6 +1927,16 @@ export interface TransitSupplyRow {
  * `by: "route_id"` the two directions are in one row, their headways
  * cannot be told apart, and the three are null. For the vehicles the
  * timetable itself needs, see `transitVehicles()`.
+ *
+ * Where the trips of a route have no GTFS `direction_id`, the default
+ * `by` cannot tell its two directions apart: the route has one row per
+ * band, with `direction_id` null, that holds the trips of both
+ * directions. Its `headway_mean` and `headway_max` are then about half
+ * those of each direction, and `vehicles` about twice. A warning
+ * (`onWarning`) says once per call how many routes of the result are so;
+ * the rows are the same with or without it. For those routes use
+ * `by: "pattern"`, whose rows are of one direction, and
+ * `transitVehicles()` for the vehicles.
  *
  * The median and the percentiles of running times are taken from the
  * sorted values without interpolation, the mean of the two neighbours
@@ -2306,6 +2329,12 @@ export declare function assignDemand(
  * only in part inside `start` and `end` is split in two: the trip itself
  * keeps the periods outside, with the old times, and a trip named
  * `"[trip_id]:a1"` has the periods inside, with the new ones.
+ *
+ * The keys of the scenario file of the command line (`route_id`,
+ * `direction_id`, `trip_id`, `from_stop_id`, `to_stop_id`) are accepted
+ * too, so that such a file, read with `JSON.parse`, is a list of
+ * modifications as it is (`TransitScenarioFileModification`); the two
+ * spellings of a key in one object are an error.
  */
 export interface TransitModification {
   /** What changes. */
@@ -2333,6 +2362,36 @@ export interface TransitModification {
   fromStopId?: string;
   /** For `"adjust_speed"`: the stop where the stretch ends. */
   toStopId?: string;
+}
+
+/**
+ * A `TransitModification` with its keys as the scenario file of the
+ * command line (`peabiru --transit-scenario FILE.json`) spells them:
+ * `route_id` for `routeId`, `direction_id` for `directionId`, `trip_id`
+ * for `tripId`, `from_stop_id` for `fromStopId` and `to_stop_id` for
+ * `toStopId`; the other keys are the same, and so are the values.
+ */
+export interface TransitScenarioFileModification {
+  /** What changes. */
+  type: "scale_frequency" | "remove_trips" | "adjust_speed";
+  /** As `routeId`. */
+  route_id: string | string[];
+  /** As in `TransitModification`. */
+  factor?: number;
+  /** As `directionId`. */
+  direction_id?: 0 | 1;
+  /** As in `TransitModification`. */
+  pattern?: number | number[];
+  /** As `tripId`. */
+  trip_id?: string | string[];
+  /** As in `TransitModification`. */
+  start?: string;
+  /** As in `TransitModification`. */
+  end?: string;
+  /** As `fromStopId`. */
+  from_stop_id?: string;
+  /** As `toStopId`. */
+  to_stop_id?: string;
 }
 
 /** What one modification of a scenario did. */
@@ -2397,7 +2456,10 @@ export interface TransitScenarioSummaryRow {
  */
 export declare function applyTransitScenario(
   network: Network,
-  modifications: TransitModification | TransitModification[],
+  modifications:
+    | TransitModification
+    | TransitScenarioFileModification
+    | (TransitModification | TransitScenarioFileModification)[],
   options?: InspectOptions,
 ): Promise<Network>;
 

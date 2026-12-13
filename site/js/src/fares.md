@@ -36,11 +36,21 @@ rows then get `total_fare` and `cumulative_fare`:
 {{#include ../examples/output/fares.txt}}
 ```
 
-In this sample, whose GTFS is frequency-based, the fare router finds no
-trip faster than walking (the results are the walking times), so the
-frontier has one row per pair. With scheduled feeds, such as the Porto
-Alegre sample, the frontier lists the faster trips that
-cost more.
+The note is about this sample, whose GTFS gives every trip by frequency
+(`frequencies.txt`). When fares are counted in the travel times
+(`travelTimeMatrix()`, `accessibility()` and `paretoFrontier()` with a
+fare structure), a frequency-based trip is boarded only in the last period
+it has in the day, its last row in `frequencies.txt`; before that period
+it is not ridden. The travel times are then those of the timetabled trips
+alone, and where no timetabled trip runs, as here, the times by the street
+mode: the results above are the walking times, and the frontier has one
+row per pair. Each call says so once, through `onWarning`, and gives the
+same result whether or not anyone listens. With scheduled feeds, such as
+the Porto Alegre sample, nothing is said and the frontier lists the faster
+trips that cost more. To count fares on a frequency-based network, use
+`detailedItineraries()` or `tripOptions()`, which ride those trips at their
+expected times, or convert the frequencies of the feed to timetabled trips
+before building the network.
 
 ```js
 {{#include ../examples/fares.mjs:files}}

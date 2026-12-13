@@ -61,6 +61,20 @@
 #' 10-minute window, or 5 in a window of 150 minutes or more). Those
 #' combinations are an error.
 #'
+#' @section Fares and frequency-based trips:
+#' With a `fare_structure`, a trip given by frequencies (`frequencies.txt`)
+#' is boarded only in the last period it has in the day (its last row in
+#' `frequencies.txt`). Earlier in the day those trips are not ridden: the
+#' travel times only use the timetabled trips, and are the times by the
+#' street mode alone when the network has no timetabled trip of the modes
+#' asked for on the date, as on the sample network of Sao Paulo. When the
+#' call has a fare structure and public transport and such trips run on the
+#' date, a message of class `peabiru_fare_frequency` says so once per call
+#' (`suppressMessages()` silences it); the result is the same with or
+#' without it. [accessibility()] and [pareto_frontier()] do the same.
+#' [detailed_itineraries()] and [trip_options()] ride frequency-based
+#' trips with fares, at their expected times.
+#'
 #' @section Walking with more origins than destinations:
 #' With `"WALK"` alone, more origins than destinations and a network built
 #' without an elevation raster, the search runs from the destinations
@@ -265,6 +279,7 @@ travel_time_matrix <- function(network,
   threads <- assign_n_threads(n_threads)
   check_messages(verbose, progress)
   check_fares(fare_structure, max_fare, network)
+  fare_frequency_note(network, fare_structure, mode_list, departure)
   check_output_dir(output_dir)
   scenario <- scenario_spec(new_carspeeds, carspeed_scale, new_lts, network)
 

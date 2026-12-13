@@ -1146,6 +1146,18 @@ pub fn fares(a: &FareArgs, net: &Network) -> Res<(Option<Arc<FareStructure>>, f6
     Ok((fs.map(Arc::new), max_fare))
 }
 
+/// With a fare structure, public transport in the modes and
+/// frequency-based trips running on the date: the note that says what
+/// becomes of those trips, once per command.
+pub fn fare_frequency_note(ctx: &Ctx, net: &Network, fares: bool, m: &Modes, date: u32) {
+    if !fares {
+        return;
+    }
+    if let Some(note) = peabiru_core::fare_frequency_note(net, date, &m.transit) {
+        ctx.note(note);
+    }
+}
+
 /// A GeoJSON file of features.
 fn geojson_features(path: &Path) -> Res<Vec<serde_json::Value>> {
     let text = std::fs::read_to_string(path)

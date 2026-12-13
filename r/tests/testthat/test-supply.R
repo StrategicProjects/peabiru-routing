@@ -199,3 +199,42 @@ test_that("the supply tables honour peabiru.output", {
   expect_s3_class(transit_supply(net, "2019-05-13"), "data.table")
   for (t in transit_vehicles(net, "2019-05-13")) expect_s3_class(t, "data.table")
 })
+
+test_that("transit_supply says when routes have no direction_id", {
+  local_output("data.frame")
+  notes <- function(expr) {
+    n <- 0L
+    text <- NULL
+    value <- withCallingHandlers(expr, peabiru_supply_direction = function(m) {
+      n <<- n + 1L
+      text <<- conditionMessage(m)
+      invokeRestart("muffleMessage")
+    })
+    list(n = n, text = text, value = value)
+  }
+  # every route of the fixture has directions
+  spo <- notes(transit_supply(fixture_network(), "2019-05-13"))
+  expect_identical(spo$n, 0L)
+  expect_false(anyNA(spo$value$direction_id))
+
+  # the feed of the Trensurb, in Porto Alegre, has none
+  net <- poa_network()
+  x <- notes(transit_supply(net, "2019-05-13"))
+  expect_identical(x$n, 1L)
+  without <- unique(x$value$route_id[is.na(x$value$direction_id)])
+  expect_gt(length(without), 0)
+  expect_match(x$text, paste0("^", length(without), " routes? of the result ha(s|ve) trips ",
+                              "without direction_id"))
+  expect_match(x$text, "by = \"pattern\"", fixed = TRUE)
+  expect_match(x$text, "transit_vehicles()", fixed = TRUE)
+  expect_message(transit_supply(net, "2019-05-13"), class = "peabiru_supply_direction")
+  # the table is the same, and has no column of the note
+  expect_identical(suppressMessages(transit_supply(net, "2019-05-13")), x$value)
+  expect_false("direction_note" %in% names(x$value))
+  # one row where a direction would have about half the trips
+  mixed <- x$value[is.na(x$value$direction_id), ]
+  expect_true(all(mixed$cycle_assumed))
+  for (by in c("route_id", "pattern")) {
+    expect_identical(notes(transit_supply(net, "2019-05-13", by = by))$n, 0L)
+  }
+})

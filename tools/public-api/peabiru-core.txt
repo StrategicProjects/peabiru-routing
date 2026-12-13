@@ -1968,6 +1968,7 @@ pub peabiru_core::TransitSupply::mode: alloc::vec::Vec<&'static str>
 pub peabiru_core::TransitSupply::pattern: core::option::Option<alloc::vec::Vec<u32>>
 pub peabiru_core::TransitSupply::route_id: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::TransitSupply::route_short_name: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::TransitSupply::routes_without_direction: usize
 pub peabiru_core::TransitSupply::running_time_median: alloc::vec::Vec<f64>
 pub peabiru_core::TransitSupply::running_time_p10: alloc::vec::Vec<f64>
 pub peabiru_core::TransitSupply::running_time_p90: alloc::vec::Vec<f64>
@@ -1976,6 +1977,8 @@ pub peabiru_core::TransitSupply::trips: alloc::vec::Vec<u32>
 pub peabiru_core::TransitSupply::vehicle_hours: alloc::vec::Vec<f64>
 pub peabiru_core::TransitSupply::vehicle_km: alloc::vec::Vec<core::option::Option<f64>>
 pub peabiru_core::TransitSupply::vehicles: alloc::vec::Vec<core::option::Option<u32>>
+impl peabiru_core::TransitSupply
+pub fn peabiru_core::TransitSupply::direction_note(&self) -> core::option::Option<alloc::string::String>
 impl core::clone::Clone for peabiru_core::TransitSupply
 pub fn peabiru_core::TransitSupply::clone(&self) -> Self
 impl core::cmp::PartialEq for peabiru_core::TransitSupply
@@ -2250,6 +2253,7 @@ pub fn peabiru_core::detailed_itineraries(&peabiru_core::Network, &[(f64, f64)],
 pub fn peabiru_core::detailed_itineraries_noted(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::ItineraryParams) -> core::result::Result<(alloc::vec::Vec<alloc::vec::Vec<peabiru_core::Itinerary>>, peabiru_core::ItineraryNotes), peabiru_core::RouteError>
 pub fn peabiru_core::distance_pairs(&[(f64, f64)], &[(f64, f64)], f64, &peabiru_core::CancelToken) -> core::result::Result<peabiru_core::DistancePairs, peabiru_core::RouteError>
 pub fn peabiru_core::expanded_travel_time_matrix(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::TransitParams) -> core::result::Result<peabiru_core::ExpandedMatrix, peabiru_core::RouteError>
+pub fn peabiru_core::fare_frequency_note(&peabiru_core::Network, u32, &[peabiru_core::TransitMode]) -> core::option::Option<alloc::string::String>
 pub fn peabiru_core::find_snap(&peabiru_core::Network, &[(f64, f64)], f64, peabiru_core::Mode) -> core::result::Result<alloc::vec::Vec<core::option::Option<peabiru_core::Snap>>, peabiru_core::RouteError>
 pub fn peabiru_core::floating_catchment(&peabiru_core::CostTable, &[f64], &[f64], &peabiru_core::FloatingCatchmentParams) -> core::result::Result<peabiru_core::FloatingCatchment, peabiru_core::RouteError>
 pub fn peabiru_core::gtfs_errors(&str, &[u8]) -> core::result::Result<alloc::vec::Vec<peabiru_core::GtfsFeedError>, peabiru_core::NetworkError>

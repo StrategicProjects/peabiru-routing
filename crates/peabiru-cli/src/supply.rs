@@ -117,6 +117,12 @@ pub fn supply(a: SupplyArgs) -> Res<()> {
         out.row(&row)?;
     }
     out.finish()?;
+    if let Some(note) = s.direction_note() {
+        ctx.note(format!(
+            "{note} Use --by pattern for rows of one direction, and `peabiru vehicles` for the \
+             vehicles the timetable needs."
+        ));
+    }
     ctx.progress(format!("{} rows", s.trips.len()));
     Ok(())
 }

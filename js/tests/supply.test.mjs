@@ -6,6 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as peabiru from "../lib/index.js";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { read, sampleNetwork } from "./helpers.mjs";
 
 const DATE = "2019-05-13";
@@ -168,5 +170,51 @@ test("the same supply and vehicles on workers", async () => {
     await assert.rejects(peabiru.transitSupply(net, { date: DATE, timeBands: [["08:00", "08:00"]] }), /band 1 ends/);
   } finally {
     net.free();
+  }
+});
+
+test("transitSupply says when routes have no direction_id", async (t) => {
+  // every route of the sample has directions: nothing is said
+  const net = await sampleNetwork();
+  const quiet = [];
+  const rows = await peabiru.transitSupply(net, { date: DATE, onWarning: (w) => quiet.push(w) });
+  assert.deepEqual(quiet, []);
+  assert.ok(rows.every((r) => r.direction_id !== null));
+  await assert.rejects(peabiru.transitSupply(net, { date: DATE, onWarning: 1 }), /onWarning/);
+
+  // the feed of the Trensurb, in Porto Alegre, has none: the directory
+  // PEABIRU_POA names (a .pbf and its GTFS .zip files), when there is one
+  const dir = process.env.PEABIRU_POA;
+  if (!dir || !existsSync(dir)) {
+    t.diagnostic("the Porto Alegre part was skipped: PEABIRU_POA does not name a directory");
+    return;
+  }
+  const files = readdirSync(dir).sort();
+  const input = {
+    pbf: readFileSync(join(dir, files.find((f) => f.endsWith(".pbf")))),
+    gtfs: files.filter((f) => f.endsWith(".zip")).map((f) => ({ name: f, data: readFileSync(join(dir, f)) })),
+  };
+  for (const nThreads of [1, 2]) {
+    const poa = await peabiru.buildNetwork({ ...input, nThreads });
+    try {
+      const said = [];
+      const supply = await peabiru.transitSupply(poa, { date: DATE, onWarning: (w) => said.push(w) });
+      const without = [...new Set(supply.filter((r) => r.direction_id === null).map((r) => r.route_id))];
+      assert.ok(without.length > 0);
+      assert.equal(said.length, 1);
+      assert.ok(said[0].startsWith(`${without.length} route`), said[0]);
+      assert.match(said[0], /trips without direction_id/);
+      assert.match(said[0], /Use by: "pattern" for rows of one direction, and transitVehicles\(\)/);
+      assert.ok(supply.filter((r) => r.direction_id === null).every((r) => r.cycle_assumed === true));
+      assert.deepEqual(Object.keys(supply[0]), COLUMNS);
+      // the groups that do not tell directions apart say nothing
+      for (const by of ["route_id", "pattern"]) {
+        const none = [];
+        await peabiru.transitSupply(poa, { date: DATE, by, onWarning: (w) => none.push(w) });
+        assert.deepEqual(none, []);
+      }
+    } finally {
+      poa.free();
+    }
   }
 });

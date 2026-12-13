@@ -43,6 +43,38 @@ class ExpectedWaitWarning(UserWarning):
     """
 
 
+class FareFrequencyWarning(UserWarning):
+    """Frequency-based trips are not ridden when fares are counted.
+
+    [`travel_time_matrix()`][peabiru.travel_time_matrix],
+    [`accessibility()`][peabiru.accessibility] and
+    [`pareto_frontier()`][peabiru.pareto_frontier] warn with this class,
+    once per call, when they are given a ``fare_structure`` and public
+    transport on a network whose frequency-based trips (GTFS
+    ``frequencies.txt``) run on the date: with fares such a trip is boarded
+    only in the last period it has in the day, so that earlier in the day
+    the travel times are those of the timetabled trips, or of the street
+    mode alone where there are none (see
+    [Fares](fares.md#frequency-based-trips)). The result is the same with
+    or without the warning. To silence it:
+    ``warnings.simplefilter("ignore", peabiru.FareFrequencyWarning)``.
+    """
+
+
+class SupplyDirectionWarning(UserWarning):
+    """Rows of a supply table hold both directions of a route.
+
+    [`transit_supply()`][peabiru.transit_supply] warns with this class,
+    once per call, when its rows are by route and direction and routes of
+    the result have trips without GTFS ``direction_id``: the row of those
+    trips holds both directions together, with about half the headway and
+    twice the ``vehicles`` of each direction. ``by="pattern"`` and
+    [`transit_vehicles()`][peabiru.transit_vehicles] tell the directions
+    apart. The table is the same with or without the warning. To silence
+    it: ``warnings.simplefilter("ignore", peabiru.SupplyDirectionWarning)``.
+    """
+
+
 def fail_assert(name: str, msg: str, exc: type = ValueError) -> None:
     raise exc(f"Assertion on '{name}' failed: {msg}.")
 

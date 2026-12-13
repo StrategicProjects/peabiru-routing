@@ -364,6 +364,26 @@ check_fares <- function(fare_structure, max_fare, network) {
   invisible(TRUE)
 }
 
+# A note about how a result was computed: a message with a class of its
+# own, so that it can be caught or silenced alone.
+peabiru_note <- function(text, class) {
+  message(structure(class = c(class, "message", "condition"), list(
+    message = paste0(text, "\n"), call = NULL
+  )))
+}
+
+# With a fare structure and public transport in the modes, on a network
+# with frequency-based trips: the message that says, once per call, what
+# becomes of those trips in the travel times.
+fare_frequency_note <- function(network, fare_structure, mode_list, departure) {
+  if (is.null(fare_structure) || !mode_list$transit) {
+    return(invisible(NULL))
+  }
+  note <- rs_fare_frequency_note(network$ptr, departure$yyyymmdd, mode_list$transit_mode)
+  if (!is.null(note)) peabiru_note(note, "peabiru_fare_frequency")
+  invisible(NULL)
+}
+
 #' Calculate travel time and monetary cost Pareto frontier
 #'
 #' Fits the Pareto frontier of travel time and fare between each origin and
@@ -373,16 +393,24 @@ check_fares <- function(fare_structure, max_fare, network) {
 #' destination and percentile gets a row at each cutoff where its travel
 #' time changes and is below `max_trip_duration`. `monetary_cost` is the
 #' cutoff as the router reads it, a 32-bit float (`4.8` is
-#' `4.800000190734863`). Routes given by frequencies are routed with Monte
-#' Carlo draws: pass `seed` for reproducible results.
+#' `4.800000190734863`). The departure times are sampled at random: pass
+#' `seed` for reproducible results.
+#'
+#' Trips given by frequencies (`frequencies.txt`) are not ridden when fares
+#' are counted, except in the last period each of them has in the day (see
+#' the section "Fares and frequency-based trips" of
+#' [travel_time_matrix()]): on a network with such trips a message of
+#' class `peabiru_fare_frequency` says so once per call, and the frontier
+#' only has the trips of the timetabled routes, or the trip by the street
+#' mode alone.
 #'
 #' @inheritParams travel_time_matrix
 #' @param fare_structure A fare structure (see [setup_fare_structure()]);
 #'   required.
 #' @param fare_cutoffs A numeric vector, required: the fare cutoffs, at
 #'   least 0, unique.
-#' @param seed An integer or `NULL`: the seed of the Monte Carlo draws of
-#'   frequency-based routes.
+#' @param seed An integer or `NULL`: the seed of the sampled departure
+#'   times and of the draws of frequency-based routes.
 #' @param output_dir Must be `NULL` (the default): writing the frontier to
 #'   files is not available.
 #'
@@ -477,6 +505,7 @@ pareto_frontier <- function(network,
   check_output_dir(output_dir)
   if (!is.null(output_dir)) unsupported("'output_dir' in pareto_frontier()")
   check_fare_cutoffs(fare_cutoffs)
+  fare_frequency_note(network, fare_structure, mode_list, departure)
   if (length(percentiles) == 0L) {
     return(as_output(new_df(list(from_id = character(), to_id = character(),
                                  percentile = integer(), travel_time = integer(),

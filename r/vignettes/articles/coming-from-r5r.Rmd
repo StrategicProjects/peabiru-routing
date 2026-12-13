@@ -288,6 +288,17 @@ feeds give different results on every run in both packages; with the same
   costs are r5r's, and warns, counting them and the samples equal to the
   raster's no-data value; r5r is silent.
 
+<!-- diff:fares-frequency -->
+- **Fares on a network with frequency-based trips.** With a fare
+  structure, `travel_time_matrix()`, `accessibility()` and
+  `pareto_frontier()` board a trip of `frequencies.txt` only in the last
+  period it has in the day; before that those trips are not ridden, and
+  the travel times are those of the timetabled trips, or of the street
+  mode alone on a feed that is all frequencies. The travel times are the
+  same in the two packages; r5r returns them without a word, peabiru says
+  so once per call (a message of class `peabiru_fare_frequency`). See
+  [Fares](fares.html#frequency-based-trips).
+
 <!-- diff:isochrone-repair -->
 - **Isochrone polygons whose area the repair changes.** r5r passes the
   traced polygons to `sf::st_make_valid()`, which with spherical geometry

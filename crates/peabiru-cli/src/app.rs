@@ -539,6 +539,12 @@ pub struct DrawArgs {
 pub struct FareArgs {
     /// A fare structure (.zip, as `peabiru fares setup` or the packages'
     /// write_fare_structure() write it): routes with fares
+    ///
+    /// In the travel times of `matrix`, `accessibility`, `locate` and
+    /// `catchment`, trips given by frequencies (GTFS frequencies.txt) are
+    /// not ridden when fares are counted, except in the last period each
+    /// has in the day; a note says so. `itineraries` and `options` ride
+    /// them.
     #[arg(long, value_name = "FILE.zip", help_heading = "Fares")]
     pub fare_structure: Option<PathBuf>,
     /// Highest fare a trip may cost (needs --fare-structure)
@@ -1195,6 +1201,10 @@ pub struct ParetoArgs {
     #[command(flatten)]
     pub street: StreetArgs,
     /// The fare structure (.zip)
+    ///
+    /// Trips given by frequencies (GTFS frequencies.txt) are not ridden
+    /// when fares are counted, except in the last period each has in the
+    /// day; a note says so.
     #[arg(long, value_name = "FILE.zip", help_heading = "Fares")]
     pub fare_structure: PathBuf,
     /// The fares at which the travel time is computed
@@ -1379,6 +1389,12 @@ pub struct SupplyArgs {
     #[arg(long, value_name = "BANDS", value_delimiter = ',')]
     pub time_bands: Option<Vec<String>>,
     /// What each row is the supply of
+    ///
+    /// By route and direction, the trips of a route without GTFS
+    /// direction_id are one row with both directions together: its
+    /// headways are about half and its vehicles about twice those of one
+    /// direction (a note says how many routes are so). By pattern the
+    /// directions are apart.
     #[arg(long, value_enum, default_value = "route_direction")]
     pub by: SupplyGroup,
     /// Seconds a vehicle stands at each end of a round trip
