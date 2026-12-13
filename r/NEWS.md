@@ -29,6 +29,15 @@
   stops in memory, so a scenario takes a fraction of a second.
   `transit_scenario_summary()` gives one row per modification with what
   it changed, and `save_network()` keeps a scenario with its summary.
+* New modifications of public transport scenarios, for
+  `apply_transit_scenario()`: `add_stops()` adds stops (linked to the
+  streets as those of a feed), `add_route()` a route that runs by headway
+  along a list of stops, with the times between them given or taken from a
+  speed along the streets, and `reroute()` sends trips of a route another
+  way between two of their stops, through other stops or none.
+  `transit_scenario_summary()` has one more column, `stops_added`. A
+  scenario with new stops has its own copy of the streets; the others
+  still share them with the network they came from.
 * `detailed_itineraries()` now routes public transport on a network whose
   'GTFS' has frequency-based trips (`frequencies.txt`), which used to be
   an error. Such trips have no timetabled departure, so the itineraries

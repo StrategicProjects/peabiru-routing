@@ -121,11 +121,13 @@ reference:
   - assign_demand
 - title: Public transport scenarios
   desc: >
-    A network with the timetable changed (more or fewer departures, trips
-    removed, faster or slower running), to compare with the one it came from.
+    A network with public transport changed (more or fewer departures, trips
+    removed, faster or slower running, new stops, new routes, trips sent
+    another way), to compare with the one it came from.
   contents:
   - apply_transit_scenario
   - scale_frequency
+  - add_route
 - title: Inspecting a network
   desc: >
     Where points snap, the street and transit networks as `sf`, the dates with
