@@ -39,7 +39,7 @@ use super::{AssignParams, DemandAssignment, Plan, Totals};
 use crate::street::router::worker_threads;
 use crate::street::StreetNetwork;
 use crate::transit::expanded::{Context, OriginScratch};
-use crate::transit::matrix::{weekday, TransitData};
+use crate::transit::matrix::{weekday, TransitData, TransitParams};
 use crate::transit::raptor::{route_type_mode, UNREACHED};
 use crate::{RouteError, TransitLayer, TransitMode};
 use std::cmp::Ordering;
@@ -657,22 +657,13 @@ struct OriginStreets {
 
 /// One destination, worked out: what it loads and what became of its
 /// pairs, `(demand row, outcome)`.
-struct DestResult {
-    load: DestLoad,
-    pairs: Vec<(u32, Outcome)>,
+pub(super) struct DestResult {
+    pub(super) load: DestLoad,
+    pub(super) pairs: Vec<(u32, Outcome)>,
 }
 
-/// The work of [`crate::assign_demand`] with
-/// [`AssignMethod::FrequencyShare`](super::AssignMethod::FrequencyShare).
-pub(super) fn assign(
-    net: &StreetNetwork,
-    layer: &TransitLayer,
-    data: &TransitData,
-    origins: &[(f64, f64)],
-    destinations: &[(f64, f64)],
-    demand: &[(u32, u32, f64)],
-    p: &AssignParams,
-) -> Result<DemandAssignment, RouteError> {
+/// The checks of the method frequency_share, and its search parameters.
+pub(super) fn strategy_params(p: &AssignParams) -> Result<TransitParams, RouteError> {
     let bad = |msg: String| Err(RouteError::Invalid(msg));
     if !(p.wait_factor.is_finite() && p.wait_factor > 0.0) {
         return bad(format!(
@@ -688,13 +679,71 @@ pub(super) fn assign(
     }
     let tp = p.transit();
     tp.validate()?;
+    Ok(tp)
+}
+
+/// The work of [`crate::assign_demand`] with
+/// [`AssignMethod::FrequencyShare`](super::AssignMethod::FrequencyShare).
+pub(super) fn assign(
+    net: &StreetNetwork,
+    layer: &TransitLayer,
+    data: &TransitData,
+    origins: &[(f64, f64)],
+    destinations: &[(f64, f64)],
+    demand: &[(u32, u32, f64)],
+    p: &AssignParams,
+) -> Result<DemandAssignment, RouteError> {
+    let tp = strategy_params(p)?;
     let plan = Plan::new(origins.len(), destinations.len(), demand)?;
-    let dest_points: Vec<(f64, f64)> = plan
-        .dests
+    let mut totals = Totals::new(layer, demand.len());
+    let mut outcomes = vec![Outcome::Unassigned; demand.len()];
+    let all = 0..plan.dests.len();
+    run(
+        net,
+        layer,
+        data,
+        origins,
+        destinations,
+        demand,
+        p,
+        &tp,
+        &plan,
+        all,
+        |lines, r| {
+            add(&mut totals, lines, &r.load);
+            for (row, outcome) in r.pairs {
+                outcomes[row as usize] = outcome;
+            }
+            Ok(())
+        },
+    )?;
+    totals.outcomes = Some(outcomes);
+    Ok(totals.tables(net, layer, demand, tp.time_window as usize))
+}
+
+/// The destinations `range` of the plan worked out, each handed to `sink`
+/// in their order with the lines of the window.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run(
+    net: &StreetNetwork,
+    layer: &TransitLayer,
+    data: &TransitData,
+    origins: &[(f64, f64)],
+    destinations: &[(f64, f64)],
+    demand: &[(u32, u32, f64)],
+    p: &AssignParams,
+    tp: &TransitParams,
+    plan: &Plan,
+    range: std::ops::Range<usize>,
+    mut sink: impl FnMut(&Lines, DestResult) -> Result<(), RouteError>,
+) -> Result<(), RouteError> {
+    // the destinations of the range, from `first`
+    let first = range.start;
+    let dest_points: Vec<(f64, f64)> = plan.dests[range.clone()]
         .iter()
         .map(|&d| destinations[d as usize])
         .collect();
-    let ctx = Context::with_expected_waits(net, layer, data, &dest_points, &tp)?;
+    let ctx = Context::with_expected_waits(net, layer, data, &dest_points, tp)?;
     let cancel = &p.cancel;
     let active = layer.active_services(tp.date, weekday(tp.date));
     let walks = transfer_walks(data, ctx.walk_mms(), tp.max_walk_time);
@@ -714,18 +763,25 @@ pub(super) fn assign(
         limit: f64::from(tp.max_trip_duration) * 60.0,
     };
 
-    // the streets of every origin with demand
-    let n_origins = plan.origins.len();
-    let threads = worker_threads(p.n_threads, n_origins);
+    // the origins with demand to a destination of the range
+    let in_range = |d: u32| range.contains(&(d as usize));
+    let needed: Vec<usize> = (0..plan.origins.len())
+        .filter(|&k| plan.wanted[k].iter().any(|&(d, _)| in_range(d)))
+        .collect();
+
+    // the streets of each of them
+    let n_needed = needed.len();
+    let threads = worker_threads(p.n_threads, n_needed);
     let next = AtomicUsize::new(0);
     let done: Vec<Vec<(usize, Option<OriginStreets>)>> = crate::sys::scoped(0..threads, |_| {
         let mut done = Vec::new();
         let mut sc = OriginScratch::default();
         while !cancel.is_cancelled() {
-            let k = next.fetch_add(1, AtomicOrdering::Relaxed);
-            if k >= n_origins {
+            let i = next.fetch_add(1, AtomicOrdering::Relaxed);
+            if i >= n_needed {
                 break;
             }
+            let k = needed[i];
             let (lat, lon) = origins[plan.origins[k] as usize];
             let mut access = Vec::new();
             let streets = ctx
@@ -733,7 +789,13 @@ pub(super) fn assign(
                 .map(|direct| {
                     plan.wanted[k]
                         .iter()
-                        .map(|&(d, _)| direct[d as usize])
+                        .map(|&(d, _)| {
+                            if in_range(d) {
+                                direct[d as usize - first]
+                            } else {
+                                UNREACHED
+                            }
+                        })
                         .collect()
                 })
                 .map(|direct| OriginStreets { access, direct });
@@ -742,22 +804,22 @@ pub(super) fn assign(
         done
     });
     cancel.check()?;
-    let mut streets: Vec<Option<OriginStreets>> = (0..n_origins).map(|_| None).collect();
+    let mut streets: Vec<Option<OriginStreets>> = (0..plan.origins.len()).map(|_| None).collect();
     for (k, s) in done.into_iter().flatten() {
         streets[k] = s;
     }
 
-    // the pairs by destination: `(origin of the plan, its entry, row)`,
-    // by origin
-    let mut by_dest: Vec<Vec<(u32, u32, u32)>> = vec![Vec::new(); plan.dests.len()];
+    // the pairs by destination of the range: `(origin of the plan, its
+    // entry, row)`, by origin
+    let mut by_dest: Vec<Vec<(u32, u32, u32)>> = vec![Vec::new(); range.len()];
     for (k, list) in plan.wanted.iter().enumerate() {
         for (e, &(d, row)) in list.iter().enumerate() {
-            by_dest[d as usize].push((k as u32, e as u32, row));
+            if in_range(d) {
+                by_dest[d as usize - first].push((k as u32, e as u32, row));
+            }
         }
     }
 
-    let mut totals = Totals::new(layer, demand.len());
-    let mut outcomes = vec![Outcome::Unassigned; demand.len()];
     let one = |j: usize, search: &mut Search| -> DestResult {
         let mut out = DestResult {
             load: DestLoad::default(),
@@ -811,9 +873,9 @@ pub(super) fn assign(
     };
 
     // The destinations are worked out a block at a time, by all the
-    // workers, and each block is added to the sums in the order of its
+    // workers, and each block is handed on in the order of its
     // destinations.
-    let n = plan.dests.len();
+    let n = range.len();
     let threads = worker_threads(p.n_threads, n);
     let mut searches: Vec<Search> = (0..threads).map(|_| Search::default()).collect();
     let block = (threads * 16).max(16);
@@ -839,17 +901,14 @@ pub(super) fn assign(
             results[j - start] = Some(r);
         }
         for r in results {
-            let r = r.expect("every destination of the block is worked out");
-            add(&mut totals, &lines, &r.load);
-            for (row, outcome) in r.pairs {
-                outcomes[row as usize] = outcome;
-            }
+            sink(
+                &lines,
+                r.expect("every destination of the block is worked out"),
+            )?;
         }
         start = end;
     }
-    cancel.check()?;
-    totals.outcomes = Some(outcomes);
-    Ok(totals.tables(net, layer, demand, tp.time_window as usize))
+    cancel.check()
 }
 
 /// The load of one destination added to the sums.
@@ -881,6 +940,76 @@ fn add(totals: &mut Totals, lines: &Lines, load: &DestLoad) {
     for &(seg, v) in &load.alightings {
         totals.alightings[lines.to[seg as usize] as usize] += v;
     }
+}
+
+/// What one destination adds to the sums, read off the lines: what
+/// [`add`] adds, in its order, for the sums to be added elsewhere
+/// ([`apply`]) to the same bits.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Ops {
+    /// `(segment, pattern, passengers, passenger-seconds)`.
+    pub(super) segments: Vec<(u32, u32, f64, f64)>,
+    /// `(stop, pattern, passengers, first ride)`.
+    pub(super) boardings: Vec<(u32, u32, f64, bool)>,
+    /// `(stop, passengers)`.
+    pub(super) alightings: Vec<(u32, f64)>,
+}
+
+/// The [`Ops`] of the load of one destination.
+pub(super) fn ops(lines: &Lines, load: &DestLoad) -> Ops {
+    let mut out = Ops::default();
+    for &(seg, v, staying) in &load.segments {
+        let s = seg as usize;
+        let next_dwell = if staying > 0.0 {
+            lines.dwell[s + 1]
+        } else {
+            0.0
+        };
+        out.segments.push((
+            seg,
+            lines.line[s],
+            v,
+            v * lines.ride[s] + staying * next_dwell,
+        ));
+    }
+    for &(seg, v, first) in &load.boardings {
+        let s = seg as usize;
+        out.boardings.push((lines.from[s], lines.line[s], v, first));
+    }
+    for &(seg, v) in &load.alightings {
+        out.alightings.push((lines.to[seg as usize], v));
+    }
+    out
+}
+
+/// [`Ops`] added to the sums, as [`add`] adds the load they were read
+/// from.
+pub(super) fn apply(totals: &mut Totals, ops: &Ops) -> Result<(), String> {
+    let bad = || "a part of an assignment that does not fit the network".to_string();
+    for &(seg, pattern, v, seconds) in &ops.segments {
+        *totals.load.get_mut(seg as usize).ok_or_else(bad)? += v;
+        *totals
+            .pattern_seconds
+            .get_mut(pattern as usize)
+            .ok_or_else(bad)? += seconds;
+    }
+    for &(stop, pattern, v, first) in &ops.boardings {
+        let stop = stop as usize;
+        *totals.boardings.get_mut(stop).ok_or_else(bad)? += v;
+        if first {
+            totals.first_boardings[stop] += v;
+        } else {
+            totals.transfers_in[stop] += v;
+        }
+        *totals
+            .pattern_boardings
+            .get_mut(pattern as usize)
+            .ok_or_else(bad)? += v;
+    }
+    for &(stop, v) in &ops.alightings {
+        *totals.alightings.get_mut(stop as usize).ok_or_else(bad)? += v;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
