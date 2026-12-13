@@ -370,11 +370,11 @@ loaded = peabiru.assign_demand(
     capacity=capacity,
     n_threads=2,
 )
-routes = loaded["routes"].sort_values("max_load_factor", ascending=False)
+routes = loaded["routes"].sort_values("max_load_factor", ascending=False, kind="stable")
 print(routes[["route_id", "direction_id", "max_load", "max_load_factor",
               "max_load_factor_from_stop_id", "max_load_factor_to_stop_id"]]
       .head(3).round(2).to_string())
-trips = loaded["trips"].sort_values("load_factor", ascending=False)
+trips = loaded["trips"].sort_values("load_factor", ascending=False, kind="stable")
 print(trips[["route_id", "frequency_start", "from_stop_id", "load", "capacity", "load_factor"]]
       .head(3).round(2).to_string())
 ```
@@ -384,10 +384,10 @@ print(trips[["route_id", "frequency_start", "from_stop_id", "load", "capacity", 
 0   2002-10             0    408.73             0.43             spo_gtfs:6714596           spo_gtfs:8010197
 1   2161-10             0     60.80             0.13             spo_gtfs:8000224           spo_gtfs:8010212
 5  METRÔ L3             1    782.65             0.02               spo_gtfs:18869             spo_gtfs:18867
-   route_id  frequency_start        from_stop_id    load  capacity  load_factor
-10  2002-10            50400    spo_gtfs:6714596  231.58    516.44         0.45
-1   2002-10            46800    spo_gtfs:6714596  177.15    433.56         0.41
-24  2161-10            46800  spo_gtfs:670012986   42.20    297.87         0.14
+   route_id  frequency_start      from_stop_id    load  capacity  load_factor
+10  2002-10            50400  spo_gtfs:6714596  231.58    516.44         0.45
+1   2002-10            46800  spo_gtfs:6714596  177.15    433.56         0.41
+22  2161-10            46800  spo_gtfs:8000224   42.20    297.87         0.14
 ```
 
 `load_factor` is `load / capacity`, and `capacity` is the vehicle's
