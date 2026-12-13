@@ -66,7 +66,7 @@ crossed South America from the Atlantic to the Andes.
   from a travel-time surface or as the street segments reached.
 - **Detailed itineraries**: the legs of the fastest trip, or of the
   alternatives (`shortest_path = FALSE`), with their lines, durations,
-  waits, distances and routes. In the development version also on networks
+  waits, distances and routes. Since 0.1.8 also on networks
   with frequency-based trips, where a ride without a timetable is boarded
   after its expected wait (column `expected_wait`).
 - **Fares**: fare structures (`setup_fare_structure()`,
@@ -85,19 +85,19 @@ crossed South America from the Atlantic to the Andes.
   facilities among areas (since 0.1.7 with weights, priority tiers and
   areas left out) and `distance_matrix()` serves the standards that are
   distances. These are peabiru's own, not part of R5 or r5r.
-- **Timetables as tables** (development version): `transit_patterns()`
+- **Timetables as tables** (since 0.1.8): `transit_patterns()`
   gives the trip patterns of a network, the stops of each, its trips and
   the time of every trip at every stop, and `ride_details = TRUE` in
   `detailed_itineraries()` and `trip_options()` adds the trip, pattern and
   stops of each ride, with or without lines; joined, they give the stops a
   ride passes.
-- **Supply and fleet from the timetable** (development version):
+- **Supply and fleet from the timetable** (since 0.1.8):
   `transit_supply()` gives, per route and time band of a date, the trips,
   headways, running times, speed, vehicle-hours and vehicle-kilometres,
   with a planning estimate of the cycle time and of the vehicles, and
   `transit_vehicles()` the vehicles the timetable itself needs, trip by
   trip (blocks of the feed, or trips chained at the terminals).
-- **Demand loaded on public transport** (development version):
+- **Demand loaded on public transport** (since 0.1.8):
   `assign_demand()` takes a table of trips between zones and gives the
   passengers on each segment of each line, the boardings, alightings and
   transfers at each stop and the totals of each route. Each departure
@@ -105,14 +105,14 @@ crossed South America from the Atlantic to the Andes.
   `method = "frequency_share"`, the demand is shared among the attractive
   lines of each stop by frequency (optimal strategies); there is no
   capacity and no crowding.
-- **Public transport scenarios** (development version):
+- **Public transport scenarios** (since 0.1.8):
   `apply_transit_scenario()` gives a new network with the timetable
   changed (more or fewer departures on a route, trips removed, faster or
   slower running, by route, direction, pattern, trip and time of day) or
   with new stops, new routes by headway and trips sent another way,
   which every function takes; the original stays as it was, and the two
   share in memory what the scenario does not change.
-- **Saved networks** (development version): `save_network()` and
+- **Saved networks** (since 0.1.8): `save_network()` and
   `load_network()` keep a built network in a file and read it back in a
   fraction of the time of building it, with the same results; the file is
   the same in R, Python, JavaScript and on the command line.

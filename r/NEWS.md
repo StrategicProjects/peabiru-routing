@@ -1,4 +1,4 @@
-# peabiru (development version)
+# peabiru 0.1.8
 
 * New function `assign_demand()`: a table of demand (`from_id`, `to_id`,
   `trips`) is loaded on the public transport network. It returns four
