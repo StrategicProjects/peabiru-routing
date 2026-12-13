@@ -4,15 +4,20 @@
 
 use super::{err, f64_array, i32_array, route_err, strings, Network};
 use js_sys::Array;
+use peabiru_core::unstable::ModificationFields;
 use peabiru_core::{
-    apply_transit_scenario as apply_core, transit_scenario_summary as summary_core, TransitChange,
-    TransitModification,
+    apply_transit_scenario as apply_core, transit_scenario_summary as summary_core,
 };
 use wasm_bindgen::prelude::*;
 
 fn text(x: &JsValue, what: &str) -> Result<String, JsError> {
     x.as_string()
         .ok_or_else(|| err(format!("{what} must be a string")))
+}
+
+/// A text, or `None` for `""`.
+fn some_text(x: &JsValue, what: &str) -> Result<Option<String>, JsError> {
+    Ok(Some(text(x, what)?).filter(|s| !s.is_empty()))
 }
 
 fn texts(x: &JsValue, what: &str) -> Result<Vec<String>, JsError> {
@@ -24,48 +29,76 @@ fn number(x: &JsValue, what: &str) -> Result<f64, JsError> {
         .ok_or_else(|| err(format!("{what} must be a number")))
 }
 
+fn numbers(x: &JsValue, what: &str) -> Result<Vec<f64>, JsError> {
+    Array::from(x).iter().map(|v| number(&v, what)).collect()
+}
+
+fn wholes(x: &JsValue, what: &str) -> Result<Vec<i32>, JsError> {
+    Ok(numbers(x, what)?.into_iter().map(|v| v as i32).collect())
+}
+
+/// A number, or `None` for NaN.
+fn some_number(x: &JsValue, what: &str) -> Result<Option<f64>, JsError> {
+    Ok(Some(number(x, what)?).filter(|v| !v.is_nan()))
+}
+
 /// A whole number, or `None` for NaN.
 fn whole(x: &JsValue, what: &str) -> Result<Option<i32>, JsError> {
-    let v = number(x, what)?;
-    Ok((!v.is_nan()).then_some(v as i32))
+    Ok(some_number(x, what)?.map(|v| v as i32))
 }
 
 /// `network` with the modifications applied, as a new network. Each
-/// modification is an array: its kind (`"scale_frequency"`,
-/// `"remove_trips"` or `"adjust_speed"`), the routes, `direction_id` (NaN
+/// modification is an array: its type, the routes, `direction_id` (NaN
 /// for none), the patterns and the trips (empty for all), `start` and
-/// `end` in seconds (NaN for none), the factor (NaN for none) and the
-/// stops of the stretch of a speed change (`""` for none).
+/// `end` in seconds (NaN for none), the factor (NaN for none), the stops
+/// of a stretch (`""` for none); then, for new stops, new routes and
+/// trips sent another way, the stop ids, the latitudes, longitudes and
+/// names (`""` for none) of new stops, the starts, ends and headways of
+/// the periods, the speed (NaN for none), the times (`null` for none),
+/// the dwell (NaN for none), the mode, the short name and the service
+/// (`""` for none).
 #[wasm_bindgen]
 pub fn apply_transit_scenario(network: &Network, modifications: Array) -> Result<Network, JsError> {
     let mut list = Vec::with_capacity(modifications.length() as usize);
     for m in modifications.iter() {
         let m = Array::from(&m);
-        let kind = text(&m.get(0), "the type")?;
-        let factor = number(&m.get(7), "factor")?;
-        let stop = |i: u32| -> Result<Option<String>, JsError> {
-            Ok(Some(text(&m.get(i), "a stop id")?).filter(|s| !s.is_empty()))
-        };
-        let change = match kind.as_str() {
-            "scale_frequency" => TransitChange::ScaleFrequency { factor },
-            "remove_trips" => TransitChange::RemoveTrips,
-            "adjust_speed" => TransitChange::AdjustSpeed {
-                factor,
-                from_stop_id: stop(8)?,
-                to_stop_id: stop(9)?,
+        let times = m.get(18);
+        let fields = ModificationFields {
+            kind: text(&m.get(0), "the type")?,
+            route_ids: texts(&m.get(1), "routeId")?,
+            direction_id: whole(&m.get(2), "directionId")?.map(|d| d as u8),
+            patterns: numbers(&m.get(3), "pattern")?
+                .into_iter()
+                .map(|p| p as u32)
+                .collect(),
+            trip_ids: texts(&m.get(4), "tripId")?,
+            start: whole(&m.get(5), "start")?,
+            end: whole(&m.get(6), "end")?,
+            factor: some_number(&m.get(7), "factor")?,
+            from_stop_id: some_text(&m.get(8), "a stop id")?,
+            to_stop_id: some_text(&m.get(9), "a stop id")?,
+            stop_ids: texts(&m.get(10), "a stop id")?,
+            stop_lat: numbers(&m.get(11), "lat")?,
+            stop_lon: numbers(&m.get(12), "lon")?,
+            stop_names: texts(&m.get(13), "a stop name")?
+                .into_iter()
+                .map(|s| Some(s).filter(|s| !s.is_empty()))
+                .collect(),
+            headway_start: wholes(&m.get(14), "start")?,
+            headway_end: wholes(&m.get(15), "end")?,
+            headway: wholes(&m.get(16), "headway")?,
+            speed: some_number(&m.get(17), "speed")?,
+            times: if times.is_null() || times.is_undefined() {
+                None
+            } else {
+                Some(wholes(&times, "times")?)
             },
-            other => return Err(err(format!("unknown modification '{other}'"))),
+            dwell: whole(&m.get(19), "dwell")?,
+            mode: some_text(&m.get(20), "mode")?,
+            route_short_name: some_text(&m.get(21), "routeShortName")?,
+            service_id: some_text(&m.get(22), "serviceId")?,
         };
-        let mut md = TransitModification::new(change, texts(&m.get(1), "routeId")?);
-        md.direction_id = whole(&m.get(2), "directionId")?.map(|d| d as u8);
-        md.patterns = Array::from(&m.get(3))
-            .iter()
-            .map(|p| Ok(number(&p, "pattern")? as u32))
-            .collect::<Result<_, JsError>>()?;
-        md.trip_ids = texts(&m.get(4), "tripId")?;
-        md.start = whole(&m.get(5), "start")?;
-        md.end = whole(&m.get(6), "end")?;
-        list.push(md);
+        list.push(fields.modification().map_err(err)?);
     }
     let net = apply_core(&network.net, &list).map_err(route_err)?;
     Ok(Network { net })
@@ -91,6 +124,7 @@ pub fn transit_scenario_summary(network: &Network) -> Array {
                 .collect::<Vec<_>>(),
         ),
         int(&s.patterns),
+        int(&s.stops_added),
         int(&s.trips_before),
         int(&s.trips_after),
         count(&s.departures_before),

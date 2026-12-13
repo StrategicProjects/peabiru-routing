@@ -3551,8 +3551,25 @@ export async function transitSupply(network, options) {
 // ---------------------------------------------------------------------------
 // Public transport scenarios
 
-const MODIFICATION_KEYS = ["type", "routeId", "factor", "directionId", "pattern", "tripId", "start", "end", "fromStopId", "toStopId"];
-const MODIFICATION_TYPES = ["scale_frequency", "remove_trips", "adjust_speed"];
+// The keys of a modification, as the property of the object the user
+// gives and the name used in messages. One table for every spelling.
+const MODIFICATION_KEYS = [
+  "type", "routeId", "factor", "directionId", "pattern", "tripId", "start", "end", "fromStopId", "toStopId",
+  "stops", "headways", "speed", "times", "dwell", "mode", "routeShortName", "serviceId", "via",
+];
+// The keys each type takes besides `type`.
+const SELECTION_KEYS = ["routeId", "directionId", "pattern", "tripId", "start", "end"];
+const MODIFICATION_TYPES = {
+  scale_frequency: [...SELECTION_KEYS, "factor"],
+  remove_trips: SELECTION_KEYS,
+  adjust_speed: [...SELECTION_KEYS, "factor", "fromStopId", "toStopId"],
+  add_stops: ["stops"],
+  add_route: ["routeId", "stops", "headways", "speed", "times", "dwell", "mode", "routeShortName", "directionId", "serviceId"],
+  reroute: [...SELECTION_KEYS, "fromStopId", "toStopId", "via", "speed", "times", "dwell"],
+};
+const NEW_STOP_KEYS = ["stopId", "lat", "lon", "stopName"];
+const HEADWAY_KEYS = ["start", "end", "headway"];
+const ROUTE_MODES = ["BUS", "TRAM", "SUBWAY", "RAIL", "FERRY", "CABLE_CAR", "GONDOLA", "FUNICULAR"];
 
 /** One modification of a scenario, checked, as the array the engine takes. */
 function scenarioModification(m, where) {
@@ -3563,8 +3580,15 @@ function scenarioModification(m, where) {
     if (!MODIFICATION_KEYS.includes(k)) throw new TypeError(`'${where}': unknown key '${k}' (the keys are ${MODIFICATION_KEYS.join(", ")}).`);
   }
   const given = (k) => m[k] !== undefined && m[k] !== null;
-  if (!MODIFICATION_TYPES.includes(m.type)) {
-    throw new RangeError(`'${where}.type' must be "scale_frequency", "remove_trips" or "adjust_speed".`);
+  if (!Object.hasOwn(MODIFICATION_TYPES, m.type)) {
+    throw new RangeError(`'${where}.type' must be ${Object.keys(MODIFICATION_TYPES).map((t) => `"${t}"`).join(", ").replace(/, ([^,]*)$/, " or $1")}.`);
+  }
+  const takes = (k) => MODIFICATION_TYPES[m.type].includes(k);
+  for (const k of MODIFICATION_KEYS) {
+    if (k === "type" || !given(k) || takes(k)) continue;
+    if (k === "factor" && m.type === "remove_trips") throw new TypeError(`'${where}': remove_trips takes no factor.`);
+    if (k === "fromStopId" || k === "toStopId") throw new TypeError(`'${where}': only adjust_speed and reroute take '${k}'.`);
+    throw new TypeError(`'${where}': ${m.type} takes no '${k}'.`);
   }
   const ids = (k, required) => {
     if (!given(k) && !required) return [];
@@ -3574,15 +3598,101 @@ function scenarioModification(m, where) {
     }
     return [...new Set(values)];
   };
+  const clock = (value, name) => {
+    const t = typeof value === "string" ? /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?$/.exec(value) : null;
+    if (!t) throw new RangeError(`'${name}' must be a time of day: a "HH:MM" or "HH:MM:SS" string (hours can pass 24).`);
+    return Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3] || 0);
+  };
+  const text = (k, required) => {
+    if (!given(k) && !required) return "";
+    if (typeof m[k] !== "string" || m[k] === "") throw new TypeError(`'${where}.${k}' must be a string.`);
+    return m[k];
+  };
+  // the stops of a line, in order (repeats allowed)
+  const line = (k, atLeast) => {
+    if (!given(k) && atLeast === 0) return [];
+    if (!Array.isArray(m[k]) || m[k].length < atLeast || !m[k].every((v) => typeof v === "string" && v !== "")) {
+      throw new TypeError(`'${where}.${k}' must be an array of strings, stop ids${atLeast > 0 ? `, at least ${atLeast} of them` : ""}.`);
+    }
+    return m[k];
+  };
+  // speed or times, one of the two; and the dwell
+  const stretches = (nStops) => {
+    if (given("speed") === given("times")) throw new RangeError(`'${where}': give 'speed' (km/h) or 'times' (the seconds of each stretch between two stops), one of the two.`);
+    let dwell = NaN;
+    if (given("dwell")) {
+      if (!(Number.isInteger(m.dwell) && m.dwell >= 0)) throw new RangeError(`'${where}.dwell' must be a whole number of seconds, from 0.`);
+      dwell = m.dwell;
+    }
+    if (given("speed")) {
+      if (!(typeof m.speed === "number" && Number.isFinite(m.speed) && m.speed > 0)) throw new RangeError(`'${where}.speed' must be a positive number, in km/h.`);
+      return [m.speed, null, dwell];
+    }
+    const times = Array.isArray(m.times) ? m.times : ArrayBuffer.isView(m.times) ? Array.from(m.times) : null;
+    if (!times || times.length === 0 || !times.every((v) => Number.isInteger(v) && v >= 1)) {
+      throw new RangeError(`'${where}.times' must be an array of whole numbers of seconds, above 0.`);
+    }
+    if (times.length !== nStops - 1) throw new RangeError(`'${where}.times' must have one time for each stretch between two stops: ${nStops - 1}, not ${times.length}.`);
+    return [NaN, times, dwell];
+  };
+  const rows = (k, keys, example) => {
+    const ok = Array.isArray(m[k]) && m[k].length > 0 && m[k].every((r) => r !== null && typeof r === "object" && !Array.isArray(r));
+    if (!ok) throw new TypeError(`'${where}.${k}' must be an array of objects such as ${example}.`);
+    m[k].forEach((r, i) => {
+      for (const key of Object.keys(r)) {
+        if (!keys.includes(key)) throw new TypeError(`'${where}.${k}[${i}]': unknown key '${key}' (the keys are ${keys.join(", ")}).`);
+      }
+    });
+    return m[k];
+  };
+  const direction = () => {
+    if (!given("directionId")) return NaN;
+    if (m.directionId !== 0 && m.directionId !== 1) throw new RangeError(`'${where}.directionId' must be 0 or 1.`);
+    return m.directionId;
+  };
+
+  if (m.type === "add_stops") {
+    const stops = rows("stops", NEW_STOP_KEYS, '{ stopId: "new:1", lat: -23.55, lon: -46.63 }');
+    stops.forEach((r, i) => {
+      const at = `${where}.stops[${i}]`;
+      if (typeof r.stopId !== "string" || r.stopId === "") throw new TypeError(`'${at}.stopId' must be a string, the id.`);
+      for (const [key, limit] of [["lat", 90], ["lon", 180]]) {
+        if (!(typeof r[key] === "number" && Number.isFinite(r[key]) && Math.abs(r[key]) <= limit)) {
+          throw new RangeError(`'${at}.${key}' must be a number from -${limit} to ${limit}.`);
+        }
+      }
+      if (r.stopName !== undefined && r.stopName !== null && typeof r.stopName !== "string") throw new TypeError(`'${at}.stopName' must be a string.`);
+    });
+    if (new Set(stops.map((r) => r.stopId)).size !== stops.length) throw new RangeError(`'${where}.stops': each stopId must be given once.`);
+    return ["add_stops", [], NaN, [], [], NaN, NaN, NaN, "", "",
+      stops.map((r) => r.stopId), stops.map((r) => r.lat), stops.map((r) => r.lon), stops.map((r) => r.stopName ?? ""),
+      [], [], [], NaN, null, NaN, "", "", ""];
+  }
+  if (m.type === "add_route") {
+    const route = text("routeId", true);
+    const stops = line("stops", 2);
+    const periods = rows("headways", HEADWAY_KEYS, '{ start: "06:00", end: "09:00", headway: 600 }').map((r, i) => {
+      const at = `${where}.headways[${i}]`;
+      const start = clock(r.start, `${at}.start`);
+      const end = clock(r.end, `${at}.end`);
+      if (start >= end) throw new RangeError(`'${at}.start' must be before its 'end'.`);
+      if (!(Number.isInteger(r.headway) && r.headway >= 1)) throw new RangeError(`'${at}.headway' must be a whole number of seconds, above 0.`);
+      return [start, end, r.headway];
+    });
+    const [speed, times, dwell] = stretches(stops.length);
+    if (given("mode") && !ROUTE_MODES.includes(m.mode)) throw new RangeError(`'${where}.mode' must be one of ${ROUTE_MODES.map((x) => `"${x}"`).join(", ")}.`);
+    return ["add_route", [route], direction(), [], [], NaN, NaN, NaN, "", "",
+      stops, [], [], [],
+      periods.map((p) => p[0]), periods.map((p) => p[1]), periods.map((p) => p[2]),
+      speed, times, dwell, given("mode") ? m.mode : "", text("routeShortName", false), text("serviceId", false)];
+  }
+
   const routes = ids("routeId", true);
-  const takesFactor = m.type !== "remove_trips";
+  const takesFactor = takes("factor");
   if (takesFactor && !(typeof m.factor === "number" && Number.isFinite(m.factor) && m.factor > 0)) {
     throw new RangeError(`'${where}.factor' must be a positive number.`);
   }
-  if (!takesFactor && given("factor")) throw new TypeError(`'${where}': remove_trips takes no factor.`);
-  if (given("directionId") && m.directionId !== 0 && m.directionId !== 1) {
-    throw new RangeError(`'${where}.directionId' must be 0 or 1.`);
-  }
+  const directionId = direction();
   let patterns = [];
   if (given("pattern")) {
     patterns = typeof m.pattern === "number" ? [m.pattern] : Array.isArray(m.pattern) ? m.pattern : ArrayBuffer.isView(m.pattern) ? Array.from(m.pattern) : [];
@@ -3591,31 +3701,33 @@ function scenarioModification(m, where) {
     }
     patterns = [...new Set(patterns)];
   }
-  const time = (k) => {
-    if (!given(k)) return NaN;
-    const t = typeof m[k] === "string" ? /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?$/.exec(m[k]) : null;
-    if (!t) throw new RangeError(`'${where}.${k}' must be a time of day: a "HH:MM" or "HH:MM:SS" string (hours can pass 24).`);
-    return Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3] || 0);
-  };
+  const time = (k) => (given(k) ? clock(m[k], `${where}.${k}`) : NaN);
   const start = time("start");
   const end = time("end");
   if (start >= end) throw new RangeError(`'${where}.start' must be before its 'end'.`);
   const stop = (k) => {
     if (!given(k)) return "";
-    if (m.type !== "adjust_speed") throw new TypeError(`'${where}': only adjust_speed takes '${k}'.`);
     if (typeof m[k] !== "string" || m[k] === "") throw new TypeError(`'${where}.${k}' must be a string, a stop id.`);
     return m[k];
   };
   const from = stop("fromStopId");
   const to = stop("toStopId");
+  const head = [m.type, routes, directionId, patterns, ids("tripId", false), start, end, takesFactor ? m.factor : NaN, from, to];
+  if (m.type === "reroute") {
+    if (from === "" || to === "") throw new TypeError(`'${where}': reroute needs 'fromStopId' and 'toStopId'.`);
+    const via = line("via", 0);
+    const [speed, times, dwell] = stretches(via.length + 2);
+    return [...head, via, [], [], [], [], [], [], speed, times, dwell, "", "", ""];
+  }
   if ((from === "") !== (to === "")) throw new RangeError(`'${where}': 'fromStopId' and 'toStopId' must be given together.`);
-  return [m.type, routes, given("directionId") ? m.directionId : NaN, patterns, ids("tripId", false), start, end, takesFactor ? m.factor : NaN, from, to];
+  return [...head, [], [], [], [], [], [], [], NaN, null, NaN, "", "", ""];
 }
 
 /**
- * A new network: `network` with its timetable changed by the
+ * A new network: `network` with its public transport changed by the
  * modifications, one after the other (more or fewer departures, trips
- * removed, faster or slower running); see index.d.ts.
+ * removed, faster or slower running, new stops, new routes, trips sent
+ * another way); see index.d.ts.
  */
 export async function applyTransitScenario(network, modifications, options) {
   const opt = withDefaults(options, {}, []);
@@ -3641,10 +3753,11 @@ export async function transitScenarioSummary(network, options) {
       route_id: c[2][i],
       factor: orNull(c[3][i]),
       patterns: c[4][i],
-      trips_before: c[5][i],
-      trips_after: c[6][i],
-      departures_before: c[7][i],
-      departures_after: c[8][i],
+      stops_added: c[5][i],
+      trips_before: c[6][i],
+      trips_after: c[7][i],
+      departures_before: c[8][i],
+      departures_after: c[9][i],
     };
   }
   return rows;

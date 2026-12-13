@@ -165,3 +165,53 @@ each network is freed on its own:
 ```js
 {{#include ../examples/transit-scenario.mjs:free}}
 ```
+
+## Public transport: new stops, new routes and other ways
+
+Three more types of modification change the lines themselves. `add_stops`
+adds stops, `add_route` a route that runs every so many minutes along a
+list of stops, and `reroute` sends trips of a route another way between
+two of their stops. They go in the same list as the others, in order: a
+stop is added before the route that calls at it.
+
+```js
+{{#include ../examples/transit-lines.mjs:apply}}
+```
+
+```text
+{{#include ../examples/output/transit-lines.txt:1:3}}
+```
+
+New stops are linked to the streets as the stops of a feed are when the
+network is built, and the transfers around them are found the same way,
+so the network of the scenario has its own copy of the streets: it takes
+longer to make than the scenarios of the section before, and holds more
+memory. The new route and the new way come after the patterns the network
+had, which keep their numbers:
+
+```js
+{{#include ../examples/transit-lines.mjs:patterns}}
+```
+
+```text
+{{#include ../examples/output/transit-lines.txt:4:8}}
+```
+
+With `speed`, the time of each stretch is that of the shortest way between
+the two stops along the streets cars may use; `times` gives the seconds of
+each stretch instead. A new route runs every day unless `serviceId` names
+a service of the network. The trips `reroute` selects move to a new
+pattern, and the others stay on the old way: here the trip of
+`frequencies.txt` is split in two, `2002-10-0` with the periods outside
+12:00 to 18:00 and `2002-10-0:r1` with those inside.
+[`TransitModification`](api.md#TransitModification) has the exact rules.
+
+A point by the new stop is now four minutes nearer to the terminal:
+
+```js
+{{#include ../examples/transit-lines.mjs:matrix}}
+```
+
+```text
+{{#include ../examples/output/transit-lines.txt:9:10}}
+```
