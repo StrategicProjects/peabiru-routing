@@ -1,5 +1,9 @@
 # Car egress itineraries on Porto Alegre city (1354 turn restrictions) against
-# r5r 2.5.0, with identical() (sf included).
+# r5r 2.5.0, as itineraries_match_r5r() of testthat/helper-r5r.R compares
+# them (sf included): identical but for the walk off the street at the
+# destination of a direct trip, which peabiru counts and r5r does not (the
+# difference "itineraries-off-street"). peabiru's results among themselves,
+# and r5r's, are compared with identical().
 #
 #   PEABIRU_R_LIB=<lib with peabiru> Rscript bench/compare/itinerary_car_egress.R [seeds...]
 #
@@ -15,7 +19,7 @@
 # pair whose searches cross one may depend on what ran before; peabiru
 # returns what r5r gives on a freshly built network for the pair alone with
 # one thread, and warns, listing the pairs whose result may differ. Here:
-# the pairs peabiru does not list must be identical to r5r's call of all 300
+# the pairs peabiru does not list must match r5r's call of all 300
 # pairs; each listed pair is compared with r5r on a fresh network (loaded
 # again from network.dat, nothing routed before) for that pair alone,
 # n_threads = 1. Exits with status 1 if any of these differs.
@@ -33,7 +37,10 @@ suppressMessages({
   library(r5r)
   library(peabiru)
   library(sf)
+  library(testthat)
 })
+# itineraries_match_r5r(): r5r's itineraries but for the walk off the street
+source(file.path("bench", "compare", "testthat", "helper-r5r.R"))
 city <- Sys.getenv("PEABIRU_POA_CITY", file.path("bench", "data", "poa-city"))
 dir <- file.path(tempdir(), "itin-car-egress")
 unlink(dir, recursive = TRUE)
@@ -72,6 +79,9 @@ rows_of <- function(x, id) {
   rownames(x) <- NULL
   x
 }
+# peabiru's rows `q` against r5r's `r` (the arguments give the modes and the
+# limit)
+match_r5r <- function(q, r) itineraries_match_r5r(q, r, pb, args_for(NULL, NULL))
 ways <- unique(street_network_to_sf(pb)$edges$osm_id)
 failed <- 0
 total_listed <- 0
@@ -99,7 +109,7 @@ for (tag in seeds) {
                            TRUE))
   }
   others <- setdiff(seq_len(n), listed)
-  same <- vapply(others, function(i) identical(rows_of(run$q, o$id[i]), rows_of(r, o$id[i])), TRUE)
+  same <- vapply(others, function(i) match_r5r(rows_of(run$q, o$id[i]), rows_of(r, o$id[i])), TRUE)
   # each listed pair alone, on a fresh r5r network, one thread
   fresh_same <- vapply(listed, function(i) {
     f <- suppressMessages(r5r::build_network(dir, verbose = FALSE))
@@ -108,9 +118,9 @@ for (tag in seeds) {
     ri <- plain(suppressWarnings(do.call(r5r::detailed_itineraries,
                                          c(list(f), a, n_threads = 1, progress = FALSE))))
     qi <- suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a)))
-    identical(qi, ri) && identical(rows_of(run$q, o$id[i]), qi)
+    match_r5r(qi, ri) && identical(rows_of(run$q, o$id[i]), qi)
   }, TRUE)
-  in_call <- vapply(listed, function(i) identical(rows_of(run$q, o$id[i]), rows_of(r, o$id[i])), TRUE)
+  in_call <- vapply(listed, function(i) match_r5r(rows_of(run$q, o$id[i]), rows_of(r, o$id[i])), TRUE)
   # the same call again in r5r's session: only listed pairs may change
   r2 <- plain(suppressWarnings(do.call(r5r::detailed_itineraries,
                                        c(list(r5), args_for(o, d), progress = FALSE))))
@@ -118,8 +128,8 @@ for (tag in seeds) {
   if (!all(same) || !all(fresh_same) || any(moved[others])) failed <- failed + 1
   total_listed <- total_listed + length(listed)
   total_pairs <- total_pairs + n
-  message(sprintf(paste0("seed %s: %d rows; %d pairs not listed: %d identical; %d listed (%s): ",
-                         "%d identical to r5r fresh, %d also equal in r5r's call of all pairs; ",
+  message(sprintf(paste0("seed %s: %d rows; %d pairs not listed: %d as r5r's; %d listed (%s): ",
+                         "%d as r5r fresh, %d also in r5r's call of all pairs; ",
                          "r5r's second call changed %d listed and %d other pairs"),
                   tag, nrow(r), length(others), sum(same), length(listed),
                   paste(listed, collapse = ","), sum(fresh_same), sum(in_call),

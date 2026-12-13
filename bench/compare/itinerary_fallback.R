@@ -4,8 +4,11 @@
 # from ... failed ...; routing it with McRAPTOR"). r5r's test switch, the
 # Java system property r5r.failFastRaptor, fails every FastRaptor trip, and
 # peabiru's option peabiru.fail_fast_raptor does the same: with both set,
-# every pair that reaches stops takes the fallback, compared with
-# identical() (sf included; output_dir byte for byte).
+# every pair that reaches stops takes the fallback, compared as
+# itineraries_match_r5r() of testthat/helper-r5r.R does (sf included;
+# output_dir: the same file names and header lines): identical but for the
+# walk off the street at the destination of a direct trip, which peabiru
+# counts and r5r does not (the difference "itineraries-off-street").
 #
 #   PEABIRU_R_LIB=<lib> PEABIRU_BIN=<peabiru CLI> Rscript bench/compare/itinerary_fallback.R [n_pairs]
 #
@@ -21,7 +24,9 @@ n <- if (length(args)) as.integer(args[1]) else 200L
 lib <- Sys.getenv("PEABIRU_R_LIB")
 if (nzchar(lib)) .libPaths(c(lib, .libPaths()))
 if (is.null(getOption("java.parameters"))) options(java.parameters = "-Xmx6G")
-suppressMessages({ library(r5r); library(peabiru); library(sf) })
+suppressMessages({ library(r5r); library(peabiru); library(sf); library(testthat) })
+# itineraries_match_r5r(): r5r's itineraries but for the walk off the street
+source(file.path("bench", "compare", "testthat", "helper-r5r.R"))
 plain <- function(x) {
   class(x) <- setdiff(class(x), "data.table")
   attr(x, ".internal.selfref") <- NULL
@@ -87,14 +92,14 @@ for (name in names(cities)) {
                   error = function(e) e)
     ok <- if (inherits(r, "error") || inherits(q, "error")) {
       inherits(r, "error") && inherits(q, "error")
-    } else identical(q, r)
+    } else itineraries_match_r5r(q, r, pb, a)
     if (!ok) {
       failed <- failed + 1
       saveRDS(list(r = r, q = q), file.path(tempdir(), paste0("fallback-", name, "-", s, ".rds")))
     }
     message(sprintf("%s %-10s switch on: %s rows %s", name, s,
                     if (inherits(r, "error")) conditionMessage(r) else nrow(r),
-                    if (ok) "identical" else "DIFFERENT"))
+                    if (ok) "as r5r's (off-street walk apart)" else "DIFFERENT"))
   }
   od <- file.path(tempdir(), paste0("fallback-od-", name, c("-r", "-p")))
   unlink(od, recursive = TRUE)
@@ -103,10 +108,10 @@ for (name in names(cities)) {
   suppressWarnings(do.call(r5r::detailed_itineraries, c(list(r5), a, output_dir = od[1], progress = FALSE)))
   suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a, output_dir = od[2])))
   f <- list.files(od[1])
-  same <- identical(f, list.files(od[2])) && all(vapply(f, function(x) identical(
-    readBin(file.path(od[1], x), "raw", 1e8), readBin(file.path(od[2], x), "raw", 1e8)), TRUE))
+  same <- itineraries_match_r5r(od[2], od[1], pb, a, files = TRUE)
   if (!same) failed <- failed + 1
-  message(sprintf("%s output_dir   switch on: %d files %s", name, length(f), if (same) "identical" else "DIFFERENT"))
+  message(sprintf("%s output_dir   switch on: %d files %s", name, length(f),
+                  if (same) "as r5r's (off-street walk apart)" else "DIFFERENT"))
   fail_switch(FALSE)
   r5r::stop_r5(r5)
 }
