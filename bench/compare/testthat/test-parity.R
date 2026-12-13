@@ -150,8 +150,9 @@ test_that("scenarios equal r5r's", {
     pb <- suppressWarnings(do.call(detailed_itineraries, c(list(n$pb), args, n_threads = 2)))
     r5 <- suppressWarnings(do.call(r5r::detailed_itineraries,
                                    c(list(n$r5), args, n_threads = 2, progress = FALSE)))
-    # r5r's but for the walk off the street at the destination (helper-r5r.R)
-    expect_itineraries_r5r(pb, r5, n$pb, s$mode)
+    # r5r's but for the walk off the street at the destination and the
+    # car's fastest route (helper-r5r.R)
+    expect_itineraries_r5r(pb, r5, n$pb, s$mode, args = args, r5r_network = n$r5)
   }
   dirs <- c(tempfile(), tempfile())
   for (x in dirs) dir.create(x)
@@ -160,15 +161,17 @@ test_that("scenarios equal r5r's", {
   suppressWarnings(do.call(detailed_itineraries, c(list(n$pb), args, output_dir = dirs[1])))
   suppressWarnings(do.call(r5r::detailed_itineraries,
                            c(list(n$r5), args, output_dir = dirs[2], progress = FALSE)))
-  expect_itinerary_files_r5r(dirs[1], dirs[2], n$pb, "CAR")
+  expect_itinerary_files_r5r(dirs[1], dirs[2], n$pb, "CAR", args = args, r5r_network = n$r5)
 })
 
 # Identical, the sf data.table's class and the geometry included, but for
 # the walk off the street at the end of a direct trip, which peabiru counts
-# at both ends (r5r at the origin only): expect_itineraries_r5r() in
-# helper-r5r.R checks the relation of those durations and distances to
-# r5r's. bench/compare/itinerary_parity.R covers public transport (Porto
-# Alegre).
+# at both ends (r5r at the origin only), and for the direct car trips,
+# which take the fastest route in peabiru (never slower than r5r's, the
+# same where r5r's route is the fastest, and within the travel-time matrix
+# of both packages): expect_itineraries_r5r() in helper-r5r.R checks the
+# relation of those durations and distances to r5r's.
+# bench/compare/itinerary_parity.R covers public transport (Porto Alegre).
 test_that("detailed itineraries equal r5r's", {
   skip_if_not_installed("sf")
   local_output("data.table")
@@ -188,7 +191,8 @@ test_that("detailed itineraries equal r5r's", {
     r5 <- do.call(r5r::detailed_itineraries, c(list(n$r5), args, n_threads = 2, progress = FALSE))
     walk <- if (is.null(a$walk_speed)) 3.6 else a$walk_speed
     expect_itineraries_r5r(pb, r5, n$pb, a$mode, walk_speed = walk,
-                           limit = min(a$max_walk_time, 120))
+                           limit = min(a$max_walk_time, 120), args = args,
+                           r5r_network = n$r5)
   }
   # output_dir: the same files and lines, with the geometry
   dirs <- c(tempfile(), tempfile())

@@ -79,7 +79,7 @@ for (v in variants) {
                   error = function(e) e)
     q <- tryCatch(suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a))),
                   error = function(e) e)
-    report(v, tag, r, q, function(x, y) itineraries_match_r5r(x, y, pb, a))
+    report(v, tag, r, q, function(x, y) itineraries_match_r5r(x, y, pb, a, r5r_network = r5))
   }
   run("plain")
   run("links", list(osm_link_ids = TRUE))
@@ -97,7 +97,7 @@ for (v in variants) {
   q <- tryCatch(suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a, output_dir = od2))), error = function(e) e)
   f1 <- sort(list.files(od1))
   same <- !inherits(r, "error") && !inherits(q, "error") &&
-    itineraries_match_r5r(od2, od1, pb, a, files = TRUE)
+    itineraries_match_r5r(od2, od1, pb, a, files = TRUE, r5r_network = r5)
   total <- total + 1
   if (!same || inherits(q, "error")) bad <- bad + 1
   message(sprintf("%-12s %-14s %d files %s", v, "output_dir", length(f1), if (same) "as r5r's" else "DIFFERENT"))

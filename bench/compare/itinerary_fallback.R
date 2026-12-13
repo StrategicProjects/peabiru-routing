@@ -92,7 +92,7 @@ for (name in names(cities)) {
                   error = function(e) e)
     ok <- if (inherits(r, "error") || inherits(q, "error")) {
       inherits(r, "error") && inherits(q, "error")
-    } else itineraries_match_r5r(q, r, pb, a)
+    } else itineraries_match_r5r(q, r, pb, a, r5r_network = r5)
     if (!ok) {
       failed <- failed + 1
       saveRDS(list(r = r, q = q), file.path(tempdir(), paste0("fallback-", name, "-", s, ".rds")))
@@ -108,7 +108,7 @@ for (name in names(cities)) {
   suppressWarnings(do.call(r5r::detailed_itineraries, c(list(r5), a, output_dir = od[1], progress = FALSE)))
   suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a, output_dir = od[2])))
   f <- list.files(od[1])
-  same <- itineraries_match_r5r(od[2], od[1], pb, a, files = TRUE)
+  same <- itineraries_match_r5r(od[2], od[1], pb, a, files = TRUE, r5r_network = r5)
   if (!same) failed <- failed + 1
   message(sprintf("%s output_dir   switch on: %d files %s", name, length(f),
                   if (same) "as r5r's (off-street walk apart)" else "DIFFERENT"))

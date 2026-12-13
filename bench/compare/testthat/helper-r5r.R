@@ -130,8 +130,17 @@ departure <- as.POSIXct("2019-05-13 14:00:00", tz = "America/Sao_Paulo")
 # `limit` minutes, or because (with `shortest_path`) public transport is
 # then faster, which is checked too. Returns the number of rows whose
 # columns changed, invisibly.
+#
+# A direct trip by car is the fastest route in peabiru (the difference
+# "itineraries-car-fastest"); r5r's search returns slower routes for many
+# pairs. Before the relation above, each pair's direct car trip is checked
+# by expect_car_fastest() (below) and, where peabiru's is faster than r5r's,
+# taken out of both (with what it changes: r5r's public transport trip that
+# peabiru's faster car trip replaces). `args` (the call's arguments) and
+# `r5r_network` give the travel-time matrices those car trips are checked
+# against. The counts of that check are the attribute "car" of the result.
 expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.6,
-                                   limit = Inf) {
+                                   limit = Inf, args = list(), r5r_network = NULL) {
   street <- c("WALK", "BICYCLE", "CAR")
   tol_min <- 0.1 + 2 / 60 + 1e-9
   tol_m <- 1 + 1e-9
@@ -154,6 +163,14 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
     k <- paste(key_pair(x), x$option)
     n <- table(k)[k]
     as.vector(n) == 1 & x$mode %in% street
+  }
+  car <- NULL
+  if ("CAR" %in% street_mode) {
+    car <- expect_car_fastest(pb, r5, network, walk_speed, limit, args, r5r_network,
+                              off, key_pair, is_direct, tol_min)
+    pb <- car$pb
+    r5 <- car$r5
+    car <- car$counts
   }
   # pairs whose options differ: r5r's direct trip gone from peabiru's
   opts <- function(x) {
@@ -223,7 +240,162 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
     r5[[col]] <- pb[[col]]
   }
   expect_identical_r5r(pb, r5)
-  invisible(n)
+  invisible(structure(n, car = car))
+}
+
+# ---- detailed itineraries: the car takes the fastest route -------------------
+
+# The direct car trips of peabiru against r5r's (the difference
+# "itineraries-car-fastest"): peabiru's is the fastest route, r5r's search
+# is not exact and often returns a slower, longer one. Per pair with a
+# direct car trip, `late` being r5r's duration plus the walk from the street
+# to the destination (as expect_itineraries_r5r() adds it):
+#
+# - peabiru's is never slower: its duration is at most `late` (to the
+#   tolerance `tol_min` of expect_itineraries_r5r());
+# - where peabiru's takes r5r's route (its duration is `late` to the
+#   tolerance, its distance r5r's plus the walks off the street, and its
+#   line and ways, where the result has them, r5r's), the trip is left to
+#   expect_itineraries_r5r(), which requires every column but the walk off
+#   the street to be r5r's;
+# - where peabiru's takes another route (faster, or as fast to the
+#   tolerance: another of equally fast routes), or where only peabiru has
+#   one (r5r's slower
+#   route was beyond the limit, or slower than public transport with
+#   `shortest_path`), it must agree with the travel-time matrix by car of
+#   peabiru and of r5r for the pair (the two identical): at least the
+#   matrix's minutes less one, and at most the matrix's minutes plus 2.6.
+#   The matrix rounds its seconds down to the minute (up to 1 minute); it
+#   does not count the turn from the last street onto the destination's
+#   street segment, which the itinerary does (up to 1.5 minutes, a U-turn);
+#   and inside turn restrictions it keeps the first state to reach an edge,
+#   not the fastest (so it may be a little slower; the minute below). These
+#   trips (and the public transport trips of r5r's they replace, which must
+#   then be slower) are taken out of both before the strict comparison.
+#
+# Returns the tables left and the counts: pairs on r5r's route, on another
+# (and of these, as fast), and only in peabiru, and the minutes peabiru
+# saves.
+expect_car_fastest <- function(pb, r5, network, walk_speed, limit, args, r5r_network,
+                               off, key_pair, is_direct, tol_min) {
+  pd <- which(is_direct(pb) & pb$mode == "CAR")
+  rd <- which(is_direct(r5) & r5$mode == "CAR")
+  kp <- key_pair(pb)
+  kr <- key_pair(r5)
+  drop_pb <- logical(nrow(pb))
+  drop_r5 <- logical(nrow(r5))
+  check <- integer() # peabiru's rows to check against the matrices
+  saved <- numeric()
+  n_equal <- 0L
+  n_tie <- 0L
+  n_only <- 0L
+  for (i in pd) {
+    j <- rd[kr[rd] == kp[i]]
+    if (length(j) == 0) {
+      n_only <- n_only + 1L
+      check <- c(check, i)
+      next
+    }
+    late <- r5$total_duration[j] + off(r5$to_lat[j], r5$to_lon[j]) / (walk_speed / 3.6) / 60
+    expect_lte(pb$total_duration[i], late + tol_min)
+    # the same route: the same time and length, and the same line and
+    # ways where the result has them
+    extra <- off(r5$from_lat[j], r5$from_lon[j]) + off(r5$to_lat[j], r5$to_lon[j])
+    same_route <- pb$total_duration[i] >= late - tol_min &&
+      abs(pb$total_distance[i] - r5$total_distance[j] - extra) <= 1 + 1e-9 &&
+      all(vapply(intersect(c("geometry", "osm_id_list", "edge_id_list"), names(r5)),
+                 function(col) identical(pb[[col]][i], r5[[col]][j]), TRUE))
+    if (same_route) {
+      n_equal <- n_equal + 1L
+      next
+    }
+    if (pb$total_duration[i] >= late - tol_min) n_tie <- n_tie + 1L
+    saved <- c(saved, late - pb$total_duration[i])
+    check <- c(check, i)
+    drop_r5[j] <- TRUE
+  }
+  drop_pb[check] <- TRUE
+  # r5r's public transport trips that peabiru's faster car trip replaces
+  # (with shortest_path the fastest trip alone is kept): slower than it
+  for (i in check) {
+    if (any(!drop_pb[kp == kp[i]])) next
+    rows <- which(kr == kp[i] & !drop_r5)
+    if (length(rows) == 0) next
+    expect_true(all(r5$total_duration[rows] + tol_min >= pb$total_duration[i]))
+    drop_r5[rows] <- TRUE
+  }
+  if (length(check)) {
+    m <- car_matrix_minutes(pb[check, ], network, r5r_network, args, walk_speed)
+    t <- pb$total_duration[check]
+    ok <- !is.na(m) & t >= m - 1 - 1e-9 & t <= m + 2.6 + 1e-9
+    if (!all(ok)) {
+      bad <- which(!ok)
+      message("car trips against the matrix: ", paste0(
+        pb$from_id[check][bad], "->", pb$to_id[check][bad], " ", t[bad], " min, matrix ",
+        m[bad], collapse = "; "))
+    }
+    expect_true(all(ok))
+  }
+  # options after a dropped one move up
+  renumber <- function(x, drop, k) {
+    for (r in which(drop)) {
+      later <- which(k == k[r] & x$option > x$option[r] & !drop)
+      x$option[later] <- x$option[later] - 1L
+    }
+    x <- x[!drop, ]
+    if (!inherits(x, "data.table")) row.names(x) <- NULL
+    x
+  }
+  # one option per dropped direct trip (a single row each)
+  pb <- renumber(pb, drop_pb, kp)
+  r5_direct_drop <- drop_r5 & is_direct(r5)
+  r5_other_drop <- drop_r5 & !r5_direct_drop
+  r5 <- renumber(r5, r5_direct_drop, kr)
+  other <- r5_other_drop[!r5_direct_drop]
+  if (any(other)) {
+    r5 <- r5[!other, ]
+    if (!inherits(r5, "data.table")) row.names(r5) <- NULL
+  }
+  counts <- list(equal = n_equal, other_route = length(saved), same_time = n_tie,
+                 only_peabiru = n_only, saved_min = saved)
+  if (nzchar(Sys.getenv("PEABIRU_PARITY_CAR_REPORT"))) {
+    message(sprintf(paste(
+      "CAR direct trips: %d as r5r's; %d by another route (%d as fast, to the tolerance;",
+      "the others faster by median %.1f, max %.1f min); %d only in peabiru"),
+      n_equal, length(saved), n_tie,
+      if (any(saved > tol_min)) stats::median(saved[saved > tol_min]) else 0,
+      if (length(saved)) max(saved) else 0, n_only))
+  }
+  list(pb = pb, r5 = r5, counts = counts)
+}
+
+# The travel-time matrix by car (minutes) of peabiru and of r5r for the
+# pairs of the rows `x`, with the street arguments of the call `args`; the
+# two must be identical (r5r's only when `r5r_network` is given).
+car_matrix_minutes <- function(x, network, r5r_network, args, walk_speed) {
+  pts <- unique(data.frame(lat = c(x$from_lat, x$to_lat), lon = c(x$from_lon, x$to_lon)))
+  pts$id <- paste(pts$lat, pts$lon)
+  a <- list(origins = pts, destinations = pts, mode = "CAR", walk_speed = walk_speed,
+            max_trip_duration = 300L,
+            departure_datetime = if (is.null(args$departure_datetime)) departure
+                                 else args$departure_datetime)
+  for (k in c("new_carspeeds", "carspeed_scale")) {
+    if (!is.null(args[[k]])) a[[k]] <- args[[k]]
+  }
+  old <- options(peabiru.output = "data.frame")
+  on.exit(options(old), add = TRUE)
+  m <- suppressWarnings(do.call(travel_time_matrix, c(list(network), a)))
+  if (!is.null(r5r_network)) {
+    r <- as.data.frame(suppressWarnings(do.call(
+      r5r::travel_time_matrix, c(list(r5r_network), a, progress = FALSE))))
+    key <- function(y) paste(y$from_id, y$to_id, sep = "\r")
+    both <- merge(data.frame(k = key(m), a = m$travel_time_p50),
+                  data.frame(k = key(r), b = r$travel_time_p50), by = "k", all = TRUE)
+    expect_identical(both$a, both$b)
+  }
+  want <- paste(paste(x$from_lat, x$from_lon), paste(x$to_lat, x$to_lon), sep = "\r")
+  have <- paste(m$from_id, m$to_id, sep = "\r")
+  as.numeric(m$travel_time_p50[match(want, have)])
 }
 
 # The files of detailed_itineraries(output_dir = ) of peabiru and r5r: the
@@ -234,8 +406,11 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
 expect_itinerary_files_r5r <- function(dir_pb, dir_r5, network, street_mode, ...) {
   files <- list.files(dir_r5)
   # peabiru writes no file for a pair whose only trip the walk at the
-  # destination takes beyond the limit (checked as for the rows below)
-  expect_true(all(list.files(dir_pb) %in% files))
+  # destination takes beyond the limit (checked as for the rows below);
+  # by car, a file r5r does not write is a pair whose only trip is
+  # peabiru's faster car trip (checked as for the rows below)
+  extra <- setdiff(list.files(dir_pb), files)
+  if (!identical(street_mode, "CAR")) expect_length(extra, 0)
   num <- c("from_lat", "from_lon", "to_lat", "to_lon", "total_duration", "total_distance",
            "segment_duration", "distance")
   int <- c("option", "segment")
@@ -244,6 +419,10 @@ expect_itinerary_files_r5r <- function(dir_pb, dir_r5, network, street_mode, ...
     for (col in intersect(num, names(x))) x[[col]] <- as.numeric(x[[col]])
     for (col in intersect(int, names(x))) x[[col]] <- as.integer(x[[col]])
     x
+  }
+  for (f in extra) {
+    x <- read(file.path(dir_pb, f))
+    expect_itineraries_r5r(x, x[0, ], network, street_mode, ...)
   }
   for (f in files) {
     a <- file.path(dir_pb, f)
@@ -261,8 +440,9 @@ expect_itinerary_files_r5r <- function(dir_pb, dir_r5, network, street_mode, ...
 # For the scripts of bench/compare (outside testthat): whether peabiru's
 # itineraries `pb` match r5r's `r5` for the arguments `args` of the call as
 # expect_itineraries_r5r() checks them, printing the failure when not.
-# `files = TRUE` compares two output_dir directories instead.
-itineraries_match_r5r <- function(pb, r5, network, args, files = FALSE) {
+# `files = TRUE` compares two output_dir directories instead. `r5r_network`:
+# see expect_itineraries_r5r().
+itineraries_match_r5r <- function(pb, r5, network, args, files = FALSE, r5r_network = NULL) {
   street <- intersect(toupper(args$mode), c("WALK", "BICYCLE", "CAR"))
   street <- if (length(street)) street[1] else "WALK"
   walk <- if (is.null(args$walk_speed)) 3.6 else args$walk_speed
@@ -274,9 +454,11 @@ itineraries_match_r5r <- function(pb, r5, network, args, files = FALSE) {
   }
   tryCatch({
     if (files) {
-      expect_itinerary_files_r5r(pb, r5, network, street, walk_speed = walk, limit = limit)
+      expect_itinerary_files_r5r(pb, r5, network, street, walk_speed = walk, limit = limit,
+                                 args = args, r5r_network = r5r_network)
     } else {
-      expect_itineraries_r5r(pb, r5, network, street, walk_speed = walk, limit = limit)
+      expect_itineraries_r5r(pb, r5, network, street, walk_speed = walk, limit = limit,
+                             args = args, r5r_network = r5r_network)
     }
     TRUE
   }, error = function(e) {

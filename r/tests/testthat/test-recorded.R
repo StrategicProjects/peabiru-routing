@@ -286,14 +286,15 @@ test_that("isochrones are the recorded ones", {
 test_that("itineraries are the recorded ones", {
   skip_if_not_installed("sf")
   pts <- fixture_points()
-  # durations and distances count the walk off the street at both ends
+  # durations and distances count the walk off the street at both ends;
+  # the car takes the fastest route
   expected <- list(
     WALK = list(c(15, 15.3, 14.7, 19, 16.6, 37.9), c(985L, 1001L, 968L, 1361L, 1020L, 2706L),
                 c(37L, 33L, 33L, 54L, 45L, 90L)),
     BICYCLE = list(c(9.7, 10.9, 7.6, 16, 15.8, 22.6), c(925L, 1223L, 1003L, 1424L, 1452L, 2607L),
                    c(45L, 39L, 32L, 57L, 64L, 110L)),
-    CAR = list(c(8.8, 4, 4.8, 6.6, 8.1, 11.1), c(2007L, 1014L, 2219L, 2493L, 1897L, 2595L),
-               c(60L, 29L, 75L, 81L, 66L, 78L))
+    CAR = list(c(8.1, 4, 4.7, 4, 8.1, 11.1), c(2008L, 1014L, 1702L, 1777L, 1897L, 2595L),
+               c(61L, 29L, 60L, 46L, 66L, 78L))
   )
   for (mode in names(expected)) {
     d <- routed(detailed_itineraries, pts[1:6, ], pts[7:12, ], mode = mode,

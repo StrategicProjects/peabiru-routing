@@ -90,7 +90,7 @@ for (b in c("python", "js")) {
     got <- norm(fread(file.path(out, paste0(k, ".csv")), colClasses = list(character = intersect(c("from_id", "to_id", "id", "route", "departure_time", "mode"), names(ref[[k]])))))
     want <- norm(ref[[k]])
     r <- if (k == "itineraries") {
-      itineraries_match_r5r(got, want, pn, list(mode = M))
+      itineraries_match_r5r(got, want, pn, list(mode = M), r5r_network = rn)
     } else {
       isTRUE(all.equal(got, want, check.attributes = FALSE, tolerance = 0))
     }

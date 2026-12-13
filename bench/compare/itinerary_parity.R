@@ -124,7 +124,7 @@ for (city in cities) {
     r <- plain(suppressWarnings(do.call(r5r::detailed_itineraries,
                                         c(list(r5), a, progress = FALSE))))
     q <- suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a)))
-    ok <- itineraries_match_r5r(q, r, pb, a)
+    ok <- itineraries_match_r5r(q, r, pb, a, r5r_network = r5)
     if (!ok) failed <- failed + 1
     message(sprintf("%s %-10s rows %5d  %s", city, name, nrow(r),
                     if (ok) "as r5r's (off-street walk apart)" else "DIFFERENT"))
@@ -161,7 +161,7 @@ for (city in cities) {
                              c(list(r5), a, progress = FALSE, output_dir = dirs[1])))
     suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a, output_dir = dirs[2])))
     fr <- sort(list.files(dirs[1]))
-    ok <- itineraries_match_r5r(dirs[2], dirs[1], pb, a, files = TRUE)
+    ok <- itineraries_match_r5r(dirs[2], dirs[1], pb, a, files = TRUE, r5r_network = r5)
     if (!ok) failed <- failed + 1
     message(sprintf("%s files %-8s %4d files  %s", city, name, length(fr),
                     if (ok) "as r5r's (off-street walk apart)" else "DIFFERENT"))
