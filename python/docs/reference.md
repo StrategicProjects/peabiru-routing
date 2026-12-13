@@ -107,6 +107,12 @@ A network with the timetable changed, to compare with the one it came from.
 
 ::: peabiru.adjust_speed
 
+::: peabiru.add_stops
+
+::: peabiru.add_route
+
+::: peabiru.reroute
+
 ::: peabiru.TransitModification
 
 ## Sample data
