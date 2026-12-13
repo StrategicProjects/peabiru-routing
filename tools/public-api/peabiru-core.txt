@@ -46,6 +46,29 @@ impl core::marker::Unpin for peabiru_core::BudgetCriterion
 impl core::marker::UnsafeUnpin for peabiru_core::BudgetCriterion
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::BudgetCriterion
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::BudgetCriterion
+#[non_exhaustive] pub enum peabiru_core::CapacityRule
+pub peabiru_core::CapacityRule::Mode
+pub peabiru_core::CapacityRule::Mode::capacity: f64
+pub peabiru_core::CapacityRule::Mode::mode: peabiru_core::TransitMode
+pub peabiru_core::CapacityRule::Route
+pub peabiru_core::CapacityRule::Route::capacity: f64
+pub peabiru_core::CapacityRule::Route::direction_id: core::option::Option<u8>
+pub peabiru_core::CapacityRule::Route::route_id: alloc::string::String
+impl core::clone::Clone for peabiru_core::CapacityRule
+pub fn peabiru_core::CapacityRule::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::CapacityRule
+pub fn peabiru_core::CapacityRule::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::CapacityRule
+pub fn peabiru_core::CapacityRule::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::CapacityRule
+impl core::marker::Forget for peabiru_core::CapacityRule
+impl core::marker::Freeze for peabiru_core::CapacityRule
+impl core::marker::Send for peabiru_core::CapacityRule
+impl core::marker::Sync for peabiru_core::CapacityRule
+impl core::marker::Unpin for peabiru_core::CapacityRule
+impl core::marker::UnsafeUnpin for peabiru_core::CapacityRule
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::CapacityRule
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::CapacityRule
 #[non_exhaustive] pub enum peabiru_core::CarSpeeds
 pub peabiru_core::CarSpeeds::ByPolygon(alloc::vec::Vec<peabiru_core::SpeedPolygon>)
 pub peabiru_core::CarSpeeds::KmhByWay(alloc::vec::Vec<(i64, f32)>)
@@ -406,6 +429,24 @@ impl core::marker::Unpin for peabiru_core::TransitMode
 impl core::marker::UnsafeUnpin for peabiru_core::TransitMode
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TransitMode
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TransitMode
+#[non_exhaustive] pub enum peabiru_core::VehicleCapacity
+pub peabiru_core::VehicleCapacity::Rules(alloc::vec::Vec<peabiru_core::CapacityRule>)
+pub peabiru_core::VehicleCapacity::Uniform(f64)
+impl core::clone::Clone for peabiru_core::VehicleCapacity
+pub fn peabiru_core::VehicleCapacity::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::VehicleCapacity
+pub fn peabiru_core::VehicleCapacity::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::VehicleCapacity
+pub fn peabiru_core::VehicleCapacity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::VehicleCapacity
+impl core::marker::Forget for peabiru_core::VehicleCapacity
+impl core::marker::Freeze for peabiru_core::VehicleCapacity
+impl core::marker::Send for peabiru_core::VehicleCapacity
+impl core::marker::Sync for peabiru_core::VehicleCapacity
+impl core::marker::Unpin for peabiru_core::VehicleCapacity
+impl core::marker::UnsafeUnpin for peabiru_core::VehicleCapacity
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::VehicleCapacity
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::VehicleCapacity
 pub struct peabiru_core::Accessibility
 impl peabiru_core::Accessibility
 pub fn peabiru_core::Accessibility::cutoffs(&self) -> &[i32]
@@ -452,6 +493,7 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AccessibilityParams
 pub peabiru_core::AssignParams::bike_speed: f64
 pub peabiru_core::AssignParams::by_trip: bool
 pub peabiru_core::AssignParams::cancel: peabiru_core::CancelToken
+pub peabiru_core::AssignParams::capacity: core::option::Option<peabiru_core::VehicleCapacity>
 pub peabiru_core::AssignParams::date: u32
 pub peabiru_core::AssignParams::departure_time: i32
 pub peabiru_core::AssignParams::egress_mode: peabiru_core::Mode
@@ -515,6 +557,9 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedPairs
 pub peabiru_core::AssignedRoutes::boardings: alloc::vec::Vec<f64>
 pub peabiru_core::AssignedRoutes::direction_id: alloc::vec::Vec<core::option::Option<u8>>
 pub peabiru_core::AssignedRoutes::max_load: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedRoutes::max_load_factor: core::option::Option<alloc::vec::Vec<core::option::Option<f64>>>
+pub peabiru_core::AssignedRoutes::max_load_factor_from_stop_id: core::option::Option<alloc::vec::Vec<core::option::Option<alloc::string::String>>>
+pub peabiru_core::AssignedRoutes::max_load_factor_to_stop_id: core::option::Option<alloc::vec::Vec<core::option::Option<alloc::string::String>>>
 pub peabiru_core::AssignedRoutes::max_load_from_stop_id: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::AssignedRoutes::max_load_to_stop_id: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::AssignedRoutes::passenger_hours: alloc::vec::Vec<f64>
@@ -538,9 +583,11 @@ impl core::marker::UnsafeUnpin for peabiru_core::AssignedRoutes
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AssignedRoutes
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedRoutes
 #[non_exhaustive] pub struct peabiru_core::AssignedSegments
+pub peabiru_core::AssignedSegments::capacity: core::option::Option<alloc::vec::Vec<core::option::Option<f64>>>
 pub peabiru_core::AssignedSegments::direction_id: alloc::vec::Vec<core::option::Option<u8>>
 pub peabiru_core::AssignedSegments::from_stop_id: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::AssignedSegments::load: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedSegments::load_factor: core::option::Option<alloc::vec::Vec<core::option::Option<f64>>>
 pub peabiru_core::AssignedSegments::pattern: alloc::vec::Vec<u32>
 pub peabiru_core::AssignedSegments::route_id: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::AssignedSegments::stop_sequence: alloc::vec::Vec<u32>
@@ -586,11 +633,13 @@ impl core::marker::UnsafeUnpin for peabiru_core::AssignedStops
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AssignedStops
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedStops
 #[non_exhaustive] pub struct peabiru_core::AssignedTrips
+pub peabiru_core::AssignedTrips::capacity: core::option::Option<alloc::vec::Vec<core::option::Option<f64>>>
 pub peabiru_core::AssignedTrips::departure: alloc::vec::Vec<i32>
 pub peabiru_core::AssignedTrips::direction_id: alloc::vec::Vec<core::option::Option<u8>>
 pub peabiru_core::AssignedTrips::frequency_start: alloc::vec::Vec<core::option::Option<i32>>
 pub peabiru_core::AssignedTrips::from_stop_id: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::AssignedTrips::load: alloc::vec::Vec<f64>
+pub peabiru_core::AssignedTrips::load_factor: core::option::Option<alloc::vec::Vec<core::option::Option<f64>>>
 pub peabiru_core::AssignedTrips::pattern: alloc::vec::Vec<u32>
 pub peabiru_core::AssignedTrips::route_id: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::AssignedTrips::stop_sequence: alloc::vec::Vec<u32>
