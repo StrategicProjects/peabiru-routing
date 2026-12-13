@@ -44,3 +44,9 @@ route_id  frequency_start  from_stop_id      load    capacity  load_factor
 2002-10   50400            spo_gtfs:6714596  231.58  516.44    0.45
 2002-10   46800            spo_gtfs:6714596  177.15  433.56    0.41
 2161-10   46800            spo_gtfs:8000224  42.20   297.87    0.14
+stop_id             boardings  denied_boardings
+spo_gtfs:6714596    162.7      614.6
+spo_gtfs:670016667  99.7       45.1
+spo_gtfs:18863      162.1      0
+289.7 of 4143.2 trips refused at least once, 0.0 not served
+extra minutes of the pairs refused: median 8.1, 90th percentile 14.8, largest 24.1

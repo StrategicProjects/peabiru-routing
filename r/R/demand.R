@@ -15,9 +15,11 @@
 #' * vehicles have no capacity in where the demand goes: a segment is
 #'   loaded with every passenger whose fastest trip rides it, however many
 #'   (`capacity` reports where that exceeds what the vehicles carry,
-#'   without moving anyone);
-#' * travel times do not change with the loads: there is no crowding and no
-#'   queue to board;
+#'   without moving anyone; with `capacity_limit = TRUE` those who do not
+#'   fit are left at the stop and go on by a later vehicle or another way);
+#' * travel times do not change with the loads: there is no crowding
+#'   (beyond the waits of those left at a full vehicle with
+#'   `capacity_limit = TRUE`);
 #' * the passengers of a pair are not divided among lines that would serve
 #'   them about as well. Two lines share the demand of a pair only as far as
 #'   each is the fastest at some departure minute, so of two lines on the
@@ -99,13 +101,15 @@
 #' is the fastest at some minute. A line with two departures in an hour is
 #' for it a line every 30 minutes, and a connection that the timetable
 #' holds is a wait of half a headway like any other. Neither method moves
-#' passengers for capacity or crowding.
+#' passengers for crowding; only `capacity_limit = TRUE` (method
+#' `"shortest"`) moves those who do not fit in a vehicle.
 #'
 #' @section Load against capacity:
 #' With `capacity`, where the demand goes does not change: the loads are
 #' what travellers would choose with room for all, and a `load_factor`
 #' above 1 says where they would not fit. Nobody is left at the stop, sent
-#' to another line or slowed down. The capacity of a row is the vehicle
+#' to another line or slowed down (unless `capacity_limit = TRUE`, below).
+#' The capacity of a row is the vehicle
 #' capacity times the vehicles the load is spread over:
 #'
 #' * with `method = "shortest"`, on a segment, the vehicles of the pattern
@@ -122,6 +126,42 @@
 #'
 #' A segment whose vehicles include one without a capacity has the columns
 #' `NA`, never zero.
+#'
+#' @section Capacity as a limit:
+#' With `capacity_limit = TRUE` (method `"shortest"`) a vehicle takes no
+#' more than its capacity, and the others are left at the stop:
+#'
+#' * the trips are first loaded as without the limit. The vehicles are then
+#'   followed in time order: at each departure from a stop, the passengers
+#'   on board keep their places, and the room left goes to those who want
+#'   to board in the order they reached the stop; those who reached it at
+#'   the same time share it in proportion to their number;
+#' * those left behind go on from that stop at that time by the fastest
+#'   trip the timetable then offers, never on a vehicle that refused them:
+#'   a later vehicle of the same line, another line (a walk to another stop
+#'   included), or a walk to the destination; at most `max_rides` vehicles
+#'   in the whole trip. They do not foresee crowding, and can be refused
+#'   again. Those who cannot arrive within `max_trip_duration` of their
+#'   departure are `not_served` (the rides they made stay in the loads);
+#' * a trip of the timetable is one vehicle. The vehicles of a period of a
+#'   frequency-based trip are counted one per headway from the start of the
+#'   period, and a passenger boarded at an expected time is on the vehicle
+#'   of the headway its departure falls in; there a boarding is decided at
+#'   its own time, when the vehicle has room on every segment of the ride,
+#'   and the next vehicle of the line comes a headway later. The `capacity`
+#'   of a period on a segment counts those vehicles, from the first to the
+#'   last with passengers there;
+#' * vehicles without a capacity take everyone.
+#'
+#' Every boarding comes after the moment it is decided, so one pass in time
+#' order gives the result: it does not depend on `n_threads`. When nobody is
+#' refused, the tables are those without the limit with the new columns at 0
+#' (but for the `capacity` and `load_factor` of frequency-based trips, which
+#' count whole vehicles). Otherwise they are added up again one departure
+#' minute at a time, so the loads of the pairs never refused can differ from
+#' those without the limit in the last digits. The time grows with the
+#' travellers refused, each of whom is routed again (those refused at the
+#' same stop and time together).
 #'
 #' @references
 #' Spiess, H. and Florian, M. (1989). Optimal strategies: a new assignment
@@ -169,6 +209,12 @@
 #'   the network, a capacity that is not a positive number and a key that is
 #'   in the table twice are errors. `NULL`, the default, adds nothing and
 #'   changes nothing.
+#' @param capacity_limit A logical. Whether `capacity` is a limit (see the
+#'   section "Capacity as a limit"): a traveller who does not fit in a
+#'   vehicle is left at the stop and waits for a later vehicle or goes
+#'   another way. Defaults to `FALSE`; `TRUE` needs `capacity` and is an
+#'   error with `method = "frequency_share"`, which puts no passenger on a
+#'   given vehicle.
 #' @param mode A character vector, public transport and the street mode
 #'   that reaches it (see the section "Transport modes" of
 #'   [travel_time_matrix()]). Defaults to `c("WALK", "TRANSIT")`; a street
@@ -246,6 +292,17 @@
 #'   there), `max_load_factor_from_stop_id` and
 #'   `max_load_factor_to_stop_id`. They are `NA` for a route without a
 #'   capacity. `stops`, `pairs` and the other columns do not change.
+#'
+#'   With `capacity_limit = TRUE` the loads are those that fit, and
+#'   `segments`, `stops`, `routes` and `trips` end with `denied_boardings`,
+#'   the boardings refused for lack of room (at the first stop of the
+#'   segment, at the stop, by the vehicles of the route, by the trip; a
+#'   traveller refused twice counts twice), and `pairs` with `denied` (the
+#'   trips refused at least once), `not_served` (those that then could not
+#'   arrive within `max_trip_duration`, part of `assigned`) and
+#'   `extra_time` (the mean minutes the trips served took beyond their trip
+#'   without the limit). The five times of `pairs` are then means over the
+#'   trips served, as travelled.
 #'
 #'   The tables add up: for each pair, `assigned + direct + unassigned` is
 #'   its `trips`; the `first_boardings` of all stops are the `assigned` of
@@ -330,6 +387,24 @@
 #' routes <- loaded$routes
 #' routes[order(-routes$max_load_factor),
 #'        c("route_id", "direction_id", "max_load", "max_load_factor")]
+#'
+#' # the capacity as a limit, on vehicles small enough to fill up (30 a
+#' # train, 10 a bus): where travellers were left behind, and the extra
+#' # minutes of the pairs refused
+#' small <- data.frame(mode = c("SUBWAY", "BUS"), capacity = c(30, 10))
+#' limited <- assign_demand(
+#'   network, demand, points, points,
+#'   departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+#'                                   tz = "America/Sao_Paulo"),
+#'   time_window = 30,
+#'   capacity = small,
+#'   capacity_limit = TRUE,
+#'   n_threads = 2
+#' )
+#' st <- limited$stops
+#' head(st[order(-st$denied_boardings, st$stop_id),
+#'         c("stop_id", "boardings", "denied_boardings")], 5)
+#' summary(limited$pairs$extra_time[limited$pairs$denied > 0])
 assign_demand <- function(network,
                           demand,
                           origins,
@@ -352,7 +427,8 @@ assign_demand <- function(network,
                           progress = TRUE,
                           wait_factor = 0.5,
                           by_trip = FALSE,
-                          capacity = NULL) {
+                          capacity = NULL,
+                          capacity_limit = FALSE) {
   kind <- output_class()
   origins <- assign_points_input(origins, "origins")
   destinations <- assign_points_input(destinations, "destinations")
@@ -380,6 +456,16 @@ assign_demand <- function(network,
          "their frequencies, and no passenger is on a given trip.", call. = FALSE)
   }
   cap <- capacity_input(capacity)
+  assert_flag(capacity_limit, "capacity_limit")
+  if (method == "frequency_share" && capacity_limit) {
+    stop("'capacity_limit' is an argument of method = \"shortest\": with method = ",
+         "\"frequency_share\" the passengers of a stop are shared among lines by ",
+         "their frequencies, and no passenger is on a given vehicle.", call. = FALSE)
+  }
+  if (capacity_limit && is.null(capacity)) {
+    stop("'capacity_limit' limits the loads to the capacity of the vehicles: give ",
+         "'capacity'.", call. = FALSE)
+  }
   dem <- demand_input(demand, origins, destinations)
   mode_list <- assign_mode(mode, mode_egress)
   if (!mode_list$transit) {
@@ -419,7 +505,8 @@ assign_demand <- function(network,
     max_walk_time, max_bike_time, max_car_time, max_trip_duration,
     as.double(walk_speed), as.double(bike_speed), as.integer(max_rides),
     as.integer(max_lts), threads, as.double(wait_factor), isTRUE(by_trip),
-    cap$capacity, cap$route_id, cap$direction_id, cap$mode, cap$value
+    cap$capacity, cap$route_id, cap$direction_id, cap$mode, cap$value,
+    isTRUE(capacity_limit)
   ))
   p <- res$pairs
   res$pairs <- c(

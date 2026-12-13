@@ -251,7 +251,9 @@ Examples:
   peabiru assign data/poa --origins zones.csv --demand demand.csv \\
       --departure 2019-05-13T14:00 --capacity 80 --table trips -o trips.csv
   peabiru assign data/poa --origins zones.csv --demand demand.csv \\
-      --departure 2019-05-13T14:00 --capacity capacities.csv --table routes";
+      --departure 2019-05-13T14:00 --capacity capacities.csv --table routes
+  peabiru assign data/poa --origins zones.csv --demand demand.csv \\
+      --departure 2019-05-13T14:00 --capacity 80 --capacity-limit --table stops";
 
 const SCENARIO_HELP: &str = "\
 The scenario file is a JSON list of modifications, applied in order. Each
@@ -1549,9 +1551,18 @@ pub struct AssignArgs {
     /// directions) or mode (BUS, SUBWAY, ...). A rule of a route and
     /// direction wins over one of the route, which wins over one of the
     /// mode; routes without a rule have no capacity (blank columns). It
-    /// changes no load
+    /// changes no load unless --capacity-limit
     #[arg(long, value_name = "X|FILE.csv", help_heading = "Routing")]
     pub capacity: Option<String>,
+    /// With --capacity and --method shortest: the capacity as a limit. A
+    /// traveller who does not fit in a vehicle is left at the stop and
+    /// waits for a later vehicle or goes another way, worked out again from
+    /// there; those on board keep their places and those who reached the
+    /// stop first board first. The tables then have the loads that fit and
+    /// the boardings refused (denied_boardings in segments, stops, routes
+    /// and trips; denied, not_served and extra_time in pairs)
+    #[arg(long, help_heading = "Routing")]
+    pub capacity_limit: bool,
     #[command(flatten)]
     pub street: StreetArgs,
     /// The table to write (CSV)

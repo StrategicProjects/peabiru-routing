@@ -74,8 +74,9 @@ there.
 
 The first follows timed transfers and suits services with few departures;
 the second suits corridors where several frequent lines run together.
-Neither moves passengers for vehicle capacities: the loads are what the
-travellers would choose with room for all.
+Neither moves passengers for vehicle capacities on its own: the loads are
+what the travellers would choose with room for all, unless the capacity is
+a limit (below, `Shortest` only).
 
 ### Load against capacity
 
@@ -88,7 +89,8 @@ mode. With it, `segments` and `trips` gain `capacity` and `load_factor`
 (`Some` columns), and `routes` gains `max_load_factor` and the two stops
 where it is; `stops` and `pairs` do not change, nor does where the demand
 goes. A `load_factor` above 1 says where the travellers would not fit;
-nobody is left at the stop, sent to another line or slowed down.
+nobody is left at the stop, sent to another line or slowed down (unless
+`capacity_limit`, below).
 
 The capacity of a row is the vehicle capacity times the vehicles the load
 is spread over. With `Shortest`, on a segment, the vehicles of the pattern
@@ -102,6 +104,32 @@ A route without a capacity has `None` in the new columns, never zero; a
 `route_id` that is not a route of the network, a capacity that is not a
 positive number and a key given twice are errors. Without capacity the
 tables are as before and nothing more is computed.
+
+### Capacity as a limit
+
+With `AssignParams::capacity_limit` (and a `capacity`; `Shortest` only,
+an error otherwise) a vehicle takes no more than its capacity. The trips
+are loaded as without the limit, then the vehicles are followed in time
+order: at each departure from a stop those on board keep their places and
+the room left goes to those who want to board, first come first served
+(those who came at the same moment share it in proportion). Those left
+behind are routed again from that stop at that moment, never on a vehicle
+that refused them, with the rides they have left of `max_rides`; those who
+cannot arrive within `max_trip_duration` of their departure are not
+served. A timetable trip is one vehicle; a frequency period has one
+vehicle per headway from its start, and a passenger boarded at an
+expected time is on the vehicle of the headway the departure falls in.
+Every boarding comes at least a minute after the moment it is decided, so
+one pass in time order is exact and does not depend on `n_threads`.
+
+`segments`, `stops`, `routes` and `trips` gain `denied_boardings` (the
+boardings refused), and `pairs` gains `denied`, `not_served` (part of
+`assigned`) and `extra_time` (mean minutes beyond the trip without the
+limit); the five means of `pairs` are then those of the trips served.
+When nobody is refused the tables are those without the limit, the new
+columns at 0, but for the `capacity` of frequency periods, which then
+counts whole vehicles. The parts of `unstable::assign_demand_part` refuse the
+limit: the vehicles are followed over all the demand at once.
 
 ## A saved network
 

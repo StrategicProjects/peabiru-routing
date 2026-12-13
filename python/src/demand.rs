@@ -96,7 +96,9 @@ fn u32_bytes<'py>(py: Python<'py>, v: &[u32]) -> PyResult<Bound<'py, PyBytes>> {
 /// `by_trip`, a fifth dict `trips` (`frequency_start` a list, `None` for a
 /// trip of the timetable). With a capacity, `segments` and `trips` have
 /// `capacity` and `load_factor`, and `routes` `max_load_factor` and its
-/// two stops (`None` where missing).
+/// two stops (`None` where missing). With `capacity_limit`, `segments`,
+/// `stops`, `routes` and `trips` have `denied_boardings`, and `pairs`
+/// `denied`, `not_served` and `extra_time`.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assign_demand<'py>(
@@ -132,6 +134,7 @@ pub(crate) fn assign_demand<'py>(
     capacity_direction: Vec<i32>,
     capacity_mode: Vec<String>,
     capacity_value: Vec<f64>,
+    capacity_limit: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let method = match method {
         "shortest" => AssignMethod::Shortest,
@@ -164,6 +167,7 @@ pub(crate) fn assign_demand<'py>(
         &capacity_value,
     )
     .map_err(value_err)?;
+    p.capacity_limit = capacity_limit;
     p.mode = street_mode(access_mode)?;
     p.transit_modes = parse_transit_modes(transit_modes)?;
     p.egress_mode = transit_street_mode(egress_mode)?;
@@ -197,6 +201,9 @@ pub(crate) fn assign_demand<'py>(
         seg.set_item("capacity", nan_bytes(py, c)?)?;
         seg.set_item("load_factor", nan_bytes(py, f)?)?;
     }
+    if let Some(v) = &s.denied_boardings {
+        seg.set_item("denied_boardings", f64_bytes(py, v)?)?;
+    }
     out.set_item("segments", seg)?;
 
     let s = &t.stops;
@@ -206,6 +213,9 @@ pub(crate) fn assign_demand<'py>(
     stops.set_item("alightings", f64_bytes(py, &s.alightings)?)?;
     stops.set_item("transfers_in", f64_bytes(py, &s.transfers_in)?)?;
     stops.set_item("first_boardings", f64_bytes(py, &s.first_boardings)?)?;
+    if let Some(v) = &s.denied_boardings {
+        stops.set_item("denied_boardings", f64_bytes(py, v)?)?;
+    }
     out.set_item("stops", stops)?;
 
     let r = &t.routes;
@@ -227,6 +237,9 @@ pub(crate) fn assign_demand<'py>(
         routes.set_item("max_load_factor_from_stop_id", a.clone())?;
         routes.set_item("max_load_factor_to_stop_id", b.clone())?;
     }
+    if let Some(v) = &r.denied_boardings {
+        routes.set_item("denied_boardings", f64_bytes(py, v)?)?;
+    }
     out.set_item("routes", routes)?;
 
     let r = &t.pairs;
@@ -242,6 +255,11 @@ pub(crate) fn assign_demand<'py>(
     pairs.set_item("wait_time", nan_bytes(py, &r.wait_time)?)?;
     pairs.set_item("walk_time", nan_bytes(py, &r.walk_time)?)?;
     pairs.set_item("ride_time", nan_bytes(py, &r.ride_time)?)?;
+    if let (Some(a), Some(b), Some(c)) = (&r.denied, &r.not_served, &r.extra_time) {
+        pairs.set_item("denied", f64_bytes(py, a)?)?;
+        pairs.set_item("not_served", f64_bytes(py, b)?)?;
+        pairs.set_item("extra_time", nan_bytes(py, c)?)?;
+    }
     out.set_item("pairs", pairs)?;
 
     if let Some(r) = &t.trips {
@@ -259,6 +277,9 @@ pub(crate) fn assign_demand<'py>(
         if let (Some(c), Some(f)) = (&r.capacity, &r.load_factor) {
             trips.set_item("capacity", nan_bytes(py, c)?)?;
             trips.set_item("load_factor", nan_bytes(py, f)?)?;
+        }
+        if let Some(v) = &r.denied_boardings {
+            trips.set_item("denied_boardings", f64_bytes(py, v)?)?;
         }
         out.set_item("trips", trips)?;
     }

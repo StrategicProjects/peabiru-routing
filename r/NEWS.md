@@ -1,3 +1,17 @@
+# peabiru (development version)
+
+* `assign_demand()` has a new argument `capacity_limit` (default `FALSE`).
+  With `capacity_limit = TRUE` (and a `capacity`; method `"shortest"`) a
+  vehicle takes no more than its capacity: those on board keep their
+  places, the room left goes to those who reached the stop first, and
+  those left behind go on from that stop at that time by a later vehicle,
+  another line or a walk, never on a vehicle that refused them; those who
+  then cannot arrive within `max_trip_duration` are not served. `segments`,
+  `stops`, `routes` and `trips` gain `denied_boardings`, and `pairs` gains
+  `denied`, `not_served` and `extra_time`; the means of `pairs` are then
+  those of the trips served. The tables do not depend on `n_threads`.
+  Without it nothing changes.
+
 # peabiru 0.1.9
 
 * `detailed_itineraries()`: the trip by car takes the fastest route (also

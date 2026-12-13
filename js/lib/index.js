@@ -1101,7 +1101,7 @@ const snakeCase = (s) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 function engineError(e) {
   if (!(e instanceof Error) || e.name === "AbortError") return e;
   const options = new Set([...Object.keys(DEFAULTS), "fareStructure", "maxFare", "fareCutoffs", "suboptimalMinutes",
-    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "byTrip", "waitFactor", "capacity", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
+    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "byTrip", "waitFactor", "capacity", "capacityLimit", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
     "cutoffs", "breakdown", "arrivalDatetime", "zoom", "polygonOutput", "radius", "baseFare", "nFacilities", "minGain",
     "unreachableTime"].map(snakeCase));
   let message = e.message.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, (w) => {
@@ -3541,7 +3541,7 @@ function capacityInput(capacity) {
  * origins (or destinations) are shared out among them.
  */
 export async function assignDemand(network, demand, origins, destinations, options) {
-  const opt = withDefaults(options, { method: "shortest", mode: ["WALK", "TRANSIT"], timeWindow: 60, waitFactor: 0.5, byTrip: false, capacity: null }, [
+  const opt = withDefaults(options, { method: "shortest", mode: ["WALK", "TRANSIT"], timeWindow: 60, waitFactor: 0.5, byTrip: false, capacity: null, capacityLimit: false }, [
     "modeEgress", "departureDatetime", "maxWalkTime", "maxBikeTime", "maxCarTime", "maxTripDuration", "walkSpeed",
     "bikeSpeed", "maxRides", "maxLts", "nThreads", "verbose", "progress",
   ]);
@@ -3567,6 +3567,15 @@ export async function assignDemand(network, demand, origins, destinations, optio
     );
   }
   const cap = capacityInput(opt.capacity);
+  assertFlag(opt.capacityLimit, "capacityLimit");
+  if (opt.method === "frequency_share" && opt.capacityLimit) {
+    throw new RangeError(
+      `'capacityLimit' is an option of method "shortest": with method "frequency_share" the passengers of a stop are shared among lines by their frequencies, and no passenger is on a given vehicle.`,
+    );
+  }
+  if (opt.capacityLimit && (opt.capacity === null || opt.capacity === undefined)) {
+    throw new RangeError(`'capacityLimit' limits the loads to the capacity of the vehicles: give 'capacity'.`);
+  }
   const dem = demandInput(demand, o, d);
   const modeList = assignMode(opt.mode, opt.modeEgress);
   if (!modeList.transit) {
@@ -3592,12 +3601,14 @@ export async function assignDemand(network, demand, origins, destinations, optio
   const units = new Set();
   const by = opt.method === "shortest" ? dem.from : dem.to;
   for (let i = 0; i < by.length; i++) if (dem.trips[i] > 0) units.add(by[i]);
+  // with the limit the vehicles are followed in time order over all the
+  // demand at once: one worker (or inline), never shared out
   const [s, st, r, p, tr] = await network._assign([
     o.lat, o.lon, d.lat, d.lon, dem.from, dem.to, dem.trips, opt.method, modeList.accessMode, modeList.transitMode,
     modeList.egressMode, departure.yyyymmdd, departure.seconds, Math.round(opt.timeWindow), lim.walk, lim.bike, lim.car,
     lim.trip, opt.walkSpeed, opt.bikeSpeed, Math.round(opt.maxRides), Math.round(opt.maxLts), opt.waitFactor, opt.byTrip,
-    ...cap,
-  ], units.size, opt.nThreads, opt.signal);
+    ...cap, opt.capacityLimit,
+  ], opt.capacityLimit ? 1 : units.size, opt.nThreads, opt.signal);
   const table = (cols, names, missing) => {
     const rows = new Array(cols[0].length);
     for (let i = 0; i < rows.length; i++) {
@@ -3607,16 +3618,21 @@ export async function assignDemand(network, demand, origins, destinations, optio
     }
     return rows;
   };
-  // with a capacity, two columns more in segments and trips, three in routes
+  // with a capacity, two columns more in segments and trips, three in
+  // routes; with the limit, denied_boardings at the end of the four tables
+  // of loads and three columns more in pairs
   const capacityCols = s.length > 7 ? ["capacity", "load_factor"] : [];
-  const segments = table(s, ["pattern", "route_id", "direction_id", "stop_sequence", "from_stop_id", "to_stop_id", "load", ...capacityCols], ["direction_id", ...capacityCols]);
-  const stops = table(st, ["stop_id", "boardings", "alightings", "transfers_in", "first_boardings"], []);
+  const denied = opt.capacityLimit ? ["denied_boardings"] : [];
+  const segments = table(s, ["pattern", "route_id", "direction_id", "stop_sequence", "from_stop_id", "to_stop_id", "load", ...capacityCols, ...denied], ["direction_id", ...capacityCols]);
+  const stops = table(st, ["stop_id", "boardings", "alightings", "transfers_in", "first_boardings", ...denied], []);
   const routes = table(r, [
     "route_id", "direction_id", "boardings", "passenger_km", "passenger_hours", "max_load", "max_load_from_stop_id",
     "max_load_to_stop_id", ...(capacityCols.length ? ["max_load_factor", "max_load_factor_from_stop_id", "max_load_factor_to_stop_id"] : []),
+    ...denied,
   ], ["direction_id", "passenger_km", "max_load_factor"]);
   const means = ["travel_time", "rides", "wait_time", "walk_time", "ride_time"];
-  const pairs = table(p, ["from_id", "to_id", "trips", "assigned", "direct", "unassigned", ...means], means);
+  const extra = opt.capacityLimit ? ["denied", "not_served", "extra_time"] : [];
+  const pairs = table(p, ["from_id", "to_id", "trips", "assigned", "direct", "unassigned", ...means, ...extra], [...means, "extra_time"]);
   for (const row of pairs) {
     row.from_id = o.ids[row.from_id];
     row.to_id = d.ids[row.to_id];
@@ -3624,7 +3640,7 @@ export async function assignDemand(network, demand, origins, destinations, optio
   if (!tr) return { segments, stops, routes, pairs };
   const trips = table(tr, [
     "pattern", "route_id", "direction_id", "trip_id", "frequency_start", "stop_sequence", "from_stop_id", "to_stop_id",
-    "departure", "load", ...capacityCols,
+    "departure", "load", ...capacityCols, ...denied,
   ], ["direction_id", "frequency_start", ...capacityCols]);
   return { segments, stops, routes, pairs, trips };
 }
