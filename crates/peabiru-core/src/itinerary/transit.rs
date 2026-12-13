@@ -10,7 +10,10 @@ use super::geom::{edge_line, line_length_m, Line};
 use super::hops::ride_line;
 use super::links::{self, Links};
 use super::mc::McFares;
-use super::{street_path_line, trip_of_ride, via::ViaOrders, ItineraryParams, Leg, RideRef, Trip};
+use super::{
+    access_distance, street_path_line, trip_of_ride, via::ViaOrders, ItineraryParams, Leg, RideRef,
+    Trip,
+};
 use crate::street::link::{find_split, Split};
 use crate::street::p2p::{Router, NONE};
 use crate::street::{Mode, StreetNetwork};
@@ -308,7 +311,7 @@ impl<'a> Planner<'a> {
         let v = layer.stop_vertex[first_board as usize];
         if let Some(st) = (v >= 0).then(|| access.state_at_vertex(v as u32)).flatten() {
             let line = street_path_line(&access, st);
-            let distance = line_length_m(&line);
+            let distance = access_distance(&line, &access, o);
             let links = if p.osm_link_ids {
                 links::compacted(net, &links::path_edges(&access, st))
             } else {

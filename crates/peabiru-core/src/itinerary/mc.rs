@@ -12,7 +12,7 @@ use super::hops::ride_line;
 use super::links::{self, Links};
 use super::transit::{egress_line, Planner};
 use super::via::ViaOrders;
-use super::{street_path_line, Leg, RideRef, Trip};
+use super::{access_distance, street_path_line, Leg, RideRef, Trip};
 use crate::fares::FareCalculator;
 use crate::jcompat::{string_hash, JavaHashMap, TroveIntKeys};
 use crate::street::link::{find_split, Split};
@@ -329,6 +329,7 @@ impl Planner<'_> {
                 &access,
                 &egress,
                 egress_split.as_ref(),
+                o,
                 d,
                 fares.is_some(),
                 scratch,
@@ -349,6 +350,7 @@ impl Planner<'_> {
         access: &Router,
         egress: &Router,
         egress_split: Option<&Split>,
+        o: (f64, f64),
         d: (f64, f64),
         with_fares: bool,
         scratch: &mut Vec<u32>,
@@ -427,7 +429,7 @@ impl Planner<'_> {
             let v = layer.stop_vertex[first as usize];
             if let Some(st) = (v >= 0).then(|| access.state_at_vertex(v as u32)).flatten() {
                 let line = street_path_line(access, st);
-                let distance = line_length_m(&line);
+                let distance = access_distance(&line, access, o);
                 let links = if p.osm_link_ids {
                     links::compacted(net, &links::path_edges(access, st))
                 } else {

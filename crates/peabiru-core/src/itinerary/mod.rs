@@ -28,6 +28,8 @@ mod wkt;
 
 #[cfg(test)]
 mod frequency_tests;
+#[cfg(test)]
+mod off_street_tests;
 
 pub(crate) use hops::{pattern_hops, stop_distances};
 use options::expected_wait_itineraries;
@@ -39,7 +41,10 @@ use crate::street::{Mode, StreetNetwork};
 use crate::transit::matrix::TransitData;
 use crate::transit::raptor::TransitMode;
 use crate::{CancelToken, FareStructure, RouteError, TransitLayer};
-use geom::{clock, edge_line, line_length_m, minutes_1dp, without_repeats, Line};
+use geom::{
+    clock, edge_line, java_round, line_length_raw, minutes_1dp, off_street_m, off_street_s,
+    without_repeats, Line,
+};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -529,6 +534,15 @@ fn street_path_line(router: &Router, last: u32) -> Line {
     line
 }
 
+/// The distance of an access leg: its line along the streets plus the
+/// off-street stretch from the origin `o` to its split, which the leg's
+/// duration counts (the egress leg's line ends at the destination itself,
+/// so its distance has the stretch at that end already).
+fn access_distance(line: &[[f64; 2]], access: &Router, o: (f64, f64)) -> i32 {
+    let off = access.origin_split.map_or(0.0, |s| off_street_m(&s, o));
+    java_round(line_length_raw(line) + off) as i32
+}
+
 /// `TripPlanner.findDirectPaths` for one mode: the direct trip, or `None`
 /// when a point cannot be linked or the destination is not reached.
 fn direct_trip(
@@ -556,8 +570,16 @@ fn direct_trip(
     via.collect(&mut router);
     let last = last?;
     let line = street_path_line(&router, last);
-    let duration = router.states[last as usize].dur;
-    let distance = line_length_m(&line);
+    // The search starts with the walk from the origin to its street; the
+    // walk from the street to the destination is added here, at the same
+    // speed, so that the direct trip counts the off-street stretch at both
+    // ends, as the travel-time matrices do. The distance counts both
+    // stretches as well (the line itself runs along the streets only).
+    let duration = router.states[last as usize]
+        .dur
+        .saturating_add(off_street_s(&ds, p.req().walk));
+    let distance =
+        java_round(line_length_raw(&line) + off_street_m(&os, o) + off_street_m(&ds, d)) as i32;
     let links = if p.osm_link_ids {
         links::compacted(net, &links::path_edges(&router, last))
     } else {

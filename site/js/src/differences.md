@@ -161,7 +161,32 @@ three packages; they are listed here as they apply to JavaScript.
   warning (`onWarning`) says so once per call, and the result is the same
   on every run. `suboptimalMinutes` must be 0 there. See
   [Detailed itineraries](itineraries.md#frequency-based-trips). On a
-  network of timetables the itineraries are r5r's.
+  network of timetables the itineraries are r5r's, but for the walk off
+  the street at the end of a direct trip (next item).
+
+<!-- diff:itineraries-off-street -->
+- **The walk off the street at the end of a direct trip.** A point away
+  from the streets is reached on foot, at `walkSpeed` whatever the mode,
+  from where it meets the nearest street. r5r's travel-time matrices count
+  that walk at both ends of a trip; its detailed itineraries count it at
+  the origin only when the trip goes by a street mode alone (`WALK`,
+  `BICYCLE` or `CAR`, and the direct trip among public transport
+  itineraries). On r5r's Porto Alegre sample a pair of points 992 m and
+  1,424 m from the streets is 57 minutes apart on foot in the matrix, both
+  ways, and 33.4 and 40.6 minutes in the itineraries; and a public
+  transport itinerary can take the direct walk over a ride whose last leg
+  counts the walk. `detailedItineraries()` counts the walk at both ends:
+  `segment_duration`, `total_duration`, `distance` and `total_distance` of
+  a direct trip include the walk from the origin to the street and from
+  the street to the destination, so that on foot the itinerary takes the
+  time of `travelTimeMatrix()` (within a second; the matrix rounds down to
+  whole minutes), and the direct option of `tripOptions()` is timed the
+  same way. The `distance` of the first leg of a public transport trip
+  includes the walk from the origin to the street (its duration already
+  did, as in r5r; the last leg's line ends at the destination itself). The
+  lines are r5r's: they run along the streets. A pair whose two points
+  meet the same street segment keeps the time of the search, which walks
+  to an end of the segment and back; the matrix walks along the segment.
 
 ### Where peabiru routes differently on purpose
 

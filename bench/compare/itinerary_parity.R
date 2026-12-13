@@ -1,4 +1,5 @@
-# detailed_itineraries() of peabiru against r5r 2.5.0, with identical().
+# detailed_itineraries() of peabiru against r5r 2.5.0: identical but for the
+# walk off the street (expect_itineraries_r5r() in testthat/helper-r5r.R).
 #
 #   PEABIRU_R_LIB=<lib with peabiru> Rscript bench/compare/itinerary_parity.R [poa] [spo] [n_pairs]
 #
@@ -21,7 +22,12 @@ if (is.null(getOption("java.parameters"))) options(java.parameters = "-Xmx6G")
 suppressMessages({
   library(r5r)
   library(peabiru)
+  library(testthat)
 })
+# expect_itineraries_r5r() and itineraries_match_r5r(): r5r's itineraries but
+# for the walk off the street at the end of a direct trip, which peabiru
+# counts at both ends (r5r at the origin only)
+source(file.path("bench", "compare", "testthat", "helper-r5r.R"))
 
 plain <- function(x) {
   class(x) <- setdiff(class(x), "data.table")
@@ -118,11 +124,10 @@ for (city in cities) {
     r <- plain(suppressWarnings(do.call(r5r::detailed_itineraries,
                                         c(list(r5), a, progress = FALSE))))
     q <- suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a)))
-    ok <- identical(q, r)
+    ok <- itineraries_match_r5r(q, r, pb, a)
     if (!ok) failed <- failed + 1
     message(sprintf("%s %-10s rows %5d  %s", city, name, nrow(r),
-                    if (ok) "identical" else "DIFFERENT"))
-    if (!ok) print(all.equal(q, r))
+                    if (ok) "as r5r's (off-street walk apart)" else "DIFFERENT"))
   }
   # output_dir: every file byte for byte, with and without the geometry
   # (ids with commas and spaces, which r5r allows in file names)
@@ -156,14 +161,10 @@ for (city in cities) {
                              c(list(r5), a, progress = FALSE, output_dir = dirs[1])))
     suppressWarnings(do.call(peabiru::detailed_itineraries, c(list(pb), a, output_dir = dirs[2])))
     fr <- sort(list.files(dirs[1]))
-    fp <- sort(list.files(dirs[2]))
-    same <- vapply(intersect(fr, fp), function(f) {
-      identical(readBin(file.path(dirs[1], f), "raw", 1e8), readBin(file.path(dirs[2], f), "raw", 1e8))
-    }, logical(1))
-    ok <- identical(fr, fp) && all(same)
+    ok <- itineraries_match_r5r(dirs[2], dirs[1], pb, a, files = TRUE)
     if (!ok) failed <- failed + 1
-    message(sprintf("%s files %-8s %4d files, %4d identical  %s", city, name, length(fr),
-                    sum(same), if (ok) "identical" else "DIFFERENT"))
+    message(sprintf("%s files %-8s %4d files  %s", city, name, length(fr),
+                    if (ok) "as r5r's (off-street walk apart)" else "DIFFERENT"))
   }
   r5r::stop_r5(r5)
 }

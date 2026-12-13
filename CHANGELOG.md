@@ -77,6 +77,35 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   one release), the `onWarning` text in JavaScript and the `note:` line of
   the command-line tool.
 
+### The walk off the street at both ends of a direct trip (all packages)
+
+- A point away from the streets is reached on foot (at `walk_speed`,
+  whatever the mode) from where it meets the nearest street. The
+  travel-time matrices counted that walk at both ends of a trip; the
+  trip by the street mode alone of `detailed_itineraries()` counted it at
+  the origin only. It now counts both: its `segment_duration`,
+  `total_duration`, `distance` and `total_distance` include the walk from
+  the street to the destination, and its distance the walk from the
+  origin to the street too, so that on foot an itinerary takes the
+  matrix's time, within a second (the matrix gives whole minutes, rounded
+  down). On the Porto Alegre sample, on a grid of 60 points of which half
+  are 300 m to 1.5 km from the streets, 382 of the 1,104 pairs walked more
+  than 2 minutes less in the itinerary than in the matrix (up to 24
+  minutes); now 2 pairs do, both of points on the same street segment,
+  which the itinerary leaves at an end and comes back to.
+- Because the direct trip is now timed as public transport trips are
+  (whose last leg counted the walk to the destination already), a public
+  transport itinerary takes the ride where the direct trip was faster only
+  because it left that walk out; `trip_options()` times its direct option
+  the same way, and the trip limits count the walk.
+- The first leg of a public transport trip counts the walk from the
+  origin to the street in its `distance` too (its duration counted it
+  already). The lines of the legs do not change: they run along the
+  streets.
+- The core: `ItineraryLeg::duration_s` and `distance`, and
+  `Itinerary::total_duration_s` and `total_distance`, change accordingly;
+  the command line's `itineraries` and `options` too.
+
 ## 0.1.8
 
 ### Demand loaded on public transport (all packages)

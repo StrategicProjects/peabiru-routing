@@ -111,9 +111,13 @@ test_that("rasters in SIRGAS 2000 give r5r's transit times and itineraries", {
     expect_elevation_parity(key, "travel_time_matrix", origins = pts, destinations = pts,
                             mode = c("BICYCLE", "TRANSIT"), max_bike_time = 20L,
                             departure_datetime = departure, seed = 1L)
-    expect_elevation_parity(key, "detailed_itineraries", origins = pts[1:8, ],
-                            destinations = pts[9:16, ], mode = "BICYCLE",
-                            departure_datetime = departure, drop_geometry = TRUE)
+    # r5r's but for the walk off the street at the destination (helper-r5r.R)
+    local_output("data.table")
+    args <- list(origins = pts[1:8, ], destinations = pts[9:16, ], mode = "BICYCLE",
+                 departure_datetime = departure, drop_geometry = TRUE, n_threads = 2)
+    pb <- do.call(detailed_itineraries, c(list(n$pb), args))
+    r5 <- do.call(r5r::detailed_itineraries, c(list(n$r5), args, progress = FALSE))
+    expect_itineraries_r5r(pb, r5, n$pb, "BICYCLE")
   }
 })
 
