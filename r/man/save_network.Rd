@@ -32,7 +32,9 @@ same results as the one that was saved, in every function.
 \details{
 This is the way to keep a network: the object \code{\link[=build_network]{build_network()}} returns
 points to memory held by the 'Rust' engine, which \code{saveRDS()} and
-\code{save()} do not write.
+\code{save()} do not write. \code{build_network(cache = TRUE)} does it for you,
+keeping the network in a file of the data directory and reading it
+from there while the data stay the same.
 }
 \section{The file}{
 

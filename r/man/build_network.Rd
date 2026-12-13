@@ -10,7 +10,8 @@ build_network(
   temp_dir = FALSE,
   elevation = "TOBLER",
   overwrite = FALSE,
-  n_threads = Inf
+  n_threads = Inf,
+  cache = FALSE
 )
 }
 \arguments{
@@ -28,12 +29,18 @@ cycling when \code{data_path} has a \code{.tif} elevation raster: \code{"TOBLER"
 default; Tobler's hiking function), \code{"MINETTI"} (Minetti's energy cost
 of walking) or \code{"NONE"} (no slope costs).}
 
-\item{overwrite}{A logical, checked but without effect: the network is
-always built anew.}
+\item{overwrite}{A logical. With \code{cache = TRUE}, \code{TRUE} builds the network
+and replaces the cache even when the cache is valid; without effect
+otherwise. Defaults to \code{FALSE}.}
 
 \item{n_threads}{The number of threads used to read the \code{.pbf} file.
 Defaults to \code{Inf}, all cores (two under \verb{R CMD check} when it limits
 the cores).}
+
+\item{cache}{A logical. Whether to keep the network in the file
+\code{peabiru.network} of \code{data_path} and read it from there next time (see
+the section "Cache"). Defaults to \code{FALSE}: nothing is read from or
+written to \code{data_path}.}
 }
 \value{
 A \code{peabiru_network} object to pass to the routing functions
@@ -43,9 +50,10 @@ A \code{peabiru_network} object to pass to the routing functions
 Builds a multimodal transport network from a directory with one
 'OpenStreetMap' extract (\code{.pbf}), zero or more 'GTFS' feeds (\code{.zip})
 and, optionally, an elevation raster (\code{.tif}). The network lives in
-memory and is reused by every routing function; nothing is written to
-\code{data_path}. The files are recognised by their extension in lower case
-only: a \code{map.PBF} or a \code{feed.ZIP} is ignored.
+memory and is reused by every routing function. Nothing is written to
+\code{data_path} unless \code{cache = TRUE} (see the section "Cache"). The files
+are recognised by their extension in lower case only: a \code{map.PBF} or a
+\code{feed.ZIP} is ignored.
 }
 \section{Elevation}{
 
@@ -109,18 +117,60 @@ loaded at all is an error too.
 
 \section{The network object}{
 
-The network is held in memory by the 'Rust' engine and is always built
-anew: there is no cache on disk. It does not survive \code{saveRDS()} or the
-end of the session (a network read back with \code{readRDS()} is refused
-with an error); to keep one, write it with \code{\link[=save_network]{save_network()}} and read it
-with \code{\link[=load_network]{load_network()}}, which takes a fraction of the time of building
-it. More than one \code{.pbf} file in \code{data_path} is an error.
+The network is held in memory by the 'Rust' engine. It does not survive
+\code{saveRDS()} or the end of the session (a network read back with
+\code{readRDS()} is refused with an error); to keep one, write it with
+\code{\link[=save_network]{save_network()}} and read it with \code{\link[=load_network]{load_network()}}, which takes a
+fraction of the time of building it, or build it with \code{cache = TRUE}.
+More than one \code{.pbf} file in \code{data_path} is an error.
+}
+
+\section{Cache}{
+
+With \code{cache = TRUE} the network is kept in the file \code{peabiru.network}
+of \code{data_path} (written as \code{\link[=save_network]{save_network()}} writes) and read from there
+by the next call with the same inputs, in a fraction of the time of a
+build (a few hundredths of a second for a city where a build takes
+seconds). The 'Python' package and the command-line tool use the same
+file and the same rule, so they share the cache.
+
+The cache is used only when it was written by this version of peabiru
+from the same files with the same options: the \code{.pbf} file, the 'GTFS'
+feeds in the order the directory lists them and, with slope costs, the
+\code{.tif} raster, each compared by its name, size and modification time;
+\code{elevation}, and whether \code{data_path} holds a raster. Otherwise the
+network is built and the cache replaced; so is a cache that is cut short
+or damaged, which is never an error. A file replaced by another of the
+same size and the same modification time (copied with its times kept)
+is not noticed: then use \code{overwrite = TRUE}, or delete the file. A
+network read from the cache gives the same results as the one built, in
+every function. With \code{verbose = TRUE} a message says whether the network
+was read from the cache or built, and why the cache was not used.
+
+When the cache cannot be written (a directory that is read-only, say),
+the network is built and returned, with a warning of class
+\code{peabiru_cache_not_saved}. Builds running at the same time leave one
+whole file: each writes to a temporary file and renames it into place.
+Like \code{\link[=save_network]{save_network()}}, the cache leaves out what the routing functions
+keep in a network to make later calls faster (the contraction
+hierarchies of the street searches, for instance); a network read from
+it makes them again when first needed. The file is peabiru's own: keep
+nothing else under that name in \code{data_path}.
 }
 
 \examples{
 data_path <- system.file("extdata/spo", package = "peabiru")
 network <- build_network(data_path, n_threads = 2)
 network
+
+# kept in the data directory and read from there the next time: here a
+# copy of the sample data, in a temporary directory
+dir <- tempfile("spo-cache")
+dir.create(dir)
+invisible(file.copy(list.files(data_path, full.names = TRUE), dir))
+network <- build_network(dir, n_threads = 2, cache = TRUE, verbose = TRUE)
+network <- build_network(dir, n_threads = 2, cache = TRUE, verbose = TRUE)
+unlink(dir, recursive = TRUE)
 }
 \seealso{
 Other network functions:

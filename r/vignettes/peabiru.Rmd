@@ -58,6 +58,15 @@ The file is in a format of peabiru's own, which the 'Python' and
 format; a file of another version is then refused with an error that says
 so, and the network is built again from the `.pbf` and GTFS files.
 
+`build_network(data_path, cache = TRUE)` does this for you: it keeps the
+network in the file `peabiru.network` of `data_path` and reads it from
+there on the next call, as long as the data files and the options are the
+same (a file that changed, or a cache written by another version of
+peabiru, makes it build the network again and replace the cache). The
+examples here do not use it, since the sample data of the package is not
+to be written to; for your own data directory it is the simplest way to
+skip the build.
+
 Points are a `data.frame` with `id`, `lon` and `lat` (or a `POINT` `sf`
 object with an `id` column). Here the points also carry opportunity counts,
 used for accessibility below.

@@ -50,6 +50,7 @@
 //! the table it points into, so that a file that is cut short, damaged or
 //! made up gives an error and never a network that fails later.
 
+pub(crate) mod cache;
 pub(crate) mod io;
 
 use crate::street::saved as street;
@@ -184,6 +185,27 @@ fn read_header(h: &[u8]) -> Result<(u64, u64), Bad> {
         return Err(damaged());
     }
     Ok((word(48), word(56)))
+}
+
+/// The version of peabiru-core that wrote a file starting with `h` (its
+/// first 48 bytes at least), preceded by the format when it is not the
+/// one this crate reads; `None` for a file that is not a saved network.
+pub(crate) fn header_version(h: &[u8]) -> Option<String> {
+    if h.len() < 16 + VERSION_BYTES || h[..8] != MAGIC {
+        return None;
+    }
+    let format = u64::from_le_bytes(h[8..16].try_into().expect("8 bytes"));
+    if format != u64::from(FORMAT) {
+        let by = &h[16..16 + VERSION_BYTES];
+        let by = &by[..by.iter().position(|&b| b == 0).unwrap_or(by.len())];
+        return Some(format!(
+            "format {format}, {}",
+            String::from_utf8_lossy(by).escape_debug()
+        ));
+    }
+    let by = &h[16..16 + VERSION_BYTES];
+    let by = &by[..by.iter().position(|&b| b == 0).unwrap_or(by.len())];
+    Some(String::from_utf8_lossy(by).into_owned())
 }
 
 fn damaged() -> Bad {

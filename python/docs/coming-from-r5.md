@@ -149,14 +149,19 @@ dtype: object
   `GeoDataFrame.to_crs(4326)`.
 
 <!-- diff:network-in-memory -->
-- **The network lives in memory, and is saved only when asked.** Nothing
-  is written to the data directory (r5r writes `network.dat` and
-  `gtfs_errors.csv` there), and `build_network()` always builds anew.
+- **The network lives in memory, and is saved only when asked.** By
+  default nothing is written to the data directory (r5r writes
+  `network.dat` and `gtfs_errors.csv` there), and `build_network()` always
+  builds anew. With `cache=True` the network is kept in the file
+  `peabiru.network` of the data directory and read from there next time,
+  while the `.pbf`, the GTFS feeds and the raster have the same names,
+  sizes and modification times and the options are the same;
+  `overwrite=True` then builds it again, as r5r's does.
   [`save_network()`][peabiru.save_network] writes a network to a file of
   your choice and [`load_network()`][peabiru.load_network] reads it back
   in a later session; a [`Network`][peabiru.Network] can also be pickled,
-  and so be sent to other processes. `overwrite` and
-  `temp_dir` are accepted and checked, and have no effect.
+  and so be sent to other processes. `temp_dir` is accepted and checked,
+  and has no effect, and so has `overwrite` without `cache`.
 
 <!-- diff:n-threads-build -->
 - **`build_network()` takes `n_threads`**, the threads used to read the

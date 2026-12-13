@@ -1517,6 +1517,71 @@ fn a_saved_network_stands_for_its_directory() {
     );
 }
 
+#[test]
+fn cache_keeps_the_network_in_its_directory() {
+    let dir = tmp("cached-spo");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["spo_osm.pbf", "spo_gtfs.zip"] {
+        std::fs::copy(format!("{SPO}/{f}"), dir.join(f)).unwrap();
+    }
+    let d = dir.to_str().unwrap();
+    let cache = dir.join("peabiru.network");
+    let pts = points();
+    let matrix = |net: &str, extra: &[&str]| {
+        let mut a = vec!["matrix", net, "--origins", pts.as_str()];
+        a.extend(["--mode", "WALK,TRANSIT", "--threads", "2", "--seed", "7"]);
+        a.extend(DEP);
+        a.extend(extra);
+        run(&a)
+    };
+    let err = |o: &Output| String::from_utf8_lossy(&o.stderr).into_owned();
+
+    let first = matrix(d, &["--cache"]);
+    let expected = ok(&first);
+    assert!(
+        err(&first).contains("there is no cache yet"),
+        "{}",
+        err(&first)
+    );
+    assert!(err(&first).contains("network built:"), "{}", err(&first));
+    assert!(cache.is_file());
+    let second = matrix(d, &["--cache"]);
+    assert_eq!(ok(&second), expected);
+    assert!(
+        err(&second).contains("network read from the cache"),
+        "{}",
+        err(&second)
+    );
+    // the same as without the cache, which neither reads nor writes it
+    std::fs::write(&cache, b"not a network").unwrap();
+    assert_eq!(ok(&matrix(d, &[])), expected);
+    assert_eq!(std::fs::read(&cache).unwrap(), b"not a network");
+    let replaced = matrix(d, &["--cache"]);
+    assert_eq!(ok(&replaced), expected);
+    assert!(err(&replaced).contains("not a saved network"));
+    // other options build again; a saved network or a .pbf take no cache
+    let other = run(&["info", d, "--cache", "--ignore-gtfs-errors"]);
+    ok(&other);
+    assert!(
+        err(&other).contains("built with other options"),
+        "{}",
+        err(&other)
+    );
+    fails(
+        &run(&["info", cache.to_str().unwrap(), "--cache"]),
+        2,
+        "--cache goes with a directory NETWORK",
+    );
+    let pbf = dir.join("spo_osm.pbf");
+    fails(
+        &run(&["info", pbf.to_str().unwrap(), "--cache"]),
+        2,
+        "--cache goes with a directory NETWORK",
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Public transport itineraries on the sample, whose routes run by
 /// frequency: routed with expected waits, with the column and a note that
 /// say so; the fastest option of `peabiru options` on total time.

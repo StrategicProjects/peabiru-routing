@@ -691,6 +691,41 @@ impl core::marker::Unpin for peabiru_core::BuildOptions
 impl core::marker::UnsafeUnpin for peabiru_core::BuildOptions
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::BuildOptions
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::BuildOptions
+#[non_exhaustive] pub struct peabiru_core::CacheParams
+pub peabiru_core::CacheParams::notes: alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
+pub peabiru_core::CacheParams::rebuild: bool
+impl core::clone::Clone for peabiru_core::CacheParams
+pub fn peabiru_core::CacheParams::clone(&self) -> Self
+impl core::default::Default for peabiru_core::CacheParams
+pub fn peabiru_core::CacheParams::default() -> Self
+impl core::fmt::Debug for peabiru_core::CacheParams
+pub fn peabiru_core::CacheParams::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for peabiru_core::CacheParams
+impl core::marker::Freeze for peabiru_core::CacheParams
+impl core::marker::Send for peabiru_core::CacheParams
+impl core::marker::Sync for peabiru_core::CacheParams
+impl core::marker::Unpin for peabiru_core::CacheParams
+impl core::marker::UnsafeUnpin for peabiru_core::CacheParams
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::CacheParams
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::CacheParams
+#[non_exhaustive] pub struct peabiru_core::CachedNetwork
+pub peabiru_core::CachedNetwork::loaded: bool
+pub peabiru_core::CachedNetwork::network: peabiru_core::Network
+pub peabiru_core::CachedNetwork::path: std::path::PathBuf
+pub peabiru_core::CachedNetwork::reason: core::option::Option<alloc::string::String>
+pub peabiru_core::CachedNetwork::save_error: core::option::Option<alloc::string::String>
+impl core::clone::Clone for peabiru_core::CachedNetwork
+pub fn peabiru_core::CachedNetwork::clone(&self) -> Self
+impl core::fmt::Debug for peabiru_core::CachedNetwork
+pub fn peabiru_core::CachedNetwork::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for peabiru_core::CachedNetwork
+impl core::marker::Freeze for peabiru_core::CachedNetwork
+impl core::marker::Send for peabiru_core::CachedNetwork
+impl core::marker::Sync for peabiru_core::CachedNetwork
+impl core::marker::Unpin for peabiru_core::CachedNetwork
+impl core::marker::UnsafeUnpin for peabiru_core::CachedNetwork
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::CachedNetwork
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::CachedNetwork
 pub struct peabiru_core::CancelToken(_)
 impl peabiru_core::CancelToken
 pub fn peabiru_core::CancelToken::cancel(&self)
@@ -2322,6 +2357,7 @@ impl core::marker::Unpin for peabiru_core::WebMercatorGrid
 impl core::marker::UnsafeUnpin for peabiru_core::WebMercatorGrid
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::WebMercatorGrid
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::WebMercatorGrid
+pub const peabiru_core::NETWORK_CACHE_FILE: &str
 pub const peabiru_core::VERSION: &str
 pub fn peabiru_core::accessibility_trip_limits(&peabiru_core::DecayFunction, core::option::Option<&[i32]>, i32, core::option::Option<i32>, bool) -> core::result::Result<(i32, i32), peabiru_core::RouteError>
 pub fn peabiru_core::allocate_budget(&[peabiru_core::BudgetGroup<'_>], usize, peabiru_core::BudgetCriterion) -> core::result::Result<peabiru_core::BudgetAllocation, peabiru_core::RouteError>
@@ -2333,6 +2369,7 @@ pub fn peabiru_core::assign_demand(&peabiru_core::Network, &[(f64, f64)], &[(f64
 pub fn peabiru_core::build_from_bytes(&[u8], &[(&str, &[u8])], &peabiru_core::BuildOptions) -> core::result::Result<peabiru_core::Network, peabiru_core::NetworkError>
 pub fn peabiru_core::build_from_bytes_with_elevation(&[u8], &[(&str, &[u8])], &[u8], &peabiru_core::BuildOptions) -> core::result::Result<peabiru_core::Network, peabiru_core::NetworkError>
 pub fn peabiru_core::build_from_dir(impl core::convert::AsRef<std::path::Path>, &peabiru_core::BuildOptions) -> core::result::Result<peabiru_core::Network, peabiru_core::NetworkError>
+pub fn peabiru_core::build_from_dir_cached(impl core::convert::AsRef<std::path::Path>, &peabiru_core::BuildOptions, &peabiru_core::CacheParams) -> core::result::Result<peabiru_core::CachedNetwork, peabiru_core::NetworkError>
 pub fn peabiru_core::build_network(impl core::convert::AsRef<std::path::Path>, &peabiru_core::BuildOptions) -> core::result::Result<peabiru_core::Network, peabiru_core::NetworkError>
 pub fn peabiru_core::detailed_itineraries(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::ItineraryParams) -> core::result::Result<alloc::vec::Vec<alloc::vec::Vec<peabiru_core::Itinerary>>, peabiru_core::RouteError>
 pub fn peabiru_core::detailed_itineraries_noted(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::ItineraryParams) -> core::result::Result<(alloc::vec::Vec<alloc::vec::Vec<peabiru_core::Itinerary>>, peabiru_core::ItineraryNotes), peabiru_core::RouteError>

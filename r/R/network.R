@@ -3,9 +3,10 @@
 #' Builds a multimodal transport network from a directory with one
 #' 'OpenStreetMap' extract (`.pbf`), zero or more 'GTFS' feeds (`.zip`)
 #' and, optionally, an elevation raster (`.tif`). The network lives in
-#' memory and is reused by every routing function; nothing is written to
-#' `data_path`. The files are recognised by their extension in lower case
-#' only: a `map.PBF` or a `feed.ZIP` is ignored.
+#' memory and is reused by every routing function. Nothing is written to
+#' `data_path` unless `cache = TRUE` (see the section "Cache"). The files
+#' are recognised by their extension in lower case only: a `map.PBF` or a
+#' `feed.ZIP` is ignored.
 #'
 #' @section Elevation:
 #' A `.tif` raster in `data_path` gives walking and cycling times slope
@@ -64,12 +65,43 @@
 #' loaded at all is an error too.
 #'
 #' @section The network object:
-#' The network is held in memory by the 'Rust' engine and is always built
-#' anew: there is no cache on disk. It does not survive `saveRDS()` or the
-#' end of the session (a network read back with `readRDS()` is refused
-#' with an error); to keep one, write it with [save_network()] and read it
-#' with [load_network()], which takes a fraction of the time of building
-#' it. More than one `.pbf` file in `data_path` is an error.
+#' The network is held in memory by the 'Rust' engine. It does not survive
+#' `saveRDS()` or the end of the session (a network read back with
+#' `readRDS()` is refused with an error); to keep one, write it with
+#' [save_network()] and read it with [load_network()], which takes a
+#' fraction of the time of building it, or build it with `cache = TRUE`.
+#' More than one `.pbf` file in `data_path` is an error.
+#'
+#' @section Cache:
+#' With `cache = TRUE` the network is kept in the file `peabiru.network`
+#' of `data_path` (written as [save_network()] writes) and read from there
+#' by the next call with the same inputs, in a fraction of the time of a
+#' build (a few hundredths of a second for a city where a build takes
+#' seconds). The 'Python' package and the command-line tool use the same
+#' file and the same rule, so they share the cache.
+#'
+#' The cache is used only when it was written by this version of peabiru
+#' from the same files with the same options: the `.pbf` file, the 'GTFS'
+#' feeds in the order the directory lists them and, with slope costs, the
+#' `.tif` raster, each compared by its name, size and modification time;
+#' `elevation`, and whether `data_path` holds a raster. Otherwise the
+#' network is built and the cache replaced; so is a cache that is cut short
+#' or damaged, which is never an error. A file replaced by another of the
+#' same size and the same modification time (copied with its times kept)
+#' is not noticed: then use `overwrite = TRUE`, or delete the file. A
+#' network read from the cache gives the same results as the one built, in
+#' every function. With `verbose = TRUE` a message says whether the network
+#' was read from the cache or built, and why the cache was not used.
+#'
+#' When the cache cannot be written (a directory that is read-only, say),
+#' the network is built and returned, with a warning of class
+#' `peabiru_cache_not_saved`. Builds running at the same time leave one
+#' whole file: each writes to a temporary file and renames it into place.
+#' Like [save_network()], the cache leaves out what the routing functions
+#' keep in a network to make later calls faster (the contraction
+#' hierarchies of the street searches, for instance); a network read from
+#' it makes them again when first needed. The file is peabiru's own: keep
+#' nothing else under that name in `data_path`.
 #'
 #' @param data_path A string, the directory with the `.pbf` file, the
 #'   'GTFS' feeds and the elevation raster.
@@ -81,11 +113,16 @@
 #'   cycling when `data_path` has a `.tif` elevation raster: `"TOBLER"` (the
 #'   default; Tobler's hiking function), `"MINETTI"` (Minetti's energy cost
 #'   of walking) or `"NONE"` (no slope costs).
-#' @param overwrite A logical, checked but without effect: the network is
-#'   always built anew.
+#' @param overwrite A logical. With `cache = TRUE`, `TRUE` builds the network
+#'   and replaces the cache even when the cache is valid; without effect
+#'   otherwise. Defaults to `FALSE`.
 #' @param n_threads The number of threads used to read the `.pbf` file.
 #'   Defaults to `Inf`, all cores (two under `R CMD check` when it limits
 #'   the cores).
+#' @param cache A logical. Whether to keep the network in the file
+#'   `peabiru.network` of `data_path` and read it from there next time (see
+#'   the section "Cache"). Defaults to `FALSE`: nothing is read from or
+#'   written to `data_path`.
 #'
 #' @return A `peabiru_network` object to pass to the routing functions
 #'   (printing it summarises the network).
@@ -95,12 +132,22 @@
 #' data_path <- system.file("extdata/spo", package = "peabiru")
 #' network <- build_network(data_path, n_threads = 2)
 #' network
+#'
+#' # kept in the data directory and read from there the next time: here a
+#' # copy of the sample data, in a temporary directory
+#' dir <- tempfile("spo-cache")
+#' dir.create(dir)
+#' invisible(file.copy(list.files(data_path, full.names = TRUE), dir))
+#' network <- build_network(dir, n_threads = 2, cache = TRUE, verbose = TRUE)
+#' network <- build_network(dir, n_threads = 2, cache = TRUE, verbose = TRUE)
+#' unlink(dir, recursive = TRUE)
 build_network <- function(data_path,
                           verbose = FALSE,
                           temp_dir = FALSE,
                           elevation = "TOBLER",
                           overwrite = FALSE,
-                          n_threads = Inf) {
+                          n_threads = Inf,
+                          cache = FALSE) {
   cm_assert(check_directory_exists(data_path), "data_path")
   cm_assert(check_logical(verbose), "verbose")
   cm_assert(check_logical(temp_dir), "temp_dir")
@@ -108,6 +155,7 @@ build_network <- function(data_path,
   cm_assert(check_logical(overwrite), "overwrite")
   # one value, not NA
   assert_flag(verbose, "verbose")
+  assert_flag(cache, "cache")
   threads <- assign_n_threads(n_threads)
 
   elevation <- toupper(elevation)
@@ -146,7 +194,27 @@ build_network <- function(data_path,
   }
 
   t0 <- proc.time()[["elapsed"]]
-  ptr <- rs_build_network(data_path, threads, elevation, any_tif)
+  loaded <- FALSE
+  if (cache) {
+    # one rule for the validity of the cache, in the engine
+    res <- rs_build_network_cached(data_path, threads, elevation, any_tif,
+                                   isTRUE(overwrite))
+    ptr <- res$ptr
+    loaded <- res$loaded
+    if (verbose && !loaded) {
+      message("Not using the cache '", res$path, "': ", res$reason, ".")
+    }
+    if (!is.null(res$save_error)) {
+      warning(structure(
+        class = c("peabiru_cache_not_saved", "warning", "condition"),
+        list(message = paste0("The network was built but could not be kept ",
+                              "in the cache: ", res$save_error, "."),
+             call = NULL)
+      ))
+    }
+  } else {
+    ptr <- rs_build_network(data_path, threads, elevation, any_tif)
+  }
   # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
   network <- structure(
     list(ptr = ptr, data_path = data_path,
@@ -157,8 +225,14 @@ build_network <- function(data_path,
     warning(w, call. = FALSE)
   }
   if (verbose) {
-    message("Finished building network at '", data_path, "' in ",
-            format(round(proc.time()[["elapsed"]] - t0, 2)), " s.")
+    secs <- format(round(proc.time()[["elapsed"]] - t0, 2))
+    if (loaded) {
+      message("Read the network of '", data_path, "' from the cache '",
+              res$path, "' in ", secs, " s.")
+    } else {
+      message("Finished building network at '", data_path, "' in ", secs, " s.",
+              if (cache && is.null(res$save_error)) " Kept in the cache." else "")
+    }
   }
   network
 }
@@ -174,7 +248,9 @@ build_network <- function(data_path,
 #'
 #' This is the way to keep a network: the object [build_network()] returns
 #' points to memory held by the 'Rust' engine, which `saveRDS()` and
-#' `save()` do not write.
+#' `save()` do not write. `build_network(cache = TRUE)` does it for you,
+#' keeping the network in a file of the data directory and reading it
+#' from there while the data stay the same.
 #'
 #' @section The file:
 #' The file is in a binary format of peabiru's own, the same in the 'R',

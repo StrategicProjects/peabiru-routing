@@ -63,6 +63,37 @@ fails when a GTFS feed has errors of priority `HIGH` (set
 `build_from_bytes` builds the same network from the files' bytes, for
 programs without a file system (the JavaScript package uses it).
 
+### Keeping a network
+
+A build of a city takes seconds; reading a saved network takes hundredths
+of a second. `network.save(path)` writes a network to a file and
+`Network::load(path)` reads it back (`to_bytes`/`from_bytes` do the same
+in memory), with the same results in every function.
+`build_from_dir_cached` does it beside the data: it keeps the network in
+the file `NETWORK_CACHE_FILE` (`peabiru.network`) of the directory and
+reads it from there while the directory's input files (by name, size and
+modification time) and the build options are the same, building it again
+and replacing the file otherwise:
+
+```rust,ignore
+use peabiru_core::{build_from_dir_cached, BuildOptions, CacheParams};
+
+let c = build_from_dir_cached("data/poa", &BuildOptions::default(), &CacheParams::default())?;
+if let Some(why) = &c.reason {
+    eprintln!("built: {why}"); // "there is no cache yet", "the file poa_eptc.zip changed", ...
+}
+if let Some(e) = &c.save_error {
+    eprintln!("warning: not kept in the cache: {e}");
+}
+let network = c.network;
+```
+
+A cache that is cut short, damaged or written by another version is never
+an error; neither is a directory that cannot be written. Contraction
+hierarchies and other things the routing functions keep in a network to
+make later calls faster are not saved, and are made again when first
+needed.
+
 The network is read-only data in memory: share it between threads by
 reference; every query function takes `&Network`, so the streets and the
 public transport layer linked to them always go together. Its contents are

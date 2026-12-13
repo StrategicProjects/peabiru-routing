@@ -3,6 +3,30 @@
 Changes of the Rust crate `peabiru-core`, the command-line tool, and the
 Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
+## Development version
+
+### Networks kept beside their data (core, Python, command line)
+
+- `build_network(data_path, cache=True)` in Python, `--cache` on the
+  commands that take a directory as NETWORK, and `build_from_dir_cached()`
+  (with `CacheParams`, `CachedNetwork` and `NETWORK_CACHE_FILE`) in the
+  core keep the network built from a directory in its file
+  `peabiru.network` and read it from there on the next call, in a fraction
+  of the time of a build (Porto Alegre, the whole city with its two feeds:
+  0.05-0.08 s against 2.5 s, for a file of 65 MB). The
+  cache is used only when it was written by the same version of peabiru
+  from the same `.pbf`, GTFS feeds (in the order the directory lists them)
+  and, with slope costs, `.tif` raster, compared by name, size and
+  modification time, with the same build options; otherwise the network is
+  built and the cache replaced. A cache that is cut short, damaged or of
+  another version is never an error, nor a directory that cannot be
+  written (a warning). The R package, the Python package and the
+  command-line tool share the file. The format of saved networks does not
+  change: what the cache was built from is kept in a note of the saved
+  network, and files written by 0.1.8 still load.
+- Python: with `cache=True`, `overwrite=True` builds the network and
+  replaces a valid cache (without `cache` it still has no effect).
+
 ## 0.1.8
 
 ### Demand loaded on public transport (all packages)

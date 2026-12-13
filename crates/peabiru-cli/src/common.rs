@@ -718,6 +718,12 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
     opts.n_threads = threads(a);
     opts.ignore_gtfs_errors = a.ignore_gtfs_errors;
     let saved = is_saved(&a.network);
+    if a.cache && !a.network.is_dir() {
+        return Err(usage(
+            "--cache goes with a directory NETWORK, in which the network is kept",
+        ));
+    }
+    let mut from_cache = None;
     let (mut net, has_tif) = if saved {
         load_saved(a)?
     } else if a.network.is_dir() {
@@ -751,7 +757,27 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
             .iter()
             .any(|f| f.get(1..).is_some_and(|s| s.contains("tif")));
         opts.elevation = elevation(a, has_tif);
-        let net = build_from_dir(&a.network, &opts).map_err(|e| build_error(&e, a))?;
+        let net = if a.cache {
+            let mut cache = peabiru_core::CacheParams::default();
+            cache.notes = vec![(
+                "has_tif".to_string(),
+                if has_tif { "true" } else { "false" }.to_string(),
+            )];
+            let c = peabiru_core::build_from_dir_cached(&a.network, &opts, &cache)
+                .map_err(|e| build_error(&e, a))?;
+            if let Some(why) = &c.reason {
+                ctx.progress(format!("not using the cache {}: {why}", c.path.display()));
+            }
+            if let Some(e) = &c.save_error {
+                ctx.warn(format!(
+                    "the network was built but could not be kept in the cache: {e}"
+                ));
+            }
+            from_cache = c.loaded.then_some(c.path);
+            c.network
+        } else {
+            build_from_dir(&a.network, &opts).map_err(|e| build_error(&e, a))?
+        };
         (net, has_tif)
     } else if !a.network.exists() {
         return Err(runtime(format!(
@@ -806,7 +832,11 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
         }
     }
     let streets = net.street();
-    let done = if saved { "read" } else { "built" };
+    let done = match &from_cache {
+        Some(file) => format!("read from the cache {}", file.display()),
+        None if saved => "read".to_string(),
+        None => "built".to_string(),
+    };
     match net.transit() {
         Some(t) => ctx.progress(format!(
             "network {done}: {} street vertices, {} stops and {} trip patterns from {} feed{}",
