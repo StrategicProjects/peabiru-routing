@@ -1,7 +1,8 @@
 # Parity of the files written with output_dir by the peabiru R package and by
 # r5r 2.5.0: the same calls through peabiru:: and r5r::, each writing into an
 # empty directory of its own; the two directories must list the same file
-# names and every file must be byte-identical. Any difference (a file only
+# names and every file must be byte-identical (by car, the travel times are
+# compared by bench/compare/car_relation.R instead). Any difference (a file only
 # on one side, or the first differing line of a file) is reported and makes
 # the script stop with an error. Each scenario also checks that the files
 # hold the rows of peabiru's in-memory result (before the NA rules of the R
@@ -71,6 +72,47 @@ compare_dirs <- function(a, b) {
   NULL
 }
 
+script_dir <- local({
+  f <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+  if (length(f)) dirname(normalizePath(f[1])) else file.path("bench", "compare")
+})
+source(file.path(script_dir, "car_relation.R"))
+
+# Files of calls that involve a car (the difference "car-turn-at-destination":
+# peabiru counts the turn onto the destination's street segment): the same
+# file names and header lines; the times in the relation of car_relation(),
+# all origins together; accessibility files by their other columns. NULL or
+# the problems found.
+compare_car_dirs <- function(a, b, args) {
+  fa <- sort(list.files(a))
+  fb <- sort(list.files(b))
+  if (!identical(fa, fb)) return("the file names differ")
+  for (f in fa) {
+    if (!identical(readLines(file.path(a, f), n = 1), readLines(file.path(b, f), n = 1))) {
+      return(paste(f, "header line differs"))
+    }
+  }
+  rd <- function(d) do.call(rbind, lapply(file.path(d, fa), utils::read.csv,
+                                          colClasses = c(from_id = "character", to_id = "character"),
+                                          check.names = FALSE))
+  pb <- rd(a)
+  r5 <- rd(b)
+  if ("accessibility" %in% names(r5)) {
+    rest <- setdiff(names(r5), "accessibility")
+    if (!identical(pb[rest], r5[rest])) return("accessibility files: other columns differ")
+    message(sprintf("    accessibility values differing: %d of %d",
+                    sum(pb$accessibility != r5$accessibility), nrow(r5)))
+    return(NULL)
+  }
+  limit <- if (is.null(args$max_trip_duration)) 120 else args$max_trip_duration
+  transit <- !all(toupper(args$mode) %in% c("WALK", "BICYCLE", "CAR"))
+  if (!transit && !is.null(args$max_car_time)) limit <- min(limit, args$max_car_time)
+  car_limit <- if (transit) (if (is.null(args$max_car_time)) limit else args$max_car_time)
+  rel <- car_relation(pb, r5, limit, car_limit)
+  message("    ", car_relation_counts(rel))
+  if (length(rel)) paste(rel, collapse = "; ") else NULL
+}
+
 # The files read back as one data.frame of strings, in origin order.
 read_dir <- function(dir, origin_ids) {
   files <- file.path(dir, paste0("from_", origin_ids, ".csv"))
@@ -100,7 +142,13 @@ check <- function(city, name, fun_name, net, args, mem_check = TRUE) {
   if (!identical(ret_pb, d_pb) || !identical(ret_r5, d_r5)) {
     why <- "the return value is not output_dir"
   }
-  if (is.null(why)) why <- compare_dirs(d_pb, d_r5)
+  if (is.null(why)) {
+    why <- if ("CAR" %in% toupper(c(args$mode, args$mode_egress))) {
+      compare_car_dirs(d_pb, d_r5, args)
+    } else {
+      compare_dirs(d_pb, d_r5)
+    }
+  }
   nf <- length(list.files(d_r5))
   message(sprintf("%-28s files %5d  peabiru %6.2f s  r5r %6.2f s  identical %s",
                   label, nf, t_pb, t_r5, is.null(why)))

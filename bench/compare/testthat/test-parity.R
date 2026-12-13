@@ -20,15 +20,22 @@ r5r_network <- local({
   }
 })
 
+# Identical, but for travel times that involve a car, which count the turn
+# onto the destination's street segment in peabiru (expect_car_times_r5r()
+# in helper-r5r.R).
 expect_same_as_r5r <- function(fun, ...) {
   n <- r5r_network()
   local_output("data.table")
   pb <- getExportedValue("peabiru", fun)(n$pb, ..., n_threads = 2)
   r5 <- getExportedValue("r5r", fun)(n$r5, ..., n_threads = 2, progress = FALSE)
-  expect_identical_r5r(pb, r5)
+  a <- list(...)
+  limit <- if (is.null(a$max_trip_duration)) 120 else a$max_trip_duration
+  car_limit <- if (any(c("TRANSIT", "BUS", "RAIL", "SUBWAY") %in% toupper(a$mode))) a$max_car_time
+  if (is.null(car_limit) && !is.null(a$max_car_time)) limit <- min(limit, a$max_car_time)
+  expect_r5r_by_mode(pb, r5, a$mode, a$mode_egress, limit, car_limit)
 }
 
-test_that("street travel time matrices equal r5r's", {
+test_that("street travel time matrices equal r5r's (by car, but for the last turn)", {
   pts <- r5r_network()$points[1:80, ]
   for (m in c("WALK", "BICYCLE", "CAR")) {
     expect_same_as_r5r("travel_time_matrix", origins = pts, destinations = pts,
@@ -80,6 +87,8 @@ test_that("expanded and arrival matrices equal r5r's", {
 
 # Identical, class and geometry included (the same polygons go through
 # sf::st_make_valid()): an sf data.table for polygons, a plain sf for lines.
+# By car, lines are compared by their times (see below); polygons by car
+# are not compared here.
 expect_same_isochrone <- function(...) {
   skip_if_not_installed("sf")
   n <- r5r_network()
@@ -89,6 +98,20 @@ expect_same_isochrone <- function(...) {
   local_isochrone_repair("spherical")
   pb <- isochrone(n$pb, ..., n_threads = 2)
   r5 <- r5r::isochrone(n$r5, ..., n_threads = 2, progress = FALSE)
+  a <- list(...)
+  if (identical(toupper(a$mode), "CAR") && isFALSE(a$polygon_output)) {
+    # by car, the time of each edge counts the turn onto it (the difference
+    # car-turn-at-destination): the same class and columns, each edge's
+    # time in the relation of expect_car_times_r5r(), and an edge in one
+    # table only within a minute of the largest cutoff in the other; edges
+    # are listed from a time of 1 minute, so an edge r5r reaches in 0
+    # minutes (left out) may be in peabiru's in 1 or 2
+    expect_identical(class(pb), class(r5))
+    k <- function(x) paste(x$id, x$edge_index)
+    low <- !k(pb) %in% k(r5) & pb$travel_time_p50 <= 2
+    expect_car_times_r5r(pb[!low, ], r5, limit = max(a$cutoffs))
+    return(invisible())
+  }
   expect_identical_r5r(pb, r5)
 }
 
