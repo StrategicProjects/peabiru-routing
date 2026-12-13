@@ -259,14 +259,14 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
 #
 # - peabiru's is never slower: its duration is at most `late` (to the
 #   tolerance `tol_min` of expect_itineraries_r5r());
-# - where peabiru's takes r5r's route (by car: its duration is `late` to the
+# - where peabiru's takes r5r's route (its duration is `late` to the
 #   tolerance, its distance r5r's plus the walks off the street, and its
-#   line and ways, where the result has them, r5r's; on foot and by
-#   bicycle: its duration is `late` to the tolerance), the trip is left to
+#   line and ways, where the result has them, r5r's), the trip is left to
 #   expect_itineraries_r5r(), which requires every column but the walk off
 #   the street to be r5r's;
-# - where peabiru's is faster (or, by car, takes another route as fast to
-#   the tolerance), or where only peabiru has one (r5r's slower trip was
+# - where peabiru's is faster, or takes another route as fast to the
+#   tolerance (by car; or along one segment, a few seconds faster than
+#   r5r's detour), or where only peabiru has one (r5r's slower trip was
 #   beyond the limit, or slower than public transport with
 #   `shortest_path`), it must agree with the travel-time matrix of peabiru
 #   and of r5r by that mode for the pair (the two identical):
@@ -295,7 +295,6 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
 # the minutes peabiru saves.
 expect_direct_faster <- function(pb, r5, network, mode, walk_speed, limit, args, r5r_network,
                                  off, key_pair, is_direct, tol_min) {
-  car <- mode == "CAR"
   pd <- which(is_direct(pb) & pb$mode == mode)
   rd <- which(is_direct(r5) & r5$mode == mode)
   kp <- key_pair(pb)
@@ -320,10 +319,10 @@ expect_direct_faster <- function(pb, r5, network, mode, walk_speed, limit, args,
     # the same route: the same time and length, and the same line and
     # ways where the result has them
     extra <- off(r5$from_lat[j], r5$from_lon[j]) + off(r5$to_lat[j], r5$to_lon[j])
-    same_route <- as_fast && (!car || (
+    same_route <- as_fast &&
       abs(pb$total_distance[i] - r5$total_distance[j] - extra) <= 1 + 1e-9 &&
-        all(vapply(intersect(c("geometry", "osm_id_list", "edge_id_list"), names(r5)),
-                   function(col) identical(pb[[col]][i], r5[[col]][j]), TRUE))))
+      all(vapply(intersect(c("geometry", "osm_id_list", "edge_id_list"), names(r5)),
+                 function(col) identical(pb[[col]][i], r5[[col]][j]), TRUE))
     if (same_route) {
       n_equal <- n_equal + 1L
       next
