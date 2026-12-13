@@ -328,55 +328,79 @@ feeds give different results on every run in both packages; with the same
 
 <!-- diff:itineraries-car-fastest -->
 - **The route of a trip by car.** r5r's `detailed_itineraries()` searches
-  for a trip by car toward the destination with an estimate of the time
-  left that takes the car at 8 km/h, far below the speed of the streets,
-  so the search is not exact: for most pairs it returns a slower, often
-  longer route than the fastest one, slower than its own
-  `travel_time_matrix()`. On r5r's Porto Alegre sample (95 points, 8,742
-  pairs), its car itineraries take a median of 4.5 minutes more than the
-  matrix (11.8 at the 90th percentile, up to 31.9), and a pair the matrix
-  reaches within `max_trip_duration` may have no car itinerary. peabiru's
-  trip by car (in `detailed_itineraries()`, alone or as the direct trip
-  with `mode = c("CAR", "TRANSIT")`, and the direct option of
-  `trip_options()`) takes the fastest route: its time is the matrix's to
-  the second (the matrix counts the turn from the last street onto the
-  destination's street segment too: see the next item), and less than a
-  minute more in the result, as the matrix rounds down to whole minutes.
-  Of those pairs, 846 keep r5r's time (within 9 seconds) and 7,896 are
-  faster, by a median of 4.3 minutes and up to 31.5: their durations,
-  distances, lines and `osm_id_list` differ from r5r's. With
-  `shortest_path = TRUE` and public transport, the faster car trip may
-  replace r5r's public transport trip. Inside a turn restriction, two ways
-  of reaching a street are compared by their time, where r5r (and the
-  matrix, as in r5r) keeps the first to arrive; in a few pairs the
-  itinerary is then slightly faster than the matrix. The trips on foot and
-  by bicycle are r5r's (but for the last item of this section); the legs by car to and from public transport
-  (`mode_egress = "CAR"`, car access) take r5r's routes, timed to the
-  destination as in the next item.
+  for a trip by car toward the destination with an estimate of the time left
+  that takes the car at 8 km/h, far below the speed of the streets, so the
+  search is not exact: for most pairs it returns a slower, often longer
+  route than the fastest one, slower than its own `travel_time_matrix()`. On
+  r5r's Porto Alegre sample (95 points, 8,742 pairs), its car itineraries
+  take a median of 4.5 minutes more than the matrix (11.8 at the 90th
+  percentile, up to 31.9), and a pair the matrix reaches within
+  `max_trip_duration` may have no car itinerary. peabiru's trip by car (in
+  `detailed_itineraries()`, alone or as the direct trip with `mode =
+  c("CAR", "TRANSIT")`, and the direct option of `trip_options()`) takes the
+  fastest route: its time is the matrix's to the second (the matrix counts
+  the turn from the last street onto the destination's street segment too:
+  see the next item), and less than a minute more in the result, as the
+  matrix rounds down to whole minutes. Of those pairs, 846 keep r5r's time
+  (within 9 seconds) and 7,896 are faster, by a median of 4.3 minutes and up
+  to 31.5: their durations, distances, lines and `osm_id_list` differ from
+  r5r's. With `shortest_path = TRUE` and public transport, the faster car
+  trip may replace r5r's public transport trip. Inside a turn restriction,
+  two ways of reaching a street are compared by their time, where r5r keeps
+  the first to arrive (and so does its matrix); peabiru's matrix compares
+  them by time too (see "Travel times by car through turn restrictions"
+  below), so the itinerary is never faster than the matrix. The trips on
+  foot and by bicycle are r5r's (but for the last item of this section); the
+  legs by car to and from public transport (`mode_egress = "CAR"`, car
+  access) take r5r's routes, timed to the destination as in the next item.
 
 <!-- diff:car-turn-at-destination -->
 - **Travel times by car to a point.** r5r times the last stretch of a trip
-  by car, from the street corner to the point's place on its street
-  segment, by adding that part of the segment to the earliest time at
-  either end of the segment: without the turn from the street the car
-  arrives by onto the segment, and at the speed of the segment's forward
-  direction both ways. peabiru counts that turn (0, 10, 30 or 90 seconds;
-  a turn restriction that forbids it is kept) and the speed of the
-  direction driven, as its trip by car in `detailed_itineraries()` does.
-  Travel times by car are therefore r5r's or longer, by up to 90 seconds
-  before the rounding to whole minutes (in a handful of pairs a minute
-  shorter, where the direction driven is faster than the forward one): in
+  by car, from the street corner to the point's place on its street segment,
+  by adding that part of the segment to the earliest time at either end of
+  the segment: without the turn from the street the car arrives by onto the
+  segment, and at the speed of the segment's forward direction both ways.
+  peabiru counts that turn (0, 10, 30 or 90 seconds; a turn restriction that
+  forbids it is kept) and the speed of the direction driven, as its trip by
+  car in `detailed_itineraries()` does. Travel times by car are therefore
+  r5r's or longer, by up to 90 seconds before the rounding to whole minutes
+  (in a handful of pairs a minute shorter, where the direction driven is
+  faster than the forward one): in `travel_time_matrix()`,
+  `expanded_travel_time_matrix()`, `arrival_travel_time_matrix()`,
+  `accessibility()`, `isochrone()` and `pareto_frontier()` with `mode =
+  "CAR"`, in the direct trip by car with `mode = c("CAR", "TRANSIT")`, and
+  in the legs by car from public transport to the destination (`mode_egress
+  = "CAR"`). The times to the stops of a car access do not change for this
+  reason (stops are at street vertices; but see the next item). On r5r's
+  Porto Alegre sample (1,227 points, 1,483,605 pairs, 120 minutes at most),
+  270,072 pairs take one minute more than in r5r, 2 take two more and 5 one
+  less; on the Sao Paulo sample (323 points), 19,893 of 104,329 pairs take
+  one minute more and 135 two more. Walking and cycling times are r5r's.
+
+<!-- diff:car-fastest-in-restrictions -->
+- **Travel times by car through turn restrictions.** A turn restriction
+  forbids (or requires) a turn at the end of a street, or of a sequence of
+  streets. A car search keeps apart the ways of reaching a street that are
+  in the middle of such a restriction, since they may not turn where others
+  may; of the ways with the same progress through the same restrictions, r5r
+  keeps the first to reach the street, even when a later one is faster.
+  peabiru keeps the fastest, so its travel times by car are the fastest
+  times the network allows, and its trips by car in `detailed_itineraries()`
+  take them to the second (but for the rounding of the part of the last
+  segment). Times can only be shorter than by r5r's rule, in
   `travel_time_matrix()`, `expanded_travel_time_matrix()`,
   `arrival_travel_time_matrix()`, `accessibility()`, `isochrone()` and
-  `pareto_frontier()` with `mode = "CAR"`, in the direct trip by car with
-  `mode = c("CAR", "TRANSIT")`, and in the legs by car from public
-  transport to the destination (`mode_egress = "CAR"`). The times to the
-  stops of a car access do not change (stops are at street vertices). On
-  r5r's Porto Alegre sample (1,227 points, 1,483,605 pairs, 120 minutes at
-  most), 270,072 pairs take one minute more than in r5r, 2 take two more
-  and 5 one less; on the Sao Paulo sample (323 points), 19,893 of 104,329
-  pairs take one minute more and 135 two more. Walking and cycling times
-  are r5r's.
+  `pareto_frontier()` by car, the direct trip by car with `mode = c("CAR",
+  "TRANSIT")`, the legs by car from public transport to the destination
+  (`mode_egress = "CAR"`) and the times to the stops of a car access. Only
+  networks with turn restrictions change; r5r's Porto Alegre and São Paulo
+  samples have none. On the city of Porto Alegre (1,354 turn restrictions,
+  1,536 points of a 700 m grid, 1,601,519 pairs within 120 minutes), 12,943
+  pairs take a minute less than by r5r's rule and none more. Against r5r
+  2.5.0, with the previous item: 7,814 pairs take one minute less, 1,335,104
+  the same, 256,735 one more, 1,313 two more, and 553 three to five more
+  (where a turn restriction forbids the turn onto the destination's street
+  segment, and the car goes round).
 
 <!-- diff:itineraries-same-segment -->
 - **Two points on the same street segment.** When the origin and the destination

@@ -64,8 +64,22 @@
   on r5r's Porto Alegre sample, 270,072 of 1,483,605 pairs take one minute
   more, 2 take two more and 5 one less; on its Sao Paulo sample 19,893 of
   104,329 pairs take one minute more and 135 two more. A car itinerary now
-  takes the matrix's time to the second on networks without turn
-  restrictions. Walking, cycling and public transport without a car do not
+  takes the matrix's time to the second (on networks with turn
+  restrictions too: see the next item). Walking, cycling and public transport without a car do not
+  change. This is a difference from r5r (see the article "Compared with
+  r5r").
+
+* Travel times by car through turn restrictions are the fastest. Of the
+  ways of reaching a street in the middle of the same turn restrictions,
+  the car search of the matrices kept the first to reach the street,
+  whatever its time, as r5r does; it now keeps the fastest. **Car travel
+  times change on networks with turn restrictions, and only become
+  shorter**, in the same functions as the previous item and in the times
+  to the stops of a car access: on the city of Porto Alegre (1,354 turn
+  restrictions, 1,601,519 pairs of a 700 m grid) 12,943 pairs take a
+  minute less. A car itinerary was up to 38 seconds faster than the matrix
+  in 1,253 of 32,576 pairs there; now it takes the matrix's time to the
+  second. r5r's sample networks have no turn restrictions and do not
   change. This is a difference from r5r (see the article "Compared with
   r5r").
 

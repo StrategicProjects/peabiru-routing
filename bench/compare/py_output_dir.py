@@ -2,7 +2,14 @@
 
 The same calls through ``peabiru`` (Python) and ``r5r`` (R) on the sample
 network shipped with the Python package, each writing one CSV file per
-origin; the files are compared byte for byte.
+origin; the files are compared byte for byte, but those of accessibility by
+car: peabiru counts the turn onto the destination's street segment (the
+difference "car-turn-at-destination"), so its car times are r5r's less one
+to plus two minutes. Those files have r5r's names and rows (every column
+but ``accessibility``, in order), and each value, a sum of
+``jobs * exp(-0.05 * minutes)`` over the destinations, is r5r's times
+``exp(-0.05 * 2)`` to ``exp(0.05 * 1)``, give or take what a destination
+within a minute or two of the 120-minute limit can add or take away.
 
 Run with pytest from the repository root, against the installed package
 (needs R with r5r 2.5.0 and a JDK 21)::
@@ -12,7 +19,9 @@ Run with pytest from the repository root, against the installed package
 Where R, r5r or Java is missing the check fails: it is never skipped.
 """
 
+import csv
 import datetime as dt
+import math
 import os
 import shutil
 import subprocess
@@ -120,6 +129,9 @@ def test_files_are_byte_identical_to_r5rs(network, points, departure, tmp_path):
                               decay_function="fixed_exponential", decay_value=0.05)),
     }
     compared = 0
+    # accessibility by car, fixed_exponential 0.05 per minute
+    beta, limit = 0.05, 120
+    edge = float(points["jobs"].sum()) * math.exp(-beta * (limit - 2))
     for name, (fun, o, d, kw) in calls.items():
         out = mine / name
         out.mkdir()
@@ -129,6 +141,17 @@ def test_files_are_byte_identical_to_r5rs(network, points, departure, tmp_path):
         assert files, name
         assert sorted(os.listdir(out)) == files, name
         for f in files:
-            assert (out / f).read_bytes() == (theirs / f).read_bytes(), f"{name}/{f}"
+            if kw.get("mode") == "CAR":
+                mine_rows = list(csv.DictReader(open(out / f, newline="")))
+                ref_rows = list(csv.DictReader(open(theirs / f, newline="")))
+                key = lambda r: {k: v for k, v in r.items() if k != "accessibility"}
+                assert [key(r) for r in mine_rows] == [key(r) for r in ref_rows], f"{name}/{f}"
+                for a, b in zip(mine_rows, ref_rows):
+                    x, y = float(a["accessibility"]), float(b["accessibility"])
+                    lo = y * math.exp(-2 * beta) * (1 - 1e-12) - edge
+                    hi = y * math.exp(beta) * (1 + 1e-12) + edge
+                    assert lo <= x <= hi, f"{name}/{f}: {x} against r5r's {y}"
+            else:
+                assert (out / f).read_bytes() == (theirs / f).read_bytes(), f"{name}/{f}"
             compared += 1
-    print(f"{compared} files compared, all identical")
+    print(f"{compared} files compared, identical (by car, in the relation)")

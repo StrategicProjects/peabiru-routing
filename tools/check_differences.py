@@ -62,6 +62,9 @@ ITEMS: dict[str, frozenset[str]] = {
     # r5r's car times to a point leave out the turn onto the point's street
     # segment; peabiru counts it, as its car itineraries do
     "car-turn-at-destination": ALL,
+    # r5r keeps the first way through a turn restriction to reach a street;
+    # peabiru the fastest
+    "car-fastest-in-restrictions": ALL,
     # warnings peabiru adds
     "elevation-wrapped": ALL,
     "isochrone-repair": frozenset({"R"}),

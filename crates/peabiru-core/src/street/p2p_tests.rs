@@ -417,9 +417,8 @@ fn poa_points(n: usize, seed: u64) -> Vec<Pt> {
 /// speed both ways); it takes
 /// the travel-time matrix's seconds (which count the turn onto the
 /// destination's edge too) but for a second of rounding on the partial
-/// edge at the destination, and on a network with turn restrictions for
-/// the states inside them (where the matrix keeps the first state to
-/// reach an edge, not the fastest, so the itinerary may be faster);
+/// edge at the destination (the matrix keeps the fastest state inside
+/// turn restrictions too, so this holds on a network with them);
 /// every pair the matrix reaches within the limit has an
 /// itinerary; one thread gives what many do; and a saved network gives
 /// what the built one does.
@@ -525,9 +524,8 @@ fn car_itineraries_take_the_fastest_time_on_the_sample() {
         }
         // the partial edge rounded to the nearest second, where the
         // matrix rounds down
-        let restricted = net.n_restrictions() > 0;
         assert!(
-            (0..=1).contains(&diff) || restricted && diff < 0 && -diff <= 60,
+            (0..=1).contains(&diff),
             "pair {k}: {} against {secs}",
             it.total_duration_s
         );
@@ -571,10 +569,12 @@ fn the_bound_reads_the_fastest_car_edge() {
 }
 
 /// Measurement (ignored): per car pair of a grid on the Porto Alegre
-/// sample, the matrix's seconds by R5's rule, with the turn onto the
-/// destination's edge, with each direction's speed too, with the states
-/// inside turn restrictions compared by time, and the itinerary's seconds;
-/// CSV to `PEABIRU_CARGAP_OUT`.
+/// sample (or of the points of `PEABIRU_CARGAP_POINTS`), the matrix's
+/// seconds by R5's way of reading a destination (the least vertex time plus
+/// the partial edge at the forward speed; the vertex times are this
+/// search's, which keeps the fastest state inside turn restrictions), with
+/// the turn onto the destination's edge, with each direction's speed too
+/// (the matrix), and the itinerary's seconds; CSV to `PEABIRU_CARGAP_OUT`.
 #[test]
 #[ignore]
 fn measure_car_gap() {
@@ -626,33 +626,456 @@ fn measure_car_gap() {
         .map(|&(la, lo)| find_split(net, la, lo, Mode::Car, &mut scratch))
         .collect();
     let mut a = Search::new(net);
-    let mut b = Search::new(net);
-    b.fastest_restricted = true;
-    let mut csv = String::from("o,d,same_edge,r5,turn_fwd,own,fastest,itin,restricted_net\n");
+    let mut csv = String::from("o,d,same_edge,r5,turn_fwd,own,itin,restricted_net\n");
     let restricted = net.n_restrictions() > 0;
     for (i, so) in splits.iter().enumerate().take(n_origins) {
         let Some(so) = so else { continue };
         route(net, &g, so, 4 * 3600, &mut a);
-        route(net, &g, so, 4 * 3600, &mut b);
         for (j, sd) in splits.iter().enumerate() {
             let Some(sd) = sd else { continue };
             if i == j {
                 continue;
             }
             let [r5, tf, own] = car_breakdown(net, &g, sd, &a);
-            let [_, _, fastest] = car_breakdown(net, &g, sd, &b);
             let off = crate::itinerary::geom::off_street_s(sd, walk);
             let it = car_search(net, so, sd, How::Estimate).map_or(-1, |(t, _)| t + off);
             let f = |x: i64| if x == i64::MAX { -1 } else { x };
             csv.push_str(&format!(
-                "{i},{j},{},{},{},{},{},{it},{restricted}\n",
+                "{i},{j},{},{},{},{},{it},{restricted}\n",
                 u8::from(so.edge == sd.edge),
                 f(r5),
                 f(tf),
                 f(own),
-                f(fastest)
             ));
         }
     }
     std::fs::write(out, csv).unwrap();
+}
+
+// The car search of the matrices keeps, of the states inside the same turn
+// restrictions (the same progress through them) at the end of an edge, the
+// earliest; R5 keeps the first to reach the edge, whatever its time.
+
+/// The least time of each car state `(edge, restriction progress)`.
+type BruteStates = std::collections::BTreeMap<(u32, Vec<(u32, u32)>), i32>;
+
+/// The best time of every car state `(edge, restriction progress)` from
+/// `o`, by relaxing every state until none improves: no queue, no
+/// dominance between states, only the least time of each state (the
+/// steps and their costs are the search's: the traversal of the next edge,
+/// the turn onto it, a second at least, and the limit).
+fn brute_car_states(
+    net: &StreetNetwork,
+    g: &crate::street::router::ModeGraph,
+    o: &Split,
+    limit: i32,
+) -> BruteStates {
+    use crate::street::flags::LINK;
+    use crate::street::router::{advance_restrictions, car_turn_cost, start_restrictions};
+    let mut best = std::collections::BTreeMap::new();
+    for (e, t) in crate::street::router::start_states(net, g, o) {
+        let mut m = Vec::new();
+        start_restrictions(net, &mut m, e as u32);
+        let cur = best.entry((e as u32, m)).or_insert(i32::MAX);
+        *cur = (*cur).min(t);
+    }
+    loop {
+        let mut changed = false;
+        let states: Vec<_> = best.iter().map(|(k, &t)| (k.clone(), t)).collect();
+        for ((e, m), t) in states {
+            let e = e as usize;
+            let e_link = net.edge_flags[e] & LINK != 0;
+            let out = net.out_angle(e);
+            for a in g.arcs(net, net.edge_to(e)) {
+                if a.step < 0 || (a.link && e_link) {
+                    continue;
+                }
+                let mut m1 = if m.is_empty() {
+                    Vec::new()
+                } else {
+                    match advance_restrictions(net, &m, a.edge) {
+                        Some(m1) => m1,
+                        None => continue,
+                    }
+                };
+                start_restrictions(net, &mut m1, a.edge);
+                let mut t1 = t + a.step + car_turn_cost(out, i32::from(a.in_deg));
+                if t1 == t {
+                    t1 += 1;
+                }
+                if t1 >= limit {
+                    continue;
+                }
+                let cur = best.entry((a.edge, m1)).or_insert(i32::MAX);
+                if t1 < *cur {
+                    *cur = t1;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return best;
+        }
+    }
+}
+
+/// The car's seconds to `d` (off the street included) from the states of
+/// [`brute_car_states`]: over every state at the end of an edge into
+/// either vertex of `d`'s edge whose restrictions allow the turn, its time,
+/// the turn onto the direction of `d`'s edge that leaves that vertex and
+/// the partial edge at that direction's speed.
+fn brute_car_seconds(
+    net: &StreetNetwork,
+    g: &crate::street::router::ModeGraph,
+    best: &BruteStates,
+    d: &Split,
+) -> Option<i64> {
+    use crate::street::router::{advance_restrictions, car_turn_cost};
+    let mut res = i64::MAX;
+    for (edge, v, dist) in [
+        (d.edge as usize, d.vertex0, d.distance0_mm),
+        (d.edge as usize + 1, d.vertex1, d.distance1_mm),
+    ] {
+        let on = (crate::street::labels::cms_to_ms(net.edge_speed_cms[edge]) * 1000.0f32) as i32;
+        if on <= 0 {
+            continue;
+        }
+        for ((e, m), &t) in best {
+            let e = *e as usize;
+            if net.edge_to(e) != v as usize {
+                continue;
+            }
+            if !m.is_empty() && advance_restrictions(net, m, edge as u32).is_none() {
+                continue;
+            }
+            let turn = car_turn_cost(net.out_angle(e), net.in_angle(edge));
+            res = res.min(i64::from(t) + i64::from(turn) + i64::from(dist / on));
+        }
+    }
+    (res != i64::MAX).then(|| res + i64::from(d.distance_to_edge_mm / g.sp.walk_mms))
+}
+
+/// The matrix's seconds from `o` to every point of `ds` (`None` for a
+/// point on `o`'s street segment, which is timed along it).
+fn matrix_car_seconds(
+    net: &StreetNetwork,
+    g: &crate::street::router::ModeGraph,
+    o: &Split,
+    ds: &[Split],
+    limit: i32,
+) -> Vec<Option<Option<i64>>> {
+    use crate::street::router::{route, time_to_point, Search};
+    let mut s = Search::new(net);
+    route(net, g, o, limit, &mut s);
+    ds.iter()
+        .map(|d| (d.edge != o.edge).then(|| time_to_point(net, g, o, d, &s)))
+        .collect()
+}
+
+/// Way `id` with `highway=primary` at `kmh`, through `pts`.
+fn owned_way(id: i64, kmh: u32, nodes: Vec<i64>) -> Way {
+    Way {
+        id,
+        tags: Tags(vec![
+            ("highway".into(), "primary".into()),
+            ("maxspeed".into(), kmh.to_string()),
+        ]),
+        nodes,
+    }
+}
+
+/// An extract of `ways` over nodes at `pos` (`(lat, lon)` in 1e-7
+/// degrees, node `i + 1` at `pos[i]`), every node an intersection.
+fn extract_of(pos: &[(i32, i32)], ways: Vec<Way>, relations: Vec<Relation>) -> Extract {
+    let node_ids: Vec<i64> = (1..=pos.len() as i64).collect();
+    let mut member_ways_present: Vec<i64> = ways.iter().map(|w| w.id).collect();
+    member_ways_present.sort_unstable();
+    Extract {
+        ref_counts: vec![2; pos.len()],
+        member_nodes_present: node_ids.clone(),
+        member_ways_present,
+        lat: pos.iter().map(|p| p.0).collect(),
+        lon: pos.iter().map(|p| p.1).collect(),
+        node_ids,
+        ways,
+        relations,
+        node_tags: Vec::new(),
+        pois: Vec::new(),
+    }
+}
+
+fn restriction_rel(id: i64, kind: &str, from: i64, via: Member, to: i64) -> Relation {
+    let way = |id: i64, role: &str| Member {
+        kind: MemberKind::Way,
+        id,
+        role: role.into(),
+    };
+    Relation {
+        id,
+        tags: tags(&[("type", "restriction"), ("restriction", kind)]),
+        members: vec![way(from, "from"), via, way(to, "to")],
+    }
+}
+
+/// Near the equator, 1e-3 degrees (about 111 m) to a unit: a slow street
+/// (way 1, 10 km/h) from the junction J at (0, 0) north to P at (0.5, 0);
+/// from P a fast loop (way 2, 100 km/h) that bends west and south, three
+/// quarters of a circle of radius 0.5 in steps too small to cost a turn, and
+/// comes back east into J; from J a fast street east to K at (0, 2) (way
+/// 3), and from K fast streets north (way 4) and on east (way 5). No left
+/// turn from way 3 onto way 4 at K, so every state at the end of way 3 is
+/// inside that restriction. With `with_loop` false, no way 2.
+fn first_is_slower(with_loop: bool) -> StreetNetwork {
+    let mut pos: Vec<(i32, i32)> = vec![(0, 0), (5_000, 0), (0, 20_000)];
+    let (j, p, k) = (1, 2, 3);
+    let mut ways = vec![owned_way(1, 10, vec![j, p]), owned_way(3, 100, vec![j, k])];
+    if with_loop {
+        let mut nodes = vec![p];
+        for i in 1..=12 {
+            let a = f64::from(i) * 22.5f64.to_radians();
+            pos.push((
+                (5_000.0 + 5_000.0 * a.sin()).round() as i32,
+                (-5_000.0 + 5_000.0 * a.cos()).round() as i32,
+            ));
+            nodes.push(pos.len() as i64);
+        }
+        nodes.push(j);
+        ways.push(owned_way(2, 100, nodes));
+    }
+    for (id, dir) in [(4, (1_000, 0)), (5, (0, 1_000))] {
+        let mut nodes = vec![k];
+        for i in 1..=20 {
+            pos.push((dir.0 * i, 20_000 + dir.1 * i));
+            nodes.push(pos.len() as i64);
+        }
+        ways.push(owned_way(id, 100, nodes));
+    }
+    let via = Member {
+        kind: MemberKind::Node,
+        id: k,
+        role: "via".into(),
+    };
+    let r = restriction_rel(9, "no_left_turn", 3, via, 4);
+    let net = network_from_extract(extract_of(&pos, ways, vec![r]));
+    assert_eq!(net.n_restrictions(), 1);
+    net
+}
+
+/// On [`first_is_slower`], from a point on the slow street 11 m short of
+/// P: the car reaches J first by the slow street (16 s), whose state turns
+/// left onto way 3 (30 s), and 3 s later by the loop, whose state goes
+/// straight on; both are inside the restriction at the end of way 3, the
+/// first made is 27 s slower, and the matrix takes the later, faster one
+/// to the points past K (and on way 4, by a U-turn on way 5): the
+/// itinerary's time but for a second of rounding, the brute force's
+/// exactly, 20 s and more faster than without the loop (R5's rule keeps
+/// the first state, and gives the time without the loop: 64 s against 37 s
+/// to the first point).
+#[test]
+fn the_matrix_keeps_the_fastest_state_inside_turn_restrictions() {
+    use crate::street::router::{route, ModeGraph, Search};
+    let net = first_is_slower(true);
+    let g = ModeGraph::with_speeds(&net, Mode::Car, 3.6, 12.0, 2);
+    let walk = Req::new(3.6, 12.0, 2).walk;
+    let o = (0.0004, 0.00001);
+    let so = split(&net, o);
+    // the slow street reaches J before the loop does
+    let mut s = Search::new(&net);
+    route(&net, &g, &so, 4 * 3600, &mut s);
+    let jv = (0..net.n_vertices())
+        .find(|&v| (net.v_lat[v], net.v_lon[v]) == (0, 0))
+        .unwrap();
+    let into_j = |way: i64| {
+        net.in_edges(jv)
+            .iter()
+            .map(|&e| e as usize)
+            .find(|&e| net.pair_way[e / 2] == way)
+            .map(|e| s.edge_time[e])
+            .unwrap()
+    };
+    let (slow, by_loop) = (into_j(1), into_j(2));
+    assert!(slow < by_loop && by_loop < slow + 30, "{slow} {by_loop}");
+    let without = first_is_slower(false);
+    let best = brute_car_states(&net, &g, &so, 4 * 3600);
+    let mut n = 0;
+    for d in [
+        (0.0, 0.003),
+        (0.00001, 0.00225),
+        (0.0, 0.0039),
+        (0.001, 0.00201),
+    ] {
+        let sd = split(&net, d);
+        let m = matrix_car_seconds(&net, &g, &so, &[sd], 4 * 3600)[0]
+            .unwrap()
+            .unwrap();
+        assert_eq!(Some(m), brute_car_seconds(&net, &g, &best, &sd), "{d:?}");
+        let (plain, _) = car_search(&net, &so, &sd, How::Plain).unwrap();
+        let off = crate::itinerary::geom::off_street_s(&sd, walk);
+        let diff = i64::from(plain + off) - m;
+        assert!((0..=1).contains(&diff), "{d:?}: {} {m}", plain + off);
+        let secs = crate::street::router::travel_time_seconds(
+            &without,
+            &[o],
+            &[d],
+            Mode::Car,
+            &crate::street::RouteParams::default(),
+            |_, t| t.map(|t| t[0]),
+        )
+        .unwrap()[0]
+            .unwrap();
+        assert!(i64::from(secs) >= m + 20, "{d:?}: {secs} {m}");
+        n += 1;
+    }
+    assert_eq!(n, 4);
+}
+
+/// A 7 x 7 grid, 1e-3 degrees between intersections with up to 2e-4 of
+/// jitter, every block its own way at 20 to 100 km/h, with random turn
+/// restrictions (`no_` and `only_`, by a node and by a way).
+fn restricted_grid(seed: u64) -> StreetNetwork {
+    const N: i64 = 7;
+    let mut rng = crate::street::link::tests::Rng(seed);
+    let node = |r: i64, c: i64| 1 + r * N + c;
+    let mut pos = Vec::new();
+    for r in 0..N {
+        for c in 0..N {
+            let jit = |rng: &mut crate::street::link::tests::Rng| {
+                ((rng.unit() - 0.5) * 4_000.0).round() as i32
+            };
+            pos.push((
+                (r * 10_000) as i32 + jit(&mut rng),
+                (c * 10_000) as i32 + jit(&mut rng),
+            ));
+        }
+    }
+    // blocks: (way id, end nodes)
+    let mut blocks: Vec<(i64, i64, i64)> = Vec::new();
+    for r in 0..N {
+        for c in 0..N {
+            if c + 1 < N {
+                blocks.push((100 + blocks.len() as i64, node(r, c), node(r, c + 1)));
+            }
+            if r + 1 < N {
+                blocks.push((100 + blocks.len() as i64, node(r, c), node(r + 1, c)));
+            }
+        }
+    }
+    let speeds = [20, 40, 60, 100];
+    let ways = blocks
+        .iter()
+        .map(|&(id, a, b)| owned_way(id, speeds[(rng.next() % 4) as usize], vec![a, b]))
+        .collect();
+    let at = |v: i64| -> Vec<(i64, i64)> {
+        blocks
+            .iter()
+            .filter_map(|&(id, a, b)| {
+                if a == v {
+                    Some((id, b))
+                } else if b == v {
+                    Some((id, a))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    let kinds = [
+        "no_left_turn",
+        "no_right_turn",
+        "no_straight_on",
+        "no_u_turn",
+        "only_straight_on",
+        "only_left_turn",
+    ];
+    let mut rels = Vec::new();
+    for k in 0..40 {
+        let v = node(1 + (rng.next() % 5) as i64, 1 + (rng.next() % 5) as i64);
+        let inc = at(v);
+        let from = inc[(rng.next() % inc.len() as u64) as usize];
+        let kind = kinds[(rng.next() % kinds.len() as u64) as usize];
+        if k % 4 == 3 {
+            // by a way: from, the block on to the next node, then a block
+            // out of that node
+            let via = inc[(rng.next() % inc.len() as u64) as usize];
+            if via.0 == from.0 {
+                continue;
+            }
+            let out = at(via.1);
+            let to = out[(rng.next() % out.len() as u64) as usize];
+            if to.0 == via.0 {
+                continue;
+            }
+            let member = Member {
+                kind: MemberKind::Way,
+                id: via.0,
+                role: "via".into(),
+            };
+            rels.push(restriction_rel(k, kind, from.0, member, to.0));
+        } else {
+            let to = inc[(rng.next() % inc.len() as u64) as usize];
+            if to.0 == from.0 && kind.starts_with("only_") {
+                continue;
+            }
+            let member = Member {
+                kind: MemberKind::Node,
+                id: v,
+                role: "via".into(),
+            };
+            rels.push(restriction_rel(k, kind, from.0, member, to.0));
+        }
+    }
+    network_from_extract(extract_of(&pos, ways, rels))
+}
+
+/// On random restricted grids, between random points (all pairs, two
+/// limits): the matrix's car seconds equal the brute force's
+/// ([`brute_car_states`]); and the matrix is the same on any number of
+/// threads.
+#[test]
+fn car_matrices_equal_a_brute_force_search_on_restricted_grids() {
+    use crate::street::router::ModeGraph;
+    let (mut checked, mut restricted) = (0, 0);
+    for seed in [7, 2019, 31337] {
+        let net = restricted_grid(seed);
+        assert!(net.n_restrictions() >= 15, "{}", net.n_restrictions());
+        restricted += net.n_restrictions();
+        let g = ModeGraph::with_speeds(&net, Mode::Car, 3.6, 12.0, 2);
+        assert!(g.java_order);
+        let mut rng = crate::street::link::tests::Rng(seed + 1);
+        let pts: Vec<Pt> = (0..30)
+            .map(|_| (0.006 * rng.unit(), 0.006 * rng.unit()))
+            .collect();
+        let splits: Vec<Split> = pts.iter().map(|&p| split(&net, p)).collect();
+        for limit in [4 * 3600, 150] {
+            for so in &splits {
+                let best = brute_car_states(&net, &g, so, limit);
+                let m = matrix_car_seconds(&net, &g, so, &splits, limit);
+                for (sd, m) in splits.iter().zip(m) {
+                    let Some(m) = m else { continue };
+                    assert_eq!(m, brute_car_seconds(&net, &g, &best, sd), "seed {seed}");
+                    checked += 1;
+                }
+            }
+        }
+        let mats: Vec<_> = [1, 0, 3]
+            .into_iter()
+            .map(|n_threads| {
+                crate::street::router::street_travel_time_matrix(
+                    &net,
+                    &pts,
+                    &pts,
+                    Mode::Car,
+                    &crate::street::RouteParams {
+                        n_threads,
+                        ..Default::default()
+                    },
+                )
+                .unwrap()
+            })
+            .collect();
+        assert_eq!(mats[0], mats[1]);
+        assert_eq!(mats[0], mats[2]);
+    }
+    assert!(checked > 4000, "{checked}");
+    eprintln!("{checked} pairs on grids with {restricted} restrictions in all");
 }

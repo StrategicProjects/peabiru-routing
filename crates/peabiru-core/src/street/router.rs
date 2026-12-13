@@ -475,9 +475,12 @@ pub(crate) struct Search {
     pub(super) vertex_time: Vec<i32>,
     touched_edges: Vec<u32>,
     touched_vertices: Vec<u32>,
-    /// States in the middle of turn restrictions: `(edge, progress)`. R5
-    /// keeps them apart: they neither dominate nor are dominated by plain
-    /// states, and the first state with a given progress on an edge wins.
+    /// States in the middle of turn restrictions: `(edge, progress)`. They
+    /// neither dominate nor are dominated by plain states (as in R5); of the
+    /// states with the same progress on an edge the earliest is kept, so
+    /// the times are the fastest (R5 keeps the first to reach the edge,
+    /// whatever its time). A state improved after it was queued is queued
+    /// again, and its older entry is skipped when it leaves the queue.
     restricted: Vec<(u32, RMap)>,
     /// Parallel to `restricted`: the state's time, and whether it was
     /// made on foot by [`continue_on_foot`] (R5's `State.streetMode` is
@@ -490,10 +493,6 @@ pub(crate) struct Search {
     heap: JavaHeap,
     /// Queue of `(time, edge)` for the others.
     radix: RadixHeap,
-    /// Measurement only: states inside turn restrictions compared by time
-    /// (an earlier state with the same progress replaces a later one).
-    #[cfg(test)]
-    pub(crate) fastest_restricted: bool,
 }
 
 impl Search {
@@ -510,8 +509,6 @@ impl Search {
             restricted_at: std::collections::HashMap::new(),
             heap: JavaHeap::default(),
             radix: RadixHeap::default(),
-            #[cfg(test)]
-            fastest_restricted: false,
         }
     }
 
@@ -585,30 +582,36 @@ impl Search {
     }
 
     /// Record a state at the end of edge `e` (whose end vertex is `to`);
-    /// returns its heap tag, or `None` when an existing state dominates it
-    /// (R5 `isDominated`).
+    /// returns its heap tag, or `None` when an existing state dominates it.
+    ///
+    /// A state with restriction progress is compared only with the state
+    /// with the same progress on `e`, if any: an earlier one replaces it
+    /// (time and mode, under the same id, which goes into the queue again);
+    /// a tie keeps the existing state. Two car states with the same
+    /// progress have the same steps ahead of them, so the earlier one is
+    /// never worse. In [`continue_on_foot`], which adds only walking states,
+    /// an earlier walking state (whose steps carry no progress) replaces a
+    /// car state too; a later one is dropped beside the car state, as R5
+    /// drops it, although it may turn where the car state may not.
     #[inline]
     fn add_state(&mut self, e: usize, to: usize, t: i32, map: RMap, walk: bool) -> Option<u32> {
         if map.is_empty() {
             return self.add_plain(e, to, t).then_some(CLEAN);
         }
         let ids = self.restricted_at.entry(e as u32).or_default();
-        #[cfg(test)]
-        if self.fastest_restricted {
-            if let Some(&id) = ids
-                .iter()
-                .find(|&&id| self.restricted[id as usize].1 == map)
-            {
-                if t < self.restricted_time[id as usize] {
-                    self.restricted_time[id as usize] = t;
-                    self.touch_vertex(to, t);
-                    return Some(id);
-                }
-                return None;
+        if let Some(&id) = ids
+            .iter()
+            .find(|&&id| self.restricted[id as usize].1 == map)
+        {
+            let i = id as usize;
+            if t >= self.restricted_time[i] {
+                return None; // ties keep the existing state
             }
-        }
-        if ids.iter().any(|&id| self.restricted[id as usize].1 == map) {
-            return None;
+            debug_assert!(walk || !self.restricted_walk[i]);
+            self.restricted_time[i] = t;
+            self.restricted_walk[i] = walk;
+            self.touch_vertex(to, t);
+            return Some(id);
         }
         let id = self.restricted.len() as u32;
         ids.push(id);
@@ -622,7 +625,7 @@ impl Search {
 
 /// Carry restriction progress from the current edge onto edge `f`
 /// (R5 `canTurnFrom`); `None` when the turn is forbidden.
-fn advance_restrictions(net: &StreetNetwork, map: &RMap, f: u32) -> Option<RMap> {
+pub(super) fn advance_restrictions(net: &StreetNetwork, map: &RMap, f: u32) -> Option<RMap> {
     let mut out = Vec::with_capacity(map.len());
     for &(r, pos) in map {
         let rest = &net.restrictions[r as usize];
@@ -650,7 +653,7 @@ fn advance_restrictions(net: &StreetNetwork, map: &RMap, f: u32) -> Option<RMap>
 
 /// Start the restrictions whose from edge is `f` (R5 `startTurnRestriction`).
 #[inline]
-fn start_restrictions(net: &StreetNetwork, map: &mut RMap, f: u32) {
+pub(super) fn start_restrictions(net: &StreetNetwork, map: &mut RMap, f: u32) {
     if net.edge_flags[f as usize] & RESTRICTION_START == 0 {
         return;
     }
@@ -760,9 +763,8 @@ fn route_impl<const JAVA: bool>(
                 continue; // dominated since it was queued
             }
         } else {
-            #[cfg(test)]
             if t > s.restricted_time[tag as usize] {
-                continue; // improved since it was queued (measurement only)
+                continue; // improved since it was queued
             }
             map.extend_from_slice(&s.restricted[tag as usize].1);
         }
@@ -830,11 +832,9 @@ const CLEAN_WALK: u32 = u32::MAX - 1;
 /// it walks onto (`canTurnFrom` and `startTurnRestriction` look at the
 /// mode of the state they leave), so such a walking state can carry
 /// restriction progress, which makes it incomparable to plain states and
-/// beaten by an earlier state with the same progress on its edge. A step
-/// out of a walking state carries none. Equal times may leave the queue in
-/// any order here: the states on one edge with the same progress are made
-/// by steps of the same length out of states that leave the queue in order
-/// of time, so the first one made is also the earliest.
+/// compared by time with the state with the same progress on its edge (see
+/// [`Search::add_state`]; an earlier walking state replaces a car state,
+/// a tie keeps the car state). A step out of a walking state carries none.
 pub(crate) fn continue_on_foot(
     net: &StreetNetwork,
     first: &ModeGraph,
@@ -875,6 +875,9 @@ pub(crate) fn continue_on_foot(
             }
             id => {
                 let id = id as usize;
+                if t > s.restricted_time[id] {
+                    continue; // improved since it was queued
+                }
                 if s.restricted_walk[id] {
                     false
                 } else {

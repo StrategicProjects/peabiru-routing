@@ -1,6 +1,6 @@
 """Compare two travel-time matrices in r5r's long format.
 
-Usage: python parity.py [--car LIMIT] reference.csv candidate.csv
+Usage: python parity.py [--car LIMIT [--restricted]] reference.csv candidate.csv
 
 Files have from_id,to_id and one or more travel_time_pXX columns; every
 percentile column present in both is compared. Pairs absent from a file are
@@ -15,7 +15,11 @@ candidate is peabiru's and the reference r5r's, related as the difference
 peabiru counts the turn onto the destination's street segment, so each time
 is r5r's less one to plus two minutes, a pair may be in one file only when
 its time is within a minute of LIMIT in the other, and at least half of the
-times are r5r's. Exits 1 unless that holds.
+times are r5r's. Exits 1 unless that holds. With --restricted too (a
+network with turn restrictions), a time may also be r5r's less two minutes
+(peabiru keeps the fastest way through a turn restriction, r5r the first),
+and up to 0.1% of the times more than two minutes later (a restriction that
+forbids the turn onto the destination's segment sends the car round).
 """
 import csv
 import sys
@@ -32,7 +36,7 @@ def load(path):
         return cols, data
 
 
-def main(ref_path, cand_path, car_limit=None):
+def main(ref_path, cand_path, car_limit=None, restricted=False):
     rc, ref = load(ref_path)
     cc, cand = load(cand_path)
     cols = [c for c in rc if c in cc]
@@ -59,7 +63,10 @@ def main(ref_path, cand_path, car_limit=None):
         if car_limit is None:
             ok &= na == 0 and diffs[0] == n
         else:
-            ok &= all(-1 <= d <= 2 for d in diffs) and (not n or diffs[0] >= n / 2)
+            low = -2 if restricted else -1
+            detour = sum(v for d, v in diffs.items() if d > 2) if restricted else 0
+            ok &= (all(d >= low and (d <= 2 or restricted) for d in diffs)
+                   and detour <= 0.001 * n and (not n or diffs[0] >= n / 2))
         if not n:
             continue
         within1 = sum(v for d, v in diffs.items() if abs(d) <= 1)
@@ -81,6 +88,11 @@ if __name__ == "__main__":
             sys.exit(__doc__)
         limit = int(args[1])
         args = args[2:]
+    restricted = args[:1] == ["--restricted"]
+    if restricted:
+        if limit is None:
+            sys.exit(__doc__)
+        args = args[1:]
     if len(args) < 2:
         sys.exit(__doc__)
-    sys.exit(main(args[0], args[1], limit))
+    sys.exit(main(args[0], args[1], limit, restricted))

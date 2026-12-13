@@ -57,8 +57,11 @@ for c in "${cities[@]}"; do
     echo "== parity $c $m"
     # by car, peabiru counts the turn onto the destination's street segment
     # (the difference car-turn-at-destination): a relation, not equality
+    # (and, with turn restrictions, the fastest way through them and the
+    # detours round a forbidden turn at the destination)
     car=(); [ "$m" = CAR ] && car=(--car 120)
-    python3 -I "$repo/bench/compare/parity.py" "${car[@]}" "$root/bench/results/r5r/${c}_$m.csv" "$f" || status=1
+    [ "$m" = CAR ] && [ "$c" = poa-city ] && car+=(--restricted)
+    python3 -I "$repo/bench/compare/parity.py" ${car[@]+"${car[@]}"} "$root/bench/results/r5r/${c}_$m.csv" "$f" || status=1
   done
 done
 [ "$timing" = 1 ] && cat "$OUT/timings.csv"

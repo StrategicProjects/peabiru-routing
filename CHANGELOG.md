@@ -110,10 +110,7 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   minute more and 135 two more. Car matrices are no longer r5r's in every
   pair: a deliberate difference (`diff:car-turn-at-destination`).
 - A car itinerary now takes the matrix's seconds but for a second of
-  rounding (on networks with turn restrictions, inside which the matrix
-  keeps the first way to reach a street and not the fastest, an itinerary
-  may still be faster by up to a minute: 205 of 4,422 pairs on the city of
-  Porto Alegre). On r5r's Porto Alegre sample (60 origins to 1,227 points,
+  rounding (on networks with turn restrictions too: see the next section). On r5r's Porto Alegre sample (60 origins to 1,227 points,
   73,008 pairs), itinerary minus matrix was 0.68 minutes at the median,
   1.13 at the 90th percentile and 1.82 at most; now 0.50, 0.90 and 1.00
   (the matrix rounds down to whole minutes).
@@ -152,6 +149,40 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   (byte for byte on the Porto Alegre sample, every table), method
   `frequency_share` (whose capacity is the departures of the window, byte
   for byte on both samples), and the tables without `capacity`.
+
+### Car travel times through turn restrictions (all packages)
+
+- The car search of the travel-time matrices keeps, of the ways of
+  reaching a street in the middle of the same turn restrictions (the same
+  progress through them), the fastest; it kept the first to reach the
+  street, whatever its time, as r5r does. Car travel times are now the
+  fastest the network allows, and a car itinerary takes the matrix's
+  seconds but for a second of rounding on every network. **Car travel
+  times change on networks with turn restrictions, and only become
+  shorter**: in `travel_time_matrix()`, `expanded_travel_time_matrix()`,
+  `arrival_travel_time_matrix()`, `pareto_frontier()`, `accessibility()`
+  and `isochrone()` by car, the direct trip by car with `mode = c("CAR",
+  "TRANSIT")`, the legs by car from public transport to the destination
+  (`mode_egress = "CAR"`), the times to the stops of a car access, and
+  street scenarios with `new_carspeeds`. On the city of Porto Alegre (1,354
+  turn restrictions, 1,536 points of a 700 m grid, 1,601,519 pairs), 12,943
+  pairs take a minute less and none more. Car itinerary minus car matrix,
+  in seconds, on 220 of those points (32,576 pairs not on one street
+  segment): was -38 to 1 (1,253 pairs with the itinerary faster), now 0 or
+  1 in every pair. r5r's Porto Alegre and Sao Paulo samples have no turn
+  restrictions: nothing changes there (the 26 reference outputs of the
+  samples are byte for byte the same). A deliberate difference from r5r
+  (`diff:car-fastest-in-restrictions`): against r5r 2.5.0 on the city,
+  7,814 pairs take one minute less, 1,335,104 the same, 256,735 one more,
+  1,313 two more and 553 three to five more (a turn restriction that
+  forbids the turn onto the destination's segment).
+- What does not change: walking and cycling (byte for byte on the city
+  and the samples), public transport without a car, the contraction
+  hierarchy (used only for cars on networks without turn restrictions),
+  the format of saved networks and the public API. The time of car
+  matrices on the city stays the same within the noise (1,536 x 1,536
+  points, 4 threads: median of 5 runs 7.6 s, 7.5 s before, on a loaded
+  machine).
 
 ## 0.1.9
 

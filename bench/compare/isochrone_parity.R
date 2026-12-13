@@ -10,6 +10,25 @@
 # two is below 1e-9 of r5r's area; anything else is a difference. The
 # script stops with an error if any row is a difference.
 #
+# Isochrones that involve a car differ from r5r's on purpose: peabiru counts
+# the turn onto each street segment a car reaches (the difference
+# "car-turn-at-destination"), so a car time is r5r's minute less one to
+# plus two. They are compared in that relation instead:
+# - lines by car (with or without public transport): the same class and
+#   columns, each edge's travel_time_p50 in the relation of car_relation()
+#   (bench/compare/car_relation.R; `car_limit` = max_car_time with public
+#   transport), and an edge in one table only within a minute of the largest
+#   cutoff in the other; an edge in peabiru's only at 1 or 2 minutes is left
+#   out (r5r lists edges from 1 minute, and leaves out those it reaches in 0);
+# - polygons by car alone: the same rows and columns but the geometry, and
+#   each polygon's area between those of r5r's polygons at the cutoff less
+#   two minutes and plus one (asked of r5r separately), to 1e-9: the times
+#   of the grid behind the polygons are r5r's less one to plus two minutes,
+#   so the area within a cutoff lies between those;
+# - polygons by car and public transport: a car leg over max_car_time can
+#   move a trip by more than the car's minutes, so they are not compared
+#   (the areas are printed against r5r's).
+#
 # Usage (from the repository root; r5r needs a JDK 21):
 #   JAVA_HOME=/path/to/jdk21 Rscript bench/compare/isochrone_parity.R [poa] [spo]
 #
@@ -27,6 +46,9 @@
 
 # peabiru returns tibbles by default; this script works with data.frames.
 options(peabiru.output = "data.frame")
+# r5r keeps sf's spherical repair of the polygons, whatever s2 does to their
+# area (as the comparisons of bench/compare/testthat do)
+options(peabiru.isochrone_repair = "spherical")
 xmx <- Sys.getenv("R5R_XMX", "6G")
 options(java.parameters = paste0("-Xmx", xmx))
 suppressPackageStartupMessages({
@@ -51,6 +73,8 @@ dir.create(work)
 
 results <- list()
 failures <- character(0)
+# car_relation(): car times against r5r's
+source(file.path("bench", "compare", "car_relation.R"))
 
 as_plain <- function(x) {
   class(x) <- setdiff(class(x), "data.table")
@@ -101,7 +125,67 @@ compare_rows <- function(pb, r5) {
   list(status = status, area = worst_area, symdiff = worst_sym, why = "")
 }
 
-compare <- function(city, name, detail, call_pb, call_r5) {
+# Car isochrones (see the top of the file): per row "identical" (in the
+# relation) or "different", with why.
+compare_car <- function(pb, r5, a, call_r5_at) {
+  n <- nrow(r5)
+  modes <- toupper(c(a$mode, a$mode_egress))
+  transit <- !all(modes %in% c("WALK", "BICYCLE", "CAR"))
+  cutoffs <- if (is.null(a$cutoffs)) c(0, 15, 30) else a$cutoffs
+  if (!identical(class(pb), class(r5)) || !identical(names(pb), names(r5))) {
+    return(list(status = rep("different", n), area = NA, symdiff = NA,
+                why = "class or columns differ"))
+  }
+  if ("edge_index" %in% names(r5)) {
+    k <- function(x) paste(x$id, x$edge_index)
+    low <- !k(pb) %in% k(r5) & pb$travel_time_p50 <= 2
+    rel <- car_relation(pb[!low, ], r5, limit = max(cutoffs),
+                        car_limit = if (transit) a$max_car_time else NULL)
+    message("    car relation: ", car_relation_counts(rel))
+    ok <- length(rel) == 0
+    return(list(status = rep(if (ok) "identical" else "different", n), area = NA, symdiff = NA,
+                why = paste(rel, collapse = "; ")))
+  }
+  gcol <- attr(r5, "sf_column")
+  cols <- setdiff(names(r5), gcol)
+  same_cols <- nrow(pb) == n &&
+    all(vapply(cols, function(j) identical(pb[[j]], r5[[j]]), logical(1)))
+  if (!same_cols) {
+    return(list(status = rep("different", n), area = NA, symdiff = NA, why = "rows or columns differ"))
+  }
+  # (planar repair and ellipsoidal area: s2 refuses some of these rings)
+  area <- function(x) {
+    old <- suppressMessages(sf::sf_use_s2(FALSE))
+    on.exit(suppressMessages(sf::sf_use_s2(old)))
+    as.numeric(suppressMessages(sf::st_area(sf::st_make_valid(sf::st_geometry(x)))))
+  }
+  ratio <- area(pb) / area(r5)
+  if (transit) {
+    message(sprintf("    car and public transport: areas %s of r5r's (not compared)",
+                    paste(sprintf("%.4f", ratio), collapse = ",")))
+    return(list(status = rep("identical", n), area = NA, symdiff = NA, why = "not compared"))
+  }
+  # r5r at each cutoff less two and plus one minutes
+  key <- function(x, c) paste(x$id, c)
+  lo_c <- pmax(cutoffs - 2, 0)
+  hi_c <- cutoffs + 1
+  lo <- call_r5_at(sort(unique(lo_c)))
+  hi <- call_r5_at(sort(unique(hi_c)))
+  a_lo <- stats::setNames(area(lo), key(lo, lo$isochrone))
+  a_hi <- stats::setNames(area(hi), key(hi, hi$isochrone))
+  ci <- match(pb$isochrone, cutoffs)
+  lower <- ifelse(cutoffs[ci] >= 2, a_lo[key(pb, lo_c[ci])], 0)
+  upper <- a_hi[key(pb, hi_c[ci])]
+  a_pb <- area(pb)
+  ok <- !is.na(upper) & a_pb >= lower * (1 - 1e-9) & a_pb <= upper * (1 + 1e-9)
+  fin <- ratio[is.finite(ratio)]
+  message(sprintf("    car polygons: area %s of r5r's (polygons not empty); within r5r's at cutoff -2 and +1: %d of %d",
+                  if (length(fin)) sprintf("%.4f to %.4f", min(fin), max(fin)) else "-", sum(ok), n))
+  list(status = ifelse(ok, "identical", "different"), area = NA, symdiff = NA,
+       why = if (all(ok)) "" else "an area outside r5r's at the cutoff -2 and +1 minutes")
+}
+
+compare <- function(city, name, detail, call_pb, call_r5, a = list(), call_r5_at = NULL) {
   label <- sprintf("%s/%s", city, name)
   t0 <- proc.time()[["elapsed"]]
   pb <- call_pb()
@@ -109,8 +193,11 @@ compare <- function(city, name, detail, call_pb, call_r5) {
   t0 <- proc.time()[["elapsed"]]
   r5 <- as_plain(call_r5())
   t_r5 <- proc.time()[["elapsed"]] - t0
-  same <- identical(pb, r5)
-  if (same) {
+  car <- "CAR" %in% toupper(c(a$mode, a$mode_egress))
+  same <- !car && identical(pb, r5)
+  if (car) {
+    st <- compare_car(pb, r5, a, call_r5_at)
+  } else if (same) {
     st <- list(status = rep("identical", nrow(r5)), area = 0, symdiff = 0, why = "")
   } else {
     st <- compare_rows(pb, r5)
@@ -153,14 +240,20 @@ for (city in cities) {
   net_r5 <- suppressMessages(r5r::build_network(dir))
   both <- function(...) {
     a <- list(...)
+    r5_at <- function(cutoffs) {
+      b <- a
+      b$cutoffs <- cutoffs
+      as_plain(do.call(r5r::isochrone, c(list(net_r5), b, n_threads = n_threads, progress = FALSE)))
+    }
     list(
       pb = function() do.call(peabiru::isochrone, c(list(net_pb), a, n_threads = n_threads)),
       r5 = function() do.call(r5r::isochrone, c(list(net_r5), a, n_threads = n_threads,
-                                                progress = FALSE))
+                                                progress = FALSE)),
+      a = a, r5_at = r5_at
     )
   }
   run <- function(name, detail, calls) {
-    if (wanted(name)) compare(city, name, detail, calls$pb, calls$r5)
+    if (wanted(name)) compare(city, name, detail, calls$pb, calls$r5, calls$a, calls$r5_at)
   }
   # origins spread over the city
   idx <- unique(round(seq(1, nrow(points), length.out = 6)))

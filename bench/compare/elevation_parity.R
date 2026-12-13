@@ -4,8 +4,13 @@
 # the data.table class), but detailed_itineraries(), which is compared as
 # itineraries_match_r5r() of testthat/helper-r5r.R does: identical but for the
 # walk off the street at the destination of a direct trip, which peabiru
-# counts and r5r does not (the difference "itineraries-off-street"). Any
-# difference is reported and makes the script stop with an error.
+# counts and r5r does not (the difference "itineraries-off-street"), and the
+# travel-time matrix by car, compared in the relation of car_relation()
+# (bench/compare/car_relation.R: peabiru counts the turn onto the
+# destination's street segment, the difference "car-turn-at-destination";
+# on "poa-city", with its turn restrictions, also the fastest way through
+# them, "car-fastest-in-restrictions"). Any difference is reported and makes
+# the script stop with an error.
 #
 # Usage (from the repository root; r5r needs a JDK 21):
 #   JAVA_HOME=/path/to/jdk21 Rscript bench/compare/elevation_parity.R [poa] [poa-city]
@@ -172,6 +177,15 @@ for (city in cities) {
       extra_r5 <- if ("progress" %in% names(formals(f5))) list(progress = FALSE) else list()
       same_fn <- if (fun == "detailed_itineraries") {
         function(x, y) itineraries_match_r5r(x, y, pb, a, r5r_network = r5)
+      } else if ("CAR" %in% toupper(c(a$mode, a$mode_egress))) {
+        function(x, y) {
+          rel <- car_relation(x, y, limit = if (is.null(a$max_trip_duration)) 120
+                                            else a$max_trip_duration,
+                              restricted = city == "poa-city")
+          message("    car relation: ", car_relation_counts(rel),
+                  if (length(rel)) paste0("; ", paste(rel, collapse = "; ")) else "")
+          length(rel) == 0
+        }
       } else {
         identical
       }
