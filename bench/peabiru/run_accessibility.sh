@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # peabiru accessibility on r5r's sample data, one run per row of
 # bench/r5r/accessibility_settings.csv (the settings bench_accessibility.R
-# gave r5r), then parity against bench/results/r5r/<city>_ACCESS_<setting>.csv.
+# gave r5r), then parity against bench/results/r5r/<city>_ACCESS_<setting>.csv
+# (by car, the rows only: see bench/compare/accessibility.py --car).
 #
 # Usage: bench/peabiru/run_accessibility.sh [city ...]   (default: poa spo)
 # Env:   PEABIRU_ROOT  repository with bench/data and bench/results
@@ -40,7 +41,11 @@ for c in "${cities[@]}"; do
     rm -f "$out/$f"
     printf '== %s %s: ' "$c" "$setting"
     "$PEABIRU_BIN" accessibility "$net" "$X/$c/${c}_hexgrid.csv" "$out/$f" "${a[@]}" < /dev/null
-    python3 -I "$repo/bench/compare/accessibility.py" "$root/bench/results/r5r/$f" "$out/$f" || status=1
+    # by car, peabiru counts the turn onto the destination's street segment
+    # (the difference car-turn-at-destination): the rows are compared, the
+    # values reported
+    car=(); [[ "$mode" == *CAR* ]] && car=(--car)
+    python3 -I "$repo/bench/compare/accessibility.py" ${car[@]+"${car[@]}"} "$root/bench/results/r5r/$f" "$out/$f" || status=1
   done < <(tail -n +2 "$repo/bench/r5r/accessibility_settings.csv")
 done
 exit $status

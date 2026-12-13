@@ -67,7 +67,8 @@ expect_identical_r5r <- function(pb, r5) {
 # "car-turn-at-destination"): peabiru counts the turn from the last street
 # onto the destination's street segment, so a car time is r5r's minute less
 # one to plus two. `car_limit`: max_car_time of a car leg to or from public
-# transport, which the turn can take a leg over. Returns the counts of each
+# transport, which the turn can take a leg over. `restricted`: a network
+# with turn restrictions (see car_relation()). Returns the counts of each
 # difference, invisibly (printed with PEABIRU_PARITY_CAR_REPORT set).
 # (from bench/compare/testthat under testthat; from the repository's root or
 # from bench/compare when a script of bench/compare sources this file)
@@ -75,8 +76,9 @@ car_relation_file <- c(file.path("..", "car_relation.R"),
                        file.path("bench", "compare", "car_relation.R"), "car_relation.R")
 source(car_relation_file[file.exists(car_relation_file)][1], local = TRUE)
 rm(car_relation_file)
-expect_car_times_r5r <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5) {
-  rel <- car_relation(no_selfref(pb), no_selfref(r5), limit, car_limit, min_equal)
+expect_car_times_r5r <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5,
+                                 restricted = FALSE) {
+  rel <- car_relation(no_selfref(pb), no_selfref(r5), limit, car_limit, min_equal, restricted)
   expect(length(rel) == 0, paste(c("car times against r5r's:", rel), collapse = "\n  "))
   if (nzchar(Sys.getenv("PEABIRU_PARITY_CAR_REPORT"))) message("car times: ", car_relation_counts(rel))
   invisible(attr(rel, "counts"))
@@ -313,17 +315,19 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
 #     matrix's minutes (a bicycle is walked along a segment of a higher
 #     level of traffic stress than `max_lts`, which the matrix times at the
 #     cycling speed);
-#   - by car, any route, along one segment or not: at least the matrix's
-#     minutes less one, and at most the matrix's minutes plus a minute and
-#     the rounding of total_duration. Away from the destination's segment
-#     the matrix counts the seconds the itinerary does (the turn onto the
-#     segment included), but for a second of rounding on the partial edge;
-#     along one segment the matrix goes straight along it too, at the speed
-#     of the segment's forward direction where the itinerary takes the
-#     speed of the direction driven (the same seconds where both are the
-#     same); the matrix rounds down to the minute (up to 1 minute); inside
-#     turn restrictions it keeps the first state to reach an edge, not the
-#     fastest (so it may be a little slower; the minute below).
+#   - by car, any route: at most the matrix's minutes plus a minute and
+#     the rounding of total_duration; away from the origin's segment at
+#     least the matrix's minutes less that rounding, along one segment at
+#     least the matrix's minutes less one. Away from the destination's
+#     segment the matrix counts the seconds the itinerary does (the turn
+#     onto the segment included; inside turn restrictions it keeps the
+#     fastest state too), but for a second of rounding on the partial edge
+#     (the itinerary is never faster); along one segment the matrix goes
+#     straight along it too, at the speed of the segment's forward
+#     direction where the itinerary takes the speed of the direction driven
+#     (the same seconds where both are the same; the minute below where the
+#     direction driven is faster); the matrix rounds down to the minute (up
+#     to 1 minute).
 #   These trips (and the public transport trips of r5r's they replace, which
 #   must then be slower) are taken out of both before the strict comparison.
 #
@@ -386,11 +390,11 @@ expect_direct_faster <- function(pb, r5, network, mode, walk_speed, limit, args,
     along <- along_one_segment(pb[check, ], mode, network, args)
     n_along <- sum(along)
     up_to_minute <- t >= m - 1e-9 & t <= m + 1 + 1e-9
-    # by car: the matrix's seconds but for a second of rounding (and the
-    # speed of the direction driven along one segment), and inside turn
-    # restrictions up to a minute faster; the matrix rounds down to whole
-    # minutes and total_duration is rounded to a tenth
-    car_bound <- t >= m - 1 - 1e-9 & t <= m + 1 + 0.05 + 1 / 60 + 1e-9
+    # by car: the matrix's seconds but for a second of rounding, never
+    # fewer (along one segment, the speed of the direction driven: the
+    # minute below); the matrix rounds down to whole minutes and
+    # total_duration is rounded to a tenth
+    car_bound <- t >= m - ifelse(along, 1, 0.05) - 1e-9 & t <= m + 1 + 0.05 + 1 / 60 + 1e-9
     ok <- !is.na(m) & switch(mode,
       CAR = car_bound,
       WALK = along & up_to_minute,

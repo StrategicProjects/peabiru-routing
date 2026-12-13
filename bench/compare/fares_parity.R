@@ -5,7 +5,12 @@
 # itineraries are compared as itineraries_match_r5r() of
 # testthat/helper-r5r.R does: identical but for the walk off the street at
 # the destination of a direct trip, which peabiru counts and r5r does not
-# (the difference "itineraries-off-street").
+# (the difference "itineraries-off-street"). A travel-time matrix with a car
+# access is compared in the relation of car_relation()
+# (bench/compare/car_relation.R: peabiru counts the turn onto the
+# destination's street segment, "car-turn-at-destination"; on `city`, with
+# its turn restrictions, also the fastest way through them,
+# "car-fastest-in-restrictions").
 #
 #   PEABIRU_R_LIB=<lib with peabiru> Rscript bench/compare/fares_parity.R [poa] [spo] [city] [n_origins]
 #
@@ -77,9 +82,18 @@ same <- function(name, a, b, match = identical) {
 both <- function(name, fun, ...) {
   a <- tryCatch(getExportedValue("peabiru", fun)(pn, ...), error = identity)
   b <- tryCatch(getExportedValue("r5r", fun)(rn, ..., progress = FALSE), error = identity)
+  args <- list(...)
   match <- if (fun == "detailed_itineraries") {
-    args <- list(...)
     function(x, y) itineraries_match_r5r(x, y, pn, args, r5r_network = rn)
+  } else if (fun == "travel_time_matrix" && "CAR" %in% toupper(c(args$mode, args$mode_egress))) {
+    function(x, y) {
+      rel <- car_relation(x, y, limit = if (is.null(args$max_trip_duration)) 120
+                                        else args$max_trip_duration,
+                          car_limit = args$max_car_time, restricted = city == "city")
+      cat("  car relation:", car_relation_counts(rel),
+          if (length(rel)) paste0("; ", paste(rel, collapse = "; ")) else "", "\n")
+      length(rel) == 0
+    }
   } else {
     identical
   }

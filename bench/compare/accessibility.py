@@ -1,6 +1,6 @@
 """Compare two accessibility tables in r5r's format.
 
-Usage: python accessibility.py reference.csv candidate.csv
+Usage: python accessibility.py [--car] reference.csv candidate.csv
 
 Files have id, opportunity, percentile, [cutoff,] accessibility, one row per
 key. Values are parsed as doubles (r5r's baseline is written with %.17g and
@@ -8,6 +8,13 @@ peabiru writes the shortest round-trip form, so equal doubles compare equal).
 Prints, per opportunity column and overall: rows, exact matches, max absolute
 and max relative difference (with the worst row), and whether the row order
 is the same. Exits 1 unless every row is equal and in the same order.
+
+With --car (accessibility by car, peabiru's against r5r's): peabiru counts
+the turn onto the destination's street segment (the difference
+"car-turn-at-destination"), so its car times are r5r's less one to plus two
+minutes and the values differ; as bench/compare/py_parity.py does, the rows
+(every column but accessibility, in order) must be r5r's, and the values
+are reported, not compared.
 """
 import csv
 import sys
@@ -23,7 +30,7 @@ def load(path):
         return keys, rows
 
 
-def main(ref_path, cand_path):
+def main(ref_path, cand_path, car=False):
     rk, ref = load(ref_path)
     ck, cand = load(cand_path)
     if rk != ck:
@@ -60,6 +67,13 @@ def main(ref_path, cand_path):
         if max_abs > total[2]:
             total[2], total[4] = max_abs, worst
         total[3] = max(total[3], max_rel)
+    if car:
+        status = "OK" if (total[0] == len(ref) == len(cand) and same_order) else "DIFF"
+        print(f"{status} (car: rows compared, values reported) rows r5r {len(ref)} peabiru "
+              f"{len(cand)} compared {total[0]} exact {total[1]} max abs {total[2]:.3g} "
+              f"max rel {total[3]:.3g} same order {same_order}")
+        print("\n".join(lines))
+        return 0 if status == "OK" else 1
     status = "OK" if (total[1] == total[0] == len(ref) == len(cand) and same_order) else "DIFF"
     print(f"{status} rows r5r {len(ref)} peabiru {len(cand)} compared {total[0]} exact {total[1]} "
           f"max abs {total[2]:.3g} max rel {total[3]:.3g} same order {same_order} "
@@ -70,6 +84,10 @@ def main(ref_path, cand_path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3:
+    args = sys.argv[1:]
+    car = args[:1] == ["--car"]
+    if car:
+        args = args[1:]
+    if len(args) < 2:
         sys.exit(__doc__)
-    sys.exit(main(*sys.argv[1:3]))
+    sys.exit(main(args[0], args[1], car))

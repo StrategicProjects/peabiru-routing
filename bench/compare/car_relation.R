@@ -9,6 +9,20 @@
 # two. Used by bench/compare/testthat/helper-r5r.R and the comparison
 # scripts.
 #
+# On a network with turn restrictions (`restricted = TRUE`) two more things
+# move the times (the difference "car-fastest-in-restrictions" and the turn
+# restriction at the destination): peabiru keeps the fastest way through a
+# turn restriction where r5r keeps the first to reach a street, so a time
+# can be up to a minute shorter still (r5r's less two); and a restriction
+# that forbids the turn onto the destination's segment sends the car round,
+# so a few times are more than two minutes longer. Measured on the city of
+# Porto Alegre (1,354 restrictions, 1,536 points of a 700 m grid, 1,601,519
+# pairs, r5r 2.5.0): 7,814 pairs one minute less than r5r, 1,335,104
+# equal, 256,735 one more, 1,313 two more and 553 (0.035%) three to five
+# more; no pair two less, none in one table only. With `restricted = TRUE`
+# a time may be r5r's less two, and up to 0.1% of the times (counted) more
+# than two minutes later.
+#
 # car_relation(pb, r5, limit, car_limit) compares two tables of the same
 # function: a travel-time matrix (from_id, to_id, travel_time_p*), an
 # expanded or arrival matrix (the least total_time of each from_id, to_id) or an isochrone by lines (travel_time_p50 by id and
@@ -27,7 +41,8 @@
 #   faster direction under it), or again a car leg over `car_limit`;
 # - at least half of the times are r5r's (`min_equal`), and they are later
 #   on average.
-car_relation <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5) {
+car_relation <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5,
+                         restricted = FALSE) {
   strip <- function(x) {
     attr(x, ".internal.selfref") <- NULL
     x <- as.data.frame(x)
@@ -82,8 +97,17 @@ car_relation <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5)
     both <- !is.na(a) & !is.na(b)
     d <- a[both] - b[both]
     away <- one & ifelse(is.na(a), b, a) < limit - 1
-    big <- d < -1 | d > 2
+    low <- if (restricted) -2 else -1
+    big <- d < low | d > 2
     over_car <- if (is.null(car_limit)) rep(FALSE, length(d)) else d > 2
+    # with turn restrictions, a forbidden turn onto the destination's
+    # segment: tolerated in up to 0.1% of the pairs (counted)
+    detour <- restricted & d > 2
+    if (restricted && mean(detour) > 0.001) {
+      problems <- c(problems, sprintf("%s: %d times more than two minutes beyond r5r's (over 0.1%%)",
+                                      c, sum(detour)))
+    }
+    big <- big & !detour
     # expanded and arrival matrices hold the trip of each departure minute
     # (arrival: the latest departure that arrives in time), not the least
     # time: a longer car leg can switch a trip to another one up to a few
@@ -93,8 +117,8 @@ car_relation <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5)
     # limit and make a trip minutes earlier: tolerated in as many.
     tolerated <- (c == "total_time" || !is.null(car_limit)) && mean(big & !over_car) <= 0.02
     if (any(big & !over_car) && !tolerated) {
-      problems <- c(problems, sprintf("%s: %d times beyond r5r's -1..+2 minutes (%s)", c,
-                                      sum(big & !over_car),
+      problems <- c(problems, sprintf("%s: %d times beyond r5r's %d..+2 minutes (%s)", c,
+                                      sum(big & !over_car), low,
                                       paste(utils::head(unique(d[big & !over_car]), 6), collapse = ",")))
     }
     # away from the limit, only a car leg over its own limit loses a pair
@@ -115,7 +139,7 @@ car_relation <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5)
     }
     tab <- table(factor(pmin(pmax(d, -2), 3), levels = -2:3))
     names(tab) <- c("<-1", "-1", "0", "+1", "+2", ">2")
-    counts[[c]] <- c(tab, beyond_tolerated = if (tolerated) sum(big & !over_car) else 0L, only_one = sum(one), only_r5r_away = sum(away & is.na(a)))
+    counts[[c]] <- c(tab, detour = sum(detour), beyond_tolerated = if (tolerated) sum(big & !over_car) else 0L, only_one = sum(one), only_r5r_away = sum(away & is.na(a)))
   }
   structure(problems, counts = counts)
 }
