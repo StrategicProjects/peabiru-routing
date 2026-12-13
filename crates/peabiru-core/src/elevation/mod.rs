@@ -21,7 +21,8 @@
 //! When walking or cycling (never driving) along a whole edge, the
 //! traversal time `t` becomes `t + round(t * factor)` (a float product,
 //! `Math.round(float)`), at least 1 s. Partial edges at the origin and the
-//! destination keep their plain times, as in R5.
+//! destination keep their plain times (at the walking speed where a bicycle
+//! is walked along them), as in R5.
 
 pub(crate) mod crs;
 pub(crate) mod tiff;

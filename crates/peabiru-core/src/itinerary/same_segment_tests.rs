@@ -237,13 +237,11 @@ fn a_one_way_street_is_driven_with_its_direction_only() {
 
 /// A bicycle rides along the segment where it may ride it (permission and
 /// level of traffic stress) and is walked along it where it may not but
-/// walking is allowed, at the walking speed: then slower than the matrix,
-/// which times the piece at the cycling speed whatever the segment allows.
-/// The search's route through an end of the segment rides its partial
-/// edges at the cycling speed whatever their stress (as R5 times the
-/// partial edges at both ends of a search), so where walking along is
-/// slower than that the route of the search stays. Where walking is not
-/// allowed either, there is no trip along the segment.
+/// walking is allowed, at the walking speed, as the matrix times it (the
+/// difference bicycle-end-parts). The search's route through an end of
+/// the segment walks its partial edges there too, so the trip is the faster
+/// of the two, in the matrix's seconds. Where walking is not allowed
+/// either, the bicycle is ridden along the segment, as the matrix rides it.
 #[test]
 fn a_bicycle_rides_where_it_may_and_is_walked_where_it_may_not() {
     // level of traffic stress 3, above the default highest of 2
@@ -258,36 +256,66 @@ fn a_bicycle_rides_where_it_may_and_is_walked_where_it_may_not() {
     assert!(net.edge_flags[so.edge as usize] & BIKE_LTS_3 != 0);
     let r = Router::new(&net, Mode::Bicycle, p.req(), false);
     assert_eq!(r.along_segment(&so, &sd).map(|a| a.mode), Some(Mode::Walk));
-    // 111 m apart: walked along
+    let seconds = |net: &StreetNetwork, o: Pt, d: Pt, max_lts: i32| {
+        let rp = RouteParams {
+            max_trip_duration: 240,
+            max_lts,
+            ..RouteParams::default()
+        };
+        let t = travel_time_seconds(net, &[o], &[d], Mode::Bicycle, &rp, |_, t| t.map(|t| t[0]));
+        i64::from(t.unwrap()[0].unwrap())
+    };
+    // 111 m apart: walked along, in the matrix's seconds
     let walked = direct(&net, west, east, &p);
     let on_foot = direct(&net, west, east, &params(Mode::Walk));
-    let matrix = street_seconds(&net, west, east, Mode::Bicycle).unwrap();
     assert_eq!(walked.total_duration_s, on_foot.total_duration_s);
-    assert!(
-        i64::from(walked.total_duration_s) > matrix + 60,
-        "walked, not ridden"
+    assert_eq!(
+        i64::from(walked.total_duration_s),
+        seconds(&net, west, east, 2)
     );
     assert_eq!(walked.legs[0].mode, "BICYCLE");
     assert_eq!(walked.legs[0].geometry, on_foot.legs[0].geometry);
-    // 1.1 km apart: walking along is slower than the search's route,
-    // ridden to a corner and back
+    // 1.1 km apart, 555 m from the ends: walking along (1.1 km) beats
+    // walking 1.1 km to the ends and riding round the block
     let (sw, se) = (
         split(&net, WEST, Mode::Bicycle),
         split(&net, EAST, Mode::Bicycle),
     );
     let ends = by_the_ends(&net, &sw, &se, Mode::Bicycle, p.req()).unwrap();
     let walk_along = r.along_segment(&sw, &se).unwrap().dur + se.distance_to_edge_mm / 1000;
-    assert!(ends < walk_along);
-    assert_eq!(direct(&net, WEST, EAST, &p).total_duration_s, ends);
+    assert!(walk_along < ends);
+    for (o, d) in [(WEST, EAST), (EAST, WEST)] {
+        let it = direct(&net, o, d, &p);
+        assert_eq!(it.total_duration_s, walk_along);
+        assert_eq!(i64::from(it.total_duration_s), seconds(&net, o, d, 2));
+    }
+    // 1.9 km apart, 166 m from the ends: walking to the ends and riding
+    // round the block beats walking along
+    let (fw, fe) = ((-0.0001, 0.0015), (-0.0001, 0.0185));
+    let (sw, se) = (
+        split(&net, fw, Mode::Bicycle),
+        split(&net, fe, Mode::Bicycle),
+    );
+    let ends = by_the_ends(&net, &sw, &se, Mode::Bicycle, p.req()).unwrap();
+    let walk_along = r.along_segment(&sw, &se).unwrap().dur + se.distance_to_edge_mm / 1000;
+    assert!(ends + 300 < walk_along);
+    let it = direct(&net, fw, fe, &p);
+    assert_eq!(it.total_duration_s, ends);
+    let m = seconds(&net, fw, fe, 2);
+    assert!(
+        (0..=1).contains(&(i64::from(ends) - m)),
+        "{ends} against the matrix's {m}"
+    );
     // the same street ridden with a highest stress of 3: the matrix's time
     let mut p3 = params(Mode::Bicycle);
     p3.max_lts = 3;
     for (o, d) in [(west, east), (WEST, EAST), (EAST, WEST)] {
         let ridden = direct(&net, o, d, &p3);
-        let matrix = street_seconds(&net, o, d, Mode::Bicycle).unwrap();
-        assert_eq!(i64::from(ridden.total_duration_s), matrix);
+        assert_eq!(i64::from(ridden.total_duration_s), seconds(&net, o, d, 3));
+        assert!(i64::from(ridden.total_duration_s) + 60 < seconds(&net, o, d, 2));
     }
-    // stress 3 and no walking: no trip along the segment
+    // stress 3 and no walking: ridden along the segment, both ways, as the
+    // matrix rides it
     let net = long_street(&[("highway", "residential"), ("lts", "3"), ("foot", "no")]);
     let (so, sd) = (
         split(&net, west, Mode::Bicycle),
@@ -296,10 +324,11 @@ fn a_bicycle_rides_where_it_may_and_is_walked_where_it_may_not() {
     assert_eq!(so.edge, sd.edge);
     assert!(net.edge_flags[so.edge as usize] & ALLOWS_PEDESTRIAN == 0);
     let r = Router::new(&net, Mode::Bicycle, p.req(), false);
-    assert_eq!(r.along_segment(&so, &sd), None);
-    assert_eq!(r.along_segment(&sd, &so), None);
-    if let Some(ends) = by_the_ends(&net, &so, &sd, Mode::Bicycle, p.req()) {
-        assert_eq!(direct(&net, west, east, &p).total_duration_s, ends);
+    for (a, b, o, d) in [(so, sd, west, east), (sd, so, east, west)] {
+        assert_eq!(r.along_segment(&a, &b).map(|a| a.mode), Some(Mode::Bicycle));
+        let it = direct(&net, o, d, &p);
+        assert_eq!(i64::from(it.total_duration_s), seconds(&net, o, d, 2));
+        assert_eq!(i64::from(it.total_duration_s), seconds(&net, o, d, 4));
     }
 }
 
@@ -331,9 +360,12 @@ fn the_same_point_is_a_trip_of_no_length_along_the_street() {
 /// segment at the matrix's speed (on foot; by car where the segment has
 /// the same speed both ways; by a bicycle that may ride it), and takes the
 /// matrix's seconds but where another street joins the two ends of the
-/// segment by a shorter way (the matrix then keeps the time along the
-/// segment, which it does not compare with any route). Its line runs
-/// from where the origin meets the street to where the destination does.
+/// segment by a shorter way (the matrix on foot and by car then keeps the
+/// time along the segment, which it does not compare with any route). By
+/// bicycle the matrix takes the faster of the two as well, so the itinerary
+/// takes its seconds, to the second the two round the partial edge at the
+/// destination by. Its line runs from where the origin meets the street to
+/// where the destination does.
 #[test]
 fn porto_alegre_pairs_on_one_segment_take_the_matrix_time() {
     let Some(dir) = crate::sample_data::poa() else {
@@ -397,8 +429,10 @@ fn porto_alegre_pairs_on_one_segment_take_the_matrix_time() {
             let r = Router::new(&net, mode, p.req(), false);
             let along = r.along_segment(&so, &sd);
             let along_s = along.map(|a| a.dur + sd.distance_to_edge_mm / 1000);
-            // the faster of the two
+            // the faster of the two (a bicycle that rides along the
+            // segment goes straight along it)
             let best = match (along_s, ends) {
+                (Some(a), _) if along.is_some_and(|a| a.mode == Mode::Bicycle) => a,
                 (Some(a), Some(e)) => a.min(e),
                 (a, e) => a.or(e).expect("reached"),
             };
@@ -417,6 +451,12 @@ fn porto_alegre_pairs_on_one_segment_take_the_matrix_time() {
             if same_speed {
                 assert!(t <= secs, "{mode:?} pair {k}: {t} against {secs}");
             }
+            if mode == Mode::Bicycle {
+                assert!(
+                    (0..=1).contains(&(t - secs)),
+                    "{mode:?} pair {k}: {t} against {secs}"
+                );
+            }
             // straight along the segment where faster than the search
             if t < ends.unwrap_or(i32::MAX) {
                 let g = &it.legs[0].geometry;
@@ -432,8 +472,8 @@ fn porto_alegre_pairs_on_one_segment_take_the_matrix_time() {
         }
         eprintln!(
             "{mode:?}: {} pairs on one segment; {exact} in the matrix's seconds, {below} faster \
-             (another street joins the segment's two ends by a shorter way), {walked} slower \
-             (a bicycle walked along the segment); {faster} faster than through an end of the \
+             (another street joins the segment's two ends by a shorter way), {walked} slower; \
+             {faster} faster than through an end of the \
              segment",
             same.len()
         );

@@ -5,6 +5,8 @@
 //! (along the OSM way) and the backward edge `2k + 1`. Coordinates are
 //! fixed-point degrees (1e-7), lengths millimetres, times whole seconds.
 
+#[cfg(test)]
+mod bicycle_ends_tests;
 pub(crate) mod build;
 mod ch;
 pub(crate) mod geom;

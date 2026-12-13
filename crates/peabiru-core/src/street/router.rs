@@ -19,7 +19,8 @@ pub enum Mode {
     /// `WALK`, at [`RouteParams::walk_speed`].
     Walk,
     /// `BICYCLE`, at [`RouteParams::bike_speed`] on streets up to
-    /// [`RouteParams::max_lts`], walking where cycling is not allowed.
+    /// [`RouteParams::max_lts`], walking where cycling is not allowed (the
+    /// parts of the streets at the two ends of a trip included).
     Bicycle,
     /// `CAR`, at the speed limits of OpenStreetMap (or default speeds by
     /// road type), with turn costs and turn restrictions.
@@ -80,7 +81,9 @@ pub struct RouteParams {
     /// Cycling speed, km/h (default 12).
     pub bike_speed: f64,
     /// Highest level of traffic stress a cyclist rides on, 1 to 4
-    /// (default 2).
+    /// (default 2). It applies to the parts of the street segments at the
+    /// two ends of a trip too: a bicycle walks such a part where the street
+    /// is above it (or forbids cycling in that direction).
     pub max_lts: i32,
     /// Trip limit in whole minutes (default 120).
     pub max_trip_duration: i32,
@@ -384,6 +387,40 @@ pub(crate) struct ModeGraph {
     /// The search must pop equal times in `java.util.PriorityQueue` order:
     /// car searches on a network with turn restrictions.
     pub(super) java_order: bool,
+    /// The highest level of traffic stress a cyclist rides on (bicycle
+    /// graphs read it for the partial edges at the two ends of a trip).
+    pub(super) max_lts: i32,
+}
+
+/// How a bicycle travels a directed edge with these flags when it rides
+/// on streets up to level of traffic stress `max_lts` (R5's
+/// `Edge.traverse`): ridden where cycling is allowed and the level is
+/// within `max_lts` (any level when `max_lts` is 4), walked (pushed) at the
+/// walking speed where not but walking is allowed, `None` where neither.
+pub(crate) fn bicycle_mode_on(flags: u32, max_lts: i32) -> Option<Mode> {
+    let walk = flags & ALLOWS_BIKE == 0
+        || (max_lts > 0
+            && max_lts < 4
+            && (flags & BIKE_LTS_4 != 0
+                || (max_lts < 3 && flags & BIKE_LTS_3 != 0)
+                || (max_lts < 2 && flags & BIKE_LTS_2 != 0)));
+    if !walk {
+        Some(Mode::Bicycle)
+    } else if flags & ALLOWS_PEDESTRIAN != 0 {
+        Some(Mode::Walk)
+    } else {
+        None
+    }
+}
+
+/// How a bicycle travels the part of a directed edge between a point and
+/// the edge's end, at the start or the end of a trip: as on the whole edge
+/// ([`bicycle_mode_on`]), and ridden where neither riding nor walking is
+/// allowed, so that the point stays reachable (a bicycle point always meets
+/// an edge that allows bicycles in both directions, whatever its level of
+/// traffic stress).
+pub(crate) fn bicycle_end_mode(flags: u32, max_lts: i32) -> Mode {
+    bicycle_mode_on(flags, max_lts).unwrap_or(Mode::Bicycle)
 }
 
 impl ModeGraph {
@@ -405,25 +442,11 @@ impl ModeGraph {
                     }
                     sloped(f, traversal_seconds(len, sp.walk))
                 }
-                Mode::Bicycle => {
-                    let mut walk_bike = flags & ALLOWS_BIKE == 0;
-                    if max_lts > 0
-                        && max_lts < 4
-                        && (flags & BIKE_LTS_4 != 0
-                            || (max_lts < 3 && flags & BIKE_LTS_3 != 0)
-                            || (max_lts < 2 && flags & BIKE_LTS_2 != 0))
-                    {
-                        walk_bike = true;
-                    }
-                    if walk_bike {
-                        if flags & ALLOWS_PEDESTRIAN == 0 {
-                            return -1;
-                        }
-                        sloped(f, traversal_seconds(len, sp.walk))
-                    } else {
-                        sloped(f, traversal_seconds(len, sp.bike))
-                    }
-                }
+                Mode::Bicycle => match bicycle_mode_on(flags, max_lts) {
+                    Some(Mode::Bicycle) => sloped(f, traversal_seconds(len, sp.bike)),
+                    Some(_) => sloped(f, traversal_seconds(len, sp.walk)),
+                    None => -1,
+                },
                 Mode::Car => {
                     if flags & ALLOWS_CAR == 0 {
                         return -1;
@@ -453,6 +476,7 @@ impl ModeGraph {
             sp,
             arcs,
             java_order: mode == Mode::Car && !net.restriction_starts.is_empty(),
+            max_lts,
         }
     }
 
@@ -713,6 +737,12 @@ pub(crate) fn route(
 /// then the forward edge. They carry the split edge as back edge so turn
 /// costs (and turn restrictions) apply when leaving it, and their times are
 /// not checked against the limit.
+///
+/// Each part of the split edge is timed at the speed of its own direction:
+/// a car at that direction's speed; a bicycle by [`bicycle_end_mode`],
+/// ridden where it may ride that direction at `max_lts` and walked where
+/// it may not (R5 rides both parts whatever the edge allows). Like the
+/// partial edges at a destination, the parts carry no slope cost.
 pub(super) fn start_states(
     net: &StreetNetwork,
     g: &ModeGraph,
@@ -724,7 +754,10 @@ pub(super) fn start_states(
     let off = origin.distance_to_edge_mm / sp.walk_mms;
     let start_speed = |e: usize| match mode {
         Mode::Walk => sp.walk,
-        Mode::Bicycle => sp.bike,
+        Mode::Bicycle => match bicycle_end_mode(net.edge_flags[e], g.max_lts) {
+            Mode::Walk => sp.walk,
+            _ => sp.bike,
+        },
         Mode::Car => cms_to_ms(net.edge_speed_cms[e]),
     };
     let t1 = ((origin.distance1_mm / 1000) as f32 / start_speed(fwd)) as i32 + off;
@@ -961,9 +994,10 @@ fn continue_on_foot_plain(net: &StreetNetwork, foot: &ModeGraph, limit: i32, s: 
 /// Time in seconds from the searched origin to a linked destination
 /// (R5 `LinkedPointSet.eval`), or `None` when unreachable.
 ///
-/// Walking and cycling add the partial edge to the time at either vertex
-/// of the destination's edge. A car turns onto the destination's edge:
-/// see [`car_time_at_split`].
+/// Walking adds the partial edge to the time at either vertex of the
+/// destination's edge; cycling too, timing each part by how a bicycle
+/// travels it (see [`bicycle_time_to_point`]). A car turns onto the
+/// destination's edge: see [`car_time_at_split`].
 pub(super) fn time_to_point(
     net: &StreetNetwork,
     g: &ModeGraph,
@@ -973,6 +1007,9 @@ pub(super) fn time_to_point(
 ) -> Option<i64> {
     let sp = &g.sp;
     let off = sp.walk_mms;
+    if g.mode == Mode::Bicycle {
+        return bicycle_time_to_point(net, g, origin, dest, s);
+    }
     if dest.edge == origin.edge {
         let on = match g.mode {
             Mode::Car => (cms_to_ms(net.edge_speed_cms[dest.edge as usize]) * 1000.0f32) as i32,
@@ -1001,6 +1038,67 @@ pub(super) fn time_to_point(
         }
     };
     Some(via(t0, dest.distance0_mm).min(via(t1, dest.distance1_mm)))
+}
+
+/// Seconds by bicycle from the searched origin to a linked destination, or
+/// `None` when unreachable.
+///
+/// The destination is reached from either vertex of its edge along the
+/// direction that leaves that vertex: from `vertex0` by the forward edge,
+/// `distance0_mm` along it, and from `vertex1` by the backward edge,
+/// `distance1_mm` along it. Each part is timed by how a bicycle travels
+/// that direction ([`bicycle_end_mode`]): at the cycling speed where it may
+/// ride it at `max_lts`, at the walking speed where it is walked; in whole
+/// seconds, as R5's `LinkedPointSet.eval` (`distance_mm / speed_mm_s`). R5
+/// rides both parts whatever the edge allows.
+///
+/// When the origin meets the same edge, the trip goes straight along it
+/// (the walk off the street at both points, and the length between the two
+/// splits, timed by the direction from the origin toward the destination).
+/// Where that direction is walked, the route through the edge's ends is
+/// compared with it and the faster is taken (riding round can beat walking
+/// along); where it is ridden, no route through the ends is faster but by
+/// the rounding of the origin's part to whole metres, and the straight
+/// trip is taken as R5 takes it. R5 takes the straight trip at the
+/// cycling speed whatever the edge allows. The walk off the street is
+/// timed at the walking speed at both ends.
+fn bicycle_time_to_point(
+    net: &StreetNetwork,
+    g: &ModeGraph,
+    origin: &Split,
+    dest: &Split,
+    s: &Search,
+) -> Option<i64> {
+    let sp = &g.sp;
+    let off = sp.walk_mms;
+    let mms = |e: usize| match bicycle_end_mode(net.edge_flags[e], g.max_lts) {
+        Mode::Walk => sp.walk_mms,
+        _ => sp.on_street_mms,
+    };
+    let off_t = i64::from(dest.distance_to_edge_mm / off);
+    let mut best = i64::MAX;
+    if dest.edge == origin.edge {
+        let e = if dest.distance0_mm >= origin.distance0_mm {
+            origin.edge
+        } else {
+            origin.edge + 1
+        } as usize;
+        let along = (origin.distance0_mm - dest.distance0_mm).abs();
+        best = i64::from(origin.distance_to_edge_mm / off + along / mms(e)) + off_t;
+        if bicycle_end_mode(net.edge_flags[e], g.max_lts) != Mode::Walk {
+            return Some(best);
+        }
+    }
+    for (e, v, d) in [
+        (dest.edge as usize, dest.vertex0, dest.distance0_mm),
+        (dest.edge as usize + 1, dest.vertex1, dest.distance1_mm),
+    ] {
+        let t = s.vertex_time[v as usize];
+        if t != i32::MAX {
+            best = best.min(i64::from(t) + i64::from(d / mms(e)) + off_t);
+        }
+    }
+    (best != i64::MAX).then_some(best)
 }
 
 /// Seconds by car from the searched origin to the split point of `dest`
