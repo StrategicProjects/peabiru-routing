@@ -658,7 +658,10 @@ pub(crate) fn load_data(
     if transfers.is_some() == layer.feed_ids.is_empty() {
         return Err("walking tables: there without feeds, or missing with them".to_string());
     }
-    Ok(transfers.map(|transfers| TransitData { transfers, trees }))
+    Ok(transfers.map(|transfers| TransitData {
+        transfers: transfers.into(),
+        trees: trees.into(),
+    }))
 }
 
 /// The section of the summary of the scenarios a network was derived
@@ -670,6 +673,7 @@ pub(crate) fn save_scenario(t: &crate::TransitScenarioSummary, to: &mut Sink) {
     to.bools(n, t.factor.iter().map(Option::is_some));
     to.column(n, t.factor.iter().map(|f| f.unwrap_or(0.0)));
     to.column(n, t.patterns.iter().copied());
+    to.column(n, t.stops_added.iter().copied());
     to.column(n, t.trips_before.iter().copied());
     to.column(n, t.trips_after.iter().copied());
     to.column(n, t.departures_before.iter().copied());
@@ -686,6 +690,7 @@ pub(crate) fn load_scenario(from: &mut Source) -> Read<crate::TransitScenarioSum
     let has_factor = from.bools(n, "scenario")?;
     let factor: Vec<f64> = from.vec_of(n, "scenario")?;
     let patterns: Vec<u32> = from.vec_of(n, "scenario")?;
+    let stops_added: Vec<u32> = from.vec_of(n, "scenario")?;
     let trips_before: Vec<u32> = from.vec_of(n, "scenario")?;
     let trips_after: Vec<u32> = from.vec_of(n, "scenario")?;
     let departures_before: Vec<u64> = from.vec_of(n, "scenario")?;
@@ -694,7 +699,7 @@ pub(crate) fn load_scenario(from: &mut Source) -> Read<crate::TransitScenarioSum
     for (k, name) in kind.iter().enumerate() {
         let with_factor = match name.as_str() {
             "scale_frequency" | "adjust_speed" => true,
-            "remove_trips" => false,
+            "remove_trips" | "add_stops" | "add_route" | "reroute" => false,
             other => return Err(format!("scenario: a modification named '{other}'")),
         };
         let valid = factor[k].is_finite() && factor[k] > 0.0;
@@ -715,6 +720,7 @@ pub(crate) fn load_scenario(from: &mut Source) -> Read<crate::TransitScenarioSum
             .map(|(f, has)| has.then_some(f))
             .collect(),
         patterns,
+        stops_added,
         trips_before,
         trips_after,
         departures_before,
