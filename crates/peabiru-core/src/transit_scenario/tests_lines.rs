@@ -40,6 +40,33 @@ use std::fmt::Write as _;
 /// feeds, before their id (see [`rebuilt_feeds`]).
 const LAST: &str = "~~";
 
+/// The name of a trip a scenario moved to pattern `pattern`, in the
+/// rewritten feeds: after every trip of the feed, in the order of the
+/// patterns of the scenario.
+fn last(pattern: u32, id: &str) -> String {
+    format!("{LAST}{pattern:06}~{id}")
+}
+
+/// `text` without what [`last`] puts before the trip ids.
+fn unlast(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(LAST) {
+        let tail = &rest[at + LAST.len()..];
+        let marked = tail.len() > 6
+            && tail.as_bytes()[..6].iter().all(u8::is_ascii_digit)
+            && tail.as_bytes()[6] == b'~';
+        out += &rest[..at];
+        if marked {
+            rest = &tail[7..];
+        } else {
+            out += LAST;
+            rest = tail;
+        }
+    }
+    out + rest
+}
+
 /// The feed of a stop or pattern, from the prefix of a stop id.
 fn feed_of(feed_ids: &[String], stop_id: &str) -> usize {
     (0..feed_ids.len())
@@ -89,11 +116,11 @@ fn model(id: &str) -> String {
 /// shapes. The trips `scen` no longer has are taken out.
 ///
 /// The trips written whole (new ones, and those on other stops) are
-/// named with [`LAST`] before their id, so that a build, which numbers
-/// the patterns in the order of the trip ids, makes their patterns after
-/// the others, as a scenario does. The numbers do not change the
-/// timetable, but the departures drawn at random for frequency trips
-/// follow them.
+/// named by [`last`], so that a build, which numbers the patterns in the
+/// order of the trip ids, makes their patterns after the others and in
+/// the order of the scenario's. The numbers do not change the timetable,
+/// but the departures drawn at random for frequency trips follow the
+/// order of the patterns.
 fn rebuilt_feeds(
     feeds: &[(String, Vec<u8>)],
     orig: &Network,
@@ -268,7 +295,7 @@ sunday,start_date,end_date\n"
                                     }
                                 },
                             };
-                            r[id] = format!("{LAST}{}", x.id);
+                            r[id] = last(x.pattern, &x.id);
                             r[shape] = t1.patterns.shape_id[p].clone().unwrap_or_default();
                             match at {
                                 Some(k) => csv.rows[k] = r,
@@ -320,7 +347,7 @@ sunday,start_date,end_date\n"
                             let base = if x.frequency { 5 * H } else { 0 };
                             for (n, (stop_id, pickup, dropoff)) in calls1[p].iter().enumerate() {
                                 let mut r = vec![String::new(); csv.header.len()];
-                                r[id] = format!("{LAST}{}", x.id);
+                                r[id] = last(x.pattern, &x.id);
                                 r[arr] = hms(base + x.arrivals[n]);
                                 r[dep] = hms(base + x.departures[n]);
                                 r[stop] = strip(f, stop_id);
@@ -350,14 +377,14 @@ sunday,start_date,end_date\n"
                                 && !moved_ids.contains(&r[id])
                                 && !retimed.contains_key(&r[id])
                         });
-                        let mut all: Vec<(&TableTrip, &str)> =
-                            moved.iter().map(|x| (*x, LAST)).collect();
-                        all.extend(retimed.values().map(|x| (*x, "")));
-                        all.sort_by_key(|x| &x.0.id);
-                        for (x, last) in all {
+                        let mut all: Vec<(&TableTrip, String)> =
+                            moved.iter().map(|x| (*x, last(x.pattern, &x.id))).collect();
+                        all.extend(retimed.values().map(|x| (*x, x.id.clone())));
+                        all.sort_by(|a, b| a.1.cmp(&b.1));
+                        for (x, name) in all {
                             for p in &x.periods {
                                 let mut r = vec![String::new(); csv.header.len()];
-                                r[id] = format!("{last}{}", x.id);
+                                r[id] = name.clone();
                                 r[start] = hms(p.0);
                                 r[end] = hms(p.1);
                                 r[headway] = p.2.to_string();
@@ -499,7 +526,7 @@ fn timetable(net: &Network) -> (String, Vec<Option<u32>>) {
         .collect();
     supply.sort();
     out.extend(supply);
-    (out.replace(LAST, ""), rank)
+    (unlast(&out), rank)
 }
 
 /// `text` with the pattern numbers of rides (`pattern: Some(n)`) given
@@ -536,7 +563,7 @@ fn ranked(text: &str, rank: &[Option<u32>]) -> String {
 fn routes_found(net: &Network, pts: &[(f64, f64)], time: i32, threads: usize) -> (String, String) {
     let (_, rank) = timetable(net);
     let (mut drawn, mut fixed) = (String::new(), String::new());
-    let text = ranked(&routing(net, pts, MONDAY, time, threads), &rank).replace(LAST, "");
+    let text = unlast(&ranked(&routing(net, pts, MONDAY, time, threads), &rank));
     for line in text.lines() {
         let to = if line.starts_with("matrix:") || line.starts_with("expanded:") {
             &mut drawn
@@ -581,7 +608,7 @@ fn routes_found(net: &Network, pts: &[(f64, f64)], time: i32, threads: usize) ->
     let from: Vec<(f64, f64)> = (0..n).flat_map(|i| vec![pts[i]; n]).collect();
     let to: Vec<(f64, f64)> = (0..n).flat_map(|_| pts.to_vec()).collect();
     let its = crate::detailed_itineraries(net, &from, &to, &ip);
-    let its = ranked(&format!("{its:?}"), &rank).replace(LAST, "");
+    let its = unlast(&ranked(&format!("{its:?}"), &rank));
     writeln!(fixed, "slow itineraries: {its}").unwrap();
     let mut rp = RouteParams::default();
     rp.max_trip_duration = 60;
@@ -614,13 +641,10 @@ fn difference(a: &str, b: &str) -> String {
 /// tables and routes found, before and after saving, on 1 and 2 threads,
 /// with `orig` untouched.
 ///
-/// With `same_numbers`, the patterns of the build are in the order of
-/// the scenario's, and everything is compared. Without (a scenario that
-/// leaves a pattern without trips, which a build does not have: the
-/// patterns after it are numbered one less), the departures drawn at
-/// random for the frequency trips of a network that has them are other
-/// draws, and what depends on them is left out.
-fn check_as(
+/// A build has no pattern without trips, so its patterns after one the
+/// scenario left empty are numbered one less; they are in the same order,
+/// which is what the departures drawn for frequency trips follow.
+fn check(
     orig: &Network,
     feeds: &[(String, Vec<u8>)],
     build: &dyn Fn(&[(String, Vec<u8>)]) -> Network,
@@ -628,7 +652,6 @@ fn check_as(
     pts: &[(f64, f64)],
     time: i32,
     what: &str,
-    same_numbers: bool,
 ) -> Network {
     let before = (timetable(orig).0, routes_found(orig, pts, time, 2));
     let started = std::time::Instant::now();
@@ -649,14 +672,7 @@ fn check_as(
     // the patterns with trips, in the order of their numbers
     let live: Vec<u32> = a.1.iter().flatten().copied().collect();
     let built: Vec<u32> = b.1.iter().flatten().copied().collect();
-    let numbered = live == built;
-    assert!(
-        numbered || !same_numbers,
-        "{what}: the numbers of the patterns"
-    );
-    if !numbered {
-        eprintln!("{what}: the patterns of the build are in another order");
-    }
+    assert_eq!(live, built, "{what}: the order of the patterns");
     // the same links to the streets, the same walking tables
     let (ls, lr) = (scen.layer(), rebuilt.layer());
     assert_eq!(*ls.stop_ids, *lr.stop_ids, "{what}: stop order");
@@ -690,7 +706,6 @@ fn check_as(
     // and what was not computed again is what would have been
     let whole = TransitData::new(ss, ls);
     assert!(*ds.trees == *whole.trees, "{what}: trees computed again");
-    let all = numbered || !ls.has_frequencies();
     let found = routes_found(&scen, pts, time, 2);
     let rebuilt_found = routes_found(&rebuilt, pts, time, 2);
     assert!(
@@ -698,13 +713,11 @@ fn check_as(
         "{what}: the scenario routes differently from the feeds: {}",
         difference(&found.1, &rebuilt_found.1)
     );
-    if all {
-        assert!(
-            found.0 == rebuilt_found.0,
-            "{what}: the scenario draws differently from the feeds: {}",
-            difference(&found.0, &rebuilt_found.0)
-        );
-    }
+    assert!(
+        found.0 == rebuilt_found.0,
+        "{what}: the scenario draws differently from the feeds: {}",
+        difference(&found.0, &rebuilt_found.0)
+    );
     assert!(
         found != before.1,
         "{what}: the scenario routes as the original"
@@ -726,18 +739,6 @@ fn check_as(
     );
     assert_eq!(transit_scenario_summary(&back), s, "{what}: saved, summary");
     scen
-}
-
-fn check(
-    orig: &Network,
-    feeds: &[(String, Vec<u8>)],
-    build: &dyn Fn(&[(String, Vec<u8>)]) -> Network,
-    mods: &[TransitModification],
-    pts: &[(f64, f64)],
-    time: i32,
-    what: &str,
-) -> Network {
-    check_as(orig, feeds, build, mods, pts, time, what, true)
 }
 
 // ---------------------------------------------------------------------
@@ -1723,8 +1724,7 @@ fn sample_check(sample: &Sample, orig: &Network, time: i32, what: &str) {
     };
     let (mods, pts) = sample_scenario(orig, 3);
     assert!(pts.len() >= 8, "{what}: {} points", pts.len());
-    // new stops and a new line, both ways: the patterns of a build are
-    // numbered as the scenario's, and everything is the same
+    // new stops and a new line, both ways
     check(
         orig,
         &feeds,
@@ -1737,7 +1737,7 @@ fn sample_check(sample: &Sample, orig: &Network, time: i32, what: &str) {
     // new stops and trips sent other ways, one of them all day, which
     // leaves patterns without trips
     let ways = [mods[0].clone(), mods[3].clone(), mods[4].clone()];
-    check_as(
+    check(
         orig,
         &feeds,
         &build,
@@ -1745,10 +1745,9 @@ fn sample_check(sample: &Sample, orig: &Network, time: i32, what: &str) {
         &pts,
         time,
         &format!("{what}, ways"),
-        false,
     );
     // all of it
-    let scen = check_as(orig, &feeds, &build, &mods, &pts, time, what, false);
+    let scen = check(orig, &feeds, &build, &mods, &pts, time, what);
     let s = transit_scenario_summary(&scen);
     assert_eq!(s.stops_added, [3, 0, 0, 0, 0]);
     assert!(s.departures_after[1] > 0 && s.departures_after[2] > 0);
