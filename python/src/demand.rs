@@ -4,7 +4,7 @@ use super::{
     f64_bytes, i32_bytes, interruptible, parse_transit_modes, points, street_mode,
     transit_street_mode, value_err, Network,
 };
-use peabiru_core::{assign_demand as assign_demand_core, AssignParams};
+use peabiru_core::{assign_demand as assign_demand_core, AssignMethod, AssignParams};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
@@ -69,10 +69,13 @@ pub(crate) fn assign_demand<'py>(
     max_rides: usize,
     max_lts: i32,
     n_threads: usize,
+    wait_factor: f64,
 ) -> PyResult<Bound<'py, PyDict>> {
-    if method != "shortest" {
-        return Err(value_err(format!("unknown method '{method}'")));
-    }
+    let method = match method {
+        "shortest" => AssignMethod::Shortest,
+        "frequency_share" => AssignMethod::FrequencyShare,
+        _ => return Err(value_err(format!("unknown method '{method}'"))),
+    };
     let n = network.get();
     let (o, d) = (points(olat, olon)?, points(dlat, dlon)?);
     let from = indices(from, o.len(), "from")?;
@@ -88,6 +91,8 @@ pub(crate) fn assign_demand<'py>(
         .map(|((&f, &t), &n)| (f, t, n))
         .collect();
     let mut p = AssignParams::default();
+    p.method = method;
+    p.wait_factor = wait_factor;
     p.mode = street_mode(access_mode)?;
     p.transit_modes = parse_transit_modes(transit_modes)?;
     p.egress_mode = transit_street_mode(egress_mode)?;
