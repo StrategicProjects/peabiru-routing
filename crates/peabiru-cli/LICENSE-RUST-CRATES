@@ -153,7 +153,7 @@ rustix 1.1.6
               LICENSE-Apache-2.0_WITH_LLVM-exception (T14)
               LICENSE-MIT (T3)
 
-serde 1.0.229
+serde 1.0.230
   Licence:    MIT OR Apache-2.0
   Authors:    Erick Tryzelaar <erick.tryzelaar@gmail.com>
               David Tolnay <dtolnay@gmail.com>
@@ -161,7 +161,7 @@ serde 1.0.229
   Files:      LICENSE-APACHE (T11)
               LICENSE-MIT (T3)
 
-serde_core 1.0.229
+serde_core 1.0.230
   Licence:    MIT OR Apache-2.0
   Authors:    Erick Tryzelaar <erick.tryzelaar@gmail.com>
               David Tolnay <dtolnay@gmail.com>
@@ -169,7 +169,7 @@ serde_core 1.0.229
   Files:      LICENSE-APACHE (T11)
               LICENSE-MIT (T3)
 
-serde_derive 1.0.229
+serde_derive 1.0.230
   Licence:    MIT OR Apache-2.0
   Authors:    Erick Tryzelaar <erick.tryzelaar@gmail.com>
               David Tolnay <dtolnay@gmail.com>
@@ -516,7 +516,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ------------------------------------------------------------------------------
-T3: adler2 2.0.1: LICENSE-MIT; ctrlc 3.4.7: LICENSE-MIT; itoa 1.0.19: LICENSE-MIT; linux-raw-sys 0.12.1: LICENSE-MIT; rustix 1.1.6: LICENSE-MIT; serde 1.0.229: LICENSE-MIT; serde_core 1.0.229: LICENSE-MIT; serde_derive 1.0.229: LICENSE-MIT; serde_json 1.0.154: LICENSE-MIT; zmij 1.0.23: LICENSE-MIT
+T3: adler2 2.0.1: LICENSE-MIT; ctrlc 3.4.7: LICENSE-MIT; itoa 1.0.19: LICENSE-MIT; linux-raw-sys 0.12.1: LICENSE-MIT; rustix 1.1.6: LICENSE-MIT; serde 1.0.230: LICENSE-MIT; serde_core 1.0.230: LICENSE-MIT; serde_derive 1.0.230: LICENSE-MIT; serde_json 1.0.154: LICENSE-MIT; zmij 1.0.23: LICENSE-MIT
 ------------------------------------------------------------------------------
 
 Permission is hereby granted, free of charge, to any
@@ -1276,7 +1276,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
-T11: itoa 1.0.19: LICENSE-APACHE; libc 0.2.191: LICENSE-APACHE; serde 1.0.229: LICENSE-APACHE; serde_core 1.0.229: LICENSE-APACHE; serde_derive 1.0.229: LICENSE-APACHE; serde_json 1.0.154: LICENSE-APACHE
+T11: itoa 1.0.19: LICENSE-APACHE; libc 0.2.191: LICENSE-APACHE; serde 1.0.230: LICENSE-APACHE; serde_core 1.0.230: LICENSE-APACHE; serde_derive 1.0.230: LICENSE-APACHE; serde_json 1.0.154: LICENSE-APACHE
 ------------------------------------------------------------------------------
 
                               Apache License
