@@ -1782,11 +1782,11 @@ fn a_transit_scenario_from_a_json_file() {
     assert_eq!(
         lines,
         [
-            "modification,type,route_id,factor,patterns,trips_before,trips_after,\
+            "modification,type,route_id,factor,patterns,stops_added,trips_before,trips_after,\
              departures_before,departures_after",
-            "1,scale_frequency,CPTM L07,2,2,0,0,76,150",
-            "2,adjust_speed,CPTM L10,1.2,2,0,0,364,364",
-            "3,remove_trips,CPTM L11,,1,0,0,223,0",
+            "1,scale_frequency,CPTM L07,2,2,0,0,0,76,150",
+            "2,adjust_speed,CPTM L10,1.2,2,0,0,0,364,364",
+            "3,remove_trips,CPTM L11,,1,0,0,0,223,0",
         ]
     );
     // a network as built has none
@@ -1866,7 +1866,7 @@ fn a_transit_scenario_from_a_json_file() {
         .lines()
         .nth(4)
         .unwrap()
-        .starts_with("4,remove_trips,CPTM L12,,2,"));
+        .starts_with("4,remove_trips,CPTM L12,,2,0,"));
 
     // what cannot be read or applied
     let bad = |name: &str, text: &str, code: i32, needle: &str| {
@@ -1914,5 +1914,152 @@ fn a_transit_scenario_from_a_json_file() {
         &run(&["scenario", SPO, "--transit-scenario", "/nowhere/x.json"]),
         1,
         "x.json",
+    );
+}
+
+#[test]
+fn a_transit_scenario_with_new_stops_and_lines() {
+    let scenario = file(
+        "lines.json",
+        r#"[
+  {"type": "add_stops", "stops": [
+    {"stop_id": "new:1", "lat": -23.54365, "lon": -46.63264, "stop_name": "New stop"}]},
+  {"type": "add_route", "route_id": "N1", "route_short_name": "N1",
+   "stops": ["spo_gtfs:800016549", "new:1", "spo_gtfs:800015053"],
+   "headways": [{"start": "06:00", "end": "09:00", "headway": 600},
+                {"start": "09:00", "end": "20:00", "headway": 1200}],
+   "speed": 20},
+  {"type": "reroute", "route_id": "2002-10", "from_stop_id": "spo_gtfs:800016590",
+   "to_stop_id": "spo_gtfs:670012731", "via": ["new:1"], "times": [90, 120], "dwell": 15,
+   "start": "12:00", "end": "18:00"}
+]"#,
+    );
+    let saved = tmp("lines.network");
+    let saved = saved.to_str().unwrap();
+    let summary = ok(&run(&[
+        "scenario",
+        SPO,
+        "--transit-scenario",
+        &scenario,
+        "--save-network",
+        saved,
+        "-q",
+    ]));
+    let lines: Vec<&str> = summary.lines().skip(1).collect();
+    assert_eq!(
+        lines,
+        [
+            "1,add_stops,,,0,1,0,0,0,0",
+            "2,add_route,N1,,1,0,0,0,0,51",
+            "3,reroute,2002-10,,1,0,0,0,58,58",
+        ]
+    );
+    // the new route and the new way in the tables, from the file too
+    let table = |net: &str, name: &str, extra: &[&str]| {
+        let mut a = vec!["patterns", net, "--table", name, "-q"];
+        a.extend(extra);
+        ok(&run(&a))
+    };
+    let with = ["--transit-scenario", scenario.as_str()];
+    let patterns = table(SPO, "patterns", &with);
+    assert_eq!(table(saved, "patterns", &[]), patterns);
+    assert_eq!(
+        patterns.lines().count(),
+        table(SPO, "patterns", &[]).lines().count() + 2
+    );
+    let stops = table(SPO, "stops", &with);
+    assert_eq!(table(saved, "stops", &[]), stops);
+    assert_eq!(stops.lines().filter(|l| l.contains(",new:1,")).count(), 2);
+    let supply = ok(&run(&["supply", saved, "--date", "2019-05-13", "-q"]));
+    let new: Vec<&str> = supply.lines().filter(|l| l.starts_with("N1,")).collect();
+    assert_eq!(new.len(), 1);
+    assert!(new[0].starts_with("N1,N1,BUS,,1,0,86400,51,21600,70800,"));
+    // routing on it, the same from the file
+    let pts = points();
+    let matrix = |net: &str, extra: &[&str]| {
+        let mut a = vec!["matrix", net, "--origins", &pts, "--mode", "WALK,TRANSIT"];
+        a.extend(["--departure", "2019-05-13T14:00", "--seed", "7", "-q"]);
+        a.extend(extra);
+        ok(&run(&a))
+    };
+    let on_scenario = matrix(SPO, &with);
+    assert_eq!(matrix(saved, &[]), on_scenario);
+    assert_ne!(matrix(SPO, &[]), on_scenario);
+
+    // what cannot be read or applied
+    let bad = |name: &str, text: &str, needle: &str| {
+        let f = file(name, text);
+        fails(
+            &run(&["scenario", SPO, "--transit-scenario", &f]),
+            2,
+            needle,
+        );
+    };
+    bad(
+        "l1.json",
+        r#"[{"type": "add_stops", "route_id": "A", "stops": []}]"#,
+        "\"route_id\" is not a key of a \"add_stops\" modification",
+    );
+    bad(
+        "l2.json",
+        r#"[{"type": "add_stops", "stops": [{"stop_id": "n", "lat": "x", "lon": 1}]}]"#,
+        "\"stops\" 1: \"lat\" must be a number",
+    );
+    bad(
+        "l3.json",
+        r#"[{"type": "add_stops", "stops": [{"stop_id": "n", "lat": 1, "lon": 1, "name": "x"}]}]"#,
+        "\"name\" is not one of its keys",
+    );
+    bad(
+        "l4.json",
+        r#"[{"type": "add_route", "route_id": "N", "stops": ["a", "b"], "speed": 20}]"#,
+        "\"headways\" is required",
+    );
+    bad(
+        "l5.json",
+        r#"[{"type": "add_route", "route_id": "N", "stops": ["a", "b"],
+            "headways": [{"start": "06:00", "end": "07:00", "headway": 600}]}]"#,
+        "\"speed\" (km/h) or \"times\"",
+    );
+    bad(
+        "l6.json",
+        r#"[{"type": "add_route", "route_id": "N", "stops": ["a", "b"], "speed": 20, "times": [60],
+            "headways": [{"start": "06:00", "end": "07:00", "headway": 600}]}]"#,
+        "one of the two",
+    );
+    bad(
+        "l7.json",
+        r#"[{"type": "add_route", "route_id": "N", "stops": ["a", "b"], "speed": 20,
+            "headways": [{"start": "06:00", "end": "07:00", "headway": 0}]}]"#,
+        "\"headway\" must be a whole number of seconds, above 0",
+    );
+    bad(
+        "l8.json",
+        r#"[{"type": "add_route", "route_id": "N", "stops": ["a", "b"], "speed": 20, "mode": "BOAT",
+            "headways": [{"start": "06:00", "end": "07:00", "headway": 600}]}]"#,
+        "'BOAT' is not a mode of public transport",
+    );
+    bad(
+        "l9.json",
+        r#"[{"type": "reroute", "route_id": "2002-10", "from_stop_id": "a", "times": [60]}]"#,
+        "\"to_stop_id\" is required",
+    );
+    bad(
+        "l10.json",
+        r#"[{"type": "reroute", "route_id": "2002-10", "from_stop_id": "a", "to_stop_id": "b",
+            "factor": 2, "times": [60]}]"#,
+        "\"factor\" is not a key of a \"reroute\" modification",
+    );
+    bad(
+        "l11.json",
+        r#"[{"type": "add_stops", "stops": [{"stop_id": "far", "lat": 10.5, "lon": -46.6}]}]"#,
+        "modification 1 (add_stops): stop 'far'",
+    );
+    bad(
+        "l12.json",
+        r#"[{"type": "add_route", "route_id": "CPTM L07", "stops": ["spo_gtfs:800016549",
+            "spo_gtfs:800015053"], "times": [60],
+            "headways": [{"start": "06:00", "end": "07:00", "headway": 600}]}]"#,
+        "modification 1 (add_route): the network already has a route with the route_id 'CPTM L07'",
     );
 }
