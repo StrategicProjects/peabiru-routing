@@ -241,6 +241,7 @@ def assign_demand(
     wait_factor: float = 0.5,
     by_trip: bool = False,
     capacity: Optional[Any] = None,
+    capacity_limit: bool = False,
 ) -> Dict[str, pd.DataFrame]:
     """Load a table of demand on the public transport network.
 
@@ -261,9 +262,12 @@ def assign_demand(
     - vehicles have no capacity in where the demand goes: a segment is
       loaded with every passenger whose fastest trip rides it, however
       many (``capacity`` reports where that exceeds what the vehicles
-      carry, without moving anyone);
-    - travel times do not change with the loads: there is no crowding and
-      no queue to board;
+      carry, without moving anyone; with ``capacity_limit=True`` those
+      who do not fit are left at the stop and go on by a later vehicle
+      or another way);
+    - travel times do not change with the loads: there is no crowding
+      (beyond the waits of those left at a full vehicle with
+      ``capacity_limit=True``);
     - passengers of a pair are not divided among lines that would serve
       them about as well. Two lines share the demand of a pair only as far
       as each is the fastest at some departure minute, so of two lines on
@@ -362,6 +366,12 @@ def assign_demand(
         not a route of the network, a capacity that is not a positive
         number and a key that is in the table twice are errors. ``None``,
         the default, adds nothing and changes nothing.
+    capacity_limit : bool, default False
+        Whether ``capacity`` is a limit (see the notes): a traveller who
+        does not fit in a vehicle is left at the stop and waits for a
+        later vehicle or goes another way. ``True`` needs ``capacity``
+        and is an error with ``method="frequency_share"``, which puts no
+        passenger on a given vehicle.
 
     Returns
     -------
@@ -440,6 +450,18 @@ def assign_demand(
         ``max_load_factor_to_stop_id``. They are missing for a route
         without a capacity. ``"stops"``, ``"pairs"`` and the other columns
         do not change.
+
+        With ``capacity_limit=True`` the loads are those that fit, and
+        ``"segments"``, ``"stops"``, ``"routes"`` and ``"trips"`` end with
+        ``denied_boardings``, the boardings refused for lack of room (at
+        the first stop of the segment, at the stop, by the vehicles of the
+        route, by the trip; a traveller refused twice counts twice), and
+        ``"pairs"`` with ``denied`` (the trips refused at least once),
+        ``not_served`` (those that then could not arrive within
+        ``max_trip_duration``, part of ``assigned``) and ``extra_time``
+        (the mean minutes the trips served took beyond their trip without
+        the limit). The five times of ``"pairs"`` are then means over the
+        trips served, as travelled.
 
         The tables add up: for each pair, ``assigned + direct +
         unassigned`` is its ``trips``; the ``first_boardings`` of all
@@ -543,13 +565,15 @@ def assign_demand(
     it only as far as each line is the fastest at some minute. A line
     with two departures in an hour is for it a line every 30 minutes, and
     a connection that the timetable holds is a wait of half a headway
-    like any other. Neither method moves passengers for capacity or
-    crowding.
+    like any other. Neither method moves passengers for crowding; only
+    ``capacity_limit=True`` (method ``"shortest"``) moves those who do not
+    fit in a vehicle.
 
     **Load against capacity.** With ``capacity``, where the demand goes
     does not change: the loads are what travellers would choose with room
     for all, and a ``load_factor`` above 1 says where they would not fit.
-    Nobody is left at the stop, sent to another line or slowed down. The
+    Nobody is left at the stop, sent to another line or slowed down
+    (unless ``capacity_limit=True``, below). The
     capacity of a row is the vehicle capacity times the vehicles the load
     is spread over:
 
@@ -568,6 +592,44 @@ def assign_demand(
 
     A segment whose vehicles include one without a capacity has the
     columns missing, never zero.
+
+    **Capacity as a limit.** With ``capacity_limit=True`` (method
+    ``"shortest"``) a vehicle takes no more than its capacity, and the
+    others are left at the stop:
+
+    - the trips are first loaded as without the limit. The vehicles are
+      then followed in time order: at each departure from a stop, the
+      passengers on board keep their places, and the room left goes to
+      those who want to board in the order they reached the stop; those
+      who reached it at the same time share it in proportion to their
+      number;
+    - those left behind go on from that stop at that time by the fastest
+      trip the timetable then offers, never on a vehicle that refused
+      them: a later vehicle of the same line, another line (a walk to
+      another stop included), or a walk to the destination; at most
+      ``max_rides`` vehicles in the whole trip. They do not foresee
+      crowding, and can be refused again. Those who cannot arrive within
+      ``max_trip_duration`` of their departure are ``not_served`` (the
+      rides they made stay in the loads);
+    - a trip of the timetable is one vehicle. The vehicles of a period of
+      a frequency-based trip are counted one per headway from the start
+      of the period, and a passenger boarded at an expected time is on
+      the vehicle of the headway its departure falls in; there a boarding
+      is decided at its own time, when the vehicle has room on every
+      segment of the ride, and the next vehicle of the line comes a
+      headway later. The ``capacity`` of a period on a segment counts
+      those vehicles, from the first to the last with passengers there;
+    - vehicles without a capacity take everyone.
+
+    Every boarding comes after the moment it is decided, so one pass in time
+    order gives the result: it does not depend on ``n_threads``. When nobody
+    is refused, the tables are those without the limit with the new columns
+    at 0 (but for the ``capacity`` and ``load_factor`` of frequency-based
+    trips, which count whole vehicles). Otherwise they are added up again
+    one departure minute at a time, so the loads of the pairs never refused
+    can differ from those without the limit in the last digits. The time
+    grows with the travellers refused, each of whom is routed again (those
+    refused at the same stop and time together).
 
     References
     ----------
@@ -641,6 +703,23 @@ def assign_demand(
     >>> bool((seg["load_factor"] == seg["load"] / seg["capacity"]).all())
     True
     >>> fullest = seg.sort_values("load_factor", ascending=False)
+
+    The capacity as a limit, on smaller vehicles: no load above it, and
+    the boardings refused where vehicles were full:
+
+    >>> limited = peabiru.assign_demand(
+    ...     network, demand, points, points,
+    ...     departure_datetime=dt.datetime(2019, 5, 13, 14, 0),
+    ...     time_window=30,
+    ...     capacity=2,
+    ...     capacity_limit=True,
+    ...     n_threads=2,
+    ... )
+    >>> bool((limited["segments"]["load_factor"] <= 1 + 1e-9).all())
+    True
+    >>> p = limited["pairs"]
+    >>> bool((p["not_served"] <= p["denied"]).all())
+    True
     """
     o = assign_points_input(origins, "origins")
     d = assign_points_input(destinations, "destinations")
@@ -671,6 +750,18 @@ def assign_demand(
             "frequencies, and no passenger is on a given trip."
         )
     cap = _capacity_input(capacity)
+    assert_flag(capacity_limit, "capacity_limit")
+    if capacity_limit and method == "frequency_share":
+        raise ValueError(
+            "'capacity_limit' is an argument of method = \"shortest\": with method = "
+            "\"frequency_share\" the passengers of a stop are shared among lines by their "
+            "frequencies, and no passenger is on a given vehicle."
+        )
+    if capacity_limit and capacity is None:
+        raise ValueError(
+            "'capacity_limit' limits the loads to the capacity of the vehicles: give "
+            "'capacity'."
+        )
     dem = _demand_input(demand, o, d)
     mode_list = assign_mode(mode, mode_egress)
     if not mode_list.transit:
@@ -708,7 +799,7 @@ def assign_demand(
             departure.yyyymmdd, departure.seconds, int(time_window),
             lim["walk"], lim["bike"], lim["car"], lim["trip"],
             float(walk_speed), float(bike_speed), int(max_rides), int(max_lts), threads,
-            float(wait_factor), bool(by_trip), *cap,
+            float(wait_factor), bool(by_trip), *cap, bool(capacity_limit),
         )
 
     def num(b: bytes) -> np.ndarray:
@@ -727,6 +818,8 @@ def assign_demand(
     if "capacity" in s:
         segments["capacity"] = num(s["capacity"])
         segments["load_factor"] = num(s["load_factor"])
+    if "denied_boardings" in s:
+        segments["denied_boardings"] = num(s["denied_boardings"])
     s = r["stops"]
     stops = pd.DataFrame({
         "stop_id": _text(s["stop_id"]),
@@ -735,6 +828,8 @@ def assign_demand(
         "transfers_in": num(s["transfers_in"]),
         "first_boardings": num(s["first_boardings"]),
     })
+    if "denied_boardings" in s:
+        stops["denied_boardings"] = num(s["denied_boardings"])
     s = r["routes"]
     routes = pd.DataFrame({
         "route_id": _text(s["route_id"]),
@@ -750,6 +845,8 @@ def assign_demand(
         routes["max_load_factor"] = num(s["max_load_factor"])
         routes["max_load_factor_from_stop_id"] = _text(s["max_load_factor_from_stop_id"])
         routes["max_load_factor_to_stop_id"] = _text(s["max_load_factor_to_stop_id"])
+    if "denied_boardings" in s:
+        routes["denied_boardings"] = num(s["denied_boardings"])
     s = r["pairs"]
     pairs = pd.DataFrame({
         "from_id": _strings(o.ids[_i32(s["from"])]),
@@ -764,6 +861,10 @@ def assign_demand(
         "walk_time": num(s["walk_time"]),
         "ride_time": num(s["ride_time"]),
     })
+    if "denied" in s:
+        pairs["denied"] = num(s["denied"])
+        pairs["not_served"] = num(s["not_served"])
+        pairs["extra_time"] = num(s["extra_time"])
     out = {"segments": segments, "stops": stops, "routes": routes, "pairs": pairs}
     if "trips" in r:
         s = r["trips"]
@@ -782,4 +883,6 @@ def assign_demand(
         if "capacity" in s:
             out["trips"]["capacity"] = num(s["capacity"])
             out["trips"]["load_factor"] = num(s["load_factor"])
+        if "denied_boardings" in s:
+            out["trips"]["denied_boardings"] = num(s["denied_boardings"])
     return out
