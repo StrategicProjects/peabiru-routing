@@ -218,20 +218,43 @@ three packages; they are listed here as they apply to JavaScript.
   no car itinerary. peabiru's trip by car (in `detailedItineraries()`,
   alone or as the direct trip with `mode: ["CAR", "TRANSIT"]`, and the
   direct option of `tripOptions()`) takes the fastest route: its time is
-  that of `travelTimeMatrix()` but for the turn from the last street onto
-  the destination's street segment, which the itinerary counts and the
-  matrix does not (up to 1.5 minutes); on that sample it takes 0.7 minutes
-  more than the matrix at the median and 1.5 at most (the matrix rounds
-  down to whole minutes). Of those pairs, 846 keep r5r's time (within 9
-  seconds) and 7,896 are faster, by a median of 4.3 minutes and up to
-  31.5: their durations, distances, lines and `osm_id_list` differ from
-  r5r's. With `shortestPath: true` and public transport, the faster car
-  trip may replace r5r's public transport trip. Inside a turn restriction,
-  two ways of reaching a street are compared by their time, where r5r (and
-  the matrix, as in r5r) keeps the first to arrive; in a few pairs the
-  itinerary is then slightly faster than the matrix. The legs by car to
-  and from public transport (`modeEgress: "CAR"`, car access) and the
-  trips on foot and by bicycle are r5r's.
+  the matrix's to the second (the matrix counts the turn from the last
+  street onto the destination's street segment too: see the next item),
+  and less than a minute more in the result, as the matrix rounds down to
+  whole minutes. Of those pairs, 846 keep r5r's time (within 9 seconds)
+  and 7,896 are faster, by a median of 4.3 minutes and up to 31.5: their
+  durations, distances, lines and `osm_id_list` differ from r5r's. With
+  `shortestPath: true` and public transport, the faster car trip may
+  replace r5r's public transport trip. Inside a turn restriction, two ways
+  of reaching a street are compared by their time, where r5r (and the
+  matrix, as in r5r) keeps the first to arrive; in a few pairs the
+  itinerary is then slightly faster than the matrix. The trips on foot and
+  by bicycle are r5r's; the legs by car to and from public transport
+  (`modeEgress: "CAR"`, car access) take r5r's routes, timed to the
+  destination as in the next item.
+
+<!-- diff:car-turn-at-destination -->
+- r5r times the last stretch of a trip by car, from the street corner to
+  the point's place on its street segment, by adding that part of the
+  segment to the earliest time at either end of the segment: without the
+  turn from the street the car arrives by onto the segment, and at the
+  speed of the segment's forward direction both ways. peabiru counts that
+  turn (0, 10, 30 or 90 seconds; a turn restriction that forbids it is
+  kept) and the speed of the direction driven, as its trip by car in
+  `detailedItineraries()` does. Travel times by car are therefore r5r's or
+  longer, by up to 90 seconds before the rounding to whole minutes (in a
+  handful of pairs a minute shorter, where the direction driven is faster
+  than the forward one): in `travelTimeMatrix()`,
+  `expandedTravelTimeMatrix()`, `arrivalTravelTimeMatrix()`,
+  `accessibility()`, `isochrone()` and `paretoFrontier()` with `mode:
+  "CAR"`, in the direct trip by car with `mode: ["CAR", "TRANSIT"]`, and
+  in the legs by car from public transport to the destination
+  (`modeEgress: "CAR"`). The times to the stops of a car access do not
+  change (stops are at street vertices). On r5r's Porto Alegre sample
+  (1,227 points, 1,483,605 pairs, 120 minutes at most), 270,072 pairs take
+  one minute more than in r5r, 2 take two more and 5 one less; on the Sao
+  Paulo sample (323 points), 19,893 of 104,329 pairs take one minute more
+  and 135 two more. Walking and cycling times are r5r's.
 
 ### Warnings peabiru adds
 

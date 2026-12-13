@@ -12,6 +12,26 @@
   those of the trips served. The tables do not depend on `n_threads`.
   Without it nothing changes.
 
+* Travel times by car count the turn onto the destination's street
+  segment. The time by car to a point was the earliest time at either end
+  of the point's segment plus the part of the segment up to the point, at
+  the speed of the segment's forward direction, as in r5r, without the
+  turn from the street the car arrives by onto the segment. That turn (0,
+  10, 30 or 90 seconds) is now counted, with the speed of the direction
+  driven, as `detailed_itineraries()` counts it. **Car travel times
+  change**: in `travel_time_matrix()`, `expanded_travel_time_matrix()`,
+  `arrival_travel_time_matrix()`, `accessibility()`, `isochrone()` and
+  `pareto_frontier()` with `mode = "CAR"`, in the direct trip by car with
+  `mode = c("CAR", "TRANSIT")` and with `mode_egress = "CAR"`. A time is
+  r5r's or longer, by up to 90 seconds before rounding to whole minutes:
+  on r5r's Porto Alegre sample, 270,072 of 1,483,605 pairs take one minute
+  more, 2 take two more and 5 one less; on its Sao Paulo sample 19,893 of
+  104,329 pairs take one minute more and 135 two more. A car itinerary now
+  takes the matrix's time to the second on networks without turn
+  restrictions. Walking, cycling and public transport without a car do not
+  change. This is a difference from r5r (see the article "Compared with
+  r5r").
+
 # peabiru 0.1.9
 
 * `detailed_itineraries()`: the trip by car takes the fastest route (also

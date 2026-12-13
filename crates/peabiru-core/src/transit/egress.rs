@@ -15,9 +15,12 @@
 //!   of the stop; the cost is millimetres.
 //! - Car: a time-minimising search (turn costs and restrictions), below
 //!   30 minutes (`CAR_TIME_LINKING_LIMIT_SECONDS`), to the points within
-//!   30 min x 22 m/s of the stop; the cost is seconds, the destination
-//!   edge driven at its car speed and the last stretch off the street at
-//!   1.3 m/s (`OFF_STREET_SPEED_MILLIMETERS_PER_SECOND`).
+//!   30 min x 22 m/s of the stop; the cost is seconds, with the turn onto
+//!   the destination's edge and the part of it driven at the car speed of
+//!   the direction driven (R5 times that part from the least time at
+//!   either vertex, without the turn, at the forward direction's speed),
+//!   and the last stretch off the street at 1.3 m/s
+//!   (`OFF_STREET_SPEED_MILLIMETERS_PER_SECOND`).
 //!
 //! Each search starts from the coordinates of the stop's vertex, linked to
 //! the streets by the mode (R5 links the stop again rather than starting
@@ -26,9 +29,8 @@
 use super::walk::{bike_distance_tree, egress_cost, stop_envelope_m, Envelope, TreeScratch};
 use super::TransitLayer;
 use crate::street::geom::FIXED_FACTOR;
-use crate::street::labels::cms_to_ms;
 use crate::street::link::{find_split, Split};
-use crate::street::router::{route, worker_threads, Mode, ModeGraph, Search};
+use crate::street::router::{car_time_at_split, route, worker_threads, Mode, ModeGraph, Search};
 use crate::street::StreetNetwork;
 use crate::CancelToken;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -158,10 +160,10 @@ pub(crate) fn mode_egress_tables(
                     let g = car.as_ref().expect("car graph");
                     let search = search.as_mut().expect("car search");
                     route(net, g, &origin, CAR_LIMIT_S, search);
-                    let vt = search.vertex_time();
+                    let search = &*search;
                     for_targets(targets, &by_lat, env, |p| {
                         if let Some(sp) = &dest_splits[p] {
-                            if let Some(c) = car_cost(net, vt, sp) {
+                            if let Some(c) = car_cost(net, search, sp) {
                                 table.push((p as u32, c));
                             }
                         }
@@ -224,24 +226,10 @@ fn for_targets(
 }
 
 /// Seconds by car from a stop to a linked point, given the stop's search
-/// times at the vertices (`LinkedPointSet.timeToPoint` with the car speed
-/// of the point's edge and 1.3 m/s off the street); `None` when neither
-/// end of the edge was reached or the sum overflows R5's `int`.
-fn car_cost(net: &StreetNetwork, vt: &[i32], sp: &Split) -> Option<i32> {
-    let (t0, t1) = (vt[sp.vertex0 as usize], vt[sp.vertex1 as usize]);
-    if t0 == i32::MAX && t1 == i32::MAX {
-        return None;
-    }
-    let on = (cms_to_ms(net.edge_speed_cms[sp.edge as usize]) * 1000.0f32) as i32;
-    let off = sp.distance_to_edge_mm / OFF_STREET_MMS;
-    let via = |t: i32, d: i32| {
-        let x = t.wrapping_add(d / on).wrapping_add(off);
-        if x < 0 {
-            i32::MAX
-        } else {
-            x
-        }
-    };
-    let c = via(t0, sp.distance0_mm).min(via(t1, sp.distance1_mm));
-    (c != i32::MAX).then_some(c)
+/// ([`car_time_at_split`], then 1.3 m/s off the street); `None` when the
+/// split point was not reached or the sum overflows R5's `int`.
+fn car_cost(net: &StreetNetwork, search: &Search, sp: &Split) -> Option<i32> {
+    let t = car_time_at_split(net, sp, search)?;
+    let c = t + i64::from(sp.distance_to_edge_mm / OFF_STREET_MMS);
+    i32::try_from(c).ok().filter(|&c| c != i32::MAX)
 }

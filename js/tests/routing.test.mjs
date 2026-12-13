@@ -14,7 +14,7 @@ const n = pts.id.length;
 const NATIVE = {
   WALK: { rows: 729, sum: 14359 },
   BICYCLE: { rows: 729, sum: 8615 },
-  CAR: { rows: 729, sum: 5440 },
+  CAR: { rows: 729, sum: 5584 },
   // ["WALK", "TRANSIT"], 2019-05-13 14:00, seed 42, percentile 50
   TRANSIT_P50: { rows: 729, sum: 13146 },
 };

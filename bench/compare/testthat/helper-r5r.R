@@ -62,6 +62,32 @@ expect_identical_r5r <- function(pb, r5) {
   expect_identical(no_selfref(pb), no_selfref(r5))
 }
 
+# Travel times that involve a car, against r5r's: the relation of
+# car_relation() (bench/compare/car_relation.R; the difference
+# "car-turn-at-destination"): peabiru counts the turn from the last street
+# onto the destination's street segment, so a car time is r5r's minute less
+# one to plus two. `car_limit`: max_car_time of a car leg to or from public
+# transport, which the turn can take a leg over. Returns the counts of each
+# difference, invisibly (printed with PEABIRU_PARITY_CAR_REPORT set).
+source(file.path("..", "car_relation.R"), local = TRUE)
+expect_car_times_r5r <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5) {
+  rel <- car_relation(no_selfref(pb), no_selfref(r5), limit, car_limit, min_equal)
+  expect(length(rel) == 0, paste(c("car times against r5r's:", rel), collapse = "\n  "))
+  if (nzchar(Sys.getenv("PEABIRU_PARITY_CAR_REPORT"))) message("car times: ", car_relation_counts(rel))
+  invisible(attr(rel, "counts"))
+}
+
+# expect_car_times_r5r() for the street modes in `mode` and `mode_egress`
+# that include a car, expect_identical_r5r() otherwise.
+expect_r5r_by_mode <- function(pb, r5, mode, mode_egress = NULL, limit = 120,
+                               car_limit = NULL) {
+  if ("CAR" %in% toupper(c(mode, mode_egress))) {
+    expect_car_times_r5r(pb, r5, limit, car_limit)
+  } else {
+    expect_identical_r5r(pb, r5)
+  }
+}
+
 # ---- what the package's own tests give through their helpers ---------------
 
 # The small network shipped with peabiru, and the rasters of its tests
@@ -262,14 +288,16 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
 #   tolerance: another of equally fast routes), or where only peabiru has
 #   one (r5r's slower
 #   route was beyond the limit, or slower than public transport with
-#   `shortest_path`), it must agree with the travel-time matrix by car of
-#   peabiru and of r5r for the pair (the two identical): at least the
-#   matrix's minutes less one, and at most the matrix's minutes plus 2.6.
-#   The matrix rounds its seconds down to the minute (up to 1 minute); it
-#   does not count the turn from the last street onto the destination's
-#   street segment, which the itinerary does (up to 1.5 minutes, a U-turn);
-#   and inside turn restrictions it keeps the first state to reach an edge,
-#   not the fastest (so it may be a little slower; the minute below). These
+#   `shortest_path`), it must agree with peabiru's travel-time matrix by
+#   car for the pair (itself checked against r5r's with
+#   expect_car_times_r5r(): peabiru's counts the turn onto the
+#   destination's street segment): at least the matrix's minutes less one,
+#   and at most the matrix's minutes plus a minute and the rounding of
+#   total_duration. The matrix counts the seconds the itinerary does, but
+#   for a second of rounding on the partial edge, and rounds them down to
+#   the minute (up to 1 minute); inside turn restrictions it keeps the
+#   first state to reach an edge, not the fastest (so it may be a little
+#   slower; the minute below). These
 #   trips (and the public transport trips of r5r's they replace, which must
 #   then be slower) are taken out of both before the strict comparison.
 #
@@ -327,7 +355,16 @@ expect_car_fastest <- function(pb, r5, network, walk_speed, limit, args, r5r_net
   if (length(check)) {
     m <- car_matrix_minutes(pb[check, ], network, r5r_network, args, walk_speed)
     t <- pb$total_duration[check]
-    ok <- !is.na(m) & t >= m - 1 - 1e-9 & t <= m + 2.6 + 1e-9
+    # the matrix's seconds but for a second of rounding, and inside turn
+    # restrictions (where the matrix keeps the first state to reach an
+    # edge) up to a minute faster; the matrix rounds down to whole minutes
+    # and total_duration is rounded to a tenth
+    ok <- !is.na(m) & t >= m - 1 - 1e-9 & t <= m + 1 + 0.05 + 1 / 60 + 1e-9
+    # a trip from a point to itself (or along one street segment): the
+    # matrix drives along the segment, the itinerary leaves it at one end
+    # and comes back (a known, separate difference); slower, never faster
+    same <- pb$from_lat[check] == pb$to_lat[check] & pb$from_lon[check] == pb$to_lon[check]
+    ok <- ok | (same & !is.na(m) & t >= m - 1e-9)
     if (!all(ok)) {
       bad <- which(!ok)
       message("car trips against the matrix: ", paste0(
@@ -370,8 +407,9 @@ expect_car_fastest <- function(pb, r5, network, walk_speed, limit, args, r5r_net
 }
 
 # The travel-time matrix by car (minutes) of peabiru and of r5r for the
-# pairs of the rows `x`, with the street arguments of the call `args`; the
-# two must be identical (r5r's only when `r5r_network` is given).
+# pairs of the rows `x`, with the street arguments of the call `args`;
+# r5r's (when `r5r_network` is given) in the relation of
+# expect_car_times_r5r() to peabiru's.
 car_matrix_minutes <- function(x, network, r5r_network, args, walk_speed) {
   pts <- unique(data.frame(lat = c(x$from_lat, x$to_lat), lon = c(x$from_lon, x$to_lon)))
   pts$id <- paste(pts$lat, pts$lon)
@@ -388,10 +426,8 @@ car_matrix_minutes <- function(x, network, r5r_network, args, walk_speed) {
   if (!is.null(r5r_network)) {
     r <- as.data.frame(suppressWarnings(do.call(
       r5r::travel_time_matrix, c(list(r5r_network), a, progress = FALSE))))
-    key <- function(y) paste(y$from_id, y$to_id, sep = "\r")
-    both <- merge(data.frame(k = key(m), a = m$travel_time_p50),
-                  data.frame(k = key(r), b = r$travel_time_p50), by = "k", all = TRUE)
-    expect_identical(both$a, both$b)
+    # peabiru's counts the turn onto the destination's street segment
+    expect_car_times_r5r(m, r, limit = a$max_trip_duration, min_equal = 0)
   }
   want <- paste(paste(x$from_lat, x$from_lon), paste(x$to_lat, x$to_lon), sep = "\r")
   have <- paste(m$from_id, m$to_id, sep = "\r")

@@ -2,7 +2,9 @@
 # peabiru:: and r5r::, compared with identical() after converting r5r's
 # data.table to a data.frame. Any difference (values, row order, column
 # names, types or attributes) is reported and makes the script stop with an
-# error; nothing is coerced away.
+# error; nothing is coerced away. Calls that involve a car are compared by
+# bench/compare/car_relation.R instead (peabiru counts the turn onto the
+# destination's street segment; accessibility by its other columns).
 #
 # Usage (from the repository root; r5r needs a JDK 21):
 #   JAVA_HOME=/path/to/jdk21 Rscript bench/compare/r_parity.R [poa] [spo]
@@ -109,7 +111,43 @@ describe_difference <- function(a, b) {
   out
 }
 
-compare <- function(city, name, detail, call_pb, call_r5) {
+source(file.path(script_dir, "car_relation.R"))
+
+# Calls that involve a car: peabiru counts the turn onto the destination's
+# street segment (the difference "car-turn-at-destination"), so travel times
+# are compared by car_relation() instead of identical(); accessibility, which
+# sums opportunities over those times, is compared by its columns other than
+# `accessibility`, and the values that differ are counted.
+car_call <- function(a) "CAR" %in% toupper(c(a$mode, a$mode_egress))
+
+compare_car <- function(label, detail, pb, r5, a, t_pb, t_r5) {
+  limit <- if (is.null(a$max_trip_duration)) 120 else a$max_trip_duration
+  transit <- !all(toupper(a$mode) %in% c("WALK", "BICYCLE", "CAR"))
+  if (!transit && !is.null(a$max_car_time)) limit <- min(limit, a$max_car_time)
+  car_limit <- if (transit) (if (is.null(a$max_car_time)) limit else a$max_car_time)
+  if ("accessibility" %in% names(r5)) {
+    rest <- setdiff(names(r5), "accessibility")
+    why <- if (!identical(pb[rest], r5[rest]) || !identical(names(pb), names(r5))) {
+      describe_difference(pb[rest], r5[rest])
+    } else character()
+    note <- sprintf("accessibility values differing: %d of %d", sum(pb$accessibility != r5$accessibility),
+                    nrow(r5))
+  } else {
+    why <- car_relation(pb, r5, limit, car_limit)
+    note <- car_relation_counts(why)
+  }
+  same <- length(why) == 0
+  message(sprintf("%-32s %-44s rows %8d  peabiru %7.2f s  r5r %7.2f s  car relation %s",
+                  label, detail, nrow(r5), t_pb, t_r5, same))
+  message("    ", note)
+  if (!same) {
+    message(paste0("    ", why, collapse = "\n"))
+    failures <<- c(failures, paste0(label, ": ", paste(why, collapse = "; ")))
+  }
+  same
+}
+
+compare <- function(city, name, detail, call_pb, call_r5, args = list()) {
   label <- sprintf("%s/%s", city, name)
   t0 <- proc.time()[["elapsed"]]
   pb <- call_pb()
@@ -117,6 +155,14 @@ compare <- function(city, name, detail, call_pb, call_r5) {
   t0 <- proc.time()[["elapsed"]]
   r5 <- as.data.frame(call_r5())
   t_r5 <- proc.time()[["elapsed"]] - t0
+  if (car_call(args)) {
+    same <- compare_car(label, detail, pb, r5, args, t_pb, t_r5)
+    results[[length(results) + 1]] <<- data.frame(
+      city = city, scenario = name, detail = detail, rows = nrow(r5),
+      peabiru_s = round(t_pb, 3), r5r_s = round(t_r5, 3), identical = same
+    )
+    return(invisible(same))
+  }
   same <- identical(pb, r5)
   msg <- sprintf("%-32s %-44s rows %8d  peabiru %7.2f s  r5r %7.2f s  identical %s",
                  label, detail, nrow(r5), t_pb, t_r5, same)
@@ -164,6 +210,7 @@ for (city in cities) {
   both <- function(kind, fun, ...) {
     a <- list(...)
     list(
+      args = a,
       pb = function() do.call(getExportedValue("peabiru", fun),
                               c(list(nets[[kind]]$pb), a, n_threads = n_threads)),
       r5 = function() do.call(getExportedValue("r5r", fun),
@@ -172,7 +219,7 @@ for (city in cities) {
     )
   }
   run <- function(name, detail, calls) {
-    if (wanted(name)) compare(city, name, detail, calls$pb, calls$r5)
+    if (wanted(name)) compare(city, name, detail, calls$pb, calls$r5, calls$args)
   }
   pct5 <- c(5L, 25L, 50L, 75L, 95L)
   transit <- c("WALK", "TRANSIT")

@@ -346,6 +346,84 @@ def compare(py: pd.DataFrame, ref: pd.DataFrame, types: Dict[str, str]) -> List[
     return out
 
 
+def car_relation(py: pd.DataFrame, ref: pd.DataFrame, args: Dict[str, Any]) -> List[str]:
+    """Travel times that involve a car (the difference "car-turn-at-destination",
+    as bench/compare/car_relation.R checks it in R): peabiru counts the turn
+    onto the destination's street segment, so each time is r5r's less one to
+    plus two minutes; a pair may be in one table only within a minute of the
+    limit, or (with public transport) where a car leg goes over max_car_time,
+    which may also make a trip later by more; at least half of the times are
+    r5r's. Accessibility is compared by its other columns only."""
+    out = []
+    if list(py.columns) != list(ref.columns):
+        return [f"columns: peabiru {list(py.columns)}, r5r {list(ref.columns)}"]
+    if "accessibility" in ref.columns:
+        rest = [c for c in ref.columns if c != "accessibility"]
+        a = py[rest].astype(str).reset_index(drop=True)
+        b = ref[rest].astype(str).reset_index(drop=True)
+        if len(a) != len(b) or not (a.values == b.values).all():
+            out.append("accessibility: the rows differ")
+        return out
+    cols = [c for c in ref.columns if c.startswith("travel_time_p")]
+    keys = ["from_id", "to_id"]
+    if not cols and "total_time" in ref.columns:
+        # the least time of each pair (a longer car leg can move a trip to
+        # another departure minute or draw); fractions of a minute, so the
+        # share of equal times is not checked
+        cols = ["total_time"]
+    if not cols:
+        return ["no travel time columns to compare"]
+    limit = int(args.get("max_trip_duration", 120))
+    modes = args.get("mode", [])
+    modes = [modes] if isinstance(modes, str) else list(modes)
+    transit = not all(m.upper() in ("WALK", "BICYCLE", "CAR") for m in modes)
+    if not transit and "max_car_time" in args:
+        limit = min(limit, int(args["max_car_time"]))
+
+    def table(x: pd.DataFrame) -> Dict[Any, Dict[str, Optional[int]]]:
+        t: Dict[Any, Dict[str, Optional[int]]] = {}
+        for row in x[keys + cols].astype(str).itertuples(index=False):
+            k = tuple(row[: len(keys)])
+            v = {c: (None if row[len(keys) + i] in ("NA", "<NA>", "nan") else
+                     float(row[len(keys) + i])) for i, c in enumerate(cols)}
+            old = t.get(k)
+            t[k] = v if old is None else {c: min(filter(lambda z: z is not None, (old[c], v[c])),
+                                                 default=None) for c in cols}
+        return t
+
+    a, b = table(py), table(ref)
+    for c in cols:
+        d = []
+        beyond: List[str] = []
+        for k in a.keys() | b.keys():
+            x = a.get(k, {}).get(c)
+            y = b.get(k, {}).get(c)
+            if x is None and y is None:
+                continue
+            if x is None or y is None:
+                t = y if x is None else x
+                if t < limit - 1 and (y is None or not transit):
+                    out.append(f"{c}: {k} in one table only ({x} against r5r's {y})")
+                continue
+            d.append(x - y)
+            if x - y < -1 or (x - y > 2 and not transit):
+                beyond.append(f"{c}: {k} peabiru {x} against r5r's {y}")
+        # expanded and arrival matrices hold the trip of each departure
+        # minute, not the least time: up to 2% of the pairs may be beyond
+        # with public transport, a car leg a second faster (the direction
+        # driven faster than the forward one) can come under max_car_time
+        if beyond and not ((c == "total_time" or transit) and len(beyond) <= 0.02 * len(d)):
+            out.extend(beyond)
+        elif beyond:
+            print(f"    car relation {c}: {len(beyond)} beyond -1..+2, tolerated", flush=True)
+        if d and c != "total_time" and sum(v == 0 for v in d) < len(d) / 2:
+            out.append(f"{c}: only {sum(v == 0 for v in d)} of {len(d)} times are r5r's")
+        if d:
+            print(f"    car relation {c}: " + ", ".join(
+                f"{v:+g}: {d.count(v)}" for v in sorted(set(d))[:12]), flush=True)
+    return out[:20]
+
+
 # per city, the scenario tables (see scenario_files())
 SCENARIO_FILES: Dict[str, str] = {}
 
@@ -462,7 +540,10 @@ def main() -> int:
             ref = read_exact(Path(str(stem) + "r5r.csv"))
             with open(str(stem) + "types.csv", newline="") as f:
                 types = {row["column"]: row["type"] for row in csv.DictReader(f)}
-            why = compare(py, ref, types)
+            modes = args.get("mode", [])
+            modes = [modes] if isinstance(modes, str) else list(modes)
+            car = "CAR" in [m.upper() for m in modes + [args.get("mode_egress") or ""]]
+            why = car_relation(py, ref, args) if car else compare(py, ref, types)
             same = not why
             print(f"{label:40s} rows {len(ref):9d}  peabiru {secs:7.2f} s  identical {same}",
                   flush=True)
