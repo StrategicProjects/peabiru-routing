@@ -291,6 +291,24 @@ impl core::marker::Unpin for peabiru_core::StreetEngine
 impl core::marker::UnsafeUnpin for peabiru_core::StreetEngine
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::StreetEngine
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::StreetEngine
+#[non_exhaustive] pub enum peabiru_core::StretchTimes
+pub peabiru_core::StretchTimes::Speed(f64)
+pub peabiru_core::StretchTimes::Times(alloc::vec::Vec<i32>)
+impl core::clone::Clone for peabiru_core::StretchTimes
+pub fn peabiru_core::StretchTimes::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::StretchTimes
+pub fn peabiru_core::StretchTimes::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::StretchTimes
+pub fn peabiru_core::StretchTimes::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::StretchTimes
+impl core::marker::Forget for peabiru_core::StretchTimes
+impl core::marker::Freeze for peabiru_core::StretchTimes
+impl core::marker::Send for peabiru_core::StretchTimes
+impl core::marker::Sync for peabiru_core::StretchTimes
+impl core::marker::Unpin for peabiru_core::StretchTimes
+impl core::marker::UnsafeUnpin for peabiru_core::StretchTimes
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::StretchTimes
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::StretchTimes
 #[non_exhaustive] pub enum peabiru_core::SupplyBy
 pub peabiru_core::SupplyBy::Pattern
 pub peabiru_core::SupplyBy::Route
@@ -315,11 +333,27 @@ impl core::marker::UnsafeUnpin for peabiru_core::SupplyBy
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::SupplyBy
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::SupplyBy
 #[non_exhaustive] pub enum peabiru_core::TransitChange
+pub peabiru_core::TransitChange::AddRoute
+pub peabiru_core::TransitChange::AddRoute::dwell: i32
+pub peabiru_core::TransitChange::AddRoute::headways: alloc::vec::Vec<peabiru_core::HeadwayPeriod>
+pub peabiru_core::TransitChange::AddRoute::mode: peabiru_core::TransitMode
+pub peabiru_core::TransitChange::AddRoute::route_short_name: core::option::Option<alloc::string::String>
+pub peabiru_core::TransitChange::AddRoute::service_id: core::option::Option<alloc::string::String>
+pub peabiru_core::TransitChange::AddRoute::stops: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::TransitChange::AddRoute::times: peabiru_core::StretchTimes
+pub peabiru_core::TransitChange::AddStops
+pub peabiru_core::TransitChange::AddStops::stops: alloc::vec::Vec<peabiru_core::NewStop>
 pub peabiru_core::TransitChange::AdjustSpeed
 pub peabiru_core::TransitChange::AdjustSpeed::factor: f64
 pub peabiru_core::TransitChange::AdjustSpeed::from_stop_id: core::option::Option<alloc::string::String>
 pub peabiru_core::TransitChange::AdjustSpeed::to_stop_id: core::option::Option<alloc::string::String>
 pub peabiru_core::TransitChange::RemoveTrips
+pub peabiru_core::TransitChange::Reroute
+pub peabiru_core::TransitChange::Reroute::dwell: i32
+pub peabiru_core::TransitChange::Reroute::from_stop_id: alloc::string::String
+pub peabiru_core::TransitChange::Reroute::times: peabiru_core::StretchTimes
+pub peabiru_core::TransitChange::Reroute::to_stop_id: alloc::string::String
+pub peabiru_core::TransitChange::Reroute::via: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::TransitChange::ScaleFrequency
 pub peabiru_core::TransitChange::ScaleFrequency::factor: f64
 impl peabiru_core::TransitChange
@@ -1041,6 +1075,29 @@ impl core::marker::Unpin for peabiru_core::GtfsFeedError
 impl core::marker::UnsafeUnpin for peabiru_core::GtfsFeedError
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::GtfsFeedError
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::GtfsFeedError
+#[non_exhaustive] pub struct peabiru_core::HeadwayPeriod
+pub peabiru_core::HeadwayPeriod::end: i32
+pub peabiru_core::HeadwayPeriod::headway: i32
+pub peabiru_core::HeadwayPeriod::start: i32
+impl peabiru_core::HeadwayPeriod
+pub fn peabiru_core::HeadwayPeriod::new(i32, i32, i32) -> Self
+impl core::clone::Clone for peabiru_core::HeadwayPeriod
+pub fn peabiru_core::HeadwayPeriod::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::HeadwayPeriod
+impl core::cmp::PartialEq for peabiru_core::HeadwayPeriod
+pub fn peabiru_core::HeadwayPeriod::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::HeadwayPeriod
+pub fn peabiru_core::HeadwayPeriod::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for peabiru_core::HeadwayPeriod
+impl core::marker::StructuralPartialEq for peabiru_core::HeadwayPeriod
+impl core::marker::Forget for peabiru_core::HeadwayPeriod
+impl core::marker::Freeze for peabiru_core::HeadwayPeriod
+impl core::marker::Send for peabiru_core::HeadwayPeriod
+impl core::marker::Sync for peabiru_core::HeadwayPeriod
+impl core::marker::Unpin for peabiru_core::HeadwayPeriod
+impl core::marker::UnsafeUnpin for peabiru_core::HeadwayPeriod
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::HeadwayPeriod
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::HeadwayPeriod
 #[non_exhaustive] pub struct peabiru_core::IsochroneLine
 pub peabiru_core::IsochroneLine::edge: usize
 pub peabiru_core::IsochroneLine::isochrone: f64
@@ -1353,6 +1410,28 @@ impl core::marker::Unpin for peabiru_core::NetworkError
 impl core::marker::UnsafeUnpin for peabiru_core::NetworkError
 impl !core::panic::unwind_safe::RefUnwindSafe for peabiru_core::NetworkError
 impl !core::panic::unwind_safe::UnwindSafe for peabiru_core::NetworkError
+#[non_exhaustive] pub struct peabiru_core::NewStop
+pub peabiru_core::NewStop::lat: f64
+pub peabiru_core::NewStop::lon: f64
+pub peabiru_core::NewStop::stop_id: alloc::string::String
+pub peabiru_core::NewStop::stop_name: core::option::Option<alloc::string::String>
+impl peabiru_core::NewStop
+pub fn peabiru_core::NewStop::new(impl core::convert::Into<alloc::string::String>, f64, f64) -> Self
+impl core::clone::Clone for peabiru_core::NewStop
+pub fn peabiru_core::NewStop::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::NewStop
+pub fn peabiru_core::NewStop::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::NewStop
+pub fn peabiru_core::NewStop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::NewStop
+impl core::marker::Forget for peabiru_core::NewStop
+impl core::marker::Freeze for peabiru_core::NewStop
+impl core::marker::Send for peabiru_core::NewStop
+impl core::marker::Sync for peabiru_core::NewStop
+impl core::marker::Unpin for peabiru_core::NewStop
+impl core::marker::UnsafeUnpin for peabiru_core::NewStop
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::NewStop
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::NewStop
 #[non_exhaustive] pub struct peabiru_core::ParetoFrontier
 pub peabiru_core::ParetoFrontier::rows: alloc::vec::Vec<peabiru_core::ParetoRow>
 impl core::clone::Clone for peabiru_core::ParetoFrontier
@@ -1788,9 +1867,12 @@ pub peabiru_core::TransitModification::route_ids: alloc::vec::Vec<alloc::string:
 pub peabiru_core::TransitModification::start: core::option::Option<i32>
 pub peabiru_core::TransitModification::trip_ids: alloc::vec::Vec<alloc::string::String>
 impl peabiru_core::TransitModification
+pub fn peabiru_core::TransitModification::add_route<S: core::convert::Into<alloc::string::String>>(impl core::convert::Into<alloc::string::String>, impl core::iter::traits::collect::IntoIterator<Item = S>, impl core::iter::traits::collect::IntoIterator<Item = peabiru_core::HeadwayPeriod>, peabiru_core::StretchTimes) -> Self
+pub fn peabiru_core::TransitModification::add_stops(impl core::iter::traits::collect::IntoIterator<Item = peabiru_core::NewStop>) -> Self
 pub fn peabiru_core::TransitModification::adjust_speed<S: core::convert::Into<alloc::string::String>>(impl core::iter::traits::collect::IntoIterator<Item = S>, f64) -> Self
 pub fn peabiru_core::TransitModification::new<S: core::convert::Into<alloc::string::String>>(peabiru_core::TransitChange, impl core::iter::traits::collect::IntoIterator<Item = S>) -> Self
 pub fn peabiru_core::TransitModification::remove_trips<S: core::convert::Into<alloc::string::String>>(impl core::iter::traits::collect::IntoIterator<Item = S>) -> Self
+pub fn peabiru_core::TransitModification::reroute<S: core::convert::Into<alloc::string::String>, V: core::convert::Into<alloc::string::String>>(impl core::iter::traits::collect::IntoIterator<Item = S>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::iter::traits::collect::IntoIterator<Item = V>, peabiru_core::StretchTimes) -> Self
 pub fn peabiru_core::TransitModification::scale_frequency<S: core::convert::Into<alloc::string::String>>(impl core::iter::traits::collect::IntoIterator<Item = S>, f64) -> Self
 impl core::clone::Clone for peabiru_core::TransitModification
 pub fn peabiru_core::TransitModification::clone(&self) -> Self
@@ -1905,6 +1987,7 @@ pub peabiru_core::TransitScenarioSummary::kind: alloc::vec::Vec<alloc::string::S
 pub peabiru_core::TransitScenarioSummary::modification: alloc::vec::Vec<u32>
 pub peabiru_core::TransitScenarioSummary::patterns: alloc::vec::Vec<u32>
 pub peabiru_core::TransitScenarioSummary::route_id: alloc::vec::Vec<alloc::string::String>
+pub peabiru_core::TransitScenarioSummary::stops_added: alloc::vec::Vec<u32>
 pub peabiru_core::TransitScenarioSummary::trips_after: alloc::vec::Vec<u32>
 pub peabiru_core::TransitScenarioSummary::trips_before: alloc::vec::Vec<u32>
 impl peabiru_core::TransitScenarioSummary
