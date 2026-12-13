@@ -78,6 +78,41 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   change: a `load_factor` above 1 says where the travellers would not fit.
   Both methods. Without it the tables are as before. The format of the
   shares of the JavaScript workers is version 2.
+- `assign_demand(capacity_limit = TRUE)` (`capacityLimit: true` in
+  JavaScript, `peabiru assign --capacity-limit` on the command line,
+  `AssignParams::capacity_limit` in the core) makes the capacity a limit,
+  with method `shortest`: a vehicle takes no more than its capacity. The
+  trips are loaded as before, then the vehicles are followed in time
+  order: at each departure from a stop those on board keep their places
+  and the room left goes to those who reached the stop first (those who
+  came at the same moment share it in proportion). Those left behind go on
+  from that stop at that moment by the fastest trip the timetable then
+  offers, never on a vehicle that refused them (a later vehicle of the
+  line, another line, a walk), within `max_rides` and `max_trip_duration`;
+  they do not foresee crowding. A trip of the timetable is one vehicle;
+  the vehicles of a frequency period are counted one per headway from its
+  start. Every boarding comes at least a minute after it is decided, so one
+  pass is exact and the tables do not depend on the threads. `segments`,
+  `stops`, `routes` and `trips` gain `denied_boardings`, and `pairs` gains
+  `denied`, `not_served` (part of `assigned`) and `extra_time` (mean
+  minutes beyond the trip without the limit); the means of `pairs` are then
+  those of the trips served. When nobody is refused the tables are those
+  without the limit, the new columns at 0 (with the `capacity` of frequency
+  periods in whole vehicles). It needs `capacity`, and is an error with
+  `frequency_share` and in the parts of the JavaScript workers: with the
+  limit `assignDemand()` runs on one worker. Without it nothing changes
+  (the command line gives the same bytes as before on the samples of São
+  Paulo and Porto Alegre, every table, both methods). On Porto Alegre (100
+  points, 3,950 pairs, 99,374 trips in 30 minutes, vehicles of 80), where
+  the loads without the limit reach 13.7 times the capacity of a vehicle,
+  65% of the assigned trips are refused at least once and 36% cannot then
+  arrive within the 70 minutes allowed; the trips served that were refused
+  take a median of 4.6 more minutes (12.3 at the 90th percentile). With a
+  tenth of the demand (loads up to 1.37 times the capacity), 0.8% are
+  refused, 0.14% not served, and the extra time has a median of 0.6
+  minutes. The call took about 5.5 s instead of 1.4 s with the full demand
+  (about 1.5 s instead of 1.4 s with a tenth; network build of 0.85 s
+  included) and 25% more memory.
 - JavaScript: `assignDemand()` runs on the workers of a network, as the
   routing functions do: the origins with demand (with `frequency_share`,
   the destinations) are shared out among them, and one adds the shares up

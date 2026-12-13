@@ -1,6 +1,7 @@
 // A table of demand loaded on the public transport of the sample: what
 // became of each pair, the load along a line, the stops and the routes,
-// the load of each trip, and the load against the capacity of the vehicles.
+// the load of each trip, and the load against the capacity of the vehicles,
+// also as a limit.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as peabiru from "peabiru";
@@ -119,6 +120,24 @@ show([...loaded.trips].sort(by("load_factor")).slice(0, 3),
   ["route_id", "frequency_start", "from_stop_id", "load", "capacity", "load_factor"], 2);
 // ANCHOR_END: capacity
 
+// ANCHOR: limit
+const limited = await peabiru.assignDemand(network, demand, points, points, {
+  departureDatetime: "2019-05-13 14:00:00", timeWindow: 60,
+  capacity: [{ mode: "SUBWAY", capacity: 300 }, { mode: "BUS", capacity: 20 }], capacityLimit: true,
+});
+// where travellers were left behind
+show([...limited.stops].sort((a, b) => b.denied_boardings - a.denied_boardings || (a.stop_id < b.stop_id ? -1 : 1)).slice(0, 3),
+  ["stop_id", "boardings", "denied_boardings"]);
+// what it cost them: the trips refused, those not served, the extra minutes
+const hit = limited.pairs.filter((p) => p.denied > 0);
+console.log(`${sum(hit, "denied").toFixed(1)} of ${sum(limited.pairs, "assigned").toFixed(1)} trips refused at least once, ` +
+  `${sum(limited.pairs, "not_served").toFixed(1)} not served`);
+const extra = hit.filter((p) => p.extra_time !== null).map((p) => p.extra_time).sort((a, b) => a - b);
+const at = (q) => extra[Math.min(extra.length - 1, Math.floor(q * extra.length))];
+console.log(`extra minutes of the pairs refused: median ${at(0.5).toFixed(1)}, 90th percentile ${at(0.9).toFixed(1)}, largest ${extra.at(-1).toFixed(1)}`);
+// ANCHOR_END: limit
+
 assert.ok(loaded.segments.every((s) => s.load_factor === s.load / s.capacity));
+assert.ok(limited.segments.every((s) => s.load_factor <= 1 + 1e-9) && hit.length > 0);
 assert.ok(sum(pairs, "assigned") > 0 && line.some((s) => s.load > 0));
 assert.ok(shared.pairs.every((p) => [p.assigned, p.direct, p.unassigned].filter((v) => v === p.trips).length === 1));
