@@ -99,8 +99,23 @@ test_that("polygon isochrones of origins without rows are an error that says so"
 test_that("a polygon whose area the s2 repair changes is repaired on the plane, with a warning", {
   skip_if_not_installed("sf")
   local_s2(TRUE)
+  # Which origin has such a polygon depends on the order of the traced
+  # rings, which differs between platforms: take the first that has one.
+  needs_repair <- function(i) {
+    warned <- FALSE
+    withCallingHandlers(
+      isochrone(fixture_network(), fixture_points()[i, ], mode = "CAR", cutoffs = c(10, 20),
+                n_threads = 2),
+      peabiru_isochrone_repair = function(w) {
+        warned <<- TRUE
+        invokeRestart("muffleWarning")
+      })
+    warned
+  }
+  origin <- Find(needs_repair, seq_len(nrow(fixture_points())))
+  skip_if(is.null(origin), "no origin of the sample has such a polygon on this platform")
   car <- function() {
-    isochrone(fixture_network(), fixture_points()[12, ], mode = "CAR", cutoffs = c(10, 20),
+    isochrone(fixture_network(), fixture_points()[origin, ], mode = "CAR", cutoffs = c(10, 20),
               n_threads = 2)
   }
   # square degrees, on the plane: what the traced rings enclose
