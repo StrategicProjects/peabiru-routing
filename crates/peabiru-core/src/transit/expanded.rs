@@ -583,6 +583,43 @@ impl<'a> Context<'a> {
         })
     }
 
+    /// The street search of [`Context::origin_paths`] alone: `access`
+    /// receives `(stop, seconds)` of the stops the origin reaches, in stop
+    /// order, and the direct seconds to every destination are returned
+    /// (`UNREACHED` where there is no trip); `None` when the origin is
+    /// not linked to the streets.
+    pub(crate) fn origin_access<'s>(
+        &self,
+        lat: f64,
+        lon: f64,
+        sc: &'s mut OriginScratch,
+        access: &mut Vec<(u32, i32)>,
+    ) -> Option<&'s [i32]> {
+        self.access
+            .search(
+                self.scen.as_ref().unwrap_or(self.net),
+                self.layer,
+                (lat, lon),
+                &self.dest_splits,
+                &mut sc.split,
+                &mut sc.search,
+                &mut sc.direct,
+                access,
+            )
+            .then_some(&sc.direct[..])
+    }
+
+    /// `(stop, seconds)` of the stops within egress reach of destination
+    /// `j`.
+    pub(crate) fn egress(&self, j: usize) -> &[(u32, i32)] {
+        &self.egress[j]
+    }
+
+    /// The walking speed of the transfers, millimetres per second.
+    pub(crate) fn walk_mms(&self) -> i32 {
+        self.walk_mms
+    }
+
     /// The records of every destination `j` with `wanted(j)` from origin
     /// `(lat, lon)`, handed to `on_destination(j, records)` in destination
     /// order; `false` when the origin is not linked (R5 then reports

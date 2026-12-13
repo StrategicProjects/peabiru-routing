@@ -20,3 +20,13 @@ METRÔ L1  1             1172.0     55.4             818.9
 METRÔ L1  0             1121.5     53.2             788.4
 METRÔ L3  1             999.3      71.3             782.6
 true true true
+shortest assigned 4143.2, direct 6146.8, unassigned 0.0
+frequency_share assigned 4184.0, direct 6106.0, unassigned 0.0
+route_id  direction_id  boardings_shortest  boardings_share  max_load_shortest  max_load_share
+METRÔ L1  1             1172.0              1178             818.9              822
+METRÔ L1  0             1121.5              1136             788.4              799
+METRÔ L3  1             999.3               1026             782.6              796
+METRÔ L3  0             848.5               856              681.1              685
+2002-10   0             513.2               518.6            408.7              421
+2161-10   0             60.8                56               60.8               56
+5290-10   0             0                   6.4              0                  6.4

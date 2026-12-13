@@ -10,13 +10,27 @@
   pair assigned to public transport, made by the street mode alone, and
   left without a trip, with mean times). The trips of a pair are spread
   evenly over the departure minutes of `time_window` and those of a minute
-  all take the fastest trip of that minute (`method = "shortest"`, the only
-  method): vehicles have no capacity, travel times do not change with the
+  all take the fastest trip of that minute (`method = "shortest"`, the
+  default): vehicles have no capacity, travel times do not change with the
   loads, and the demand of a pair is not divided among lines that serve it
   about as well. On a network with frequency-based trips the waits are
   expected ones, as in `trip_options()`, and nothing is drawn at random.
   The tables do not depend on `n_threads`. See
   `vignette("demand-assignment")`.
+* `assign_demand(method = "frequency_share")` shares the demand among
+  lines by frequency, with the same tables and columns. The service of the
+  time window is read as lines, each trip pattern with a frequency (its
+  departures from the first stop in the window over the length of the
+  window) and mean times between stops, and a traveller follows the
+  strategy of least expected time (Spiess and Florian, 1989,
+  doi:10.1016/0191-2615(89)90034-9): at each stop the first vehicle to
+  come of the attractive lines is boarded, after 60 s and `wait_factor`
+  (0.5 by default) times their combined headway, and the passengers at the
+  stop are shared among those lines in proportion to their frequencies.
+  Streets, walks between stops and limits are those of `"shortest"`
+  (`max_rides` at most 8; `max_trip_duration` limits the expected time).
+  All the trips of a pair are assigned, direct or unassigned together, and
+  the times of `pairs` are expected values. There is no capacity.
 * New function `apply_transit_scenario()`: a new network with the timetable
   of public transport changed, which every function takes like any other
   network, while the one it came from stays as it was. The modifications

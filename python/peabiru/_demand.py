@@ -28,7 +28,7 @@ from ._checks import assert_count, core_errors, fail_assert, unsupported
 from ._network import Network, assert_network
 from ._routing import Mode, Number, _f64, _i32, _street_limits, _strings
 
-_METHODS = ["shortest"]
+_METHODS = ["shortest", "frequency_share"]
 
 
 def _demand_ids(demand: pd.DataFrame, column: str, points: Points, what: str) -> np.ndarray:
@@ -117,6 +117,7 @@ def assign_demand(
     n_threads: Optional[Number] = math.inf,
     verbose: bool = False,
     progress: bool = True,
+    wait_factor: float = 0.5,
 ) -> Dict[str, pd.DataFrame]:
     """Load a table of demand on the public transport network.
 
@@ -126,7 +127,8 @@ def assign_demand(
     each stop, totals per route, and what became of the demand of each
     pair.
 
-    The trips of a pair are spread evenly over the departure minutes of
+    There are two methods. With ``method="shortest"``, the default, the
+    trips of a pair are spread evenly over the departure minutes of
     the time window, and the trips of a minute all take the fastest trip
     that leaves at that minute, the one
     [`expanded_travel_time_matrix()`][peabiru.expanded_travel_time_matrix]
@@ -163,8 +165,11 @@ def assign_demand(
     destinations : pandas.DataFrame
         Points, as ``origins`` (it can be the same table).
     method : str, default "shortest"
-        How the trips are chosen. ``"shortest"``, described above, is the
-        only method.
+        How the trips are chosen: ``"shortest"``, the fastest trip of each
+        departure minute by the timetable, or ``"frequency_share"``, the
+        strategy of least expected time on the lines of the window, the
+        demand shared among the attractive lines of each stop by
+        frequency (see the notes).
     mode : str or sequence of str, default ("WALK", "TRANSIT")
         Public transport and the street mode that reaches it, as in
         [`travel_time_matrix()`][peabiru.travel_time_matrix]; a street
@@ -194,7 +199,8 @@ def assign_demand(
     bike_speed : float, default 12
         Cycling speed in km/h.
     max_rides : int, default 3
-        The maximum number of public transport rides.
+        The maximum number of public transport rides. At most 8 with
+        ``method="frequency_share"``.
     max_lts : int, default 2
         The highest level of traffic stress (1 to 4) a cyclist will ride on.
     n_threads : int or math.inf, default math.inf
@@ -204,6 +210,15 @@ def assign_demand(
         Only checked; it has no effect.
     progress : bool, default True
         Only checked; peabiru prints no progress counter.
+    wait_factor : float, default 0.5
+        For ``method="frequency_share"``: the expected wait for the first
+        vehicle of lines that together pass every ``h`` minutes is
+        ``wait_factor * h`` (after the 60 s of every boarding). The
+        default 0.5 is that of vehicles evenly spaced and travellers who
+        reach the stop at any moment; 1 is that of vehicles that come at
+        random. It must be positive, and any value but 0.5 is an error
+        with ``method="shortest"``, which reads the waits from the
+        timetable.
 
     Returns
     -------
@@ -250,7 +265,10 @@ def assign_demand(
           ``walk_time`` (on the streets: to the first stop, between stops
           and from the last one) and ``ride_time`` (in vehicles). The
           five are missing where nothing is assigned, and ``travel_time``
-          is the sum of the last three.
+          is the sum of the last three. With ``method="frequency_share"``
+          all the trips of a pair are in one of ``assigned``, ``direct``
+          and ``unassigned``, and the five are the expected values of the
+          strategy of the pair.
 
         The tables add up: for each pair, ``assigned + direct +
         unassigned`` is its ``trips``; the ``first_boardings`` of all
@@ -290,6 +308,64 @@ def assign_demand(
     grows with the number of origins with demand rather than with the
     number of pairs.
 
+    **Sharing the demand among lines by frequency.** With
+    ``method="frequency_share"`` the service of the time window is read as
+    lines with frequencies, and a traveller follows a strategy instead of
+    a trip (Spiess and Florian, 1989):
+
+    - each trip pattern with departures in the time window is a line. Its
+      frequency is the number of its trips that leave their first stop in
+      the window (as [`transit_supply()`][peabiru.transit_supply] counts
+      them) over the length of the window, and its times between stops
+      are the means of those of these trips. A trip of
+      ``frequencies.txt`` counts, for each of its periods, the part of
+      the period inside the window over its headway. A pattern without
+      departures in the window is not there;
+    - at a stop, a traveller boards the first vehicle to come of a set of
+      attractive lines: the set that makes the expected time to the
+      destination least. The line with the shortest time from the stop is
+      always in it; another is when riding it takes less than the
+      expected time, wait included, of the better ones together. The
+      wait is 60 s, as at every boarding of the other method, plus
+      ``wait_factor`` times the headway of the lines of the set together;
+      with the default 0.5, half of it, the wait with which the other
+      method boards a frequency-based trip. The passengers at the stop
+      are shared among the lines of the set in proportion to their
+      frequencies;
+    - the streets are those of the other method, within the same limits:
+      ``mode`` from the origin to one stop (the one of least expected
+      time), a walk from a stop to another between two rides,
+      ``mode_egress`` from the last stop, and at most ``max_rides``
+      rides;
+    - all the trips of a pair follow one strategy, so a pair is
+      ``assigned`` whole, or ``direct`` when the access mode all the way
+      takes no longer than the expected time of the best strategy, or
+      ``unassigned`` when neither is within ``max_trip_duration``, which
+      limits the expected time. The times and rides of ``"pairs"`` are
+      the expected values of the strategy.
+
+    Each destination is worked out once for all its origins, so with this
+    method the time grows with the number of destinations with demand.
+
+    The departure times within the window play no part, only how many
+    departures there are. ``"shortest"`` suits a service with few
+    departures, which travellers look up before leaving, and transfers
+    that are timed: it loads each departure minute on the trip the
+    timetable gives. ``"frequency_share"`` suits frequent lines that run
+    in parallel, where travellers go to the stop and take what comes
+    first: it shares the demand among them, where ``"shortest"`` shares
+    it only as far as each line is the fastest at some minute. A line
+    with two departures in an hour is for it a line every 30 minutes, and
+    a connection that the timetable holds is a wait of half a headway
+    like any other. Neither method has capacity or crowding.
+
+    References
+    ----------
+    Spiess, H. and Florian, M. (1989). Optimal strategies: a new
+    assignment model for transit networks. *Transportation Research Part
+    B: Methodological*, 23(2), 83-102.
+    <https://doi.org/10.1016/0191-2615(89)90034-9>
+
     Examples
     --------
     >>> import datetime as dt
@@ -314,6 +390,18 @@ def assign_demand(
     >>> bool(((pairs["assigned"] + pairs["direct"] + pairs["unassigned"]
     ...        - pairs["trips"]).abs() < 1e-9).all())
     True
+
+    The same demand shared among the attractive lines by frequency:
+
+    >>> shared = peabiru.assign_demand(
+    ...     network, demand, points, points,
+    ...     method="frequency_share",
+    ...     departure_datetime=dt.datetime(2019, 5, 13, 14, 0),
+    ...     time_window=30,
+    ...     n_threads=2,
+    ... )
+    >>> list(shared["segments"].columns) == list(result["segments"].columns)
+    True
     """
     o = assign_points_input(origins, "origins")
     d = assign_points_input(destinations, "destinations")
@@ -322,7 +410,19 @@ def assign_demand(
         fail_assert("method", "Must be of type 'string'", TypeError)
     if method not in _METHODS:
         raise ValueError(
-            f"'method' must be \"shortest\", the only method of assign_demand(), not \"{method}\"."
+            f"'method' must be \"shortest\" or \"frequency_share\", not \"{method}\"."
+        )
+    if (
+        isinstance(wait_factor, bool)
+        or not isinstance(wait_factor, (int, float, np.integer, np.floating))
+    ):
+        fail_assert("wait_factor", "Must be of type 'number'", TypeError)
+    if not (math.isfinite(wait_factor) and wait_factor > 0):
+        fail_assert("wait_factor", "Must be a positive number")
+    if method == "shortest" and wait_factor != 0.5:
+        raise ValueError(
+            "'wait_factor' is an argument of method = \"frequency_share\": with "
+            "method = \"shortest\" the waits are those of the timetable. Leave it at 0.5."
         )
     dem = _demand_input(demand, o, d)
     mode_list = assign_mode(mode, mode_egress)
@@ -344,6 +444,11 @@ def assign_demand(
     check_speed(walk_speed, "walk")
     check_speed(bike_speed, "bike")
     assert_count(max_rides, "max_rides", positive=True)
+    if method == "frequency_share" and max_rides > 8:
+        raise ValueError(
+            "'max_rides' must be at most 8 with method = \"frequency_share\", "
+            f"not {int(max_rides)}."
+        )
     check_max_lts(max_lts)
     threads = assign_n_threads(n_threads)
     check_messages(verbose, progress)
@@ -356,6 +461,7 @@ def assign_demand(
             departure.yyyymmdd, departure.seconds, int(time_window),
             lim["walk"], lim["bike"], lim["car"], lim["trip"],
             float(walk_speed), float(bike_speed), int(max_rides), int(max_lts), threads,
+            float(wait_factor),
         )
 
     def num(b: bytes) -> np.ndarray:

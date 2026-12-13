@@ -5,7 +5,7 @@ use super::{
     Network,
 };
 use js_sys::Array;
-use peabiru_core::{assign_demand as assign_demand_core, AssignParams};
+use peabiru_core::{assign_demand as assign_demand_core, AssignMethod, AssignParams};
 use wasm_bindgen::prelude::*;
 
 fn u32_array(v: &[u32]) -> JsValue {
@@ -54,10 +54,13 @@ pub fn assign_demand(
     bike_speed: f64,
     max_rides: usize,
     max_lts: i32,
+    wait_factor: f64,
 ) -> Result<Array, JsError> {
-    if method != "shortest" {
-        return Err(err(format!("unknown method '{method}'")));
-    }
+    let method = match method {
+        "shortest" => AssignMethod::Shortest,
+        "frequency_share" => AssignMethod::FrequencyShare,
+        _ => return Err(err(format!("unknown method '{method}'"))),
+    };
     let (o, d) = (points(olat, olon)?, points(dlat, dlon)?);
     if from.len() != to.len() || from.len() != trips.len() {
         return Err(err("the columns of the demand differ in length"));
@@ -77,6 +80,8 @@ pub fn assign_demand(
         ));
     }
     let mut p = AssignParams::default();
+    p.method = method;
+    p.wait_factor = wait_factor;
     p.mode = street_mode(access_mode)?;
     p.transit_modes = parse_transit_modes(transit_modes)?;
     p.egress_mode = street_mode(egress_mode)?;

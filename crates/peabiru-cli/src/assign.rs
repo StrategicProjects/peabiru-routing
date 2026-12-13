@@ -2,7 +2,7 @@
 
 use crate::app::{AssignArgs, AssignTable};
 use crate::common::*;
-use peabiru_core::AssignParams;
+use peabiru_core::{AssignMethod, AssignParams};
 use std::collections::{HashMap, HashSet};
 
 /// The rows of the demand as indices of the origins and destinations.
@@ -53,11 +53,19 @@ fn read_demand(path: &std::path::Path, o: &Points, d: &Points) -> Res<Vec<(u32, 
 /// `peabiru assign`: one of the tables of `assign_demand()`, as CSV.
 pub fn assign(a: AssignArgs) -> Res<()> {
     let ctx = Ctx::new("assign", a.net.quiet);
-    if a.method != "shortest" {
-        return Err(usage(format!(
-            "--method must be shortest, got '{}'",
-            a.method
-        )));
+    let method = match a.method.as_str() {
+        "shortest" => AssignMethod::Shortest,
+        "frequency_share" => AssignMethod::FrequencyShare,
+        other => {
+            return Err(usage(format!(
+                "--method must be shortest or frequency_share, got '{other}'"
+            )))
+        }
+    };
+    if a.wait_factor.is_some() && method != AssignMethod::FrequencyShare {
+        return Err(usage(
+            "--wait-factor is an option of --method frequency_share",
+        ));
     }
     let (o, d) = read_od(
         &ctx,
@@ -81,6 +89,10 @@ pub fn assign(a: AssignArgs) -> Res<()> {
     let built = build(&ctx, &a.net)?;
     check_service(&ctx, &built.net, when.date)?;
     let mut p = AssignParams::default();
+    p.method = method;
+    if let Some(w) = a.wait_factor {
+        p.wait_factor = w;
+    }
     p.transit_modes = m.transit.clone();
     p.mode = m.street;
     p.egress_mode = m.egress;

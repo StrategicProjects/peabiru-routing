@@ -70,4 +70,27 @@ console.log(
 );
 // ANCHOR_END: sums
 
+// ANCHOR: methods
+const shared = await peabiru.assignDemand(network, demand, points, points, {
+  method: "frequency_share", departureDatetime: "2019-05-13 14:00:00", timeWindow: 60,
+});
+for (const [name, t] of [["shortest", loads], ["frequency_share", shared]]) {
+  console.log(name, ["assigned", "direct", "unassigned"].map((k) => `${k} ${sum(t.pairs, k).toFixed(1)}`).join(", "));
+}
+
+// the routes of both, side by side
+const key = (r) => `${r.route_id} ${r.direction_id}`;
+const other = new Map(loads.routes.map((r) => [key(r), r]));
+const both = shared.routes.map((r) => ({
+  route_id: r.route_id,
+  direction_id: r.direction_id,
+  boardings_shortest: other.get(key(r))?.boardings ?? 0,
+  boardings_share: r.boardings,
+  max_load_shortest: other.get(key(r))?.max_load ?? 0,
+  max_load_share: r.max_load,
+}));
+show(both.sort(by("boardings_share")), Object.keys(both[0]));
+// ANCHOR_END: methods
+
 assert.ok(sum(pairs, "assigned") > 0 && line.some((s) => s.load > 0));
+assert.ok(shared.pairs.every((p) => [p.assigned, p.direct, p.unassigned].filter((v) => v === p.trips).length === 1));

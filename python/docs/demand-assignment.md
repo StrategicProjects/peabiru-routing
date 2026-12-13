@@ -8,6 +8,8 @@ totals of each route, and what became of the demand of each pair.
 
 ## What is loaded
 
+There are two methods; this section and the next ones are about the
+default, `method="shortest"`, and [the other](#two-methods) comes after.
 The trips of a pair are spread evenly over the departure minutes of the
 time window, and the trips of a minute all take the fastest trip that
 leaves at that minute: the trip
@@ -176,10 +178,120 @@ print(abs(result["stops"]["first_boardings"].sum() - total) < 1e-6,
 True True True
 ```
 
+## Two methods
+
+What was loaded above is `method="shortest"`, the default: the timetable
+decides. The other method, `method="frequency_share"`, reads the service
+of the time window as lines with frequencies, and a traveller follows a
+strategy instead of a trip (Spiess and Florian, 1989):
+
+- Each trip pattern with departures in the window is a line. Its frequency
+  is the number of its trips that leave their first stop in the window
+  (as [`transit_supply()`](network-inspection.md#supply-by-route-and-time-band) counts them) over the length of the window; its
+  times between stops are the means of those of these trips. A trip of
+  `frequencies.txt` counts, for each of its periods, the part of the
+  period inside the window over its headway.
+- At a stop, a traveller boards the first vehicle to come of a set of
+  attractive lines, the set that makes the expected time to the
+  destination least. The fastest line from the stop is always in it;
+  another is when riding it takes less than the expected time, wait
+  included, of the better ones together. The wait is 60 s, as at every
+  boarding of the other method, plus `wait_factor` times the headway of
+  the lines of the set together (0.5 by default: half of it, vehicles
+  evenly spaced; 1 for vehicles that come at random).
+- The passengers at a stop are shared among its attractive lines in
+  proportion to their frequencies.
+- The streets, the walks between stops and the limits (`max_walk_time`,
+  `max_rides`, at most 8 here) are those of the other method.
+  `max_trip_duration` limits the expected time of the pair.
+
+All the trips of a pair follow one strategy, so in the table of pairs a
+pair is whole in `assigned`, in `direct` (the access mode all the way
+takes no longer than the expected time of the best strategy) or in
+`unassigned`, and its times and rides are expected values: a pair whose
+strategy rides one vehicle half of the time and two the other half has
+1.5 `rides`.
+
+The same demand by both methods, route by route:
+
+```python
+shared = peabiru.assign_demand(
+    network, demand, points, points,
+    method="frequency_share",
+    departure_datetime=dt.datetime(2019, 5, 13, 14, 0),
+    time_window=60,
+    n_threads=2,
+)
+outcome = ["assigned", "direct", "unassigned"]
+print(pd.DataFrame({"shortest": pairs[outcome].sum(),
+                    "frequency_share": shared["pairs"][outcome].sum()}).T.round(1).to_string())
+
+columns = ["route_id", "direction_id", "boardings", "max_load"]
+both = result["routes"][columns].merge(
+    shared["routes"][columns], on=["route_id", "direction_id"], how="outer",
+    suffixes=("_shortest", "_share"))
+print(both.sort_values("boardings_share", ascending=False).round(1).to_string(index=False))
+```
+
+```text
+                 assigned  direct  unassigned
+shortest           4143.2  6146.8         0.0
+frequency_share    4184.0  6106.0         0.0
+route_id  direction_id  boardings_shortest  max_load_shortest  boardings_share  max_load_share
+METRÔ L1             1              1172.0              818.9           1178.0           822.0
+METRÔ L1             0              1121.5              788.4           1136.0           799.0
+METRÔ L3             1               999.3              782.6           1026.0           796.0
+METRÔ L3             0               848.6              681.1            856.0           685.0
+ 2002-10             0               513.2              408.7            518.6           421.0
+ 2161-10             0                60.8               60.8             56.0            56.0
+ 5290-10             0                 NaN                NaN              6.4             6.4
+METRÔ L4             0                 1.8                1.8              NaN             NaN
+```
+
+On this sample the two agree closely, as they should: its trips are
+frequency-based, which both methods board after the same expected wait,
+and almost every pair of stops is served by one line. They part where
+lines run in parallel, and for two reasons that pull apart:
+
+- with `"shortest"`, a traveller knows the timetable and takes, at each
+  departure minute, the trip that arrives first, so every line that is
+  the fastest at some minute gets the demand of that minute, a slow line
+  included when it happens to leave next;
+- with `"frequency_share"`, a traveller knows only how often each line
+  passes, takes the first vehicle of the attractive lines, and never a
+  line whose ride is longer than the expected time of the others; among
+  the attractive ones the demand follows the frequencies, whichever
+  would have arrived first.
+
+## Which method
+
+`"shortest"` suits a service with few departures, which travellers look
+up before leaving, and transfers that are timed: it loads each departure
+minute on the trip the timetable gives, and its times are those of
+[`expanded_travel_time_matrix()`][peabiru.expanded_travel_time_matrix]. `"frequency_share"` suits frequent lines that run in
+parallel, where travellers go to the stop and take what comes first; it
+depends on the timetable only through the number of departures of each
+pattern in the window and their mean times. What it loses is the
+timetable itself: a line with
+two departures in an hour is a line every 30 minutes whenever they leave,
+a connection that the timetable holds is a wait of half a headway like
+any other, and a trip that left its first stop before the window does
+not count, even if it passes later.
+
+Neither method has capacity: vehicles are never full and travel times do
+not change with the loads.
+
+Reference: Spiess, H. and Florian, M. (1989). Optimal strategies: a new
+assignment model for transit networks. *Transportation Research Part B:
+Methodological*, 23(2), 83-102.
+[doi:10.1016/0191-2615(89)90034-9](https://doi.org/10.1016/0191-2615(89)90034-9)
+
 ## Size and time
 
 Each origin is searched once for all its destinations, so the time grows
 with the number of origins that have demand, not with the number of
 pairs, and the tables are the same whatever `n_threads`. Origins and
 destinations can be the same table of zones; points without demand cost
-nothing.
+nothing. With `method="frequency_share"` each destination is worked out
+once for all its origins, so the time grows with the number of
+destinations that have demand.

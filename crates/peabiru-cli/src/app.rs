@@ -244,7 +244,9 @@ Examples:
   peabiru assign data/poa --origins zones.csv --demand demand.csv \\
       --departure 2019-05-13T14:00 --time-window 60 -o segments.csv
   peabiru assign data/poa --origins zones.csv --demand demand.csv \\
-      --departure 2019-05-13T14:00 --time-window 60 --table pairs -o pairs.csv";
+      --departure 2019-05-13T14:00 --time-window 60 --table pairs -o pairs.csv
+  peabiru assign data/poa --origins zones.csv --demand demand.csv \\
+      --departure 2019-05-13T14:00 --time-window 60 --method frequency_share -o segments.csv";
 
 const SCENARIO_HELP: &str = "\
 The scenario file is a JSON list of modifications, applied in order. Each
@@ -1489,7 +1491,10 @@ pub struct AssignArgs {
     #[command(flatten)]
     pub transit: TransitArgs,
     /// How trips are chosen: shortest (the trips of each departure minute
-    /// all take the fastest trip of that minute)
+    /// all take the fastest trip of that minute, by the timetable) or
+    /// frequency_share (the service of the window as lines with
+    /// frequencies: at each stop the first vehicle of the attractive lines
+    /// is boarded, and they share the passengers by frequency)
     #[arg(
         long,
         value_name = "METHOD",
@@ -1497,6 +1502,11 @@ pub struct AssignArgs {
         help_heading = "Routing"
     )]
     pub method: String,
+    /// With --method frequency_share: the expected wait for the first
+    /// vehicle of lines that together pass every h seconds is FACTOR x h
+    /// [default: 0.5, vehicles evenly spaced; 1: vehicles at random]
+    #[arg(long, value_name = "FACTOR", help_heading = "Routing")]
+    pub wait_factor: Option<f64>,
     #[command(flatten)]
     pub street: StreetArgs,
     /// The table to write (CSV)

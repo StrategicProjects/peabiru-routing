@@ -3,7 +3,7 @@
 use super::{err, interruptible, network, points, street_mode, transit_modes, Outcome};
 use extendr_api::prelude::*;
 use extendr_api::Result;
-use peabiru_core::{assign_demand, AssignParams};
+use peabiru_core::{assign_demand, AssignMethod, AssignParams};
 
 /// The demand (`from` and `to`, 1-based rows of the origins and of the
 /// destinations, and `trips`) loaded on the network, as
@@ -27,6 +27,7 @@ fn rs_assign_demand(
     from: &[i32],
     to: &[i32],
     trips: &[f64],
+    method: &str,
     mode: &str,
     transit: &str,
     egress_mode: &str,
@@ -42,7 +43,13 @@ fn rs_assign_demand(
     max_rides: i32,
     max_lts: i32,
     n_threads: i32,
+    wait_factor: f64,
 ) -> Result<Robj> {
+    let method = match method {
+        "shortest" => AssignMethod::Shortest,
+        "frequency_share" => AssignMethod::FrequencyShare,
+        _ => return Err(err(format!("unknown method '{method}'"))),
+    };
     let n = network(&ptr)?;
     let (o, d) = (points(olat, olon), points(dlat, dlon));
     if from.len() != to.len() || from.len() != trips.len() {
@@ -63,6 +70,8 @@ fn rs_assign_demand(
         ));
     }
     let mut p = AssignParams::default();
+    p.method = method;
+    p.wait_factor = wait_factor;
     p.mode = street_mode(mode)?;
     p.transit_modes = transit_modes(transit)?;
     p.egress_mode = street_mode(egress_mode)?;

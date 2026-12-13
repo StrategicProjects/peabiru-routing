@@ -111,6 +111,55 @@ test_that("assign_demand does not depend on threads, and doubles and splits", {
   expect_identical(rbind(a$pairs, b$pairs), one$pairs)
 })
 
+test_that("assign_demand shares the demand by frequency", {
+  points <- fixture_points()
+  demand <- demand_fixture(points, keep = 4L)
+  local_output("data.frame")
+  by_timetable <- assign_fixture(demand, n_threads = 1)
+  x <- assign_fixture(demand, method = "frequency_share", n_threads = 1)
+  # the same tables, columns and types
+  expect_identical(names(x), names(by_timetable))
+  for (t in names(x)) {
+    expect_identical(vapply(x[[t]], typeof, ""), vapply(by_timetable[[t]], typeof, ""))
+  }
+  expect_gt(nrow(x$segments), 10L)
+  expect_false(identical(x$segments, by_timetable$segments))
+  p <- x$pairs
+  expect_identical(p[, c("from_id", "to_id", "trips")],
+                   by_timetable$pairs[, c("from_id", "to_id", "trips")])
+  # every pair is whole in one of the three
+  expect_true(all((p$assigned == p$trips) + (p$direct == p$trips) +
+                    (p$unassigned == p$trips) == 1L))
+  expect_identical(is.na(p$travel_time), p$assigned == 0)
+  some <- p[p$assigned > 0, ]
+  expect_equal(some$wait_time + some$walk_time + some$ride_time, some$travel_time,
+               tolerance = 1e-12)
+  expect_true(all(some$rides >= 1 & some$rides <= 3 + 1e-9))
+  expect_true(all(some$wait_time > 1))
+  # the sums
+  expect_equal(sum(x$stops$first_boardings), sum(p$assigned), tolerance = 1e-9)
+  expect_equal(x$stops$first_boardings + x$stops$transfers_in, x$stops$boardings,
+               tolerance = 1e-9)
+  expect_equal(sum(x$stops$boardings), sum(x$stops$alightings), tolerance = 1e-9)
+  expect_equal(sum(x$stops$boardings), sum(x$routes$boardings), tolerance = 1e-9)
+  expect_equal(sum(x$stops$boardings), sum(p$rides * p$assigned, na.rm = TRUE),
+               tolerance = 1e-9)
+  # threads, and twice the demand
+  expect_identical(assign_fixture(demand, method = "frequency_share", n_threads = 8), x)
+  twice <- assign_fixture(transform(demand, trips = trips * 2), method = "frequency_share")
+  expect_identical(twice$segments$load, x$segments$load * 2)
+  expect_identical(twice$routes$passenger_hours, x$routes$passenger_hours * 2)
+  expect_identical(twice$pairs$travel_time, x$pairs$travel_time)
+  # waits of a whole headway never make a pair faster, nor do fewer rides
+  random <- assign_fixture(demand, method = "frequency_share", wait_factor = 1)
+  both <- !is.na(random$pairs$travel_time) & !is.na(p$travel_time)
+  expect_true(all(random$pairs$travel_time[both] > p$travel_time[both]))
+  one_ride <- assign_fixture(demand, method = "frequency_share", max_rides = 1)
+  both <- !is.na(one_ride$pairs$travel_time)
+  expect_true(all(one_ride$pairs$rides[both] == 1))
+  expect_true(all(one_ride$pairs$travel_time[both] >= p$travel_time[both] - 1e-9))
+})
+
 test_that("assign_demand counts walkers and trips out of reach", {
   points <- fixture_points()
   demand <- demand_fixture(points, keep = 3L)
@@ -146,7 +195,15 @@ test_that("assign_demand counts walkers and trips out of reach", {
 test_that("assign_demand checks its arguments", {
   points <- fixture_points()
   demand <- demand_fixture(points)[1:20, ]
-  expect_error(assign_fixture(demand, method = "frequency_share"), "the only method")
+  expect_error(assign_fixture(demand, method = "capacity"),
+               "\"shortest\" or \"frequency_share\"")
+  expect_error(assign_fixture(demand, wait_factor = 1), "method = \"frequency_share\"")
+  expect_error(assign_fixture(demand, method = "frequency_share", wait_factor = 0),
+               "'wait_factor'")
+  expect_error(assign_fixture(demand, method = "frequency_share", wait_factor = "a"),
+               "'wait_factor'")
+  expect_error(assign_fixture(demand, method = "frequency_share", max_rides = 9),
+               "at most 8")
   expect_error(assign_fixture(demand, method = 1), "'method'")
   expect_error(assign_fixture(demand, mode = "WALK"), "alone")
   expect_error(assign_demand(fixture_network(), demand, points, points),

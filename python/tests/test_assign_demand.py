@@ -113,6 +113,47 @@ def same(a, b):
         pd.testing.assert_frame_equal(a[k], b[k], check_exact=True)
 
 
+def test_sharing_by_frequency(network, points):
+    demand = some_demand(points, seed=2)
+    by_timetable = assign(network, demand, points, n_threads=1)
+    res = assign(network, demand, points, method="frequency_share", n_threads=1)
+    # the same tables, columns and types
+    assert list(res) == list(by_timetable)
+    for k in res:
+        assert res[k].dtypes.equals(by_timetable[k].dtypes)
+    assert len(res["segments"]) > 10
+    check_sums(res, network)
+    pairs = res["pairs"]
+    pd.testing.assert_frame_equal(
+        pairs[["from_id", "to_id", "trips"]], by_timetable["pairs"][["from_id", "to_id", "trips"]])
+    # every pair is whole in one of the three
+    whole = sum((pairs[c] == pairs["trips"]).astype(int)
+                for c in ["assigned", "direct", "unassigned"])
+    assert (whole == 1).all()
+    some = pairs[pairs["assigned"] > 0]
+    assert (some["rides"] >= 1).all() and (some["rides"] <= 3 + 1e-9).all()
+    assert (some["wait_time"] > 1).all()
+    assert not res["segments"].equals(by_timetable["segments"])
+    # the two methods search the same streets and the same service
+    assert abs(pairs["assigned"].sum() / by_timetable["pairs"]["assigned"].sum() - 1) < 0.1
+    # threads, and twice the demand
+    same(res, assign(network, demand, points, method="frequency_share", n_threads=8))
+    twice = assign(network, demand.assign(trips=demand["trips"] * 2), points,
+                   method="frequency_share")
+    pd.testing.assert_series_equal(
+        twice["segments"]["load"], res["segments"]["load"] * 2, check_exact=True)
+    pd.testing.assert_series_equal(
+        twice["pairs"]["travel_time"], pairs["travel_time"], check_exact=True)
+    # waits of a whole headway never make a pair faster, nor does one ride
+    random = assign(network, demand, points, method="frequency_share", wait_factor=1)["pairs"]
+    both = random["travel_time"].notna() & pairs["travel_time"].notna()
+    assert (random.loc[both, "travel_time"] > pairs.loc[both, "travel_time"]).all()
+    one = assign(network, demand, points, method="frequency_share", max_rides=1)["pairs"]
+    both = one["travel_time"].notna()
+    assert (one.loc[both, "rides"] == 1).all()
+    assert (one.loc[both, "travel_time"] >= pairs.loc[both, "travel_time"] - 1e-9).all()
+
+
 def test_threads_doubling_and_splitting(network, points):
     demand = some_demand(points, seed=2)
     one = assign(network, demand, points, n_threads=1)
@@ -191,8 +232,16 @@ def test_walkers_and_trips_out_of_reach(network, points):
 
 def test_arguments(network, points):
     demand = some_demand(points).iloc[:20]
-    with pytest.raises(ValueError, match="the only method"):
-        assign(network, demand, points, method="frequency_share")
+    with pytest.raises(ValueError, match='"shortest" or "frequency_share"'):
+        assign(network, demand, points, method="capacity")
+    with pytest.raises(ValueError, match='method = "frequency_share"'):
+        assign(network, demand, points, wait_factor=1)
+    with pytest.raises(ValueError, match="'wait_factor'"):
+        assign(network, demand, points, method="frequency_share", wait_factor=0)
+    with pytest.raises(TypeError, match="'wait_factor'"):
+        assign(network, demand, points, method="frequency_share", wait_factor="a")
+    with pytest.raises(ValueError, match="at most 8"):
+        assign(network, demand, points, method="frequency_share", max_rides=9)
     with pytest.raises(TypeError, match="'method'"):
         assign(network, demand, points, method=1)
     with pytest.raises(peabiru.UnsupportedError, match="alone"):

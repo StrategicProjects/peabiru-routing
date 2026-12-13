@@ -1,5 +1,6 @@
 pub mod peabiru_core
 #[non_exhaustive] pub enum peabiru_core::AssignMethod
+pub peabiru_core::AssignMethod::FrequencyShare
 pub peabiru_core::AssignMethod::Shortest
 impl core::clone::Clone for peabiru_core::AssignMethod
 pub fn peabiru_core::AssignMethod::clone(&self) -> Self
@@ -430,6 +431,7 @@ pub peabiru_core::AssignParams::mode: peabiru_core::Mode
 pub peabiru_core::AssignParams::n_threads: usize
 pub peabiru_core::AssignParams::time_window: i32
 pub peabiru_core::AssignParams::transit_modes: alloc::vec::Vec<peabiru_core::TransitMode>
+pub peabiru_core::AssignParams::wait_factor: f64
 pub peabiru_core::AssignParams::walk_speed: f64
 impl core::clone::Clone for peabiru_core::AssignParams
 pub fn peabiru_core::AssignParams::clone(&self) -> Self

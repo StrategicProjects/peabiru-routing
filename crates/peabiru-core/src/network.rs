@@ -821,8 +821,8 @@ pub fn transit_vehicles(
 /// a number of trips that is not negative and may be fractional. A pair
 /// may appear once; one with 0 trips is not routed.
 ///
-/// With [`AssignMethod::Shortest`](crate::AssignMethod::Shortest), the only method, the trips of a pair
-/// are spread evenly over the departure minutes of the window
+/// With [`AssignMethod::Shortest`](crate::AssignMethod::Shortest), the
+/// default, the trips of a pair are spread evenly over the departure minutes of the window
 /// ([`AssignParams::time_window`]), and those of a minute all take the
 /// fastest trip of that minute: the trip
 /// [`expanded_travel_time_matrix`] reports for it on a network of
@@ -842,12 +842,58 @@ pub fn transit_vehicles(
 /// not change with the loads, and two lines share the demand of a pair
 /// only as far as each is the fastest at some departure minute.
 ///
-/// Each origin is searched once for all its destinations, on
-/// [`AssignParams::n_threads`] threads; the tables do not depend on the
-/// number of threads.
+/// With [`AssignMethod::FrequencyShare`](crate::AssignMethod::FrequencyShare)
+/// the service of the window is read as lines with frequencies and a
+/// traveller follows the strategy of least expected time to the
+/// destination (Spiess and Florian, 1989,
+/// <https://doi.org/10.1016/0191-2615(89)90034-9>):
+///
+/// - each pattern of the [`AssignParams::transit_modes`] with trips that
+///   leave their first stop in `[departure_time, departure_time +
+///   time_window)` is a line. Its frequency is the number of those trips
+///   over the seconds of the window, and its times between stops (rides
+///   and stands at stops) are their means. A trip of `frequencies.txt`
+///   counts, for each of its periods, the seconds of the period inside the
+///   window over its headway, and weighs as much in the means;
+/// - a traveller who has to board at a stop takes the first vehicle of a
+///   set of attractive lines. With `f` the frequency of each line of the
+///   set, `F` their sum and `x` the expected time of each from its
+///   departure from the stop, the expected time from the stop is `60 s +
+///   wait_factor / F + sum(f x) / F`, and the set is the one that makes it
+///   least: the lines taken from the least `x` on while `x` (plus the
+///   60 s) is below the expected time of those before. The passengers at
+///   the stop board each line of the set in the proportion `f / F`;
+/// - on board, a traveller stays or alights at each stop, whichever has
+///   the least expected time; after alighting, the egress mode to the
+///   destination, boarding again at the stop, or a walk to another stop to
+///   board there, never two walks in a row: the walks and their limits are
+///   those of the other method. From the origin, the access mode to the
+///   stop of least expected time (of equal ones, the first in the order of
+///   the network);
+/// - at most [`AssignParams::max_rides`] vehicles are boarded: the
+///   strategy is the best of those that never board more, and the
+///   attractive lines of a stop depend on the rides left;
+/// - a pair is [`direct`](crate::AssignedPairs::direct) when the access
+///   mode all the way takes no longer than the expected time of its
+///   strategy, and [`unassigned`](crate::AssignedPairs::unassigned) when
+///   neither is within [`AssignParams::max_trip_duration`]. All its trips
+///   have the same outcome, and the times and rides of
+///   [`AssignedPairs`](crate::AssignedPairs) are expected values.
+///
+/// There is no capacity and no crowding in this method either. The times
+/// of the departures within the window play no part in it, only their
+/// number: a single line with evenly spaced departures is loaded as by the
+/// other method, with a wait of 60 s plus half its headway.
+///
+/// Each origin is searched once for all its destinations (with
+/// `FrequencyShare`, each destination is worked out once for all its
+/// origins), on [`AssignParams::n_threads`] threads; the tables do not
+/// depend on the number of threads.
 ///
 /// [`RouteError::Invalid`] when the network has no public transport, the
-/// parameters are invalid, an index of `demand` is out of range, a number
+/// parameters are invalid (with `FrequencyShare`, a `wait_factor` that is
+/// not positive or more than 8 `max_rides`; with `Shortest`, a
+/// `wait_factor` other than 0.5), an index of `demand` is out of range, a number
 /// of trips is negative or not finite, or a pair appears twice;
 /// [`RouteError::Cancelled`] when `params.cancel` is cancelled.
 pub fn assign_demand(
