@@ -630,7 +630,10 @@ pub fn street_edges(network: &Network) -> StreetEdges {
 /// [`street_travel_time_matrix`](crate::street_travel_time_matrix) within a second
 /// (which gives whole minutes, rounded down); a public transport trip
 /// counts them in its first and last legs. The lines run along the
-/// streets.
+/// streets. By car, the trip by the street mode alone takes the fastest
+/// route: the time of the street matrix but for the turn from the last
+/// street onto the destination's street segment, which the itinerary
+/// counts and the matrix does not (up to 90 seconds).
 ///
 /// On a network with frequency-based trips (GTFS `frequencies.txt`;
 /// [`TransitLayer::has_frequencies`](crate::TransitLayer::has_frequencies))

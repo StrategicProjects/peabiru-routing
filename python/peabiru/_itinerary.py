@@ -133,7 +133,11 @@ def detailed_itineraries(
     street to the destination, so that on foot it takes the time of
     [`travel_time_matrix()`][peabiru.travel_time_matrix] (which gives whole
     minutes, rounded down); a public transport trip counts them in its
-    first and last legs. The lines run along the streets.
+    first and last legs. The lines run along the streets. By car, the
+    trip by the street mode alone takes the fastest route: the time of
+    [`travel_time_matrix()`][peabiru.travel_time_matrix] but for the turn
+    from the last street onto the destination's street segment, which the
+    itinerary counts and the matrix does not (up to 1.5 minutes).
 
     On a network whose GTFS has frequency-based trips, public transport
     is routed with expected waits and no random draws, the result has an

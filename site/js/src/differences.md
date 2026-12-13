@@ -206,6 +206,33 @@ three packages; they are listed here as they apply to JavaScript.
   times); on a network of timetables they are r5r's. See
   [Fares](fares.md).
 
+<!-- diff:itineraries-car-fastest -->
+- r5r's `detailed_itineraries()` searches for a trip by car toward the
+  destination with an estimate of the time left that takes the car at 8
+  km/h, far below the speed of the streets, so the search is not exact:
+  for most pairs it returns a slower, often longer route than the fastest
+  one, slower than its own `travel_time_matrix()`. On r5r's Porto Alegre
+  sample (95 points, 8,742 pairs), its car itineraries take a median of
+  4.5 minutes more than the matrix (11.8 at the 90th percentile, up to
+  31.9), and a pair the matrix reaches within `max_trip_duration` may have
+  no car itinerary. peabiru's trip by car (in `detailedItineraries()`,
+  alone or as the direct trip with `mode: ["CAR", "TRANSIT"]`, and the
+  direct option of `tripOptions()`) takes the fastest route: its time is
+  that of `travelTimeMatrix()` but for the turn from the last street onto
+  the destination's street segment, which the itinerary counts and the
+  matrix does not (up to 1.5 minutes); on that sample it takes 0.7 minutes
+  more than the matrix at the median and 1.5 at most (the matrix rounds
+  down to whole minutes). Of those pairs, 846 keep r5r's time (within 9
+  seconds) and 7,896 are faster, by a median of 4.3 minutes and up to
+  31.5: their durations, distances, lines and `osm_id_list` differ from
+  r5r's. With `shortestPath: true` and public transport, the faster car
+  trip may replace r5r's public transport trip. Inside a turn restriction,
+  two ways of reaching a street are compared by their time, where r5r (and
+  the matrix, as in r5r) keeps the first to arrive; in a few pairs the
+  itinerary is then slightly faster than the matrix. The legs by car to
+  and from public transport (`modeEgress: "CAR"`, car access) and the
+  trips on foot and by bicycle are r5r's.
+
 ### Warnings peabiru adds
 
 <!-- diff:elevation-wrapped -->

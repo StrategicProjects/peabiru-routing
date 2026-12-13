@@ -230,7 +230,10 @@ alone count the walk from the origin to the street and from the street
 to the destination, so that on foot it takes the time of
 \code{\link[=travel_time_matrix]{travel_time_matrix()}} (which gives whole minutes, rounded down); a
 public transport trip counts them in its first and last legs. The lines
-run along the streets.
+run along the streets. By car, the trip by the street mode alone takes
+the fastest route: the time of \code{\link[=travel_time_matrix]{travel_time_matrix()}} but for the turn
+from the last street onto the destination's street segment, which the
+itinerary counts and the matrix does not (up to 1.5 minutes).
 }
 \section{Frequency-based trips}{
 
