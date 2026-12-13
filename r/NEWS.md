@@ -1,5 +1,25 @@
 # peabiru (development version)
 
+* Travel times by car count the turn onto the destination's street
+  segment. The time by car to a point was the earliest time at either end
+  of the point's segment plus the part of the segment up to the point, at
+  the speed of the segment's forward direction, as in r5r, without the
+  turn from the street the car arrives by onto the segment. That turn (0,
+  10, 30 or 90 seconds) is now counted, with the speed of the direction
+  driven, as `detailed_itineraries()` counts it. **Car travel times
+  change**: in `travel_time_matrix()`, `expanded_travel_time_matrix()`,
+  `arrival_travel_time_matrix()`, `accessibility()`, `isochrone()` and
+  `pareto_frontier()` with `mode = "CAR"`, in the direct trip by car with
+  `mode = c("CAR", "TRANSIT")` and with `mode_egress = "CAR"`. A time is
+  r5r's or longer, by up to 90 seconds before rounding to whole minutes:
+  on r5r's Porto Alegre sample, 270,072 of 1,483,605 pairs take one minute
+  more, 2 take two more and 5 one less; on its Sao Paulo sample 19,893 of
+  104,329 pairs take one minute more and 135 two more. A car itinerary now
+  takes the matrix's time to the second on networks without turn
+  restrictions. Walking, cycling and public transport without a car do not
+  change. This is a difference from r5r (see the article "Compared with
+  r5r").
+
 * `detailed_itineraries()`: the trip by car takes the fastest route (also
   the direct car trip with `mode = c("CAR", "TRANSIT")`, and the direct
   option by car of `trip_options()`). The search toward the destination
@@ -7,19 +27,18 @@
   and returned slower, often longer routes than the fastest one. Car
   itineraries therefore change: their times, distances, lines and
   `osm_id_list`, for most pairs. They now agree with
-  `travel_time_matrix(mode = "CAR")`: the same time but for the turn from
-  the last street onto the destination's street segment, which the
-  itinerary counts and the matrix does not (up to 1.5 minutes). On r5r's
-  Porto Alegre sample, of 8,742 pairs, the itinerary was slower than the
-  matrix by a median of 4.5 minutes and up to 33.3; now by 0.7 and up to
-  1.5 (the matrix rounds down to whole minutes). Pairs the matrix reaches
-  within `max_trip_duration` all have a car itinerary (on the city of
-  Porto Alegre, 13 of 11,130 had none). With `shortest_path = TRUE` and
+  `travel_time_matrix(mode = "CAR")`, which now counts the turn from the
+  last street onto the destination's street segment too (see above). On
+  r5r's Porto Alegre sample, of 8,742 pairs, the itinerary was slower than
+  the matrix by a median of 4.5 minutes and up to 33.3; now by less than a
+  minute (the matrix rounds down to whole minutes). Pairs the matrix
+  reaches within `max_trip_duration` all have a car itinerary (on the city
+  of Porto Alegre, 13 of 11,130 had none). With `shortest_path = TRUE` and
   public transport, a car trip may now beat the public transport trip
   chosen before. Walking and cycling itineraries and the legs by car to
   and from public transport do not change. Car itineraries take about 1.4
-  times as long to compute; walking and cycling ones are faster. This is
-  a difference from r5r (see the article "Compared with r5r").
+  times as long to compute; walking and cycling ones are faster. This is a
+  difference from r5r (see the article "Compared with r5r").
 
 * `assign_demand(by_trip = TRUE)` adds a fifth table, `trips`: the
   passengers of each trip between consecutive stops of its pattern, which

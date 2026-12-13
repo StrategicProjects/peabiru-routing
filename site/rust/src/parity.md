@@ -67,6 +67,15 @@ reproducing R5's random number stream, and using Apache Commons Math's
   vehicle after the traveller is ready, in whichever period that falls; on
   such networks the matrices, accessibility and Pareto frontiers with fares
   differ from r5r's. On networks of timetables they are r5r's.
+- By car, the time to a point counts the turn from the last street onto the
+  point's street segment (0 to 90 seconds) and times the part of the
+  segment at the speed of the direction driven; R5 adds that part to the
+  earliest time at either end of the segment at the forward direction's
+  speed, without the turn. Car matrices, accessibility, isochrones, direct
+  car trips with public transport and car egress from transit are r5r's or
+  up to 90 seconds longer (in whole minutes, r5r's minute less one to plus
+  two); car access to stops is r5r's. The comparisons check that relation
+  (`bench/compare/car_relation.R`).
 
 ### Where results depend on the machine
 
@@ -111,9 +120,11 @@ and run on every push to the main branch (the workflow
 - `bench/peabiru/run.sh`, `run_accessibility.sh` and `run_expanded.sh` run
   the command-line tool on the Porto Alegre and São Paulo samples and
   compare its CSV output with r5r's (`bench/compare/parity.py`,
-  `accessibility.py`, `expanded.py`), failing on any difference;
+  `accessibility.py`, `expanded.py`), failing on any difference (by car,
+  `parity.py --car` checks the relation above);
 - `bench/compare/r_parity.R` calls the same functions in the R packages
-  peabiru and r5r and compares the results with `identical()`;
+  peabiru and r5r and compares the results with `identical()` (by car, with
+  the relation above);
   `bench/compare/cli_parity.R` does the same for the command-line tool;
 - `bench/compare/edges.py` compares the street networks edge by edge
   (`peabiru dump-edges` against `bench/r5r/edges_r5r.R`), which is where to

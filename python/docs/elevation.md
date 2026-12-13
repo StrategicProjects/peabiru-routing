@@ -80,9 +80,9 @@ print(pd.DataFrame(rows).T)
 
 ```text
           WALK  BICYCLE   CAR
-NONE     19.70    11.82  7.46
-TOBLER   20.40    12.17  7.46
-MINETTI  21.06    12.46  7.46
+NONE     19.70    11.82  7.66
+TOBLER   20.40    12.17  7.66
+MINETTI  21.06    12.46  7.66
 ```
 
 `network.elevation` tells which function a network uses. Without any `.tif`
