@@ -194,8 +194,25 @@ Each modification has a `type` (`scale_frequency`, `remove_trips` or
 trips with `direction_id`, `pattern`, `trip_id` and a time of day `start`
 and `end` (`"HH:MM"`); `scale_frequency` and `adjust_speed` take a
 `factor`, and `adjust_speed` a stretch from `from_stop_id` to
-`to_stop_id`. `peabiru scenario --help` has the rules. A key that is not
-one of these, and a modification that selects no trip, are errors.
+`to_stop_id`. Three more types change the lines: `add_stops` (a list
+`stops` of `{"stop_id", "lat", "lon"}`), `add_route` (a new `route_id`
+along `stops`, with `headways`, a list of `{"start", "end", "headway"}`,
+and `speed` in km/h or `times` in seconds for each stretch) and `reroute`
+(the trips of `route_id` go from `from_stop_id` to `to_stop_id` by the
+stops of `via`, with `speed` or `times`):
+
+```json
+[
+  {"type": "add_stops", "stops": [{"stop_id": "new:1", "lat": -30.03, "lon": -51.22}]},
+  {"type": "add_route", "route_id": "N1", "stops": ["poa_eptc:100", "new:1", "poa_eptc:215"],
+   "headways": [{"start": "06:00", "end": "20:00", "headway": 600}], "speed": 20},
+  {"type": "reroute", "route_id": "T9", "from_stop_id": "poa_eptc:100",
+   "to_stop_id": "poa_eptc:215", "via": ["new:1"], "times": [120, 150]}
+]
+```
+
+`peabiru scenario --help` has the rules. A key that is not one of a
+type's, and a modification that selects no trip, are errors.
 
 Differences from the R package: the departure is a date and clock time
 without a time zone, read as the network's local time; without

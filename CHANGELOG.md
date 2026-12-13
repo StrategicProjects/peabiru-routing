@@ -71,12 +71,44 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - `transit_scenario_summary(network)` (`transitScenarioSummary()`, `peabiru
   scenario`): one row per modification, with the patterns touched and the
   scheduled trips and frequency departures before and after.
+- New stops, new routes and trips sent another way, as three more kinds
+  of modification of the same scenarios (`add_stops()`, `add_route()` and
+  `reroute()` in R and Python; objects of type `add_stops`, `add_route`
+  and `reroute` in JavaScript and in the JSON file of the command line):
+  - `add_stops(stops)`: stops with a `stop_id`, a place and maybe a name,
+    linked to the streets as the stops of a feed are when a network is
+    built, after the stops the network has; the transfers and the walking
+    tables around them are those of a build. A stop that cannot be linked
+    is an error that names it. The scenario network has its own copy of
+    the streets (hierarchies and other caches are its own too), so this
+    kind takes longer and more memory than the others; networks built
+    with elevation refuse it.
+  - `add_route(route_id, stops, headways, speed | times)`: one pattern of
+    a new route, as a frequency-based trip (`exact_times = 0`) with a
+    headway for each period of the day, on an existing service or, by
+    default, every day of the calendar of the network. The times between
+    stops are given, or come from a speed along the shortest way on the
+    streets cars may use, which is also the line the route is drawn
+    along. Optional short name, mode (bus by default), `direction_id` and
+    dwell; the way back is a second `add_route()` with the same
+    `route_id` and the other `direction_id`.
+  - `reroute(route_id, from_stop_id, to_stop_id, via, speed | times)`:
+    the selected trips go from one stop to the other by the stops of
+    `via` (none: the stops in between are skipped), on a new pattern;
+    times before the stretch are kept and those after it shifted. Trips
+    outside the selection keep the old way, and a frequency-based trip
+    partly inside the period is split in two (`<trip_id>:r1`).
+  The summary of a scenario has one more column, `stops_added`. A
+  scenario with new routes or other ways finds the transfers between
+  stops again; one without new stops still shares the streets and the
+  walking distances with the network it came from.
 - A scenario network is saved and loaded like any other and keeps its
   summary. The saved format has one more section for it: files written by
   earlier development versions are refused (the format version is still
   1, as no release has written it).
 - In the core: `apply_transit_scenario()`, `transit_scenario_summary()`,
-  `TransitModification`, `TransitChange`, `TransitScenarioSummary`. A
+  `TransitModification`, `TransitChange`, `TransitScenarioSummary`,
+  `NewStop`, `HeadwayPeriod`, `StretchTimes`. A
   `Network` now holds its streets and the tables of its public transport
   by reference count.
 

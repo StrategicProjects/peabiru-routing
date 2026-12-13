@@ -276,10 +276,10 @@ default) with \"speed\" or \"times\", and maybe \"dwell\".
 
   [
     {\"type\": \"add_stops\", \"stops\": [{\"stop_id\": \"new:1\", \"lat\": -30.03, \"lon\": -51.22}]},
-    {\"type\": \"add_route\", \"route_id\": \"N1\", \"stops\": [\"poa:100\", \"new:1\", \"poa:215\"],
+    {\"type\": \"add_route\", \"route_id\": \"N1\", \"stops\": [\"poa_eptc:100\", \"new:1\", \"poa_eptc:215\"],
      \"headways\": [{\"start\": \"06:00\", \"end\": \"20:00\", \"headway\": 600}], \"speed\": 20},
-    {\"type\": \"reroute\", \"route_id\": \"T9\", \"from_stop_id\": \"poa:100\",
-     \"to_stop_id\": \"poa:215\", \"via\": [\"new:1\"], \"times\": [120, 150]}
+    {\"type\": \"reroute\", \"route_id\": \"T9\", \"from_stop_id\": \"poa_eptc:100\",
+     \"to_stop_id\": \"poa_eptc:215\", \"via\": [\"new:1\"], \"times\": [120, 150]}
   ]
 
   [
