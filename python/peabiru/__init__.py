@@ -28,7 +28,9 @@ public transport;
 [`apply_transit_scenario()`][peabiru.apply_transit_scenario] gives a network
 with the timetable changed ([`scale_frequency()`][peabiru.scale_frequency],
 [`remove_trips()`][peabiru.remove_trips],
-[`adjust_speed()`][peabiru.adjust_speed]);
+[`adjust_speed()`][peabiru.adjust_speed]) or with new stops, new routes and
+trips sent another way ([`add_stops()`][peabiru.add_stops],
+[`add_route()`][peabiru.add_route], [`reroute()`][peabiru.reroute]);
 [`locate_facilities()`][peabiru.locate_facilities] chooses where to open
 facilities and [`floating_catchment()`][peabiru.floating_catchment] compares
 supply with demand around each place. The routing engine is
@@ -80,9 +82,12 @@ from ._supply import transit_supply, transit_vehicles
 from ._demand import assign_demand
 from ._transit_scenario import (
     TransitModification,
+    add_route,
+    add_stops,
     adjust_speed,
     apply_transit_scenario,
     remove_trips,
+    reroute,
     scale_frequency,
     transit_scenario_summary,
 )
@@ -157,9 +162,12 @@ __all__ = [
     "trip_options",
     "write_fare_structure",
     "TransitModification",
+    "add_route",
+    "add_stops",
     "adjust_speed",
     "apply_transit_scenario",
     "remove_trips",
+    "reroute",
     "scale_frequency",
     "transit_scenario_summary",
 ]

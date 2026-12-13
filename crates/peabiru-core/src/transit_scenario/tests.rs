@@ -19,18 +19,18 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-const H: i32 = 3600;
-const M: i32 = 60;
+pub(super) const H: i32 = 3600;
+pub(super) const M: i32 = 60;
 /// A Monday, on which the service `WK` of the hand-made feed and the
 /// services of the samples run, and the Saturday after it (`SA`).
-const MONDAY: u32 = 20190513;
-const SATURDAY: u32 = 20190518;
+pub(super) const MONDAY: u32 = 20190513;
+pub(super) const SATURDAY: u32 = 20190518;
 
 // ---------------------------------------------------------------------
 // The hand-made feed
 
 #[derive(Clone, Debug, PartialEq)]
-struct Trip {
+pub(super) struct Trip {
     id: String,
     route: &'static str,
     service: &'static str,
@@ -43,7 +43,7 @@ struct Trip {
 /// A feed over the stops A, B, C and D: its trips and the rows of its
 /// `frequencies.txt` (trip, start, end, headway, exact times).
 #[derive(Clone)]
-struct Feed {
+pub(super) struct Feed {
     trips: Vec<Trip>,
     frequencies: Vec<(&'static str, i32, i32, i32, bool)>,
 }
@@ -110,7 +110,7 @@ fn across(id: &str, dep: i32, minutes: i32) -> Trip {
 /// every 10 minutes from 16:00 to 18:00) and the scheduled trip `G1` at
 /// noon, in one pattern. The patterns: 0 is `R2`, 1 is `R1` from A to D,
 /// 2 is `R1` from D to A.
-fn base() -> Feed {
+pub(super) fn base() -> Feed {
     let mut trips = vec![
         out("T1", 6 * H, 600),
         out("T2", 6 * H + 20 * M, 600),
@@ -153,11 +153,11 @@ impl Feed {
     }
 }
 
-const LAT0: f64 = -30.0;
-const LON0: f64 = -51.2;
-const STEP: f64 = 0.002;
+pub(super) const LAT0: f64 = -30.0;
+pub(super) const LON0: f64 = -51.2;
+pub(super) const STEP: f64 = 0.002;
 /// Rows and columns of the stops A, B, C and D on the grid of streets.
-const STOPS: [(&str, f64, f64); 4] = [
+pub(super) const STOPS: [(&str, f64, f64); 4] = [
     ("A", 0.5, 0.7),
     ("B", 2.5, 2.7),
     ("C", 4.5, 4.5),
@@ -166,9 +166,25 @@ const STOPS: [(&str, f64, f64); 4] = [
 
 /// The network of a feed, on a grid of streets that is the same for
 /// every feed.
-fn build(feed: &Feed) -> Network {
-    use crate::gtfs::zip::tests::make_zip;
+pub(super) fn build(feed: &Feed) -> Network {
+    let net = build_zip(&feed_zip(feed));
+    assert_eq!(net.layer().n_linked_stops(), 4);
+    net
+}
+
+/// The network of the bytes of a feed named `hand.zip`, on the grid of
+/// streets.
+pub(super) fn build_zip(zip: &[u8]) -> Network {
     let mut street = network_from_extract(jittered_grid(&mut Rng(7), 8, LAT0, LON0, STEP));
+    let feed = Ok((std::path::PathBuf::from("dir/hand.zip"), Cow::Borrowed(zip)));
+    let mut layer = TransitLayer::from_feeds([feed], Default::default(), FeedCheck::None).unwrap();
+    layer.link_stops(&mut street);
+    Network::new(street, layer)
+}
+
+/// The `.zip` of a feed.
+pub(super) fn feed_zip(feed: &Feed) -> Vec<u8> {
+    use crate::gtfs::zip::tests::make_zip;
     let mut stops = String::from("stop_id,stop_lat,stop_lon\n");
     for (name, r, c) in STOPS {
         writeln!(stops, "{name},{},{}", LAT0 + r * STEP, LON0 + c * STEP).unwrap();
@@ -229,16 +245,11 @@ WK,1,1,1,1,1,0,0,20190101,20191231\nSA,0,0,0,0,0,1,0,20190101,20191231\n"
         ("frequencies.txt", frequencies.into_bytes()),
     ];
     let files: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (*n, b.as_slice())).collect();
-    let zip = make_zip(&files, true);
-    let feed = Ok((std::path::PathBuf::from("dir/hand.zip"), Cow::Owned(zip)));
-    let mut layer = TransitLayer::from_feeds([feed], Default::default(), FeedCheck::None).unwrap();
-    layer.link_stops(&mut street);
-    assert_eq!(layer.n_linked_stops(), 4);
-    Network::new(street, layer)
+    make_zip(&files, true)
 }
 
 /// Points next to the stops of the hand-made network.
-fn hand_points() -> Vec<(f64, f64)> {
+pub(super) fn hand_points() -> Vec<(f64, f64)> {
     STOPS
         .iter()
         .map(|&(_, r, c)| (LAT0 + (r + 0.2) * STEP, LON0 + (c - 0.1) * STEP))
@@ -251,7 +262,7 @@ fn hand_points() -> Vec<(f64, f64)> {
 /// The timetable of a network as text: the tables of
 /// `transit_patterns()` with the stop times, and the supply of a date by
 /// pattern.
-fn tables(net: &Network, date: u32) -> String {
+pub(super) fn tables(net: &Network, date: u32) -> String {
     let mut p = SupplyParams::default();
     p.by = crate::SupplyBy::Pattern;
     format!(
@@ -263,7 +274,13 @@ fn tables(net: &Network, date: u32) -> String {
 
 /// What the routing functions return on `net` from each point to each
 /// other at `time` on `date`, as text.
-fn routing(net: &Network, pts: &[(f64, f64)], date: u32, time: i32, threads: usize) -> String {
+pub(super) fn routing(
+    net: &Network,
+    pts: &[(f64, f64)],
+    date: u32,
+    time: i32,
+    threads: usize,
+) -> String {
     let mut out = String::new();
     let mut tp = TransitParams::default();
     tp.date = date;
@@ -360,13 +377,13 @@ fn same_memory(a: &Pattern, b: &Pattern) -> bool {
     Shared::ptr_eq(&a.trips, &b.trips)
 }
 
-fn period(mut m: TransitModification, start: i32, end: i32) -> TransitModification {
+pub(super) fn period(mut m: TransitModification, start: i32, end: i32) -> TransitModification {
     m.start = Some(start);
     m.end = Some(end);
     m
 }
 
-fn direction(mut m: TransitModification, d: u8) -> TransitModification {
+pub(super) fn direction(mut m: TransitModification, d: u8) -> TransitModification {
     m.direction_id = Some(d);
     m
 }
@@ -972,13 +989,13 @@ fn the_original_routes_the_same_while_scenarios_are_derived() {
 // frequencies.txt.
 
 /// A CSV table as text.
-struct Csv {
-    header: Vec<String>,
-    rows: Vec<Vec<String>>,
+pub(super) struct Csv {
+    pub(super) header: Vec<String>,
+    pub(super) rows: Vec<Vec<String>>,
 }
 
 impl Csv {
-    fn parse(bytes: &[u8]) -> Csv {
+    pub(super) fn parse(bytes: &[u8]) -> Csv {
         let text = String::from_utf8_lossy(bytes);
         let text = text.trim_start_matches('\u{feff}');
         let mut records: Vec<Vec<String>> = Vec::new();
@@ -1016,14 +1033,14 @@ impl Csv {
         }
     }
 
-    fn col(&self, name: &str) -> usize {
+    pub(super) fn col(&self, name: &str) -> usize {
         self.header
             .iter()
             .position(|h| h.trim() == name)
             .unwrap_or_else(|| panic!("no column {name}"))
     }
 
-    fn text(&self) -> Vec<u8> {
+    pub(super) fn text(&self) -> Vec<u8> {
         let line = |r: &Vec<String>| {
             r.iter()
                 .map(|f| {
@@ -1046,7 +1063,7 @@ impl Csv {
 }
 
 /// The files of a zip archive, by name.
-fn unzip(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+pub(super) fn unzip(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     let archive = crate::gtfs::zip::Archive::from_bytes(bytes).unwrap();
     archive
         .entries
@@ -1055,25 +1072,25 @@ fn unzip(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-fn hms(s: i32) -> String {
+pub(super) fn hms(s: i32) -> String {
     format!("{:02}:{:02}:{:02}", s / H, s / M % 60, s % 60)
 }
 
 /// A trip as the tables of `transit_patterns()` give it.
 #[derive(Clone, Debug)]
-struct TableTrip {
-    id: String,
-    pattern: u32,
-    service: String,
-    direction: Option<u8>,
-    arrivals: Vec<i32>,
-    departures: Vec<i32>,
+pub(super) struct TableTrip {
+    pub(super) id: String,
+    pub(super) pattern: u32,
+    pub(super) service: String,
+    pub(super) direction: Option<u8>,
+    pub(super) arrivals: Vec<i32>,
+    pub(super) departures: Vec<i32>,
     /// start, end, headway, exact times
-    periods: Vec<(i32, i32, i32, bool)>,
-    frequency: bool,
+    pub(super) periods: Vec<(i32, i32, i32, bool)>,
+    pub(super) frequency: bool,
 }
 
-fn table_trips(t: &TransitPatterns) -> Vec<TableTrip> {
+pub(super) fn table_trips(t: &TransitPatterns) -> Vec<TableTrip> {
     let st = t.stop_times.as_ref().unwrap();
     let mut out = Vec::new();
     let (mut at, mut f) = (0, 0);
@@ -1590,14 +1607,14 @@ fn rewritten(
 
 /// A sample network: its `.pbf`, its feeds in the order they were
 /// loaded, and the network.
-struct Sample {
-    pbf: Vec<u8>,
-    feeds: Vec<(String, Vec<u8>)>,
-    net: Network,
+pub(super) struct Sample {
+    pub(super) pbf: Vec<u8>,
+    pub(super) feeds: Vec<(String, Vec<u8>)>,
+    pub(super) net: Network,
 }
 
 impl Sample {
-    fn read(dir: &str) -> Sample {
+    pub(super) fn read(dir: &str) -> Sample {
         let net = crate::build_from_dir(dir, &Default::default()).unwrap();
         let pbf = std::fs::read_dir(dir)
             .unwrap()
@@ -1618,7 +1635,7 @@ impl Sample {
         }
     }
 
-    fn build(&self, feeds: &[(String, Vec<u8>)]) -> Network {
+    pub(super) fn build(&self, feeds: &[(String, Vec<u8>)]) -> Network {
         let feeds: Vec<(&str, &[u8])> = feeds
             .iter()
             .map(|(n, b)| (n.as_str(), b.as_slice()))
@@ -1628,7 +1645,7 @@ impl Sample {
 
     /// Places of stops of the patterns of `routes` that are linked to the
     /// streets, a few along the routes.
-    fn points(&self, routes: &[String], n: usize) -> Vec<(f64, f64)> {
+    pub(super) fn points(&self, routes: &[String], n: usize) -> Vec<(f64, f64)> {
         let t = transit_patterns(&self.net, false).unwrap();
         let stops = crate::transit_stops(&self.net);
         let mut seen = HashSet::new();
@@ -1648,7 +1665,7 @@ impl Sample {
 
     /// The routes with the most stops linked to the streets, the first
     /// `n` of them.
-    fn linked_routes(&self, n: usize) -> Vec<String> {
+    pub(super) fn linked_routes(&self, n: usize) -> Vec<String> {
         let t = transit_patterns(&self.net, false).unwrap();
         let stops = crate::transit_stops(&self.net);
         let linked: HashSet<&String> = (0..stops.stop_id.len())

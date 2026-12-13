@@ -120,8 +120,9 @@ pub enum Command {
     #[command(after_help = ASSIGN_EXAMPLES)]
     Assign(AssignArgs),
     /// Apply a public transport scenario (more or fewer trips, trips
-    /// removed, trips faster or slower) and write what each modification
-    /// did; with --save-network, keep the scenario network
+    /// removed, trips faster or slower, new stops, new routes, trips sent
+    /// another way) and write what each modification did; with
+    /// --save-network, keep the scenario network
     /// (apply_transit_scenario(), transit_scenario_summary())
     #[command(after_help = SCENARIO_HELP)]
     Scenario(ScenarioCommandArgs),
@@ -250,8 +251,8 @@ Examples:
 
 const SCENARIO_HELP: &str = "\
 The scenario file is a JSON list of modifications, applied in order. Each
-is an object with \"type\" (\"scale_frequency\", \"remove_trips\" or
-\"adjust_speed\") and \"route_id\" (one id or a list, as in the feed), and
+is an object with \"type\". The types \"scale_frequency\", \"remove_trips\" and
+\"adjust_speed\" take \"route_id\" (one id or a list, as in the feed), and
 may narrow the trips of those routes with \"direction_id\" (0 or 1),
 \"pattern\" (one number or a list, as `peabiru patterns` shows them),
 \"trip_id\" (one id or a list) and a time of day \"start\" and \"end\"
@@ -260,6 +261,28 @@ leaves its first stop then, a frequency period for the part inside it).
 \"scale_frequency\" and \"adjust_speed\" take a \"factor\" above 0;
 \"adjust_speed\" may take \"from_stop_id\" and \"to_stop_id\" (feed_id:stop_id)
 to change the running times between those two stops only.
+
+Three more types change the lines. \"add_stops\" takes \"stops\", a list of
+{\"stop_id\", \"lat\", \"lon\"} (and maybe \"stop_name\"): new stops, linked to
+the streets as those of a feed. \"add_route\" takes \"route_id\" (a new id),
+\"stops\" (the ids of the stops it calls at, in order), \"headways\" (a list
+of {\"start\", \"end\", \"headway\"}: a departure every \"headway\" seconds in
+each period) and either \"speed\" (km/h along the streets between the
+stops) or \"times\" (the seconds of each stretch between two stops); it may
+take \"dwell\" (seconds at each stop in between), \"mode\" (BUS by default),
+\"route_short_name\", \"direction_id\" and \"service_id\" (a service of the
+network; every day by default). \"reroute\" takes \"route_id\" and the keys
+that narrow the trips, \"from_stop_id\" and \"to_stop_id\", and sends the
+trips from the one to the other by the stops of \"via\" (a list, none by
+default) with \"speed\" or \"times\", and maybe \"dwell\".
+
+  [
+    {\"type\": \"add_stops\", \"stops\": [{\"stop_id\": \"new:1\", \"lat\": -30.03, \"lon\": -51.22}]},
+    {\"type\": \"add_route\", \"route_id\": \"N1\", \"stops\": [\"poa_eptc:100\", \"new:1\", \"poa_eptc:215\"],
+     \"headways\": [{\"start\": \"06:00\", \"end\": \"20:00\", \"headway\": 600}], \"speed\": 20},
+    {\"type\": \"reroute\", \"route_id\": \"T9\", \"from_stop_id\": \"poa_eptc:100\",
+     \"to_stop_id\": \"poa_eptc:215\", \"via\": [\"new:1\"], \"times\": [120, 150]}
+  ]
 
   [
     {\"type\": \"scale_frequency\", \"route_id\": \"T9\", \"factor\": 2,

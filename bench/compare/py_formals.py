@@ -56,6 +56,7 @@ OWN = {
     "save_network", "load_network",
     "apply_transit_scenario", "transit_scenario_summary", "TransitModification",
     "scale_frequency", "remove_trips", "adjust_speed",
+    "add_stops", "add_route", "reroute",
 }
 
 

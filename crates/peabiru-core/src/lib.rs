@@ -314,7 +314,10 @@ pub use transit::layer::{gtfs_files_in_dir, DroppedTrips, FeedReport, TransitLay
 pub use transit::matrix::{validate_date, validate_percentiles, TransitMatrix, TransitParams};
 pub use transit::pareto::{ParetoFrontier, ParetoRow};
 pub use transit::raptor::TransitMode;
-pub use transit_scenario::{TransitChange, TransitModification, TransitScenarioSummary};
+pub use transit_scenario::{
+    HeadwayPeriod, NewStop, StretchTimes, TransitChange, TransitModification,
+    TransitScenarioSummary,
+};
 
 /// Version of this crate, as published.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -350,6 +353,7 @@ pub mod unstable {
             .collect())
     }
     pub use crate::isochrone::CxxLibrary;
+    pub use crate::transit_scenario::ModificationFields;
     /// [`isochrone_polygons`](crate::isochrone_polygons) with the rings in
     /// the order isoband gives them when built with `lib`, whatever the
     /// platform (for comparing results across platforms).

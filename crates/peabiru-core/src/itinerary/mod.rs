@@ -29,7 +29,7 @@ mod wkt;
 #[cfg(test)]
 mod frequency_tests;
 
-pub(crate) use hops::stop_distances;
+pub(crate) use hops::{pattern_hops, stop_distances};
 use options::expected_wait_itineraries;
 pub(crate) use options::trip_options_impl;
 

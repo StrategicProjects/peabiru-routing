@@ -1149,6 +1149,59 @@ impl TransitLayer {
         crate::street::build::build_adjacency(net);
     }
 
+    /// Link the stops from `first` on, added to a layer whose other stops
+    /// are linked to `net` already, as [`TransitLayer::link_stops`] links
+    /// every stop: in their order, each to the streets as the stops before
+    /// it left them. `net` must be this layer's own copy of the streets
+    /// (the hierarchies and grid linkages kept with it are dropped).
+    ///
+    /// Returns the street vertices next to what changed (the ends of each
+    /// street the stops were linked to, whether it was cut or not): a
+    /// walk that the new links or the cuts change passes one of them. An
+    /// error with the index of the first stop that cannot be linked (none
+    /// is then linked that a caller should keep).
+    pub(crate) fn link_new_stops(
+        &mut self,
+        net: &mut StreetNetwork,
+        first: usize,
+    ) -> Result<Vec<u32>, usize> {
+        net.forget_kept();
+        let mut touched = Vec::new();
+        let mut scratch = Vec::new();
+        for s in first..self.stop_ids.len() {
+            let (lat, lon) = (self.stop_lat[s], self.stop_lon[s]);
+            // where the stop will be linked, before the streets change
+            let Some(split) =
+                crate::street::link::find_split(net, lat, lon, Mode::Walk, &mut scratch)
+            else {
+                return Err(s);
+            };
+            touched.extend([split.vertex0, split.vertex1]);
+            let stop_vertex = parkride::add_vertex_fixed(
+                net,
+                java_int(lat * FIXED_FACTOR),
+                java_int(lon * FIXED_FACTOR),
+            );
+            let Some(street) = parkride::get_or_create_vertex_near(net, lat, lon, Mode::Walk)
+            else {
+                return Err(s);
+            };
+            self.stop_vertex[s] = stop_vertex as i32;
+            let v = street as usize;
+            let length_m = haversine_m(
+                lat,
+                lon,
+                f64::from(net.v_lat[v]) / FIXED_FACTOR,
+                f64::from(net.v_lon[v]) / FIXED_FACTOR,
+            );
+            parkride::add_link_pair(net, stop_vertex, street, (length_m * 1000.0) as i32, -1);
+        }
+        crate::street::build::build_adjacency(net);
+        touched.sort_unstable();
+        touched.dedup();
+        Ok(touched)
+    }
+
     /// Active service codes for a date (`yyyymmdd`, weekday 0 = Monday).
     pub(crate) fn active_services(&self, date: u32, weekday: usize) -> Vec<bool> {
         self.services

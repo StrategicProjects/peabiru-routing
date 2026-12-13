@@ -14,7 +14,8 @@ only_in_peabiru <- c("core_version", "trip_options", "locate_facilities",
                      "transit_supply", "transit_vehicles", "assign_demand",
                      "save_network", "load_network",
                      "apply_transit_scenario", "transit_scenario_summary",
-                     "scale_frequency", "remove_trips", "adjust_speed")
+                     "scale_frequency", "remove_trips", "adjust_speed",
+                     "add_stops", "add_route", "reroute")
 
 # r5r's arguments under another name in peabiru (every function).
 renamed <- c(r5r_network = "network")

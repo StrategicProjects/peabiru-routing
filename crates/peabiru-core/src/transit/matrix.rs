@@ -12,6 +12,11 @@ use super::walk;
 use super::TransitLayer;
 use crate::fares::{FareCalculator, FareStructure};
 use crate::isochrone::linkage::{grid_links, Links};
+use crate::shared::Shared;
+
+/// The walking distances from a stop to the street vertices around it
+/// (`None` for a stop that is not linked to the streets).
+pub(crate) type StopTree = Option<Vec<(u32, i32)>>;
 use crate::street::link::{find_split, link_points};
 use crate::street::router::{
     access_search_from, check_speed, worker_threads, Mode, ModeGraph, Search,
@@ -480,10 +485,15 @@ pub fn weekday(date: u32) -> usize {
 pub struct TransitData {
     /// Per stop: `(target stop, millimetres)` of its transfers (see
     /// `walk::find_transfers`).
-    pub(crate) transfers: Vec<Vec<(u32, i32)>>,
+    ///
+    /// Both tables are held by reference count: a network derived from
+    /// another with new routes and the same stops
+    /// (`crate::transit_scenario`) has its own transfers and the same
+    /// trees in memory.
+    pub(crate) transfers: Shared<Vec<Vec<(u32, i32)>>>,
     /// Per stop: `(vertex, millimetres)` reached on foot within 2 km, or
     /// `None` for an unlinked stop.
-    pub(crate) trees: Vec<Option<Vec<(u32, i32)>>>,
+    pub(crate) trees: Shared<Vec<StopTree>>,
 }
 
 impl TransitData {
@@ -494,7 +504,10 @@ impl TransitData {
     pub fn new(net: &StreetNetwork, layer: &TransitLayer) -> Self {
         let trees = walk::stop_trees(net, layer);
         let transfers = walk::find_transfers(layer, &trees);
-        TransitData { transfers, trees }
+        TransitData {
+            transfers: transfers.into(),
+            trees: trees.into(),
+        }
     }
 }
 

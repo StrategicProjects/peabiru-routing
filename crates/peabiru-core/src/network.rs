@@ -125,6 +125,43 @@ impl Network {
         }
     }
 
+    /// This network with other public transport, as a scenario with new
+    /// stops, routes or ways leaves it: its own streets when the scenario
+    /// linked stops to a copy of them (this network's otherwise), the
+    /// layer and its walking tables.
+    pub(crate) fn derived_with(
+        &self,
+        street: Option<StreetNetwork>,
+        layer: TransitLayer,
+        data: TransitData,
+        scenario: TransitScenarioSummary,
+    ) -> Self {
+        Network {
+            street: street.map_or_else(|| Arc::clone(&self.street), Arc::new),
+            layer,
+            data: Some(Arc::new(data)),
+            notes: self.notes.clone(),
+            scenario,
+        }
+    }
+
+    /// The streets, held by reference count.
+    pub(crate) fn street_arc(&self) -> &Arc<StreetNetwork> {
+        &self.street
+    }
+
+    /// Whether the two networks hold the same streets in memory, and the
+    /// same walking distances from the stops (not copies of them).
+    #[cfg(test)]
+    pub(crate) fn shares_streets_and_trees_with(&self, other: &Network) -> bool {
+        let trees = match (&self.data, &other.data) {
+            (Some(a), Some(b)) => crate::shared::Shared::ptr_eq(&a.trees, &b.trees),
+            (None, None) => true,
+            _ => false,
+        };
+        Arc::ptr_eq(&self.street, &other.street) && trees
+    }
+
     /// The summary of the scenarios the network was derived with.
     pub(crate) fn scenario(&self) -> &TransitScenarioSummary {
         &self.scenario
@@ -945,37 +982,64 @@ pub fn setup_fare_structure(
 }
 
 /// A public transport scenario: a network derived from `network` by
-/// applying `modifications` to its timetable, one after the other, each
-/// to the trips it selects (see [`TransitModification`] and, for what
-/// each change does, [`TransitChange`](crate::TransitChange)). A later
-/// modification sees what the earlier ones did.
+/// applying `modifications` to it, one after the other (see
+/// [`TransitModification`] and, for what each change does,
+/// [`TransitChange`](crate::TransitChange)): changes to the timetable of
+/// the trips each one selects, new stops, new routes and trips sent
+/// another way. A later modification sees what the earlier ones did.
 ///
 /// The result is a network like any other: every function takes it, it
 /// can be saved and read back, and a scenario can be applied to it in
-/// turn. `network` is not changed. The two hold the same streets, stops
-/// and walking tables in memory, and every trip pattern the scenario
-/// leaves alone; only the patterns it changes are copied, so that a
-/// scenario costs little time and memory, whatever the size of the
-/// network. Patterns keep their indices, stops and lines (one left
-/// without trips stays, with no trips and so no `direction_id`): the tables of
+/// turn. `network` is not changed.
+///
+/// What the two hold in common depends on what the scenario does:
+///
+/// - With changes to the timetable alone (more or fewer trips, trips
+///   removed, other speeds), they hold the same streets, stops and
+///   walking tables in memory, and every trip pattern the scenario
+///   leaves alone; only the patterns it changes are copied, so that a
+///   scenario costs little time and memory, whatever the size of the
+///   network.
+/// - With new routes or trips sent another way, the scenario has, besides,
+///   its own transfers between stops, found again as a build finds them
+///   (the nearest stop of each pattern within 1 km on foot of each stop),
+///   over the patterns that have trips. The streets and the walking
+///   distances from the stops are still those of `network`.
+/// - With new stops, the scenario has its own copy of the streets, to
+///   which the new stops are linked, and its own walking tables: those
+///   of the new stops, and those of the stops within 2 km on foot of a
+///   new link, computed again.
+///
+/// Patterns keep their indices, stops and lines (one left without trips
+/// stays, with no trips and so no `direction_id`), and new stops and
+/// patterns come after the ones the network has: the tables of
 /// [`transit_patterns`] and [`transit_supply`] of the two networks show
 /// what changed, and [`transit_scenario_summary`] counts it per
 /// modification.
 ///
 /// The derived network gives the results of a network built from GTFS
-/// feeds with the same changes written into them (the trips of
-/// `trips.txt`, `stop_times.txt` and `frequencies.txt` removed, added or
-/// re-timed), except for what a build takes from the first trip of each
-/// pattern: there the pattern numbers follow the trips that are left,
-/// and a pattern is drawn along the shape of its first trip.
+/// feeds with the same changes written into them (the stops of
+/// `stops.txt`, the trips of `trips.txt`, `stop_times.txt` and
+/// `frequencies.txt` removed, added or re-timed, new stops in a feed
+/// loaded last, after every other stop), except for what a build takes
+/// from the order of the trips: there the pattern numbers follow the
+/// `trip_id`s of the trips that are left, the routes are in the order of
+/// their first trips, and a pattern is drawn along the shape of its
+/// first trip. On a network with frequency-based trips, the departures
+/// that [`transit_travel_time_matrix`] and the other functions with
+/// random draws give each trip follow the order of the patterns, so that
+/// two networks with the same timetable and other pattern numbers give
+/// other draws of the same distribution.
 ///
 /// [`RouteError::Invalid`] when the network has no public transport, and
 /// when a modification cannot be applied, naming it by its position
 /// (from 1) and saying why: no `route_id` given, an id that names no
 /// route, pattern, trip or stop of the network, a selection that holds
 /// no trip (and at which step it became empty), a factor that is not
-/// positive and finite, a time of day that ends before it starts. With
-/// no modifications the result is `network` again.
+/// positive and finite, a time of day that ends before it starts, a new
+/// stop that cannot be linked to the streets, a new route whose id the
+/// network has, a stretch without a way along the streets for a speed.
+/// With no modifications the result is `network` again.
 ///
 /// ```no_run
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {

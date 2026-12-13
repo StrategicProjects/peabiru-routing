@@ -103,3 +103,36 @@ selection became empty. The rules of each change are in the documentation
 of `TransitChange`. Patterns keep their indices, so `transit_patterns()`
 and `transit_supply()` of the two networks compare row by row, and a
 scenario network is saved (`Network::save`) with its summary.
+
+Three more changes act on the lines: `AddStops { stops }` (new stops,
+linked to a copy of the streets as a build links them), `AddRoute { .. }`
+(a route by headway along a list of stops) and `Reroute { .. }` (the
+selected trips go another way between two of their stops). Their
+constructors take what has no default:
+
+```rust,ignore
+use peabiru_core::{HeadwayPeriod, NewStop, StretchTimes, TransitModification};
+
+let stop = TransitModification::add_stops([NewStop::new("new:1", -30.03, -51.22)]);
+// every 10 minutes from 6:00 to 20:00, at 20 km/h along the streets
+let line = TransitModification::add_route(
+    "N1",
+    ["poa_eptc:100", "new:1", "poa_eptc:215"],
+    [HeadwayPeriod::new(6 * 3600, 20 * 3600, 600)],
+    StretchTimes::Speed(20.0),
+);
+// the trips of T9 call at the new stop between two of their stops
+let way = TransitModification::reroute(
+    ["T9"],
+    "poa_eptc:100",
+    "poa_eptc:215",
+    ["new:1"],
+    StretchTimes::Times(vec![120, 150]),
+);
+let lines = apply_transit_scenario(&network, &[stop, line, way])?;
+```
+
+A scenario with new stops holds its own streets and walking tables (those
+around the new links computed again); one with new routes or other ways
+shares the streets and the walking distances and finds the transfers
+again. `TransitScenarioSummary::stops_added` counts the stops.

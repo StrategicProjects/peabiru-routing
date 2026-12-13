@@ -2346,11 +2346,34 @@ export declare function assignDemand(
   options: AssignDemandOptions,
 ): Promise<DemandAssignment>;
 
+/** A new stop of `"add_stops"`. */
+export interface NewStop {
+  /** The id of the stop, taken as written. It must not be one the network has (those are `"feed:stop_id"`, as in `transitPatterns()`). */
+  stopId: string;
+  /** Latitude, WGS 84. */
+  lat: number;
+  /** Longitude, WGS 84. */
+  lon: number;
+  /** The name of the stop. */
+  stopName?: string | null;
+}
+
+/** One period of the day of a new route, with its headway. */
+export interface HeadwayPeriod {
+  /** A time of day, `"HH:MM"` or `"HH:MM:SS"` (hours can pass 24): the first departure of the period. */
+  start: string;
+  /** A time of day: the period is for departures before it. */
+  end: string;
+  /** Seconds between departures, a whole number above 0. */
+  headway: number;
+}
+
 /**
- * One change to the timetable of a network, for `applyTransitScenario()`:
- * a plain object. `type` says what changes and `routeId` on which routes;
- * `directionId`, `pattern`, `tripId` and the time of day from `start` to
- * `end` narrow the trips down, one after the other.
+ * One change to the public transport of a network, for
+ * `applyTransitScenario()`: a plain object. `type` says what changes and
+ * `routeId` on which routes; `directionId`, `pattern`, `tripId` and the
+ * time of day from `start` to `end` narrow the trips down, one after the
+ * other.
  *
  * A scheduled trip is in the period from `start` to `end` when it leaves
  * its first stop in it. Of a trip of `frequencies.txt`, the part of its
@@ -2404,6 +2427,66 @@ export declare function assignDemand(
  * keeps the periods outside, with the old times, and a trip named
  * `"[trip_id]:a1"` has the periods inside, with the new ones.
  *
+ * `"add_stops"` adds the stops of `stops` (and takes no other key). They
+ * are linked to the streets as the stops of a GTFS feed are when a
+ * network is built (to the nearest street that can be walked, within
+ * 1.6 km), after the stops the network has and in the order given, and
+ * the transfers and the walking times around them are found as in a
+ * build. A stop that cannot be linked is an error that names it. The
+ * stops have no service until a route calls at them: give `"add_stops"`
+ * before the `"add_route"` or `"reroute"` that uses them, in the same
+ * list or in an earlier scenario. The network of the scenario has its own
+ * copy of the streets, so applying it takes longer and more memory than
+ * the other modifications. New stops cannot be added to a network built
+ * with elevation (a `.tif` file).
+ *
+ * `"add_route"` adds one pattern of a new route, `routeId` (one id, which
+ * must not be a route of the network), that calls at `stops` in order: a
+ * trip that leaves the first stop every `headway` seconds in each period
+ * of `headways`, as an entry of `frequencies.txt` with `exact_times = 0`
+ * (the routing functions take the departures as unknown within the
+ * headway). For the way back, give a second `"add_route"` with the same
+ * `routeId`, the stops in the other order and the other `directionId`
+ * (both with `directionId`, the same `mode` and `routeShortName`). The
+ * trip runs on the days of `serviceId`, a service of the network; by
+ * default every day from the first to the last date on which the network
+ * has service, on a service named `"peabiru:every_day"` that the scenario
+ * adds (`checkTransitAvailability()` then shows service on every one of
+ * those days). The time of each stretch between two stops is given in
+ * `times` (seconds), or comes from `speed`: the length of the shortest
+ * way between the two stops along the streets that cars may use (one-way
+ * streets respected, turn restrictions not), at `speed` km/h, rounded to
+ * the second and at least 1 second; two stops without such a way between
+ * them are an error that names them. The trip stands `dwell` seconds at
+ * each stop but the first and the last. The route is drawn along the same
+ * ways on the streets (with `times`, where there is no way between two
+ * stops, along a straight line), so that `transitNetworkToSf()`, the
+ * geometries of `detailedItineraries()` and the distances of
+ * `transitPatterns()`, `transitSupply()` and `assignDemand()` work as for
+ * a route of a feed. Passengers can board and leave at every stop. The
+ * route has the agency of the routes that call at its stops when they
+ * share one.
+ *
+ * `"reroute"` sends the selected trips another way between two of their
+ * stops. From the first call of a trip at `fromStopId` to its next call
+ * at `toStopId`, the stops in between are replaced by those of `via`
+ * (none, by default: the trips go from one to the other without
+ * stopping); patterns that do not call at the two stops in that order are
+ * not selected. The times up to the departure from `fromStopId` are kept;
+ * the new stretches take `times` or the time `speed` gives (as for
+ * `"add_route"`), with `dwell` seconds at each stop of `via`; and the
+ * times from `toStopId` on are shifted by what was gained or lost, with
+ * the time the trip stood there kept. The trips move to a new pattern of
+ * the route, added after the patterns the network has (or to the pattern
+ * of the route that has those stops already). The old pattern stays, with
+ * the trips that were not selected: those of other times of day keep the
+ * old way. A trip of `frequencies.txt` whose periods are only in part
+ * inside `start` and `end` is split in two: the trip itself keeps the
+ * periods outside on the old way, and a trip named `"[trip_id]:r1"` has
+ * the periods inside on the new one. The new pattern is drawn along the
+ * old line up to `fromStopId` and after `toStopId`, and along the streets
+ * in between.
+ *
  * The keys of the scenario file of the command line (`route_id`,
  * `direction_id`, `trip_id`, `from_stop_id`, `to_stop_id`) are accepted
  * too, so that such a file, read with `JSON.parse`, is a list of
@@ -2412,9 +2495,9 @@ export declare function assignDemand(
  */
 export interface TransitModification {
   /** What changes. */
-  type: "scale_frequency" | "remove_trips" | "adjust_speed";
-  /** The GTFS `route_id` of the routes (as in `transitPatterns()`). An id that two feeds share names the routes of both. */
-  routeId: string | string[];
+  type: "scale_frequency" | "remove_trips" | "adjust_speed" | "add_stops" | "add_route" | "reroute";
+  /** The GTFS `route_id` of the routes (as in `transitPatterns()`). An id that two feeds share names the routes of both. For `"add_route"`, the id of the new route, a string. Not for `"add_stops"`. */
+  routeId?: string | string[];
   /**
    * A positive number. For `"scale_frequency"`, what the number of
    * departures is multiplied by (2: twice the departures, half the
@@ -2432,24 +2515,44 @@ export interface TransitModification {
   start?: string;
   /** A time of day: the modification is for trips before it. */
   end?: string;
-  /** For `"adjust_speed"`: the stop (as `"feed:stop_id"`, the `stop_id` of `transitPatterns()`) where the stretch with the new speed starts. With `toStopId`. */
+  /** For `"adjust_speed"` and `"reroute"`: the stop (as `"feed:stop_id"`, the `stop_id` of `transitPatterns()`) where the stretch with the new speed, or the new way, starts. With `toStopId`. */
   fromStopId?: string;
-  /** For `"adjust_speed"`: the stop where the stretch ends. */
+  /** For `"adjust_speed"` and `"reroute"`: the stop where the stretch ends. */
   toStopId?: string;
+  /** For `"add_stops"`: the new stops. For `"add_route"`: the ids of the stops the route calls at, in order, at least two (stops of the network, or added by `"add_stops"`). */
+  stops?: NewStop[] | string[];
+  /** For `"add_route"`: the periods of the day and their headways. They must not overlap. */
+  headways?: HeadwayPeriod[];
+  /** For `"add_route"` and `"reroute"`: km/h along the streets between the stops. Give `speed` or `times`. */
+  speed?: number;
+  /** For `"add_route"` and `"reroute"`: the seconds of each stretch between two stops in a row (whole numbers above 0); one fewer than the `stops` of a new route, one more than the stops of `via`. */
+  times?: number[];
+  /** For `"add_route"` and `"reroute"`: seconds the trips stand at each stop in between (0 by default). */
+  dwell?: number;
+  /** For `"add_route"`: `"BUS"` (the default), `"TRAM"`, `"SUBWAY"`, `"RAIL"`, `"FERRY"`, `"CABLE_CAR"`, `"GONDOLA"` or `"FUNICULAR"`. */
+  mode?: string;
+  /** For `"add_route"`: the short name of the route. */
+  routeShortName?: string;
+  /** For `"add_route"`: the GTFS `service_id` of a service of the network (as in the trips of `transitPatterns()`). Every day by default. */
+  serviceId?: string;
+  /** For `"reroute"`: the ids of the stops the trips call at between `fromStopId` and `toStopId`, in order (none by default). */
+  via?: string[];
 }
 
 /**
  * A `TransitModification` with its keys as the scenario file of the
  * command line (`peabiru --transit-scenario FILE.json`) spells them:
  * `route_id` for `routeId`, `direction_id` for `directionId`, `trip_id`
- * for `tripId`, `from_stop_id` for `fromStopId` and `to_stop_id` for
- * `toStopId`; the other keys are the same, and so are the values.
+ * for `tripId`, `from_stop_id` for `fromStopId`, `to_stop_id` for
+ * `toStopId`, `route_short_name` for `routeShortName`, `service_id` for
+ * `serviceId`, and `stop_id` and `stop_name` in a new stop; the other
+ * keys are the same, and so are the values.
  */
 export interface TransitScenarioFileModification {
   /** What changes. */
-  type: "scale_frequency" | "remove_trips" | "adjust_speed";
+  type: "scale_frequency" | "remove_trips" | "adjust_speed" | "add_stops" | "add_route" | "reroute";
   /** As `routeId`. */
-  route_id: string | string[];
+  route_id?: string | string[];
   /** As in `TransitModification`. */
   factor?: number;
   /** As `directionId`. */
@@ -2466,57 +2569,88 @@ export interface TransitScenarioFileModification {
   from_stop_id?: string;
   /** As `toStopId`. */
   to_stop_id?: string;
+  /** As `stops`; a new stop may have `stop_id` and `stop_name` for `stopId` and `stopName`. */
+  stops?: Array<NewStop | { stop_id: string; lat: number; lon: number; stop_name?: string }> | string[];
+  /** As in `TransitModification`. */
+  headways?: HeadwayPeriod[];
+  /** As in `TransitModification`. */
+  speed?: number;
+  /** As in `TransitModification`. */
+  times?: number[];
+  /** As in `TransitModification`. */
+  dwell?: number;
+  /** As in `TransitModification`. */
+  mode?: string;
+  /** As `routeShortName`. */
+  route_short_name?: string;
+  /** As `serviceId`. */
+  service_id?: string;
+  /** As in `TransitModification`. */
+  via?: string[];
 }
 
 /** What one modification of a scenario did. */
 export interface TransitScenarioSummaryRow {
   /** Its position, from 1, along every scenario that led to the network. */
   modification: number;
-  /** `"scale_frequency"`, `"remove_trips"` or `"adjust_speed"`. */
+  /** `"scale_frequency"`, `"remove_trips"`, `"adjust_speed"`, `"add_stops"`, `"add_route"` or `"reroute"`. */
   type: string;
-  /** The routes, separated by `|`. */
+  /** The routes, separated by `|` (empty for `"add_stops"`). */
   route_id: string;
-  /** null for `"remove_trips"`. */
+  /** null for the types that take none. */
   factor: number | null;
-  /** Patterns with selected trips. */
+  /** Patterns with selected trips; for `"add_route"`, the pattern added (1). */
   patterns: number;
+  /** Stops added to the network (`"add_stops"`). */
+  stops_added: number;
   /** Scheduled trips selected. */
   trips_before: number;
-  /** The trips in their place afterwards. */
+  /** The trips in their place afterwards (for `"reroute"`, the same trips, on their new way). */
   trips_after: number;
   /** Departures of the selected parts of the periods of trips of `frequencies.txt` (one at the start of each period and every headway after it, before its end). */
   departures_before: number;
-  /** Departures of the periods in their place afterwards. */
+  /** Departures of the periods in their place afterwards (for `"add_route"`, the departures of the new route). */
   departures_after: number;
 }
 
 /**
  * Apply a public transport scenario: resolves to a new network,
- * `network` with the timetable changed by the modifications, one after
- * the other (each one sees the timetable the ones before it left). The
- * new network is used like any other, by every function, and `network`
- * stays as it was, so results before and after are two calls with two
- * networks. Each of the two is freed on its own (`free()`).
+ * `network` changed by the modifications, one after the other (each one
+ * sees the network the ones before it left). The new network is used
+ * like any other, by every function, and `network` stays as it was, so
+ * results before and after are two calls with two networks. Each of the
+ * two is freed on its own (`free()`).
  *
- * On a network that routes on the calling thread, the streets, the stops
- * and the walking times between them are the same in memory for the two
- * networks, and only the timetables of the patterns that change are
- * copied: a scenario takes a fraction of a second and little memory. On a
- * network with workers the new network has as many workers of its own,
- * each with its copy of the whole network, as `loadNetwork()` would give.
+ * On a network that routes on the calling thread, what the two networks
+ * hold in common in memory depends on the scenario. With changes to the
+ * timetable alone (`"scale_frequency"`, `"remove_trips"`,
+ * `"adjust_speed"`) it is the streets, the stops and the walking times
+ * between them, and only the timetables of the patterns that change are
+ * copied: a scenario takes a fraction of a second and little memory. With
+ * new routes or trips sent another way (`"add_route"`, `"reroute"`) the
+ * transfers between stops are found again for the new network. With new
+ * stops (`"add_stops"`) the new network has its own copy of the streets,
+ * with the new stops linked to them, and of the walking times from the
+ * stops. On a network with workers the new network has as many workers
+ * of its own, each with its copy of the whole network, as `loadNetwork()`
+ * would give.
  *
- * Patterns keep their numbers, stops and lines, so the tables of
+ * Patterns keep their numbers, stops and lines, and new stops and
+ * patterns come after the ones the network has, so the tables of
  * `transitPatterns()` and `transitSupply()` of the two networks can be
  * compared row by row. The results are those of a network built from GTFS
  * feeds with the same changes written into them, except for what a build
- * takes from the first trip of each pattern (the pattern numbers, and the
- * line of a pattern, drawn along the shape of its first trip).
+ * takes from the order of the trips (the pattern numbers, the order of
+ * the routes, and the line of a pattern, drawn along the shape of its
+ * first trip).
  *
  * Rejects when a modification cannot be applied, naming it by its
  * position (from 1) and saying why: an id that names no route, pattern,
- * trip or stop of the network, or a selection that holds no trip (and at
- * which step it became empty). A scenario can be applied to a scenario,
- * and is kept by `toBytes()`.
+ * trip or stop of the network, a selection that holds no trip (and at
+ * which step it became empty), a new stop that cannot be linked to the
+ * streets, a new route whose id the network has, two stops without a way
+ * along the streets between them for a `speed`. A scenario can be applied
+ * to a scenario, and is kept by `toBytes()`.
  *
  * ```js
  * const scenario = await peabiru.applyTransitScenario(network, [

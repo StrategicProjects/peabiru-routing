@@ -108,9 +108,10 @@ crossed South America from the Atlantic to the Andes.
 - **Public transport scenarios** (development version):
   `apply_transit_scenario()` gives a new network with the timetable
   changed (more or fewer departures on a route, trips removed, faster or
-  slower running, by route, direction, pattern, trip and time of day),
+  slower running, by route, direction, pattern, trip and time of day) or
+  with new stops, new routes by headway and trips sent another way,
   which every function takes; the original stays as it was, and the two
-  share the streets in memory.
+  share in memory what the scenario does not change.
 - **Saved networks** (development version): `save_network()` and
   `load_network()` keep a built network in a file and read it back in a
   fraction of the time of building it, with the same results; the file is

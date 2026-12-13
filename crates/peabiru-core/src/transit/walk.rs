@@ -225,6 +225,17 @@ pub fn find_transfers(
     layer: &TransitLayer,
     trees: &[Option<Vec<(u32, i32)>>],
 ) -> Vec<Vec<(u32, i32)>> {
+    find_transfers_on(layer, &layer.patterns_for_stop, trees)
+}
+
+/// [`find_transfers`] with the patterns of each stop given apart from the
+/// layer's own list (a scenario leaves out the patterns it left without
+/// trips, which a build from the changed feeds would not have).
+pub(crate) fn find_transfers_on(
+    layer: &TransitLayer,
+    patterns_for_stop: &[Vec<u32>],
+    trees: &[Option<Vec<(u32, i32)>>],
+) -> Vec<Vec<(u32, i32)>> {
     let n = layer.stop_ids.len();
     // stopForStreetVertex: TIntIntHashMap(nStops, 0.5), keys = stop vertices
     // inserted in stop order (unlinked stops put key -1, skipped later).
@@ -288,7 +299,7 @@ pub fn find_transfers(
             .collect();
         for &stop in &order {
             let d = dist[stop as usize];
-            for &p in &layer.patterns_for_stop[stop as usize] {
+            for &p in &patterns_for_stop[stop as usize] {
                 let cur = &mut best_on_pattern[p as usize];
                 if *cur == u32::MAX {
                     touched_patterns.push(p);

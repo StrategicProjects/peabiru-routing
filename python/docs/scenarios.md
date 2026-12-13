@@ -186,10 +186,10 @@ print(peabiru.transit_scenario_summary(transit_scenario).to_string())
 ```
 
 ```text
-   modification             type  route_id  factor  patterns  trips_before  trips_after  departures_before  departures_after
-0             1  scale_frequency  CPTM L07     2.0         2             0            0                 76               150
-1             2     adjust_speed  CPTM L10     1.2         2             0            0                364               364
-2             3     remove_trips  CPTM L11     NaN         1             0            0                223                 0
+   modification             type  route_id  factor  patterns  stops_added  trips_before  trips_after  departures_before  departures_after
+0             1  scale_frequency  CPTM L07     2.0         2            0             0            0                 76               150
+1             2     adjust_speed  CPTM L10     1.2         2            0             0            0                364               364
+2             3     remove_trips  CPTM L11     NaN         1            0             0            0                223                 0
 ```
 
 Each modification acts on the trips of its routes, which `direction_id`,
@@ -265,4 +265,98 @@ except ValueError as e:
 
 ```text
 modification 1 (remove_trips): no trip of the routes 'CPTM L07' selected leaves its first stop, and no frequency period runs, from 03:00:00 to 03:30:00
+```
+
+## Public transport: new stops, new routes and other ways
+
+Three more modifications change the lines themselves.
+[`add_stops()`][peabiru.add_stops] adds stops,
+[`add_route()`][peabiru.add_route] a route that runs every so many minutes
+along a list of stops, and [`reroute()`][peabiru.reroute] sends trips of a
+route another way between two of their stops. They go in the same list as
+the others, in order: a stop is added before the route that calls at it.
+
+```python
+stops = peabiru.transit_patterns(network)["pattern_stops"]
+stops = list(stops.loc[stops["pattern"] == 0, "stop_id"])  # the stops of bus route 2002-10
+
+lines = peabiru.apply_transit_scenario(network, [
+    # a stop on a street the route does not pass
+    peabiru.add_stops([{"stop_id": "new:1", "lat": -23.54365, "lon": -46.63264,
+                        "stop_name": "New stop"}]),
+    # a route from the terminal to the end of 2002-10 by the new stop:
+    # every 10 minutes in the morning, every 20 until 20:00, at 20 km/h
+    peabiru.add_route(
+        "N1", [stops[0], "new:1", stops[21]],
+        headways=[{"start": "06:00", "end": "09:00", "headway": 600},
+                  {"start": "09:00", "end": "20:00", "headway": 1200}],
+        speed=20, route_short_name="N1"),
+    # from 12:00 to 18:00 route 2002-10 goes from its third stop to its
+    # sixth by the new stop, in 90 and 120 seconds, standing 15 s there
+    peabiru.reroute("2002-10", stops[2], stops[5], via=["new:1"], times=[90, 120],
+                    dwell=15, start="12:00", end="18:00"),
+])
+summary = peabiru.transit_scenario_summary(lines)
+print(summary.drop(columns=["factor", "trips_before", "trips_after"]).to_string())
+```
+
+```text
+   modification       type route_id  patterns  stops_added  departures_before  departures_after
+0             1  add_stops                  0            1                  0                 0
+1             2  add_route       N1         1            0                  0                51
+2             3    reroute  2002-10         1            0                 58                58
+```
+
+New stops are linked to the streets as the stops of a feed are when the
+network is built, and the transfers around them are found the same way,
+so the network of the scenario has its own copy of the streets: it takes
+longer to make than the scenarios of the section before, and holds more
+memory. The new route and the new way come after the patterns the network
+had, which keep their numbers:
+
+```python
+tables = peabiru.transit_patterns(lines, stop_times=True)
+print(tables["patterns"].tail(2).to_string())
+# the new route: its stops, the distance along the streets, the times
+new_route = tables["pattern_stops"].merge(tables["stop_times"])
+print(new_route[new_route["trip_id"] == "N1:1"].round(1).to_string(index=False))
+```
+
+```text
+    pattern route_id  direction_id mode  n_stops  n_trips   shape_id
+36       36       N1          <NA>  BUS        3        1  N1:shape1
+37       37  2002-10             0  BUS       21        1       None
+ pattern  stop_sequence            stop_id  pickup  dropoff  shape_dist trip_id  arrival  departure
+      36              1 spo_gtfs:800016549    True     True         0.0    N1:1        0          0
+      36              2              new:1    True     True      1112.3    N1:1      200        200
+      36              3 spo_gtfs:800015053    True     True      1609.9    N1:1      290        290
+```
+
+With `speed`, the time of each stretch is that of the shortest way between
+the two stops along the streets cars may use; `times` gives the seconds of
+each stretch instead. A new route runs every day unless `service_id` names
+a service of the network. The trips `reroute()` selects move to a new
+pattern, and the others stay on the old way: here the trip of
+`frequencies.txt` is split in two, `2002-10-0` with the periods outside
+12:00 to 18:00 and `2002-10-0:r1` with those inside. The reference of each
+function has the exact rules.
+
+A point by the new stop is now four minutes nearer to the terminal:
+
+```python
+import pandas as pd
+
+od = pd.DataFrame({"id": ["terminal", "new stop"], "lat": [-23.5472, -23.5437],
+                   "lon": [-46.6296, -46.6326]})
+for name, net in (("before", network), ("after", lines)):
+    ttm = peabiru.travel_time_matrix(
+        net, od.iloc[:1], od.iloc[1:], mode=["WALK", "TRANSIT"],
+        departure_datetime=datetime.datetime(2019, 5, 13, 14), time_window=30,
+        seed=1, max_walk_time=10)
+    print(name, int(ttm["travel_time_p50"].iloc[0]), "min")
+```
+
+```text
+before 14 min
+after 10 min
 ```

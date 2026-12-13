@@ -157,3 +157,72 @@ A scenario can be applied to a scenario, and `save_network()` keeps one in
 a file, with its summary. A modification that selects no trip is an error
 that says which one and why, instead of a scenario that silently changes
 nothing.
+
+## Public transport: new stops, new routes and other ways
+
+Three more modifications change the lines themselves. `add_stops()` adds
+stops, `add_route()` a route that runs every so many minutes along a list
+of stops, and `reroute()` sends trips of a route another way between two
+of their stops. They go in the same list as the others, in order: a stop
+is added before the route that calls at it.
+
+```{r transit-lines}
+stops <- transit_patterns(network)$pattern_stops
+stops <- stops$stop_id[stops$pattern == 0]   # the stops of bus route 2002-10
+
+lines <- apply_transit_scenario(network, list(
+  # a stop on a street the route does not pass
+  add_stops(data.frame(stop_id = "new:1", lat = -23.54365, lon = -46.63264,
+                       stop_name = "New stop")),
+  # a route from the terminal to the end of 2002-10 by the new stop:
+  # every 10 minutes in the morning, every 20 until 20:00, at 20 km/h
+  add_route("N1", c(stops[1], "new:1", stops[22]),
+            headways = data.frame(start = c("06:00", "09:00"),
+                                  end = c("09:00", "20:00"),
+                                  headway = c(600, 1200)),
+            speed = 20, route_short_name = "N1"),
+  # from 12:00 to 18:00 route 2002-10 goes from its third stop to its
+  # sixth by the new stop, in 90 and 120 seconds, standing 15 s there
+  reroute("2002-10", stops[3], stops[6], via = "new:1", times = c(90, 120),
+          dwell = 15, start = "12:00", end = "18:00")
+))
+transit_scenario_summary(lines)
+```
+
+New stops are linked to the streets as the stops of a feed are when the
+network is built, and the transfers around them are found the same way,
+so the network of the scenario has its own copy of the streets: it takes
+longer to make than the scenarios of the section before, and holds more
+memory. The new route and the new way come after the patterns the network
+had, which keep their numbers:
+
+```{r transit-lines-patterns}
+tables <- transit_patterns(lines, stop_times = TRUE)
+tail(tables$patterns, 2)
+# the new route: its stops, the distance along the streets, the times
+merge(tables$pattern_stops[tables$pattern_stops$pattern == 36, ],
+      tables$stop_times[tables$stop_times$trip_id == "N1:1", ])
+```
+
+With `speed`, the time of each stretch is that of the shortest way
+between the two stops along the streets cars may use; `times` gives the
+seconds of each stretch instead. A new route runs every day unless
+`service_id` names a service of the network. The trips `reroute()` selects
+move to a new pattern, and the others stay on the old way: here the trip
+of `frequencies.txt` is split in two, `2002-10-0` with the periods outside
+12:00 to 18:00 and `2002-10-0:r1` with those inside. `?add_route` has the
+exact rules.
+
+A point by the new stop is now four minutes nearer to the terminal:
+
+```{r transit-lines-ttm}
+od <- data.frame(id = c("terminal", "new stop"), lat = c(-23.5472, -23.5437),
+                 lon = c(-46.6296, -46.6326))
+to_new_stop <- function(net) {
+  travel_time_matrix(net, od[1, ], od[2, ], mode = c("WALK", "TRANSIT"),
+                     departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+                                                     tz = "America/Sao_Paulo"),
+                     time_window = 30, seed = 1, max_walk_time = 10)
+}
+rbind(before = to_new_stop(network), after = to_new_stop(lines))
+```

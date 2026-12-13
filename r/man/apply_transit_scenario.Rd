@@ -14,8 +14,9 @@ transit_scenario_summary(network)
 this function).}
 
 \item{modifications}{A modification (\code{\link[=scale_frequency]{scale_frequency()}},
-\code{\link[=remove_trips]{remove_trips()}}, \code{\link[=adjust_speed]{adjust_speed()}}) or a list of them, applied in
-order: each one sees the timetable the ones before it left.}
+\code{\link[=remove_trips]{remove_trips()}}, \code{\link[=adjust_speed]{adjust_speed()}}, \code{\link[=add_stops]{add_stops()}}, \code{\link[=add_route]{add_route()}},
+\code{\link[=reroute]{reroute()}}) or a list of them, applied in order: each one sees the
+network the ones before it left.}
 }
 \value{
 \code{apply_transit_scenario()}: a network (see \code{\link[=build_network]{build_network()}}).
@@ -26,16 +27,22 @@ in the order they were applied (along every scenario that led to the
 network; no rows for a network as built):
 \itemize{
 \item \code{modification}: its position, from 1;
-\item \code{type}: \code{"scale_frequency"}, \code{"remove_trips"} or \code{"adjust_speed"};
-\item \code{route_id}: the routes, separated by \code{|};
-\item \code{factor}: \code{NA} for \code{remove_trips};
-\item \code{patterns}: patterns with selected trips;
+\item \code{type}: \code{"scale_frequency"}, \code{"remove_trips"}, \code{"adjust_speed"},
+\code{"add_stops"}, \code{"add_route"} or \code{"reroute"};
+\item \code{route_id}: the routes, separated by \code{|} (empty for \code{add_stops});
+\item \code{factor}: \code{NA} for the types that take none;
+\item \code{patterns}: patterns with selected trips; for \code{add_route}, the
+pattern added (1);
+\item \code{stops_added}: stops added to the network (\code{add_stops});
 \item \code{trips_before} and \code{trips_after}: scheduled trips selected, and the
-trips in their place afterwards;
+trips in their place afterwards (for \code{reroute}, the same trips, on
+their new way);
 \item \code{departures_before} and \code{departures_after}: departures of the
 selected parts of the periods of trips of \code{frequencies.txt} (one at
 the start of each period and every headway after it, before its
-end), and of the periods in their place afterwards.
+end), and of the periods in their place afterwards (for
+\code{add_route}, none before and the departures of the new route
+after).
 }
 
 The counts are over every service of the feeds, not those of one
@@ -43,32 +50,39 @@ date: for a date, compare \code{\link[=transit_supply]{transit_supply()}} of the
 Tables are tibbles by default; \code{options(peabiru.output = "data.frame")} gives base \code{data.frame}s and \code{options(peabiru.output = "data.table")} gives \code{data.table}s (see \link{peabiru-package}).
 }
 \description{
-\code{apply_transit_scenario()} gives a new network: \code{network} with the
-timetable changed by the modifications, one after the other. The new
-network is used like any other, by every function of the package
-(\code{\link[=travel_time_matrix]{travel_time_matrix()}}, \code{\link[=accessibility]{accessibility()}}, \code{\link[=detailed_itineraries]{detailed_itineraries()}},
-\code{\link[=trip_options]{trip_options()}}, \code{\link[=transit_supply]{transit_supply()}}, \code{\link[=save_network]{save_network()}}, ...), and
-\code{network} stays as it was, so results before and after are two calls
-with two networks. \code{transit_scenario_summary()} says what each
-modification did.
+\code{apply_transit_scenario()} gives a new network: \code{network} changed by
+the modifications, one after the other. The new network is used like
+any other, by every function of the package (\code{\link[=travel_time_matrix]{travel_time_matrix()}},
+\code{\link[=accessibility]{accessibility()}}, \code{\link[=detailed_itineraries]{detailed_itineraries()}}, \code{\link[=trip_options]{trip_options()}},
+\code{\link[=transit_supply]{transit_supply()}}, \code{\link[=save_network]{save_network()}}, ...), and \code{network} stays as it
+was, so results before and after are two calls with two networks.
+\code{transit_scenario_summary()} says what each modification did.
 }
 \details{
-The streets, the stops and the walking times between them are the same
-in memory for the two networks, and only the timetables of the patterns
-that change are copied: a scenario takes a fraction of a second and
-little memory, whatever the size of the network. A scenario can be
-applied to a scenario.
+What the two networks hold in common in memory depends on the
+scenario. With changes to the timetable alone (\code{\link[=scale_frequency]{scale_frequency()}},
+\code{\link[=remove_trips]{remove_trips()}}, \code{\link[=adjust_speed]{adjust_speed()}}) it is the streets, the stops and
+the walking times between them, and only the timetables of the
+patterns that change are copied: a scenario takes a fraction of a
+second and little memory, whatever the size of the network. With new
+routes or trips sent another way (\code{\link[=add_route]{add_route()}}, \code{\link[=reroute]{reroute()}}) the
+transfers between stops are found again for the new network. With new
+stops (\code{\link[=add_stops]{add_stops()}}) the new network has its own copy of the streets,
+with the new stops linked to them, and of the walking times from the
+stops. A scenario can be applied to a scenario.
 
-Patterns keep their numbers, stops and lines, so the tables of
+Patterns keep their numbers, stops and lines, and new stops and
+patterns come after the ones the network has, so the tables of
 \code{\link[=transit_patterns]{transit_patterns()}} and \code{\link[=transit_supply]{transit_supply()}} of the two networks can be
 compared row by row. The results are those of a network built from
 'GTFS' feeds with the same changes written into them, except for what a
-build takes from the first trip of each pattern (the pattern numbers,
-and the line of a pattern, drawn along the shape of its first trip).
+build takes from the order of the trips (the pattern numbers, the
+order of the routes, and the line of a pattern, drawn along the shape
+of its first trip).
 
-The modifications change the timetable only: \code{fare_structure} and the
-street scenarios (\code{new_carspeeds}, \code{new_lts}) of the routing functions
-work on the new network as on any other.
+The modifications change public transport only: \code{fare_structure} and
+the street scenarios (\code{new_carspeeds}, \code{new_lts}) of the routing
+functions work on the new network as on any other.
 }
 \examples{
 data_path <- system.file("extdata/spo", package = "peabiru")
@@ -90,6 +104,7 @@ after[after$route_id \%in\% routes, c("route_id", "direction_id", "trips", "head
 }
 \seealso{
 Other transit scenario functions:
+\code{\link[=add_route]{add_route()}},
 \code{\link[=scale_frequency]{scale_frequency()}}
 }
 \concept{transit scenario functions}

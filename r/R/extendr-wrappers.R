@@ -280,13 +280,15 @@ rs_locate_facilities <- function(n_demand, n_sites, pair_demand, pair_site, pair
 rs_floating_catchment <- function(n_demand, n_sites, pair_demand, pair_site, pair_minutes, demand, supply, cutoff, decay_function, decay_value) .Call(wrap__rs_floating_catchment, n_demand, n_sites, pair_demand, pair_site, pair_minutes, demand, supply, cutoff, decay_function, decay_value)
 
 #' The network of `ptr` with the modifications applied, as a new network.
-#' `kind` is `"scale_frequency"`, `"remove_trips"` or `"adjust_speed"`;
-#' `route_id`, `pattern` and `trip_id` are lists of vectors (empty for
-#' every pattern or trip); `direction_id`, `start` and `end` (seconds)
-#' are `NA` when not given, and so are `factor` and the stops of the
-#' stretch of a speed change.
+#' Each modification is a named list: `type`, `route_id`, `direction_id`,
+#' `pattern`, `trip_id`, `start` and `end` (seconds), `factor`,
+#' `from_stop_id`, `to_stop_id`, and for new stops, new routes and trips
+#' sent another way `stop_id`, `stop_lat`, `stop_lon`, `stop_name`,
+#' `headway_start`, `headway_end`, `headway`, `speed`, `times`, `dwell`,
+#' `mode`, `route_short_name` and `service_id`. What a type does not take
+#' is `NA`, empty or absent.
 #' @noRd
-rs_apply_transit_scenario <- function(ptr, kind, route_id, direction_id, pattern, trip_id, start, end, factor, from_stop_id, to_stop_id) .Call(wrap__rs_apply_transit_scenario, ptr, kind, route_id, direction_id, pattern, trip_id, start, end, factor, from_stop_id, to_stop_id)
+rs_apply_transit_scenario <- function(ptr, modifications) .Call(wrap__rs_apply_transit_scenario, ptr, modifications)
 
 #' The table of `transit_scenario_summary()` as a list of columns (`kind`
 #' is the column `type`).

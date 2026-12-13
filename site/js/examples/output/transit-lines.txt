@@ -1,0 +1,10 @@
+1 add_stops  1 stops, 0 patterns, 0 -> 0 departures
+2 add_route N1 0 stops, 1 patterns, 0 -> 51 departures
+3 reroute 2002-10 0 stops, 1 patterns, 58 -> 58 departures
+pattern 36 N1 3 stops
+pattern 37 2002-10 21 stops
+1 spo_gtfs:800016549 0 m, 0 s
+2 new:1 1112 m, 200 s
+3 spo_gtfs:800015053 1610 m, 290 s
+before 14 min
+after 10 min

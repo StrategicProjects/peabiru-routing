@@ -245,6 +245,14 @@ fn shape_hops(layer: &TransitLayer, pattern: usize, s: u32) -> Result<Vec<Line>,
     Ok(hops)
 }
 
+/// The hops of a pattern along its shape, one line per pair of
+/// consecutive stops: `None` for a pattern without a shape, `Some(None)`
+/// when its shape cannot be cut at its stops.
+pub(crate) fn pattern_hops(layer: &TransitLayer, pattern: usize) -> Option<Option<Vec<Line>>> {
+    let s = layer.pattern_shape.get(pattern).copied().flatten()?;
+    Some(shape_hops(layer, pattern, s).ok())
+}
+
 /// The line of a ride from stop position `from` to `to` of a pattern:
 /// its hops' points one after the other (the shared stop repeated, as
 /// `TripLeg.augmentTransitLeg` adds them). `Err` with a reason when R5

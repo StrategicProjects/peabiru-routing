@@ -76,7 +76,8 @@ give to \code{\link[=apply_transit_scenario]{apply_transit_scenario()}}: more or
 (\code{scale_frequency()}), trips taken out (\code{remove_trips()}), faster or
 slower running (\code{adjust_speed()}). They only describe the change: the
 routes, patterns, trips and stops are looked up when the scenario is
-applied.
+applied. New stops, new routes and trips sent another way are in
+\code{\link[=add_route]{add_route()}}.
 }
 \section{Which trips}{
 
@@ -166,6 +167,7 @@ adjust_speed("CPTM L07", 1.2)
 }
 \seealso{
 Other transit scenario functions:
+\code{\link[=add_route]{add_route()}},
 \code{\link[=apply_transit_scenario]{apply_transit_scenario()}}
 }
 \concept{transit scenario functions}

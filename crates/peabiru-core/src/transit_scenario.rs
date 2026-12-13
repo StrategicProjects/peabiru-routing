@@ -11,6 +11,15 @@
 //! index, its stops and its line whatever happens to its trips, so the
 //! tables of [`transit_patterns`](crate::transit_patterns) of the two
 //! networks join by `pattern`.
+//!
+//! New stops, new routes and trips sent another way (`lines`) add to the
+//! network instead: stops and patterns after the ones it has. A scenario
+//! with new routes or new ways has its own transfers between stops; one
+//! with new stops has, besides, its own copy of the streets, with the new
+//! stops linked to it, and its own walking tables.
+
+mod lines;
+mod street_path;
 
 use crate::transit::layer::{FrequencyEntry, Pattern, TransitLayer, TripSchedule};
 use crate::{Network, RouteError};
@@ -20,6 +29,80 @@ use std::collections::{BTreeMap, HashSet};
 /// [`TransitChange::ScaleFrequency`]): beyond it the factor is refused
 /// rather than the memory filled.
 const MAX_GROUP_TRIPS: f64 = 100_000.0;
+
+/// A stop to add to a network ([`TransitChange::AddStops`]).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct NewStop {
+    /// The id of the stop in the network, as written: it is not prefixed
+    /// by a feed id, and must not be the id of a stop of the network
+    /// (those are `feed_id:stop_id`).
+    pub stop_id: String,
+    /// Degrees.
+    pub lat: f64,
+    #[allow(missing_docs)]
+    pub lon: f64,
+    /// The name of the stop, if it has one.
+    pub stop_name: Option<String>,
+}
+
+impl NewStop {
+    /// A stop without a name.
+    pub fn new(stop_id: impl Into<String>, lat: f64, lon: f64) -> Self {
+        NewStop {
+            stop_id: stop_id.into(),
+            lat,
+            lon,
+            stop_name: None,
+        }
+    }
+}
+
+/// A period of the day of a new route and the interval between its
+/// vehicles in it ([`TransitChange::AddRoute`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HeadwayPeriod {
+    /// Seconds after midnight of the service day (they can pass 86400);
+    /// the end is not included.
+    pub start: i32,
+    #[allow(missing_docs)]
+    pub end: i32,
+    /// Seconds between vehicles, above 0.
+    pub headway: i32,
+}
+
+impl HeadwayPeriod {
+    /// A vehicle every `headway` seconds from `start` to `end`.
+    pub fn new(start: i32, end: i32, headway: i32) -> Self {
+        HeadwayPeriod {
+            start,
+            end,
+            headway,
+        }
+    }
+}
+
+/// The running times of the stretches of a new route or of a new way
+/// between two stops, one stretch per pair of consecutive stops.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum StretchTimes {
+    /// A commercial speed in km/h, above 0, over the distance along the
+    /// streets. Each stop is put on the nearest street a car may use
+    /// (within 300 m, or else within 1.6 km), and the distance of a
+    /// stretch is that of the shortest path between the places of its two
+    /// stops on the edges that allow cars, each in the direction it
+    /// allows; turn restrictions are not read. The time of the stretch is
+    /// the distance divided by the speed, rounded to whole seconds
+    /// (halves up), and at least 1 second. A stop with no such street
+    /// within 1.6 km, and a stretch with no path, are errors that name
+    /// them.
+    Speed(f64),
+    /// The seconds of each stretch, above 0: one fewer than the stops of
+    /// a new route, one more than the stops a new way passes.
+    Times(Vec<i32>),
+}
 
 /// What a [`TransitModification`] does to the trips it selects.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,6 +178,132 @@ pub enum TransitChange {
         #[allow(missing_docs)]
         to_stop_id: Option<String>,
     },
+    /// New stops, in the order given, after the stops the network has.
+    /// The modification selects no trips: its `route_ids` and the other
+    /// fields of the selection must be empty.
+    ///
+    /// Each stop is linked to the streets as a build links the stops of a
+    /// feed (to the nearest street that can be walked, within 300 m, or
+    /// else within 1.6 km, cutting the street there unless an end of it is
+    /// within 5 m), after the stops before it. The network of the
+    /// scenario then has its own copy of the streets, the walking tables
+    /// of the new stops (the streets within 2 km of each), those of the
+    /// stops whose walks the new links change, computed again, and the
+    /// transfers between all stops, found again: what a network built
+    /// with the stops in a feed loaded last, after the other stops, has.
+    ///
+    /// Errors: an id that is empty, given twice or that of a stop of the
+    /// network; coordinates that are not a place; a stop with no street
+    /// that can be walked within 1.6 km (a build leaves such a stop out
+    /// of the streets, where nothing reaches it); and a network built
+    /// with an elevation raster, whose slope costs of the cut streets
+    /// cannot be made without the raster.
+    AddStops {
+        #[allow(missing_docs)]
+        stops: Vec<NewStop>,
+    },
+    /// A new route: one pattern through `stops`, with one frequency trip
+    /// that runs as a trip of GTFS `frequencies.txt` with `exact_times =
+    /// 0` does, in every function. The modification's `route_ids` holds
+    /// the one id of the route and `direction_id` the direction of the
+    /// trip, if any; the other fields of the selection must be empty.
+    ///
+    /// The id must not be that of a route of the network, unless that
+    /// route was itself added by a scenario: then this is another pattern
+    /// of it (the way back), which must have the same `mode` and
+    /// `route_short_name` and a `direction_id` (0 or 1) that no pattern
+    /// added to the route has yet.
+    ///
+    /// The trip is named `<route_id>:<k>` (`k` from 1, the first number
+    /// free in the route). It starts at second 0: it reaches each stop
+    /// after the times of the stretches before it and `dwell` seconds at
+    /// each stop passed, and leaves `dwell` seconds later (the first stop
+    /// at 0, and the last has no dwell). Vehicles can be boarded and left
+    /// at every stop. The route has no long name. Its agency is that of
+    /// the routes that call at its stops, when they all have the same
+    /// one, and none otherwise (when no route calls at them, that of all
+    /// the routes of the network, on the same condition).
+    ///
+    /// The pattern is drawn along the path of each stretch on the streets
+    /// (see [`StretchTimes::Speed`]); with [`StretchTimes::Times`], a
+    /// stretch without such a path is a straight line between its two
+    /// stops. The stops are at the joints of the stretches, so that the
+    /// distances of
+    /// [`PatternStops::shape_dist`](crate::PatternStops::shape_dist) are
+    /// those of the paths.
+    AddRoute {
+        /// The stops, in order, by their ids in the network
+        /// (`feed_id:stop_id`, or the id of a stop added by
+        /// [`TransitChange::AddStops`]); at least two, none twice in a
+        /// row.
+        stops: Vec<String>,
+        /// When vehicles run and how often; at least one period, none
+        /// overlapping another.
+        headways: Vec<HeadwayPeriod>,
+        /// The running times between stops.
+        times: StretchTimes,
+        /// Seconds a vehicle stands at each stop but the first and the
+        /// last; not negative.
+        dwell: i32,
+        /// The mode of the route.
+        mode: crate::TransitMode,
+        #[allow(missing_docs)]
+        route_short_name: Option<String>,
+        /// The GTFS `service_id` of a service of the network, on whose
+        /// days the trip runs (an id that several feeds share is an
+        /// error). `None` for every day from the first to the last date
+        /// on which some trip of the network runs
+        /// ([`transit_service_dates`](crate::transit_service_dates)): a
+        /// service named `peabiru:every_day`, added to the network.
+        service_id: Option<String>,
+    },
+    /// Another way between two stops. On the selected trips, the part of
+    /// the pattern from the first call at `from_stop_id` to the next call
+    /// at `to_stop_id` (as [`TransitChange::AdjustSpeed`] reads a
+    /// stretch; patterns without it are not selected) is replaced by the
+    /// stops of `via`, in order; with no `via` the stops in between are
+    /// passed without a call. The two stops stay.
+    ///
+    /// The times up to the departure from `from_stop_id` are kept. From
+    /// there the trip takes the times of the new stretches (`from` to the
+    /// first of `via`, ..., the last of `via` to `to`), with `dwell`
+    /// seconds at each stop of `via`; the time it stands at `to_stop_id`
+    /// is kept, and its times from there on move by the difference.
+    ///
+    /// The selected trips leave their pattern for one with the new stops:
+    /// a pattern of the route that already has them (same stops, same
+    /// boarding and alighting rules), or else a new pattern, after the
+    /// ones the network has. The trips that are not selected stay as
+    /// they are, in the pattern they were in, which keeps its index (and
+    /// stays, without trips, when all were selected). A scheduled trip
+    /// keeps its `trip_id`. A frequency trip whose periods are all inside
+    /// the modification's time of day moves whole; one with periods
+    /// partly or not all inside is divided: the trip stays with the parts
+    /// of its periods outside, and a trip named `<trip_id>:r<k>` (`k`
+    /// from 1, the first number free in the route) has the new way and
+    /// the parts inside.
+    ///
+    /// A new pattern is drawn along the old pattern's shape up to
+    /// `from_stop_id` and from `to_stop_id` on, and in between along the
+    /// path of each new stretch on the streets (or, with
+    /// [`StretchTimes::Times`], a straight line where there is no path);
+    /// when the old shape cannot be cut at its stops, every stretch of
+    /// the pattern is drawn that way. A pattern without a shape gives one
+    /// without a shape. Vehicles can be boarded and left at the stops of
+    /// `via`.
+    Reroute {
+        #[allow(missing_docs)]
+        from_stop_id: String,
+        #[allow(missing_docs)]
+        to_stop_id: String,
+        /// The stops between the two, by their ids in the network; none
+        /// twice in a row.
+        via: Vec<String>,
+        /// The running times of the new stretches, one more than `via`.
+        times: StretchTimes,
+        /// Seconds a vehicle stands at each stop of `via`; not negative.
+        dwell: i32,
+    },
 }
 
 impl TransitChange {
@@ -105,6 +314,9 @@ impl TransitChange {
             TransitChange::ScaleFrequency { .. } => "scale_frequency",
             TransitChange::RemoveTrips => "remove_trips",
             TransitChange::AdjustSpeed { .. } => "adjust_speed",
+            TransitChange::AddStops { .. } => "add_stops",
+            TransitChange::AddRoute { .. } => "add_route",
+            TransitChange::Reroute { .. } => "reroute",
         }
     }
 
@@ -112,7 +324,10 @@ impl TransitChange {
         match self {
             TransitChange::ScaleFrequency { factor }
             | TransitChange::AdjustSpeed { factor, .. } => Some(*factor),
-            TransitChange::RemoveTrips => None,
+            TransitChange::RemoveTrips
+            | TransitChange::AddStops { .. }
+            | TransitChange::AddRoute { .. }
+            | TransitChange::Reroute { .. } => None,
         }
     }
 }
@@ -205,6 +420,61 @@ impl TransitModification {
             route_ids,
         )
     }
+
+    /// [`TransitChange::AddStops`].
+    pub fn add_stops(stops: impl IntoIterator<Item = NewStop>) -> Self {
+        Self::new(
+            TransitChange::AddStops {
+                stops: stops.into_iter().collect(),
+            },
+            Vec::<String>::new(),
+        )
+    }
+
+    /// [`TransitChange::AddRoute`]: a bus route `route_id` through
+    /// `stops`, every day, without dwell at the stops, a short name or a
+    /// direction (set the fields of the change, and
+    /// [`TransitModification::direction_id`], for others).
+    pub fn add_route<S: Into<String>>(
+        route_id: impl Into<String>,
+        stops: impl IntoIterator<Item = S>,
+        headways: impl IntoIterator<Item = HeadwayPeriod>,
+        times: StretchTimes,
+    ) -> Self {
+        Self::new(
+            TransitChange::AddRoute {
+                stops: stops.into_iter().map(Into::into).collect(),
+                headways: headways.into_iter().collect(),
+                times,
+                dwell: 0,
+                mode: crate::TransitMode::Bus,
+                route_short_name: None,
+                service_id: None,
+            },
+            [route_id.into()],
+        )
+    }
+
+    /// [`TransitChange::Reroute`] of every trip of `route_ids` that calls
+    /// at the two stops, without dwell at the stops of `via`.
+    pub fn reroute<S: Into<String>, V: Into<String>>(
+        route_ids: impl IntoIterator<Item = S>,
+        from_stop_id: impl Into<String>,
+        to_stop_id: impl Into<String>,
+        via: impl IntoIterator<Item = V>,
+        times: StretchTimes,
+    ) -> Self {
+        Self::new(
+            TransitChange::Reroute {
+                from_stop_id: from_stop_id.into(),
+                to_stop_id: to_stop_id.into(),
+                via: via.into_iter().map(Into::into).collect(),
+                times,
+                dwell: 0,
+            },
+            route_ids,
+        )
+    }
 }
 
 /// What the modifications of the scenarios a network was derived with
@@ -221,22 +491,29 @@ pub struct TransitScenarioSummary {
     /// The modification, from 1, counted along every scenario the network
     /// was derived with.
     pub modification: Vec<u32>,
-    /// `"scale_frequency"`, `"remove_trips"` or `"adjust_speed"`.
+    /// `"scale_frequency"`, `"remove_trips"`, `"adjust_speed"`,
+    /// `"add_stops"`, `"add_route"` or `"reroute"`.
     pub kind: Vec<String>,
-    /// The `route_id`s of the modification, joined by `|`.
+    /// The `route_id`s of the modification, joined by `|` (empty for
+    /// `"add_stops"`).
     pub route_id: Vec<String>,
-    /// The factor; `None` for `"remove_trips"`.
+    /// The factor; `None` for the modifications without one.
     pub factor: Vec<Option<f64>>,
-    /// Patterns whose trips the modification changed.
+    /// Patterns whose trips the modification changed: for `"add_route"`
+    /// the one it added, for `"reroute"` those the selected trips left.
     pub patterns: Vec<u32>,
-    /// Scheduled trips selected, and the trips in their place afterwards.
+    /// Stops added to the network (`"add_stops"`); 0 for the others.
+    pub stops_added: Vec<u32>,
+    /// Scheduled trips selected, and the trips in their place afterwards
+    /// (for `"reroute"`, the same trips on their new way).
     pub trips_before: Vec<u32>,
     #[allow(missing_docs)]
     pub trips_after: Vec<u32>,
     /// Departures of the selected parts of the periods of frequency
     /// trips (one at the start of each period and every headway after
     /// it, before its end), and those of the periods in their place
-    /// afterwards.
+    /// afterwards. For `"add_route"`, none before and those of the new
+    /// trip after.
     pub departures_before: Vec<u64>,
     #[allow(missing_docs)]
     pub departures_after: Vec<u64>,
@@ -258,6 +535,7 @@ impl TransitScenarioSummary {
 #[derive(Default)]
 struct Counts {
     patterns: u32,
+    stops: u32,
     trips_before: u64,
     trips_after: u64,
     departures_before: u64,
@@ -497,13 +775,21 @@ fn select(
             ),
         ));
     }
-    if let TransitChange::AdjustSpeed {
-        from_stop_id,
-        to_stop_id,
-        ..
-    } = &m.change
-    {
-        match (from_stop_id, to_stop_id) {
+    let stretch = match &m.change {
+        TransitChange::AdjustSpeed {
+            from_stop_id,
+            to_stop_id,
+            ..
+        } => Some((from_stop_id.as_ref(), to_stop_id.as_ref())),
+        TransitChange::Reroute {
+            from_stop_id,
+            to_stop_id,
+            ..
+        } => Some((Some(from_stop_id), Some(to_stop_id))),
+        _ => None,
+    };
+    if let Some(ends) = stretch {
+        match ends {
             (None, None) => {}
             (Some(from), Some(to)) => {
                 let index = |id: &String| {
@@ -939,6 +1225,9 @@ fn apply_one(
             TransitChange::AdjustSpeed { factor, .. } => {
                 speed(pattern, sel, &period, *factor, &mut counts, label)?
             }
+            TransitChange::AddStops { .. }
+            | TransitChange::AddRoute { .. }
+            | TransitChange::Reroute { .. } => unreachable!("applied in `lines`"),
         };
         if trips != *pattern.trips {
             // the trips of this layer's pattern alone
@@ -961,9 +1250,15 @@ pub(crate) fn apply(
     // original, by reference count
     let mut layer = layer.clone();
     let mut summary = network.scenario().clone();
+    let mut state = lines::State::new(network);
     for (k, m) in modifications.iter().enumerate() {
         let label = format!("modification {} ({})", k + 1, m.change.name());
-        let counts = apply_one(&mut layer, m, &label)?;
+        let counts = match &m.change {
+            TransitChange::AddStops { .. } => lines::add_stops(&mut layer, &mut state, m, &label)?,
+            TransitChange::AddRoute { .. } => lines::add_route(&mut layer, &mut state, m, &label)?,
+            TransitChange::Reroute { .. } => lines::reroute(&mut layer, &mut state, m, &label)?,
+            _ => apply_one(&mut layer, m, &label)?,
+        };
         let count = |x: u64| u32::try_from(x).unwrap_or(u32::MAX);
         summary
             .modification
@@ -972,6 +1267,7 @@ pub(crate) fn apply(
         summary.route_id.push(m.route_ids.join("|"));
         summary.factor.push(m.change.factor());
         summary.patterns.push(counts.patterns);
+        summary.stops_added.push(counts.stops);
         summary.trips_before.push(count(counts.trips_before));
         summary.trips_after.push(count(counts.trips_after));
         summary.departures_before.push(counts.departures_before);
@@ -979,8 +1275,140 @@ pub(crate) fn apply(
     }
     layer.has_frequencies = layer.patterns.iter().any(|p| p.has_frequencies);
     layer.has_schedules = layer.patterns.iter().any(|p| p.has_schedules);
-    Ok(network.derived(layer, summary))
+    Ok(state.finish(layer, summary))
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_lines;
+
+/// One modification as the packages hand it: its type by name and every
+/// argument of every type in one flat record, the ones a type does not
+/// take left empty. Kept here so that the packages and the command line
+/// name the types and read the arguments in one way.
+#[doc(hidden)]
+#[allow(missing_docs)]
+#[derive(Debug, Clone, Default)]
+pub struct ModificationFields {
+    /// `"scale_frequency"`, `"remove_trips"`, `"adjust_speed"`,
+    /// `"add_stops"`, `"add_route"` or `"reroute"`.
+    pub kind: String,
+    pub route_ids: Vec<String>,
+    pub direction_id: Option<u8>,
+    pub patterns: Vec<u32>,
+    pub trip_ids: Vec<String>,
+    pub start: Option<i32>,
+    pub end: Option<i32>,
+    pub factor: Option<f64>,
+    pub from_stop_id: Option<String>,
+    pub to_stop_id: Option<String>,
+    /// The new stops of `add_stops`, the stops of `add_route`, the stops
+    /// in between of `reroute`.
+    pub stop_ids: Vec<String>,
+    /// Of `add_stops`, one for each of `stop_ids`.
+    pub stop_lat: Vec<f64>,
+    pub stop_lon: Vec<f64>,
+    /// Of `add_stops`: empty, or one for each of `stop_ids`.
+    pub stop_names: Vec<Option<String>>,
+    /// Of `add_route`, one for each period.
+    pub headway_start: Vec<i32>,
+    pub headway_end: Vec<i32>,
+    pub headway: Vec<i32>,
+    /// Of `add_route` and `reroute`: one of the two.
+    pub speed: Option<f64>,
+    pub times: Option<Vec<i32>>,
+    pub dwell: Option<i32>,
+    /// Of `add_route`: the name of a [`TransitMode`](crate::TransitMode).
+    pub mode: Option<String>,
+    pub route_short_name: Option<String>,
+    pub service_id: Option<String>,
+}
+
+impl ModificationFields {
+    /// The modification, or what is wrong with the record.
+    pub fn modification(self) -> Result<TransitModification, String> {
+        let kind = self.kind.clone();
+        let factor = || self.factor.ok_or_else(|| format!("{kind} needs a factor"));
+        let times = || match (self.speed, self.times.clone()) {
+            (Some(speed), None) => Ok(StretchTimes::Speed(speed)),
+            (None, Some(times)) => Ok(StretchTimes::Times(times)),
+            _ => Err(format!("{kind} needs a speed or times, one of the two")),
+        };
+        let change = match kind.as_str() {
+            "scale_frequency" => TransitChange::ScaleFrequency { factor: factor()? },
+            "remove_trips" => TransitChange::RemoveTrips,
+            "adjust_speed" => TransitChange::AdjustSpeed {
+                factor: factor()?,
+                from_stop_id: self.from_stop_id,
+                to_stop_id: self.to_stop_id,
+            },
+            "add_stops" => {
+                let n = self.stop_ids.len();
+                if self.stop_lat.len() != n
+                    || self.stop_lon.len() != n
+                    || !(self.stop_names.is_empty() || self.stop_names.len() == n)
+                {
+                    return Err("add_stops needs one lat and one lon for each stop".into());
+                }
+                let mut names = self.stop_names.into_iter();
+                TransitChange::AddStops {
+                    stops: self
+                        .stop_ids
+                        .into_iter()
+                        .zip(self.stop_lat.iter().zip(&self.stop_lon))
+                        .map(|(id, (&lat, &lon))| {
+                            let mut stop = NewStop::new(id, lat, lon);
+                            stop.stop_name = names.next().flatten();
+                            stop
+                        })
+                        .collect(),
+                }
+            }
+            "add_route" => {
+                let n = self.headway.len();
+                if self.headway_start.len() != n || self.headway_end.len() != n {
+                    return Err("add_route needs one start and one end for each headway".into());
+                }
+                let mode = match &self.mode {
+                    None => crate::TransitMode::Bus,
+                    Some(name) => crate::TransitMode::from_name(name).ok_or_else(|| {
+                        format!("add_route: '{name}' is not a mode of public transport")
+                    })?,
+                };
+                TransitChange::AddRoute {
+                    stops: self.stop_ids,
+                    headways: (0..n)
+                        .map(|k| {
+                            HeadwayPeriod::new(
+                                self.headway_start[k],
+                                self.headway_end[k],
+                                self.headway[k],
+                            )
+                        })
+                        .collect(),
+                    times: times()?,
+                    dwell: self.dwell.unwrap_or(0),
+                    mode,
+                    route_short_name: self.route_short_name,
+                    service_id: self.service_id,
+                }
+            }
+            "reroute" => TransitChange::Reroute {
+                from_stop_id: self.from_stop_id.ok_or("reroute needs a from_stop_id")?,
+                to_stop_id: self.to_stop_id.ok_or("reroute needs a to_stop_id")?,
+                via: self.stop_ids,
+                times: times()?,
+                dwell: self.dwell.unwrap_or(0),
+            },
+            other => return Err(format!("unknown modification '{other}'")),
+        };
+        let mut m = TransitModification::new(change, self.route_ids);
+        m.direction_id = self.direction_id;
+        m.patterns = self.patterns;
+        m.trip_ids = self.trip_ids;
+        m.start = self.start;
+        m.end = self.end;
+        Ok(m)
+    }
+}
