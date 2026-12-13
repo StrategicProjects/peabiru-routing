@@ -2,8 +2,10 @@
 JavaScript packages and in the command line: every value of every column
 of transit_scenario_summary(), of the tables of transit_patterns() (with
 the stop times), of transit_supply() and of a travel-time matrix by public
-transport, on the sample network (python/peabiru/data/spo), for one
-scenario with the three kinds of modification.
+transport, on the sample network (python/peabiru/data/spo), for two
+scenarios: one with the three kinds of modification of the timetable, and
+one with a new stop, a new route (both ways, by speed and by times) and
+trips sent another way.
 
     R_LIBS=<library with peabiru> PEABIRU_CLI=<the peabiru binary> \
         python bench/compare/transit_scenario_identity.py
@@ -34,16 +36,28 @@ DATA = Path(peabiru.sample_data_path())
 DATE = "2019-05-13"
 CLI = os.environ.get("PEABIRU_CLI", str(ROOT / "target/release/peabiru"))
 SNAKE = {"routeId": "route_id", "directionId": "direction_id", "tripId": "trip_id",
-         "fromStopId": "from_stop_id", "toStopId": "to_stop_id"}
+         "fromStopId": "from_stop_id", "toStopId": "to_stop_id", "stopId": "stop_id",
+         "stopName": "stop_name", "routeShortName": "route_short_name",
+         "serviceId": "service_id"}
 
 R = r"""
 suppressMessages(library(peabiru))
 options(peabiru.output = "data.frame")
 a <- commandArgs(trailingOnly = TRUE)
 net <- build_network(a[1], n_threads = 2)
+# a list of objects is a table; anything else a vector
+value <- function(x) {
+  if (is.list(x) && length(x) > 0 && all(vapply(x, is.list, logical(1)))) {
+    keys <- unique(unlist(lapply(x, names)))
+    as.data.frame(lapply(stats::setNames(keys, keys), function(k) {
+      unlist(lapply(x, function(row) if (is.null(row[[k]])) NA else row[[k]]))
+    }))
+  } else {
+    unlist(x)
+  }
+}
 mods <- lapply(jsonlite::fromJSON(a[3], simplifyVector = FALSE), function(m) {
-  args <- lapply(m[setdiff(names(m), "type")], unlist)
-  do.call(m$type, args)
+  do.call(m$type, lapply(m[setdiff(names(m), "type")], value))
 })
 sc <- apply_transit_scenario(net, mods)
 pts <- read.csv(file.path(a[1], "spo_points.csv"), colClasses = c(id = "character"))
@@ -107,10 +121,48 @@ def scenario(net):
     ]
 
 
+def lines(net):
+    """A scenario with a new stop, a new route both ways (by speed with a
+    dwell, and by times on a service of the feed) and the trips of a route
+    sent through the new stop in a part of the day and past two stops all
+    day."""
+    stops = peabiru.transit_patterns(net)["pattern_stops"]
+    stops = stops[stops.pattern == 0].sort_values("stop_sequence").stop_id.tolist()
+    line = [stops[0], "new:1", stops[9], stops[21]]
+    return [
+        {"type": "add_stops", "stops": [
+            {"stopId": "new:1", "lat": -23.54365, "lon": -46.63264, "stopName": "New stop"},
+            {"stopId": "new:2", "lat": -23.5512, "lon": -46.6341}]},
+        {"type": "add_route", "routeId": "N1", "routeShortName": "N1", "stops": line,
+         "headways": [{"start": "06:00", "end": "09:00", "headway": 600},
+                      {"start": "09:00", "end": "20:30:00", "headway": 1200}],
+         "speed": 22.5, "dwell": 20, "directionId": 0},
+        {"type": "add_route", "routeId": "N1", "routeShortName": "N1", "stops": line[::-1],
+         "headways": [{"start": "05:30", "end": "25:00", "headway": 900}],
+         "times": [240, 300, 210], "directionId": 1, "mode": "BUS", "serviceId": "USD"},
+        {"type": "reroute", "routeId": "2002-10", "fromStopId": stops[2], "toStopId": stops[5],
+         "via": ["new:1"], "times": [90, 120], "dwell": 15, "start": "12:00", "end": "18:00"},
+        {"type": "reroute", "routeId": ["2002-10"], "fromStopId": stops[12],
+         "toStopId": stops[15], "speed": 18, "directionId": 0},
+        {"type": "scale_frequency", "routeId": "N1", "factor": 2, "directionId": 1},
+    ]
+
+
+def snake(x):
+    """The keys of a modification as R, Python and the command line spell
+    them."""
+    if isinstance(x, dict):
+        return {SNAKE.get(k, k): snake(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [snake(v) for v in x]
+    return x
+
+
 def as_python(m):
     kind = {"scale_frequency": peabiru.scale_frequency, "remove_trips": peabiru.remove_trips,
-            "adjust_speed": peabiru.adjust_speed}[m["type"]]
-    return kind(**{SNAKE.get(k, k): v for k, v in m.items() if k != "type"})
+            "adjust_speed": peabiru.adjust_speed, "add_stops": peabiru.add_stops,
+            "add_route": peabiru.add_route, "reroute": peabiru.reroute}[m["type"]]
+    return kind(**{k: v for k, v in snake(m).items() if k != "type"})
 
 
 def tables_of(sc):
@@ -205,35 +257,37 @@ def compare(what, mine, theirs, equal=same):
 
 def main():
     net = peabiru.build_network(str(DATA), n_threads=2)
-    mods = scenario(net)
     base = tables_of(net)
-    mine = tables_of(peabiru.apply_transit_scenario(net, [as_python(m) for m in mods]))
-    changed = [name for name in mine if mine[name] != base[name]]
-    bad = 0
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "dump.R").write_text(R % {"date": DATE})
-        (tmp / "dump.mjs").write_text(JS % {"date": DATE, "lib": (ROOT / "js/lib/index.js").as_uri()})
-        # the modifications as each one takes them: plain objects with the
-        # keys of JavaScript, and with those of the others
-        (tmp / "js.json").write_text(json.dumps(mods))
-        snake = [{SNAKE.get(k, k): v for k, v in m.items()} for m in mods]
-        (tmp / "snake.json").write_text(json.dumps(snake))
-        subprocess.run(["Rscript", str(tmp / "dump.R"), str(DATA), str(tmp / "r.json"),
-                        str(tmp / "snake.json")], check=True)
-        subprocess.run(["node", str(tmp / "dump.mjs"), str(DATA), str(tmp / "out.json"),
-                        str(tmp / "js.json")], check=True)
-        bad += compare("R", mine, json.loads((tmp / "r.json").read_text()))
-        bad += compare("JavaScript", mine, json.loads((tmp / "out.json").read_text()))
-        bad += compare("command line", mine, cli_tables(tmp / "snake.json", tmp), same_text)
-    cells = sum(len(v) for t in mine.values() for v in t.values())
-    rows = {name: len(next(iter(t.values()))) for name, t in mine.items()}
-    print(f"{len(mods)} modifications; {len(mine)} tables, {cells} values in each of R, Python, "
-          f"JavaScript and the command line: "
-          f"{'identical' if bad == 0 else f'{bad} columns differ'}")
-    print("rows:", ", ".join(f"{k} {v}" for k, v in rows.items()))
-    print("tables the scenario changes:", ", ".join(changed))
-    return 1 if bad else 0
+    failed = 0
+    for name, mods in (("timetable", scenario(net)), ("lines", lines(net))):
+        mine = tables_of(peabiru.apply_transit_scenario(net, [as_python(m) for m in mods]))
+        changed = [table for table in mine if mine[table] != base[table]]
+        bad = 0
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "dump.R").write_text(R % {"date": DATE})
+            (tmp / "dump.mjs").write_text(
+                JS % {"date": DATE, "lib": (ROOT / "js/lib/index.js").as_uri()})
+            # the modifications as each one takes them: plain objects with
+            # the keys of JavaScript, and with those of the others
+            (tmp / "js.json").write_text(json.dumps(mods))
+            (tmp / "snake.json").write_text(json.dumps(snake(mods)))
+            subprocess.run(["Rscript", str(tmp / "dump.R"), str(DATA), str(tmp / "r.json"),
+                            str(tmp / "snake.json")], check=True)
+            subprocess.run(["node", str(tmp / "dump.mjs"), str(DATA), str(tmp / "out.json"),
+                            str(tmp / "js.json")], check=True)
+            bad += compare("R", mine, json.loads((tmp / "r.json").read_text()))
+            bad += compare("JavaScript", mine, json.loads((tmp / "out.json").read_text()))
+            bad += compare("command line", mine, cli_tables(tmp / "snake.json", tmp), same_text)
+        cells = sum(len(v) for t in mine.values() for v in t.values())
+        rows = {table: len(next(iter(t.values()))) for table, t in mine.items()}
+        print(f"{name}: {len(mods)} modifications; {len(mine)} tables, {cells} values in each "
+              f"of R, Python, JavaScript and the command line: "
+              f"{'identical' if bad == 0 else f'{bad} columns differ'}")
+        print("  rows:", ", ".join(f"{k} {v}" for k, v in rows.items()))
+        print("  tables the scenario changes:", ", ".join(changed))
+        failed += bad
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
