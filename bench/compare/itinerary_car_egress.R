@@ -81,7 +81,7 @@ rows_of <- function(x, id) {
 }
 # peabiru's rows `q` against r5r's `r` (the arguments give the modes and the
 # limit)
-match_r5r <- function(q, r) itineraries_match_r5r(q, r, pb, args_for(NULL, NULL))
+match_r5r <- function(q, r) itineraries_match_r5r(q, r, pb, args_for(NULL, NULL), r5r_network = r5)
 ways <- unique(street_network_to_sf(pb)$edges$osm_id)
 failed <- 0
 total_listed <- 0

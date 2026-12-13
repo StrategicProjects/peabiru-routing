@@ -276,6 +276,8 @@ pub(crate) fn load_network(
         elevation_warnings,
         hierarchies: Default::default(),
         grid_links: Default::default(),
+        // derived from the arrays on first use, as in a built network
+        car_bound: Default::default(),
     };
     // (a network of nothing, which no build gives, has no lists at all)
     if net.n_vertices() > 0 {

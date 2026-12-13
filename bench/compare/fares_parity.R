@@ -79,7 +79,7 @@ both <- function(name, fun, ...) {
   b <- tryCatch(getExportedValue("r5r", fun)(rn, ..., progress = FALSE), error = identity)
   match <- if (fun == "detailed_itineraries") {
     args <- list(...)
-    function(x, y) itineraries_match_r5r(x, y, pn, args)
+    function(x, y) itineraries_match_r5r(x, y, pn, args, r5r_network = rn)
   } else {
     identical
   }
@@ -192,7 +192,7 @@ for (city in cities) {
     args <- list(mode = M)
     same(paste(city, "itineraries, fares, alternatives, output_dir files"),
          if (inherits(a, "error")) a else op, if (inherits(b, "error")) b else orr,
-         function(x, y) itineraries_match_r5r(x, y, pn, args, files = TRUE))
+         function(x, y) itineraries_match_r5r(x, y, pn, args, files = TRUE, r5r_network = rn))
   }
   both(paste(city, "itineraries, fare cap, geometry"), "detailed_itineraries", oo, dd, mode = M, departure_datetime = t14, fare_structure = fs_cap, shortest_path = FALSE)
 }

@@ -1,5 +1,26 @@
 # peabiru (development version)
 
+* `detailed_itineraries()`: the trip by car takes the fastest route (also
+  the direct car trip with `mode = c("CAR", "TRANSIT")`, and the direct
+  option by car of `trip_options()`). The search toward the destination
+  estimated the time left at 8 km/h, far below the speed of the streets,
+  and returned slower, often longer routes than the fastest one. Car
+  itineraries therefore change: their times, distances, lines and
+  `osm_id_list`, for most pairs. They now agree with
+  `travel_time_matrix(mode = "CAR")`: the same time but for the turn from
+  the last street onto the destination's street segment, which the
+  itinerary counts and the matrix does not (up to 1.5 minutes). On r5r's
+  Porto Alegre sample, of 8,742 pairs, the itinerary was slower than the
+  matrix by a median of 4.5 minutes and up to 33.3; now by 0.7 and up to
+  1.5 (the matrix rounds down to whole minutes). Pairs the matrix reaches
+  within `max_trip_duration` all have a car itinerary (on the city of
+  Porto Alegre, 13 of 11,130 had none). With `shortest_path = TRUE` and
+  public transport, a car trip may now beat the public transport trip
+  chosen before. Walking and cycling itineraries and the legs by car to
+  and from public transport do not change. Car itineraries take about 1.4
+  times as long to compute; walking and cycling ones are faster. This is
+  a difference from r5r (see the article "Compared with r5r").
+
 * `assign_demand(by_trip = TRUE)` adds a fifth table, `trips`: the
   passengers of each trip between consecutive stops of its pattern, which
   joins to the tables `trips`, `stop_times` and `frequencies` of

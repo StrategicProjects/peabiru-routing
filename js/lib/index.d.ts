@@ -790,7 +790,10 @@ export interface ItineraryFeature {
  * to the destination, so that on foot it takes the time of
  * `travelTimeMatrix()` (which gives whole minutes, rounded down); a public
  * transport trip counts them in its first and last legs. The lines run
- * along the streets.
+ * along the streets. By car, the trip by the street mode alone takes the
+ * fastest route: the time of `travelTimeMatrix()` but for the turn from the
+ * last street onto the destination's street segment, which the itinerary
+ * counts and the matrix does not (up to 1.5 minutes).
  *
  * On a network whose GTFS has frequency-based trips (`frequencies.txt`),
  * public transport is routed by the search of `tripOptions()`, with

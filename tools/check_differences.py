@@ -54,6 +54,8 @@ ITEMS: dict[str, frozenset[str]] = {
     "platform-order": ALL,
     # where peabiru routes differently on purpose
     "fares-frequency": ALL,
+    # r5r's car itineraries are not the fastest route; peabiru's are
+    "itineraries-car-fastest": ALL,
     # warnings peabiru adds
     "elevation-wrapped": ALL,
     "isochrone-repair": frozenset({"R"}),

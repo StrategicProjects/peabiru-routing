@@ -5,6 +5,50 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
 ## Development version
 
+### Car itineraries take the fastest route (all packages)
+
+- The trip by car alone of `detailed_itineraries()` (and the direct trip by
+  car among public transport itineraries, with `mode = c("CAR",
+  "TRANSIT")`) and the direct option by car of `trip_options()` now take
+  the fastest route. Their search toward the destination estimated the
+  time left at 8 km/h, far below the speed of the streets, and so was not
+  exact: it returned slower, often longer routes than the fastest one, and
+  slower than the travel-time matrix. **Car itineraries change**: their
+  `segment_duration`, `total_duration`, `distance`, `total_distance`, line
+  and `osm_id_list` / `edge_id_list` are those of the fastest route, which
+  for most pairs is not the old one. They now agree with the travel-time
+  matrices by car: the same time in seconds but for the turn from the last
+  street onto the destination's street segment, which the itinerary counts
+  and the matrix does not (up to 90 seconds). On r5r's Porto Alegre sample
+  (95 points, 8,742 pairs), the car itinerary was slower than the matrix
+  by a median of 4.5 minutes, 11.6 at the 90th percentile and up to 33.3;
+  now by 0.7, 1.1 and 1.5 (the matrix gives whole minutes, rounded down).
+  8,003 of the pairs are faster than before, by a median of 4.2 minutes
+  (up to 32.6), and 683 keep their route. On the whole city of Porto
+  Alegre (128 points), 13 pairs that the matrix reached within
+  `max_trip_duration` had no car itinerary; now all have one. With
+  `shortest_path` and public transport, a car trip may now be faster than
+  the public transport trip that was chosen before. Inside turn
+  restrictions the search compares two ways of reaching a street by their
+  time, where the matrix keeps the first: in a few pairs the itinerary is
+  slightly faster than the matrix.
+- What does not change: walking and cycling itineraries (byte for byte),
+  the legs by car to and from public transport (`mode_egress = "CAR"`,
+  car access), the travel-time matrices, isochrones and accessibility,
+  and the format of saved networks.
+- The search is exact with an estimate that never overstates the time
+  left: the straight line to the destination at the speed of the fastest
+  car street of the network, or the car times to and from a few landmarks
+  of the network, whichever is larger. Both are derived from the network
+  on the first car itinerary and kept with it (a street scenario
+  (`new_carspeeds`) has its own; about 60 ms and 2.3 MB for the 73,000
+  vertices of Porto Alegre). Car itineraries take about 1.4 times as long
+  as before on Porto Alegre (all pairs of 128 points: 11.8 s instead of 8.6
+  on 4 threads); walking and cycling itineraries are about 1.7 times
+  faster than before (an unrelated speed-up of the same search).
+- This is a difference from r5r, whose car itineraries are the slower
+  ones (see the comparison pages).
+
 ### Demand loaded on public transport (all packages)
 
 - `assign_demand(by_trip = TRUE)` (`byTrip: true` in JavaScript,

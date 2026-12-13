@@ -171,7 +171,7 @@ for (city in cities) {
       f5 <- getExportedValue("r5r", fun)
       extra_r5 <- if ("progress" %in% names(formals(f5))) list(progress = FALSE) else list()
       same_fn <- if (fun == "detailed_itineraries") {
-        function(x, y) itineraries_match_r5r(x, y, pb, a)
+        function(x, y) itineraries_match_r5r(x, y, pb, a, r5r_network = r5)
       } else {
         identical
       }
@@ -257,7 +257,7 @@ for (city in cities) {
       suppressMessages(do.call(r5r::detailed_itineraries,
                                c(list(r5), a, output_dir = d_r5, progress = FALSE)))
       f_r5 <- sort(list.files(d_r5))
-      same <- itineraries_match_r5r(d_pb, d_r5, pb, a, files = TRUE)
+      same <- itineraries_match_r5r(d_pb, d_r5, pb, a, files = TRUE, r5r_network = r5)
       n_compared <- n_compared + 1L
       message(sprintf("%-46s files %6d  as r5r's %s",
                       sprintf("%s/%s/itin_output_dir", city, tolower(model)), length(f_r5), same))

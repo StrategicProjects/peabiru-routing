@@ -13,6 +13,17 @@
 //! closer than five minutes by bicycle or car), reverse searches (for
 //! egress legs), and `getState(Split)` / `getStateAtVertex` with their
 //! tie rules.
+//!
+//! One deliberate difference: a car search toward a destination (the
+//! direct car trip of the itineraries and of `trip_options()`) returns the
+//! fastest route. R5 estimates the time left at 2.22 m/s, far below the
+//! speed of most streets, so its search is not exact and returns slower,
+//! often longer routes than its own travel-time matrix times. Here the
+//! estimate never overstates the time left ([`CarBound`],
+//! [`Router::car_estimate`]), the search stops when no state left can
+//! arrive sooner, and two states inside the same turn restrictions are
+//! compared by time. Walking and cycling searches, and car searches without
+//! a destination (access, egress, stops), are R5's.
 
 use super::flags::*;
 use super::labels::cms_to_ms;
@@ -20,6 +31,31 @@ use super::link::Split;
 use super::router::{car_turn_cost, Mode};
 use super::StreetNetwork;
 use std::collections::{HashMap, HashSet};
+
+/// The hash of the edge keys of [`Router::at_edge`] (rustc's `FxHasher`
+/// on one word): much faster than SipHash, and nothing depends on the
+/// order of that map, which is never iterated.
+#[derive(Default)]
+struct EdgeHash(u64);
+
+impl std::hash::Hasher for EdgeHash {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(u64::from(b));
+        }
+    }
+    fn write_u32(&mut self, i: u32) {
+        self.write_u64(u64::from(i));
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type EdgeMap<V> = HashMap<u32, V, std::hash::BuildHasherDefault<EdgeHash>>;
 
 /// No state (`backState == null`).
 pub(crate) const NONE: u32 = u32::MAX;
@@ -31,6 +67,79 @@ pub(crate) const MAX_ACCESS_STOPS: usize = 200;
 /// VertexStore.FIXED_FACTOR)`.
 fn mm_per_unit_lat_fixed() -> f64 {
     (40041.4385_f64 * 1000.0 * 1000.0) / (360.0 * 1e7)
+}
+
+/// What the estimate of a car search toward a destination needs, derived
+/// once per network ([`StreetNetwork::car_bound`]; a street scenario makes a
+/// new network, with its own).
+///
+/// A car search toward a destination estimates the time left from a vertex
+/// as the straight-line distance to the destination's split point at the
+/// speed of the fastest car edge of the network, so that it never
+/// overstates it and the search returns the fastest route (an A* search
+/// with an admissible estimate). The straight line is measured on a plane
+/// that shortens every length the network measures:
+///
+/// - the metres of a degree of latitude are the least of the network's
+///   measures (the 111,111.111 m of a split's partial edges; the
+///   haversine of the edge lengths gives 111,132.9 m), less 0.1%;
+/// - a degree of longitude is that times the cosine of the largest
+///   latitude (in absolute value) of any vertex or point of the edges'
+///   geometry, widened by 0.05 degrees (about 5.5 km, more than any link
+///   to a point and than the bulge of a great circle over an edge), less
+///   0.1%. Over any curve inside that band of latitudes the plane's length
+///   is the shorter, and the length of a path is at least its straight
+///   line on the plane (triangle inequality).
+///
+/// See [`Router::car_estimate`] for the margins of the rounding of times.
+///
+/// The straight line alone is a weak bound where most streets are much
+/// slower than the fastest one, so the estimate is the larger of it and
+/// the landmark bound of [`super::landmarks`], also never above the time
+/// left.
+#[derive(Debug, Clone)]
+pub(crate) struct CarBound {
+    /// Millimetres per second: the largest car speed of an edge open to
+    /// cars, as the searches read it (`cms_to_ms`, an `f32`); 0 when no
+    /// edge is open to cars.
+    pub(crate) speed_mm_s: f64,
+    /// Millimetres on the plane per fixed-point unit (1e-7 degrees) of
+    /// latitude and of longitude.
+    mm_per_lat: f64,
+    mm_per_lon: f64,
+    landmarks: super::landmarks::Landmarks,
+}
+
+impl CarBound {
+    pub(crate) fn of(net: &StreetNetwork) -> CarBound {
+        let mut speed = 0.0f64;
+        for (e, &f) in net.edge_flags.iter().enumerate() {
+            if f & ALLOWS_CAR != 0 {
+                let s = f64::from(cms_to_ms(net.edge_speed_cms[e]));
+                if s > speed {
+                    speed = s;
+                }
+            }
+        }
+        let max_abs_lat = net
+            .v_lat
+            .iter()
+            .copied()
+            .chain(net.geom.iter().map(|&(lat, _)| lat))
+            .map(|l| i64::from(l).abs())
+            .max()
+            .unwrap_or(0);
+        let band = (max_abs_lat as f64 / 1e7 + 0.05).min(90.0);
+        // 111,111.111 m a degree, in millimetres per 1e-7 degrees
+        let mm_per_lat = 111_111.111 * 1000.0 / 1e7 * (1.0 - 1e-3);
+        let mm_per_lon = mm_per_lat * band.to_radians().cos().max(0.0) * (1.0 - 1e-3);
+        CarBound {
+            speed_mm_s: speed * 1000.0,
+            mm_per_lat,
+            mm_per_lon,
+            landmarks: super::landmarks::Landmarks::of(net),
+        }
+    }
 }
 
 /// One `StreetRouter.State`.
@@ -144,6 +253,17 @@ impl Req {
     }
 }
 
+/// What [`Router::car_estimate`] reads for one destination.
+struct CarEst<'a> {
+    /// `None`: no estimate (a plain search; tests compare with it).
+    bound: Option<&'a CarBound>,
+    /// Millimetres of margin for the destination's partial edge.
+    margin_mm: f64,
+    /// The landmark rows of the destination edge's two vertices, and the
+    /// seconds the search adds from each to the destination's split.
+    ends: [(&'a [u16], i32); 2],
+}
+
 /// A street search, as one `StreetRouter` instance.
 pub(crate) struct Router<'a> {
     pub(crate) net: &'a StreetNetwork,
@@ -165,7 +285,7 @@ pub(crate) struct Router<'a> {
     pub(crate) states: Vec<St>,
     maps: Vec<RMap>,
     /// `bestStatesAtEdge`: per edge, its live states in insertion order.
-    at_edge: HashMap<u32, Vec<u32>>,
+    at_edge: EdgeMap<Vec<u32>>,
     queue: JavaQueue,
     dest: Option<Split>,
     best_at_dest: i32,
@@ -173,6 +293,17 @@ pub(crate) struct Router<'a> {
     max_abs_origin_lat: i32,
     mm_per_lon_fixed: f64,
     max_speed_s_per_mm: f64,
+    /// A car search toward a destination (set by `route()`): see
+    /// [`Router::car_estimate`].
+    car: Option<CarEst<'a>>,
+    /// Route a car search toward a destination with no estimate at all (a
+    /// plain search of the same edges and costs; tests compare with it).
+    #[cfg(test)]
+    pub(crate) no_estimate: bool,
+    /// Route a car search toward a destination as R5 does (its estimate
+    /// at 2.22 m/s, its stopping rule and dominance), to show what changed.
+    #[cfg(test)]
+    pub(crate) r5_estimate: bool,
     /// Restrictions by their last edge, for reverse searches (indices into
     /// `reverse_restrictions`).
     reverse_starts: Vec<(u32, u32)>,
@@ -232,7 +363,7 @@ impl<'a> Router<'a> {
             stops_order: Vec::new(),
             states: Vec::new(),
             maps: Vec::new(),
-            at_edge: HashMap::new(),
+            at_edge: EdgeMap::default(),
             queue: JavaQueue::default(),
             dest: None,
             best_at_dest: i32::MAX,
@@ -240,6 +371,11 @@ impl<'a> Router<'a> {
             max_abs_origin_lat: i32::MIN,
             mm_per_lon_fixed: 0.0,
             max_speed_s_per_mm: 0.0,
+            car: None,
+            #[cfg(test)]
+            no_estimate: false,
+            #[cfg(test)]
+            r5_estimate: false,
             reverse_starts,
             unsupported: None,
             via_choices: None,
@@ -664,13 +800,17 @@ impl<'a> Router<'a> {
         Some(s1)
     }
 
-    /// `dominates(s1, s2)`.
+    /// `dominates(s1, s2)`. Two states inside the same turn restrictions
+    /// (the same progress through them) are compared by time in a car
+    /// search toward a destination, which returns the fastest route; R5
+    /// keeps the first of them to reach the edge whatever its time.
     fn dominates(&self, a: &St, b: &St) -> bool {
         if a.tr == NONE && b.tr == NONE {
             return a.dur <= b.dur;
         }
         if a.tr != NONE && b.tr != NONE {
-            return self.maps[a.tr as usize] == self.maps[b.tr as usize];
+            return self.maps[a.tr as usize] == self.maps[b.tr as usize]
+                && (self.car.is_none() || a.dur <= b.dur);
         }
         false
     }
@@ -678,28 +818,37 @@ impl<'a> Router<'a> {
     /// `isDominated(newState)`: drops the existing states it dominates.
     fn is_dominated(&mut self, s: &St) -> bool {
         let e = s.back_edge as u32;
-        let Some(list) = self.at_edge.get(&e) else {
+        let Some(list) = self.at_edge.get_mut(&e) else {
             return false;
         };
-        let mut keep = Vec::with_capacity(list.len());
+        // compacted in place, in order (no allocation per step)
+        let mut list = std::mem::take(list);
+        let n = list.len();
+        let mut w = 0;
         let mut dominated = false;
-        for (i, &id) in list.iter().enumerate() {
+        for i in 0..n {
+            let id = list[i];
             let ex = &self.states[id as usize];
             if self.dominates(ex, s) {
                 dominated = true;
-                keep.extend_from_slice(&list[i..]);
+                list.copy_within(i..n, w);
+                w += n - i;
                 break;
             } else if !self.dominates(s, ex) {
-                keep.push(id);
+                list[w] = id;
+                w += 1;
             }
         }
-        let list = self.at_edge.get_mut(&e).expect("present");
-        *list = keep;
+        list.truncate(w);
+        *self.at_edge.get_mut(&e).expect("present") = list;
         dominated
     }
 
     fn calc_heuristic(&self, s: &St) -> i32 {
         let Some(d) = self.dest else { return 0 };
+        if let Some(c) = &self.car {
+            return self.car_estimate(c, &d, s.vertex as usize);
+        }
         let v = s.vertex as usize;
         let dlat = d.fixed_lat - self.net.v_lat[v];
         let dlon = d.fixed_lon - self.net.v_lon[v];
@@ -709,9 +858,94 @@ impl<'a> Router<'a> {
         (dist * self.max_speed_s_per_mm) as i32
     }
 
-    /// `StreetRouter.route()`.
+    /// The estimate of a car search from vertex `v` to the destination
+    /// `d`: seconds the car cannot beat on any path, so that the search is
+    /// exact (an admissible estimate; the search keeps no closed set, a
+    /// state that improves on one already expanded is expanded again, so
+    /// it needs no more than that).
+    ///
+    /// A path from `v` to the destination drives `n` whole edges and a part
+    /// of the destination's edge. Each edge takes `ceil(len / speed)`
+    /// seconds, at least `len / vmax` and at least one second (a step
+    /// that adds no time adds one), plus turn costs of 0 or more; edge
+    /// lengths are haversines truncated to the millimetre, so they are at
+    /// least their straight line less 1 mm each, that is
+    /// at least `D - n` with `D` the straight line on the plane of
+    /// [`CarBound`] in millimetres; the part of the destination's edge is
+    /// rounded to the nearest second (half a second less at worst) and its
+    /// length, measured on another plane and cut at the fixed-point split
+    /// point, is at least its straight line less `m`, 1% of the edge's
+    /// length and a metre. So the time `C >= (D - m - n) / vmax - 1/2`,
+    /// and with `n <= C`, `C >= (D - m - vmax / 2) / (vmax + 1)`
+    /// (millimetres and seconds), which is the straight-line estimate,
+    /// rounded down.
+    ///
+    /// The landmark estimate: the path reaches the destination from one of
+    /// the two vertices of its edge, `x`, and then adds the seconds of the
+    /// partial edge `p(x)` (and a turn cost of 0 or more), so it takes at
+    /// least `min over x of (lb(v, x) + p(x))` with `lb` the landmark
+    /// bound (whole seconds on both sides, no rounding to allow for).
+    fn car_estimate(&self, c: &CarEst, d: &Split, v: usize) -> i32 {
+        let Some(bound) = c.bound else { return 0 };
+        let speed = bound.speed_mm_s;
+        if speed <= 0.0 {
+            return 0;
+        }
+        let dlat = f64::from(d.fixed_lat) - f64::from(self.net.v_lat[v]);
+        let dlon = f64::from(d.fixed_lon) - f64::from(self.net.v_lon[v]);
+        let x = bound.mm_per_lon * dlon;
+        let y = bound.mm_per_lat * dlat;
+        let dist = (x * x + y * y).sqrt();
+        let t = (dist - c.margin_mm - 0.5 * speed) / (speed + 1.0);
+        let straight = if t > 0.0 { t as i32 } else { 0 };
+        let lm = &bound.landmarks;
+        let by_landmarks = c
+            .ends
+            .iter()
+            .map(|&(row, p)| lm.lower_bound(v, row).saturating_add(p))
+            .min()
+            .unwrap_or(0);
+        straight.max(by_landmarks)
+    }
+
+    /// `StreetRouter.route()`; a car search toward a destination uses an
+    /// estimate that never overstates the time left (see
+    /// [`Router::car_estimate`]) and returns the fastest route, where R5's
+    /// estimate (at 2.22 m/s for cars) does not.
     pub(crate) fn route(&mut self) {
-        if let Some(d) = self.dest {
+        #[cfg(test)]
+        let (plain, r5) = (self.no_estimate, self.r5_estimate);
+        #[cfg(not(test))]
+        let (plain, r5) = (false, false);
+        if let (Some(d), Mode::Car, false) = (self.dest, self.mode, r5) {
+            let net = self.net;
+            let bound = net.car_bound();
+            let len = f64::from(net.pair_length_mm[d.edge as usize / 2]);
+            // the seconds `split_candidates` adds from each vertex of the
+            // destination's edge, before the turn cost
+            let partial = |edge: u32, dist_mm: i32| {
+                let speed = self.speed_on(edge as usize, Mode::Car);
+                let t = (f64::from(dist_mm) / 1000.0 / f64::from(speed) + 0.5).floor();
+                if t.is_finite() && t > 0.0 {
+                    t.min(f64::from(i32::MAX / 4)) as i32
+                } else {
+                    0
+                }
+            };
+            let lm = &bound.landmarks;
+            let ends = [
+                (lm.row(d.vertex0 as usize), partial(d.edge, d.distance0_mm)),
+                (
+                    lm.row(d.vertex1 as usize),
+                    partial(d.edge + 1, d.distance1_mm),
+                ),
+            ];
+            self.car = Some(CarEst {
+                bound: (!plain && !self.reverse).then_some(bound),
+                margin_mm: 0.01 * len + 1000.0,
+                ends,
+            });
+        } else if let Some(d) = self.dest {
             let max_abs = d
                 .fixed_lat
                 .abs()
@@ -735,7 +969,7 @@ impl<'a> Router<'a> {
             i32::MAX
         };
         let net = self.net;
-        while let Some((_, id)) = self.queue.poll() {
+        while let Some((key, id)) = self.queue.poll() {
             let s0 = self.states[id as usize].clone();
             if s0.back_edge >= 0
                 && !self
@@ -745,7 +979,15 @@ impl<'a> Router<'a> {
             {
                 continue;
             }
-            if s0.dur > self.best_at_dest {
+            // a car search toward a destination stops once no state left
+            // can arrive sooner (each state's key is a lower bound of the
+            // arrival of any path through it); R5 stops on the time so
+            // far, which is the same with no estimate and later with one
+            if self.car.is_some() {
+                if key > self.best_at_dest {
+                    break;
+                }
+            } else if s0.dur > self.best_at_dest {
                 break;
             }
             if let Some((vertex_stop, min_time)) = self.stop_search {
@@ -910,3 +1152,7 @@ impl<'a> Router<'a> {
         &self.stops
     }
 }
+
+#[cfg(test)]
+#[path = "p2p_tests.rs"]
+mod tests;
