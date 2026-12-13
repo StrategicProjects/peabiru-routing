@@ -634,6 +634,11 @@ pub fn street_edges(network: &Network) -> StreetEdges {
 /// route: the time of the street matrix but for the turn from the last
 /// street onto the destination's street segment, which the itinerary
 /// counts and the matrix does not (up to 90 seconds).
+/// Between two points on the same street segment the trip by the street mode
+/// goes straight along the segment when the mode may travel it in that
+/// direction and that is faster than going to an end of the segment and back (a
+/// bicycle is walked along a segment it may not ride), as the matrices do; its
+/// line is then the piece of the segment between the two points.
 ///
 /// On a network with frequency-based trips (GTFS `frequencies.txt`;
 /// [`TransitLayer::has_frequencies`](crate::TransitLayer::has_frequencies))
