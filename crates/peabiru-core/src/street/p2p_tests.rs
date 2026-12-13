@@ -336,7 +336,9 @@ fn poa_points(n: usize, seed: u64) -> Vec<Pt> {
 
 /// On the Porto Alegre sample, every pair of 40 points both ways: the car
 /// itinerary takes exactly the time of a plain search of the same edges
-/// and costs (with the walk off the street at the destination); it is
+/// and costs (with the walk off the street at the destination; between two
+/// points on one street segment, the faster of that and the trip straight
+/// along the segment, which is the matrix's); it is
 /// never slower than the travel-time matrix's seconds by more than the
 /// turn onto the destination's edge and a second of rounding (which the
 /// matrix does not count), nor faster by more than the matrix's partial
@@ -418,19 +420,26 @@ fn car_itineraries_take_the_fastest_time_on_the_sample() {
         }
         let it = it.unwrap_or_else(|| panic!("pair {k}: no itinerary, the matrix {secs} s"));
         n += 1;
-        // the plain search, exactly
+        // the plain search, exactly; a pair on one street segment takes
+        // the trip straight along the segment where that is faster, which
+        // is the matrix's (here, often only the walks off the street) where
+        // the segment has the same speed both ways
         let off = crate::itinerary::geom::off_street_s(&sd, walk);
         let (plain, _) = car_search(net, &so, &sd, How::Plain).unwrap();
-        assert_eq!(it.total_duration_s, plain + off, "pair {k}");
-        plain_eq += 1;
-        // the matrix, within the terms it times differently; a pair on
-        // one street segment is timed by the matrix along the segment
-        // (here, often only the walks off it) and by the search as any
-        // other, driving away from the segment and back
         if so.edge == sd.edge {
+            let r = Router::new(net, Mode::Car, Req::new(3.6, 12.0, 2), false);
+            let along = r.along_segment(&so, &sd).expect("both ways").dur + off;
+            assert_eq!(it.total_duration_s, along.min(plain + off), "pair {k}");
+            let e = so.edge as usize;
+            if net.edge_speed_cms[e] == net.edge_speed_cms[e + 1] {
+                assert!(it.total_duration_s <= secs, "pair {k}");
+                assert!(along == secs, "pair {k}");
+            }
             same_edge += 1;
             continue;
         }
+        assert_eq!(it.total_duration_s, plain + off, "pair {k}");
+        plain_eq += 1;
         let diff = it.total_duration_s - secs;
         if diff > 0 {
             slower += 1;
@@ -459,7 +468,7 @@ fn car_itineraries_take_the_fastest_time_on_the_sample() {
     }
     eprintln!(
         "poa car: {n} pairs, {plain_eq} = plain search; against the matrix {slower} slower (max \
-         {max_up} s), {faster} faster (max {max_down} s), {same_edge} on one segment left out"
+         {max_up} s), {faster} faster (max {max_down} s), {same_edge} on one segment (along it where faster)"
     );
     assert!(n > 1000, "{n}");
 }

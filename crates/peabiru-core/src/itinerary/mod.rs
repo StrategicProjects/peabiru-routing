@@ -30,6 +30,8 @@ mod wkt;
 mod frequency_tests;
 #[cfg(test)]
 mod off_street_tests;
+#[cfg(test)]
+mod same_segment_tests;
 
 pub(crate) use hops::{pattern_hops, stop_distances};
 use options::expected_wait_itineraries;
@@ -43,7 +45,7 @@ use crate::transit::raptor::TransitMode;
 use crate::{CancelToken, FareStructure, RouteError, TransitLayer};
 use geom::{
     clock, edge_line, java_round, line_length_raw, minutes_1dp, off_street_m, off_street_s,
-    without_repeats, Line,
+    split_to_split_line, without_repeats, Line,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -568,20 +570,44 @@ fn direct_trip(
     router.route();
     let last = router.final_state(&ds);
     via.collect(&mut router);
-    let last = last?;
-    let line = street_path_line(&router, last);
+    // Both points on the same street segment: straight along it, when the
+    // mode may go that way and it is faster than the search's route, which
+    // reaches the destination only from an end of the segment (to a corner
+    // and back), as the travel-time matrices take it.
+    let along = router.along_segment(&os, &ds).filter(|a| match last {
+        Some(l) => a.dur < router.states[l as usize].dur,
+        None => true,
+    });
+    let (line, dur, edges) = match along {
+        Some(a) => (
+            split_to_split_line(net, &os, &ds),
+            a.dur,
+            vec![(a.edge, a.mode)],
+        ),
+        None => {
+            let last = last?;
+            let edges = if p.osm_link_ids {
+                links::path_edges(&router, last)
+            } else {
+                Vec::new()
+            };
+            (
+                street_path_line(&router, last),
+                router.states[last as usize].dur,
+                edges,
+            )
+        }
+    };
     // The search starts with the walk from the origin to its street; the
     // walk from the street to the destination is added here, at the same
     // speed, so that the direct trip counts the off-street stretch at both
     // ends, as the travel-time matrices do. The distance counts both
     // stretches as well (the line itself runs along the streets only).
-    let duration = router.states[last as usize]
-        .dur
-        .saturating_add(off_street_s(&ds, p.req().walk));
+    let duration = dur.saturating_add(off_street_s(&ds, p.req().walk));
     let distance =
         java_round(line_length_raw(&line) + off_street_m(&os, o) + off_street_m(&ds, d)) as i32;
     let links = if p.osm_link_ids {
-        links::compacted(net, &links::path_edges(&router, last))
+        links::compacted(net, &edges)
     } else {
         links::Links::default()
     };

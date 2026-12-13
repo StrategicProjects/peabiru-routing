@@ -21,6 +21,27 @@ pub(crate) fn edge_line(net: &StreetNetwork, e: usize) -> Line {
     pts
 }
 
+/// The line along one street segment from where the origin meets it (split
+/// `o`) to where the destination does (split `d`, on the same pair of
+/// edges): the two split points and the points of the segment's geometry
+/// between them, in the order travelled.
+pub(crate) fn split_to_split_line(net: &StreetNetwork, o: &Split, d: &Split) -> Line {
+    debug_assert_eq!(o.edge, d.edge);
+    let pt = |s: &Split| [f64::from(s.fixed_lon) / 1e7, f64::from(s.fixed_lat) / 1e7];
+    let pts: Line = edge_line(net, o.edge as usize);
+    let (a, b) = (o.seg as usize, d.seg as usize);
+    let mut line: Line = Vec::with_capacity(b.abs_diff(a) + 2);
+    line.push(pt(o));
+    // segment `k` runs from point `k` to point `k + 1` of the forward edge
+    if a < b {
+        line.extend_from_slice(&pts[a + 1..=b]);
+    } else if b < a {
+        line.extend(pts[b + 1..=a].iter().rev());
+    }
+    line.push(pt(d));
+    line
+}
+
 /// `Utils.getLinestringLength`: the haversine metres of every segment
 /// (R5's `GeometryUtils.distance`), summed and rounded (`Math.round`).
 pub(crate) fn line_length_m(line: &[[f64; 2]]) -> i32 {

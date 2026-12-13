@@ -24,6 +24,12 @@
 //! arrive sooner, and two states inside the same turn restrictions are
 //! compared by time. Walking and cycling searches, and car searches without
 //! a destination (access, egress, stops), are R5's.
+//!
+//! Another: when the origin and the destination meet the same street
+//! segment, R5's search reaches the destination only from an end of the
+//! segment (to a corner and back); [`Router::along_segment`] gives the trip
+//! straight along the segment, which the direct trip of the itineraries
+//! takes when it is faster, as the travel-time matrices do.
 
 use super::flags::*;
 use super::labels::cms_to_ms;
@@ -262,6 +268,18 @@ struct CarEst<'a> {
     /// The landmark rows of the destination edge's two vertices, and the
     /// seconds the search adds from each to the destination's split.
     ends: [(&'a [u16], i32); 2],
+}
+
+/// The trip of [`Router::along_segment`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AlongSegment {
+    /// The directed edge travelled along.
+    pub(crate) edge: u32,
+    /// The mode it is travelled by (a bicycle may be walked).
+    pub(crate) mode: Mode,
+    /// Seconds from the origin: its walk off the street and the length
+    /// along the segment.
+    pub(crate) dur: i32,
 }
 
 /// A street search, as one `StreetRouter` instance.
@@ -1133,6 +1151,79 @@ impl<'a> Router<'a> {
     pub(crate) fn final_state(&mut self, split: &Split) -> Option<u32> {
         let s = self.state_at_split(split)?;
         Some(self.push_state(s))
+    }
+
+    /// The trip straight along the street segment from the origin's split
+    /// `o` to the destination's split `d` when both meet the same segment
+    /// (the same pair of edges), as the travel-time matrices take it; `None`
+    /// when they meet different segments or the mode may not travel along
+    /// the segment in the direction from `o` to `d`. Not one of R5's: its
+    /// point-to-point search reaches the destination's split only from the
+    /// two ends of its segment, so it goes to a corner and back.
+    ///
+    /// Seconds as the matrices count them: the walk off the street to `o`,
+    /// then the length along the segment at the speed of the mode on the
+    /// directed edge, each in whole seconds (`mm / (int)(speed * 1000)`);
+    /// the walk off the street at `d` is not included (the caller adds it,
+    /// as for a state the search reaches). Unlike the matrices, which time
+    /// the length at the request's speed whatever the edge allows, the
+    /// directed edge's permissions decide as on any other edge
+    /// (`traverse_with`): a car needs `ALLOWS_CAR` on it (a one-way street
+    /// against its direction has no such trip), at the edge's speed in that
+    /// direction; a bicycle rides at the cycling speed where it may ride
+    /// (permission and level of traffic stress) and is walked at the
+    /// walking speed where it may not but walking is allowed; on foot the
+    /// edge must allow walking. Like the partial edges of the search's
+    /// start and end, the length has no slope cost.
+    pub(crate) fn along_segment(&self, o: &Split, d: &Split) -> Option<AlongSegment> {
+        if self.reverse || o.edge != d.edge {
+            return None;
+        }
+        let net = self.net;
+        let forward = d.distance0_mm >= o.distance0_mm;
+        let e = if forward { o.edge } else { o.edge + 1 } as usize;
+        let flags = net.edge_flags[e];
+        let mode = match self.mode {
+            Mode::Walk => {
+                if flags & ALLOWS_PEDESTRIAN == 0 {
+                    return None;
+                }
+                Mode::Walk
+            }
+            Mode::Bicycle => {
+                let lts = self.req.lts;
+                let walk = flags & ALLOWS_BIKE == 0
+                    || (lts > 0
+                        && lts < 4
+                        && (flags & BIKE_LTS_4 != 0
+                            || (lts < 3 && flags & BIKE_LTS_3 != 0)
+                            || (lts < 2 && flags & BIKE_LTS_2 != 0)));
+                if !walk {
+                    Mode::Bicycle
+                } else if flags & ALLOWS_PEDESTRIAN != 0 {
+                    Mode::Walk
+                } else {
+                    return None;
+                }
+            }
+            Mode::Car => {
+                if flags & ALLOWS_CAR == 0 {
+                    return None;
+                }
+                Mode::Car
+            }
+        };
+        let on_mms = (self.speed_on(e, mode) * 1000.0f32) as i32;
+        let walk_mms = (self.req.walk * 1000.0f32) as i32;
+        if on_mms <= 0 || walk_mms <= 0 {
+            return None;
+        }
+        let along_mm = (d.distance0_mm - o.distance0_mm).abs();
+        Some(AlongSegment {
+            edge: e as u32,
+            mode,
+            dur: o.distance_to_edge_mm / walk_mms + along_mm / on_mms,
+        })
     }
 
     /// The states of the path ending at `id`, first to last.
