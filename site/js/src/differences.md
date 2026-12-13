@@ -163,6 +163,24 @@ three packages; they are listed here as they apply to JavaScript.
   [Detailed itineraries](itineraries.md#frequency-based-trips). On a
   network of timetables the itineraries are r5r's.
 
+### Where peabiru routes differently on purpose
+
+<!-- diff:fares-frequency -->
+- With a fare structure, r5r's `travel_time_matrix()`, `accessibility()`
+  and `pareto_frontier()` board a trip of `frequencies.txt` only in the
+  last period it has in the day (a later period, or a later trip of the
+  same pattern, overrides an earlier one), so that before that period
+  those trips are not ridden: the travel times are those of the
+  timetabled trips, or of the street mode alone on a feed that is all
+  frequencies, and r5r says nothing. peabiru's `travelTimeMatrix()`,
+  `accessibility()` and `paretoFrontier()` board every trip at its first
+  vehicle after the traveller is ready, in whichever period that falls,
+  as without fares. On such networks the results with fares differ from
+  r5r's (on the São Paulo sample at 14:00, 270 of 729 pairs are faster
+  than on foot with fares, 272 without, where r5r gives the walking
+  times); on a network of timetables they are r5r's. See
+  [Fares](fares.md).
+
 ### Warnings peabiru adds
 
 <!-- diff:elevation-wrapped -->
@@ -172,15 +190,6 @@ three packages; they are listed here as they apply to JavaScript.
   the slope costs are the same as r5r's; peabiru warns, counting them and
   the samples equal to the raster's no-data value, where r5r is silent.
   The pixel read with `StrictMath` (above) also warns.
-
-<!-- diff:fares-frequency -->
-- With a fare structure, `travelTimeMatrix()`, `accessibility()` and
-  `paretoFrontier()` board a trip of `frequencies.txt` only in the last
-  period it has in the day; before that those trips are not ridden, and
-  the travel times are those of the timetabled trips, or of the street
-  mode alone on a feed that is all frequencies. The travel times are the
-  same as r5r's; r5r returns them without a word, peabiru says so once per
-  call (`onWarning`). See [Fares](fares.md).
 
 ### Errors where r5r fails later or routes on corrupted values
 

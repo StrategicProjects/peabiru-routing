@@ -11,7 +11,6 @@ from __future__ import annotations
 import datetime as _dt
 import math
 import os
-import warnings
 from typing import Any, Dict, List, Optional, Sequence, Union
 
 import numpy as np
@@ -35,7 +34,6 @@ from ._assign import (
     seed_arg,
 )
 from ._checks import (
-    FareFrequencyWarning,
     assert_count,
     assert_number,
     assert_string,
@@ -382,21 +380,6 @@ def fare_arg(fare_structure: Any, max_fare: Any, network: Network) -> Optional[D
     return core
 
 
-def fare_frequency_warning(
-    network: Network, fares: Optional[Dict[str, Any]], mode_list: Any, departure: Any,
-    stacklevel: int = 3,
-) -> None:
-    """With a fare structure and public transport in the modes, on a
-    network with frequency-based trips: the warning that says, once per
-    call, what becomes of those trips in the travel times. `stacklevel`
-    is that of the caller of the function that calls this one."""
-    if fares is None or not mode_list.transit:
-        return
-    note = _peabiru.fare_frequency_note(network._core, departure.yyyymmdd, mode_list.transit_mode)
-    if note is not None:
-        warnings.warn(note, FareFrequencyWarning, stacklevel=stacklevel)
-
-
 def pareto_frontier(
     network: Network,
     origins: Any,
@@ -431,13 +414,6 @@ def pareto_frontier(
     time changes and is below ``max_trip_duration``. ``monetary_cost`` is
     the cutoff as the router reads it, a 32-bit float (4.8 is
     4.800000190734863).
-
-    Trips given by frequencies (GTFS ``frequencies.txt``) are not ridden
-    when fares are counted, except in the last period each of them has in
-    the day: on a network with such trips the call warns once
-    ([`FareFrequencyWarning`][peabiru.FareFrequencyWarning]) and the
-    frontier only has the trips of the timetabled routes, or the trip by
-    the street mode alone (see [Fares](fares.md#frequency-based-trips)).
 
     Parameters
     ----------
@@ -514,7 +490,6 @@ def pareto_frontier(
     check_output_dir(output_dir)
     if output_dir is not None:
         unsupported("'output_dir' in pareto_frontier()")
-    fare_frequency_warning(network, core, mode_list, departure)
     cutoffs = _fare_cutoffs(fare_cutoffs)
     with core_errors("pareto_frontier"):
         res = _peabiru.pareto(

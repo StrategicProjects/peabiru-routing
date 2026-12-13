@@ -59,6 +59,14 @@ reproducing R5's random number stream, and using Apache Commons Math's
 - Detailed itineraries by car across a turn restriction with two or more
   via ways depend, in R5, on the searches that ran before in the session;
   peabiru always returns those of a freshly built network and warns.
+- With a fare structure, R5's multi-criteria router boards a
+  frequency-based trip (GTFS `frequencies.txt`) only in the last period it
+  has in the day (a later period overrides an earlier one, and a later trip
+  of the pattern an earlier one), so that before that period those trips
+  are not ridden. peabiru boards every trip of the pattern at its first
+  vehicle after the traveller is ready, in whichever period that falls; on
+  such networks the matrices, accessibility and Pareto frontiers with fares
+  differ from r5r's. On networks of timetables they are r5r's.
 
 ### Where results depend on the machine
 

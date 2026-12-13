@@ -300,24 +300,6 @@ pub fn fare_check(network: &Network, fare: JsValue) -> Result<(), JsError> {
     s.validate_for(&network.net).map_err(route_err)
 }
 
-/// The text of the note of fares on a network with frequency-based trips
-/// (the core's `fare_frequency_note`) for a call with a fare structure on
-/// `date` (`yyyymmdd`) with `transit_modes` (as `transit_ttm` takes
-/// them); `undefined` when there is nothing to say.
-#[wasm_bindgen]
-pub fn fare_frequency_note(
-    network: &Network,
-    date: u32,
-    transit_modes: &str,
-) -> Result<Option<String>, JsError> {
-    let modes = super::parse_transit_modes(transit_modes)?;
-    Ok(peabiru_core::fare_frequency_note(
-        &network.net,
-        date,
-        &modes,
-    ))
-}
-
 /// `paretoFrontier()` as `[from, to, percentile, travel_time]`
 /// (Int32Array, 0-based indices) and `monetary_cost` (Float64Array);
 /// `transit_modes` empty routes by `mode` alone.

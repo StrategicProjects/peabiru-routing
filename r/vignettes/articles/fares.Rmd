@@ -72,41 +72,36 @@ head(ttm)
 
 ### Frequency-based trips {#frequency-based-trips}
 
-The message above is about this sample, whose GTFS gives every trip by
-frequency (`frequencies.txt`). When fares are counted in the travel times
+This sample's GTFS gives every trip by frequency (`frequencies.txt`), in
+several periods of the day. When fares are counted in the travel times
 (`travel_time_matrix()`, `accessibility()` and `pareto_frontier()` with a
-fare structure), a frequency-based trip is boarded only in the last period
-it has in the day, its last row in `frequencies.txt`; before that period
-it is not ridden. The travel times are then those of the timetabled trips
-alone, and where no timetabled trip runs, as here, the times by the street
-mode: the matrix above is the walking matrix, although the same call
-without `fare_structure` rides the subway. A message of class
-`peabiru_fare_frequency` says so once per call, and the result is the same
-with or without it; silence it with `suppressMessages()`, or catch that
-class alone:
+fare structure), a frequency-based trip is boarded at its first vehicle
+after the traveller is ready at the stop, in whichever of its periods that
+vehicle runs, with the vehicles of each period placed at random in every
+draw as without fares. When no fare limit binds, the travel times are
+those without fares, up to the sampling of the departure times (with
+fares, `time_window * draws_per_minute` departures are drawn at random in
+the window):
 
-```{r note}
-withCallingHandlers(
-  walking <- travel_time_matrix(
-    network, points, points,
-    mode = c("WALK", "TRANSIT"), departure_datetime = departure,
-    fare_structure = fares, draws_per_minute = 1, seed = 42
-  ),
-  peabiru_fare_frequency = function(m) invokeRestart("muffleMessage")
+```{r frequencies}
+no_limit <- travel_time_matrix(
+  network, points, points,
+  mode = c("WALK", "TRANSIT"), departure_datetime = departure,
+  fare_structure = fares, seed = 42
 )
-identical(walking, travel_time_matrix(network, points, points, mode = "WALK"))
+no_fares <- travel_time_matrix(
+  network, points, points,
+  mode = c("WALK", "TRANSIT"), departure_datetime = departure, seed = 42
+)
+both <- merge(no_limit, no_fares, by = c("from_id", "to_id"))
+summary(both$travel_time_p50.x - both$travel_time_p50.y)
 ```
-
-To count fares on such a network, use `detailed_itineraries()` or
-`trip_options()` (below), which ride frequency-based trips at their
-expected times, or convert the frequencies of the feed to timetabled trips
-before building the network.
 
 `pareto_frontier()` gives, for each pair, the travel time at each fare
 cutoff where it changes. `monetary_cost` is the cutoff as the router reads it, a
 32-bit float.
 
-```{r pareto, message = FALSE}
+```{r pareto}
 pf <- pareto_frontier(
   network, points[1:3, ], points,
   mode = c("WALK", "TRANSIT"), departure_datetime = departure,
@@ -115,10 +110,8 @@ pf <- pareto_frontier(
 head(pf)
 ```
 
-In this sample the frontier has the walking times alone, for the reason
-[above](#frequency-based-trips). With scheduled feeds, such as those of
-Porto Alegre in the [trip options](trip-options.html) article, the
-frontier lists the faster trips that cost more.
+The frontier has a row at fare 0 for the pairs reached on foot, and
+further rows where paying for one ride, or two, makes the trip faster.
 
 ## Alternative itineraries
 

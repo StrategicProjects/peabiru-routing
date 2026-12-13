@@ -36,21 +36,17 @@ rows then get `total_fare` and `cumulative_fare`:
 {{#include ../examples/output/fares.txt}}
 ```
 
-The note is about this sample, whose GTFS gives every trip by frequency
-(`frequencies.txt`). When fares are counted in the travel times
+The GTFS of this sample gives every trip by frequency (`frequencies.txt`),
+in several periods of the day. When fares are counted in the travel times
 (`travelTimeMatrix()`, `accessibility()` and `paretoFrontier()` with a
-fare structure), a frequency-based trip is boarded only in the last period
-it has in the day, its last row in `frequencies.txt`; before that period
-it is not ridden. The travel times are then those of the timetabled trips
-alone, and where no timetabled trip runs, as here, the times by the street
-mode: the results above are the walking times, and the frontier has one
-row per pair. Each call says so once, through `onWarning`, and gives the
-same result whether or not anyone listens. With scheduled feeds, such as
-the Porto Alegre sample, nothing is said and the frontier lists the faster
-trips that cost more. To count fares on a frequency-based network, use
-`detailedItineraries()` or `tripOptions()`, which ride those trips at their
-expected times, or convert the frequencies of the feed to timetabled trips
-before building the network.
+fare structure), a frequency-based trip is boarded at its first vehicle
+after the traveller is ready at the stop, in whichever of its periods that
+vehicle runs, with the vehicles of each period placed at random in every
+draw as without fares. The frontier above has a row at fare 0 for the
+pairs reached on foot and further rows where paying for one ride, or two,
+makes the trip faster. When no fare limit binds, the travel times are those
+without fares, up to the sampling of the departure times (with fares,
+`timeWindow * drawsPerMinute` departures drawn at random in the window).
 
 ```js
 {{#include ../examples/fares.mjs:files}}

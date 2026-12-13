@@ -669,7 +669,6 @@ pub fn pareto(a: ParetoArgs) -> Res<()> {
         check_service(&ctx, &built.net, when.date)?;
     }
     let fs = fare_structure(&a.fare_structure, Some(&built.net))?;
-    fare_frequency_note(&ctx, &built.net, true, &m, when.date);
     let scen = peabiru_core::Scenario::default();
     let mut p = transit_params(&m, &street, &call, pcts, threads(&a.net), &scen);
     if !m.has_transit() {

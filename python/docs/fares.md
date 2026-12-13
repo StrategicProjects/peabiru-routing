@@ -102,48 +102,34 @@ that ships with the package, the functions that count fares in the travel
 times ([`travel_time_matrix()`][peabiru.travel_time_matrix],
 [`accessibility()`][peabiru.accessibility] and
 [`pareto_frontier()`][peabiru.pareto_frontier] with a fare structure) board
-a frequency-based trip only in the last period it has in the day, its last
-row in `frequencies.txt`; before that period it is not ridden. The travel
-times are then those of the timetabled trips alone, and where no
-timetabled trip runs, as in that sample, the times by the street mode. The
-call warns once with
-[`FareFrequencyWarning`][peabiru.FareFrequencyWarning], and the result is
-the same with or without the warning:
+a frequency-based trip at its first vehicle after the traveller is ready
+at the stop, in whichever of its periods (rows of `frequencies.txt`) that
+vehicle runs, with the vehicles of each period placed at random in every
+draw as without fares. When no fare limit binds, the travel times are
+those without fares, up to the sampling of the departure times (with
+fares, `time_window * draws_per_minute` departures drawn at random in the
+window):
 
 ```python
-import warnings
-
 spo = peabiru.build_network(peabiru.sample_data_path(), n_threads=2)
 spo_points = peabiru.sample_points()
 spo_fares = peabiru.setup_fare_structure(spo, base_fare=4.4)
-spo_args = dict(departure_datetime=dt.datetime(2019, 5, 13, 14, 0), seed=42, n_threads=2)
-
-with warnings.catch_warnings(record=True) as caught:
-    warnings.simplefilter("always")
-    with_fares = peabiru.travel_time_matrix(
-        spo, spo_points, spo_points, mode=["WALK", "TRANSIT"],
-        fare_structure=spo_fares, **spo_args,
-    )
-print([w.category.__name__ for w in caught])
-on_foot = peabiru.travel_time_matrix(spo, spo_points, spo_points, mode="WALK", **spo_args)
-no_fares = peabiru.travel_time_matrix(
-    spo, spo_points, spo_points, mode=["WALK", "TRANSIT"], **spo_args,
+spo_args = dict(
+    mode=["WALK", "TRANSIT"], departure_datetime=dt.datetime(2019, 5, 13, 14, 0),
+    seed=42, n_threads=2,
 )
-print(with_fares.equals(on_foot), no_fares.equals(on_foot))
+no_limit = peabiru.travel_time_matrix(
+    spo, spo_points, spo_points, fare_structure=spo_fares, **spo_args,
+)
+no_fares = peabiru.travel_time_matrix(spo, spo_points, spo_points, **spo_args)
+both = no_limit.merge(no_fares, on=["from_id", "to_id"], suffixes=("_fares", "_none"))
+diff = both["travel_time_p50_fares"] - both["travel_time_p50_none"]
+print(len(both), diff.abs().max(), round(diff.mean(), 3))
 ```
 
 ```text
-['FareFrequencyWarning']
-True False
+729 2 0.001
 ```
-
-To silence it:
-`warnings.simplefilter("ignore", peabiru.FareFrequencyWarning)`. To count
-fares on such a network, use
-[`detailed_itineraries()`][peabiru.detailed_itineraries] or
-[`trip_options()`][peabiru.trip_options], which ride frequency-based trips
-at their expected times, or convert the frequencies of the feed to
-timetabled trips before building the network.
 
 ## The Pareto frontier
 

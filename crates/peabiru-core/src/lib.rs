@@ -282,12 +282,11 @@ pub use network::assign_demand;
 pub use network::{
     apply_transit_scenario, arrival_travel_time_matrix, build_from_bytes,
     build_from_bytes_with_elevation, build_from_dir, build_network, detailed_itineraries,
-    detailed_itineraries_noted, expanded_travel_time_matrix, fare_frequency_note, find_snap,
-    pareto_frontier, setup_fare_structure, street_accessibility, street_edges,
-    street_travel_time_matrix, street_travel_time_surface, street_vertices, transit_accessibility,
-    transit_patterns, transit_routes, transit_scenario_summary, transit_service_dates,
-    transit_stops, transit_supply, transit_travel_time_matrix, transit_travel_time_surface,
-    transit_vehicles, Network,
+    detailed_itineraries_noted, expanded_travel_time_matrix, find_snap, pareto_frontier,
+    setup_fare_structure, street_accessibility, street_edges, street_travel_time_matrix,
+    street_travel_time_surface, street_vertices, transit_accessibility, transit_patterns,
+    transit_routes, transit_scenario_summary, transit_service_dates, transit_stops, transit_supply,
+    transit_travel_time_matrix, transit_travel_time_surface, transit_vehicles, Network,
 };
 pub use options::{
     trip_options, write_trip_options_csv, write_trip_options_csv_with, Criterion, TripOption,

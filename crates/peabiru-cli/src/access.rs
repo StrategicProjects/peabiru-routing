@@ -149,7 +149,6 @@ pub fn accessibility(a: AccessibilityArgs) -> Res<()> {
         check_service(&ctx, &built.net, when.date)?;
     }
     let (fares, max_fare) = fares(&a.fares, &built.net)?;
-    fare_frequency_note(&ctx, &built.net, fares.is_some(), &m, when.date);
     let scen = scenario(&ctx, &a.scenario, &built.net)?;
     let th = threads(&a.net);
     let mut ap = AccessibilityParams::default();

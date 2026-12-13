@@ -122,12 +122,11 @@ pub struct TransitParams {
     /// (McRAPTOR) over `time_window x draws_per_minute` sampled departure
     /// times instead of RAPTOR at every minute, keeping per stop the
     /// fastest trip within `max_fare`. The structure must cover every
-    /// route of the network ([`FareStructure::validate_for`]). That router
-    /// boards a frequency-based trip (GTFS `frequencies.txt`) only in the
-    /// last of its periods that still has a departure, so that earlier in
-    /// the day those trips are not ridden: see
-    /// [`fare_frequency_note`](crate::fare_frequency_note), which the
-    /// packages show once per call.
+    /// route of the network ([`FareStructure::validate_for`]). A
+    /// frequency-based trip (GTFS `frequencies.txt`) is boarded at its
+    /// first vehicle after the traveller is ready, in whichever of its
+    /// periods that falls, with the vehicles of each period placed by the
+    /// draw's random offset as without fares.
     pub fare_structure: Option<Arc<FareStructure>>,
     /// The highest fare of a trip (default infinity: no limit), in the currency of
     /// the fare structure, read as a 32-bit float; a finite value needs a
@@ -308,43 +307,6 @@ impl FareSetup {
             active,
         })
     }
-}
-
-/// What the packages say, once per call, when a fare structure is given
-/// and public transport is routed by the multi-criteria router on `date`
-/// with `modes` (see [`crate::fare_frequency_note`]); `None` when no
-/// frequency-based trip of those modes runs on the date.
-pub(crate) fn fare_frequency_note(
-    layer: &TransitLayer,
-    date: u32,
-    modes: &[TransitMode],
-) -> Option<String> {
-    if modes.is_empty() || !layer.has_frequencies || check_date(date).is_err() {
-        return None;
-    }
-    let active = layer.active_services(date, weekday(date));
-    let allowed = mcraptor::allowed_patterns(layer, &active, modes).ok()?;
-    let running = |frequency: bool| {
-        layer.patterns.iter().zip(&allowed).any(|(p, &ok)| {
-            ok && p
-                .trips
-                .iter()
-                .any(|t| t.is_frequency() == frequency && active[t.service as usize])
-        })
-    };
-    if !running(true) {
-        return None;
-    }
-    let rest = if running(false) {
-        "until then the travel times only use the timetabled trips."
-    } else {
-        "until then the travel times are those by the street mode alone, as no timetabled \
-         trip of the requested modes runs on the date."
-    };
-    Some(format!(
-        "The network has frequency-based trips (GTFS frequencies.txt). With a fare structure \
-         they are not ridden, except in the last period each of them has in the day: {rest}"
-    ))
 }
 
 impl Default for TransitParams {
@@ -1154,40 +1116,6 @@ mod tests {
         assert_eq!(weekday(20261109), 0); // Monday
     }
 
-    /// The note of fares on frequency-based trips, on a hand-made feed
-    /// with a frequency trip and timetabled ones (buses, on weekdays; on
-    /// Saturdays one timetabled trip alone).
-    #[test]
-    fn the_note_of_fares_and_frequencies_on_a_hand_made_feed() {
-        let net = crate::supply::tests::hand();
-        let bus = [TransitMode::Bus];
-        let note = crate::fare_frequency_note(&net, 20190513, &bus).unwrap();
-        assert!(
-            note.starts_with("The network has frequency-based trips (GTFS frequencies.txt).")
-                && note.ends_with("until then the travel times only use the timetabled trips."),
-            "{note}"
-        );
-        assert_eq!(
-            crate::fare_frequency_note(&net, 20190513, TransitMode::ALL),
-            Some(note)
-        );
-        // no mode, a mode without trips, a day when only a timetabled
-        // trip runs, a day without service, a date that is not one
-        assert_eq!(crate::fare_frequency_note(&net, 20190513, &[]), None);
-        let rail = [TransitMode::Rail];
-        assert_eq!(crate::fare_frequency_note(&net, 20190513, &rail), None);
-        assert_eq!(crate::fare_frequency_note(&net, 20190518, &bus), None);
-        assert_eq!(crate::fare_frequency_note(&net, 20190519, &bus), None);
-        assert_eq!(crate::fare_frequency_note(&net, 20191341, &bus), None);
-        // no public transport
-        let (street, _) = crate::supply::tests::hand_parts();
-        let streets = crate::Network::new(street, TransitLayer::default());
-        assert_eq!(
-            crate::fare_frequency_note(&streets, 20190513, TransitMode::ALL),
-            None
-        );
-    }
-
     fn sample_points(dir: &str, n: usize) -> Vec<(f64, f64)> {
         let text = std::fs::read_to_string(format!("{dir}/spo_points.csv")).unwrap();
         let rows = text.lines().skip(1).take(n);
@@ -1198,70 +1126,177 @@ mod tests {
         .collect()
     }
 
-    /// What the note says, on the frequency sample: with a fare structure
-    /// the matrix of the afternoon is that of walking (the one of a mode
-    /// the sample does not have), and in the last period of the trips it
-    /// is not; without fares the trips are ridden.
+    /// The first percentile of every pair, row by row.
+    fn cells(
+        net: &crate::Network,
+        from: &[(f64, f64)],
+        to: &[(f64, f64)],
+        p: &TransitParams,
+    ) -> Vec<Option<u32>> {
+        let m = crate::transit_travel_time_matrix(net, from, to, p).unwrap();
+        let mut cells = Vec::new();
+        for i in 0..from.len() {
+            for j in 0..to.len() {
+                cells.push(m.get(i, j)[0]);
+            }
+        }
+        cells
+    }
+
+    /// On the sample, whose trips all run by frequency in several periods
+    /// of the day, a fare structure whose fares never bind (no fare limit)
+    /// gives the travel times without fares, up to the sampling: the two
+    /// routers draw departure times and frequency offsets differently (the
+    /// one with fares `time_window x draws_per_minute` departures by a
+    /// random walk in the window, the other `draws_per_minute` draws at
+    /// every minute), so the medians of a pair may differ by a part of a
+    /// headway, not by more; and both are faster than walking where the
+    /// trips help. Before boarding fixed, with fares the trips were ridden
+    /// only in their last period of the day (from 23:00 in the sample).
     #[test]
-    fn the_note_of_fares_and_frequencies_says_what_happens() {
+    fn fares_that_never_bind_give_the_times_without_fares_on_frequencies() {
         let Some(spo) = crate::sample_data::spo() else {
             return;
         };
         let net = crate::build_from_dir(spo, &crate::BuildOptions::default()).unwrap();
-        let note = crate::fare_frequency_note(&net, 20190513, TransitMode::ALL).unwrap();
-        assert!(
-            note.ends_with(
-                "until then the travel times are those by the street mode alone, as no \
-                 timetabled trip of the requested modes runs on the date."
-            ),
-            "{note}"
-        );
-        assert_eq!(
-            crate::fare_frequency_note(&net, 20190513, &[TransitMode::Ferry]),
-            None
-        );
         let pts = sample_points(spo, 25);
-        let fares = Arc::new(crate::setup_fare_structure(&net, 4.4, "MODE").unwrap());
-        let matrix = |time: i32, fares: Option<&Arc<FareStructure>>, modes: &[TransitMode]| {
-            let p = TransitParams {
-                date: 20190513,
-                departure_time: time,
-                seed: Some(42),
-                n_threads: 2,
-                transit_modes: modes.to_vec(),
-                fare_structure: fares.cloned(),
-                ..TransitParams::default()
-            };
-            let m = crate::transit_travel_time_matrix(&net, &pts, &pts, &p).unwrap();
-            let mut cells = Vec::new();
-            for i in 0..pts.len() {
-                for j in 0..pts.len() {
-                    cells.push(m.get(i, j)[0]);
+        let ferry = [TransitMode::Ferry];
+        for by in ["GENERIC", "MODE"] {
+            let fares = Arc::new(crate::setup_fare_structure(&net, 4.4, by).unwrap());
+            for time in [7 * 3600, 14 * 3600, 22 * 3600 + 30 * 60] {
+                let p = |fares: Option<&Arc<FareStructure>>, modes: &[TransitMode]| TransitParams {
+                    date: 20190513,
+                    departure_time: time,
+                    seed: Some(42),
+                    n_threads: 2,
+                    transit_modes: modes.to_vec(),
+                    fare_structure: fares.cloned(),
+                    ..TransitParams::default()
+                };
+                let walking = cells(&net, &pts, &pts, &p(None, &ferry));
+                let plain = cells(&net, &pts, &pts, &p(None, TransitMode::ALL));
+                let fared = cells(&net, &pts, &pts, &p(Some(&fares), TransitMode::ALL));
+                // nothing on public transport with fares on foot alone
+                assert!(cells(&net, &pts, &pts, &p(Some(&fares), &ferry)) == walking);
+                let (mut faster, mut differ, mut worst, mut sum) = (0, 0, 0i64, 0i64);
+                for k in 0..pts.len() * pts.len() {
+                    let (w, a, b) = (walking[k], plain[k], fared[k]);
+                    assert_eq!(a.is_some(), b.is_some(), "{by} {time} pair {k}");
+                    let (Some(a), Some(b)) = (a, b) else { continue };
+                    // never slower than walking
+                    if let Some(w) = w {
+                        assert!(b <= w, "{by} {time} pair {k}: {b} > walk {w}");
+                        faster += usize::from(b < w);
+                    }
+                    let d = i64::from(b) - i64::from(a);
+                    differ += usize::from(d != 0);
+                    worst = worst.max(d.abs());
+                    sum += d;
                 }
+                // measured (seed 42): 166 to 227 pairs faster than walking,
+                // 43 to 54 of 625 medians differ, by 2 minutes at most, the
+                // mean difference within 0.03 minutes
+                let mean = sum as f64 / (pts.len() * pts.len()) as f64;
+                assert!(faster > 150, "{by} {time}: {faster}");
+                assert!(differ < 100 && worst <= 3, "{by} {time}: {differ} {worst}");
+                assert!(mean.abs() < 0.1, "{by} {time}: {mean}");
             }
-            cells
-        };
-        let (all, ferry) = (TransitMode::ALL, &[TransitMode::Ferry][..]);
-        let afternoon = 14 * 3600;
-        let walking = matrix(afternoon, Some(&fares), ferry);
-        assert!(matrix(afternoon, Some(&fares), all) == walking);
-        assert!(matrix(afternoon, None, ferry) == walking);
-        assert!(matrix(afternoon, None, all) != walking);
-        // the last period of the trips of the sample starts at 23:00
-        let night = 23 * 3600 + 30 * 60;
-        assert!(matrix(night, Some(&fares), ferry) == walking);
-        assert!(matrix(night, Some(&fares), all) != walking);
+        }
     }
 
-    /// No note on a network of timetables.
+    /// A hand-made feed with a timetabled route A -> B (every 5 minutes
+    /// from 06:00 to 20:00, 2 minutes) and a frequency-based route B -> C
+    /// with three periods (07:00-08:00, 12:00-13:00, 18:00-19:00, every 5
+    /// minutes, 2 minutes): from A to C with a fare structure the trip
+    /// rides both in each period, as without fares, and only the first
+    /// outside them.
     #[test]
-    fn no_note_of_fares_and_frequencies_on_timetables() {
-        let Some(poa) = crate::sample_data::poa() else {
-            return;
-        };
-        let net = crate::build_from_dir(poa, &crate::BuildOptions::default()).unwrap();
+    fn fares_on_timetables_and_frequencies_together() {
+        use crate::gtfs::zip::tests::make_zip;
+        use crate::street::build::network_from_extract;
+        use crate::street::link::tests::{jittered_grid, Rng};
+        use crate::transit::layer::FeedCheck;
+        use std::borrow::Cow;
+        let (lat0, lon0, step) = (-30.0, -51.2, 0.002);
+        let mut street = network_from_extract(jittered_grid(&mut Rng(7), 8, lat0, lon0, step));
+        let at = |r: f64, c: f64| (lat0 + r * step, lon0 + c * step);
+        let (a, b, c) = (at(0.5, 0.7), at(3.3, 3.7), at(6.3, 6.5));
+        let stops = format!(
+            "stop_id,stop_lat,stop_lon\nA,{},{}\nB,{},{}\nC,{},{}\n",
+            a.0, a.1, b.0, b.1, c.0, c.1
+        );
+        let hms = |s: i32| format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60);
+        let mut times = String::from("trip_id,arrival_time,departure_time,stop_id,stop_sequence\n");
+        let mut trips = String::from("route_id,service_id,trip_id\n");
+        for k in 0..14 * 12 {
+            let dep = 6 * 3600 + k * 300;
+            times += &format!("T{k},{},{},A,1\n", hms(dep), hms(dep));
+            times += &format!("T{k},{},{},B,2\n", hms(dep + 120), hms(dep + 120));
+            trips += &format!("R1,WK,T{k}\n");
+        }
+        times += "F1,00:00:00,00:00:00,B,1\nF1,00:02:00,00:02:00,C,2\n";
+        trips += "R2,WK,F1\n";
+        let files: Vec<(&str, Vec<u8>)> = vec![
+            (
+                "agency.txt",
+                b"agency_id,agency_name,agency_url,agency_timezone\nAG,Agency,http://a,America/Recife\n"
+                    .to_vec(),
+            ),
+            ("stops.txt", stops.into_bytes()),
+            (
+                "routes.txt",
+                b"route_id,agency_id,route_short_name,route_long_name,route_type\nR1,AG,1,One,3\nR2,AG,2,Two,3\n"
+                    .to_vec(),
+            ),
+            ("trips.txt", trips.into_bytes()),
+            ("stop_times.txt", times.into_bytes()),
+            (
+                "calendar.txt",
+                b"service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n\
+WK,1,1,1,1,1,0,0,20190101,20191231\n"
+                    .to_vec(),
+            ),
+            (
+                "frequencies.txt",
+                b"trip_id,start_time,end_time,headway_secs\n\
+F1,07:00:00,08:00:00,300\nF1,12:00:00,13:00:00,300\nF1,18:00:00,19:00:00,300\n"
+                    .to_vec(),
+            ),
+        ];
+        let files: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (*n, b.as_slice())).collect();
+        let zip = make_zip(&files, true);
+        let feed = Ok((std::path::PathBuf::from("dir/mixed.zip"), Cow::Owned(zip)));
+        let mut layer =
+            TransitLayer::from_feeds([feed], Default::default(), FeedCheck::None).unwrap();
+        layer.link_stops(&mut street);
+        assert_eq!(layer.n_linked_stops(), 3);
+        let net = crate::Network::new(street, layer);
+        let fares = Arc::new(crate::setup_fare_structure(&net, 4.4, "GENERIC").unwrap());
+        let time =
+            |departure_time: i32, fares: Option<&Arc<FareStructure>>, modes: &[TransitMode]| {
+                let p = TransitParams {
+                    date: 20190513,
+                    departure_time,
+                    seed: Some(42),
+                    n_threads: 1,
+                    transit_modes: modes.to_vec(),
+                    fare_structure: fares.cloned(),
+                    ..TransitParams::default()
+                };
+                cells(&net, &[a], &[c], &p)[0].unwrap()
+            };
         let all = TransitMode::ALL;
-        assert_eq!(crate::fare_frequency_note(&net, 20190513, all), None);
+        let walk = time(7 * 3600, None, &[TransitMode::Ferry]);
+        let off_peak = time(9 * 3600 + 30 * 60, Some(&fares), all);
+        // outside the periods: the timetabled route and a walk from B
+        assert!(off_peak < walk, "{off_peak} {walk}");
+        assert_eq!(off_peak, time(9 * 3600 + 30 * 60, None, all));
+        for dep in [7 * 3600, 12 * 3600, 18 * 3600 + 20 * 60] {
+            let (fared, plain) = (time(dep, Some(&fares), all), time(dep, None, all));
+            eprintln!("{dep}: fared {fared} plain {plain} off-peak {off_peak} walk {walk}");
+            assert!(fared < off_peak, "{dep}: {fared} {off_peak}");
+            assert!(fared.abs_diff(plain) <= 2, "{dep}: {fared} {plain}");
+        }
     }
 
     #[test]

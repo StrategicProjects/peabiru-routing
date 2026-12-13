@@ -213,9 +213,7 @@ than the largest cutoff.
 
 With a \code{fare_structure}, public transport is routed with fares as in
 \code{\link[=travel_time_matrix]{travel_time_matrix()}} (see its sections "Departures and Monte Carlo
-draws" and "Fares and frequency-based trips": trips given by
-frequencies are not ridden before their last period of the day, and a
-message of class \code{peabiru_fare_frequency} says so once per call).
+draws" and "Fares and frequency-based trips").
 }
 
 \examples{

@@ -134,101 +134,49 @@ def test_itineraries_with_fares(network, points, departure):
     assert (di["total_fare"] == 0).all()
 
 
-def _count(seen, category):
-    return len([w for w in seen if w.category is category])
-
-
-def test_fares_on_frequency_based_trips_warn_once(network, points, departure):
+def test_fares_on_frequency_based_trips_ride_them(network, points, departure):
     import datetime as dt
     import warnings
 
-    note = peabiru.FareFrequencyWarning
-    assert issubclass(note, UserWarning)
+    assert not hasattr(peabiru, "FareFrequencyWarning")
     fs = peabiru.setup_fare_structure(network, 4.4)
     transit = ["WALK", "TRANSIT"]
 
-    def ttm(**kw):
-        kw.setdefault("departure_datetime", departure)
-        return peabiru.travel_time_matrix(network, points, points, seed=42, n_threads=2, **kw)
+    def ttm(when, **kw):
+        return peabiru.travel_time_matrix(
+            network, points, points, departure_datetime=when, seed=42, n_threads=2, **kw,
+        )
 
-    with pytest.warns(note, match="With a fare structure they are not ridden") as seen:
-        fared = ttm(mode=transit, fare_structure=fs)
-    assert _count(seen, note) == 1
-    # raised where the function was called
-    assert [w.filename for w in seen if w.category is note] == [__file__]
-    # what it says: the travel times are those of walking
-    walk = ttm(mode="WALK")
-    pd.testing.assert_frame_equal(fared, walk)
+    # the trips of the sample run by frequency in several periods of the
+    # day: with fares they are ridden in each, as without fares
+    for when in (dt.datetime(2019, 5, 13, 7, 0), departure):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            fared = ttm(when, mode=transit, fare_structure=fs)
+        walk = ttm(when, mode="WALK")
+        plain = ttm(when, mode=transit)
+        keys = ["from_id", "to_id"]
+        both = fared.merge(plain, on=keys, how="outer", suffixes=("", "_plain"),
+                           indicator=True)
+        assert (both["_merge"] == "both").all()
+        on_foot = fared.merge(walk, on=keys, suffixes=("", "_walk"))
+        # never slower than walking, faster for many pairs, and close to
+        # the times without fares (the departures are sampled differently)
+        assert (on_foot["travel_time_p50"] <= on_foot["travel_time_p50_walk"]).all()
+        assert (on_foot["travel_time_p50"] < on_foot["travel_time_p50_walk"]).sum() > 100
+        diff = (both["travel_time_p50"] - both["travel_time_p50_plain"]).abs()
+        assert diff.median() < 2
+
     with warnings.catch_warnings():
-        # not without fares, nor on foot alone
-        warnings.simplefilter("error", note)
-        plain = ttm(mode=transit)
-        ttm(mode="WALK", fare_structure=fs)
-        # detailed_itineraries() and trip_options() ride those trips with fares
-        warnings.simplefilter("ignore", peabiru.ExpectedWaitWarning)
-        it = peabiru.detailed_itineraries(
-            network, points.iloc[:12], points.iloc[12:24], mode=transit,
-            departure_datetime=departure, fare_structure=fs, drop_geometry=True, n_threads=2,
-        )
-        peabiru.trip_options(
-            network, points.iloc[:6], points.iloc[12:18], mode=transit,
-            departure_datetime=departure, fare_structure=fs, n_threads=2,
-        )
-    assert not plain.equals(walk)
-    assert (it["mode"] != "WALK").any()
-    # in the last period of the trips (from 23:00 in the sample) they are ridden
-    with pytest.warns(note):
-        late = ttm(mode=transit, fare_structure=fs,
-                   departure_datetime=dt.datetime(2019, 5, 13, 23, 30))
-    assert not late.equals(walk)
-
-    def acc(**kw):
-        return peabiru.accessibility(
+        warnings.simplefilter("error")
+        peabiru.accessibility(
             network, points, points, opportunities_colnames="jobs", mode=transit,
-            departure_datetime=departure, cutoffs=30, seed=42, n_threads=2, **kw,
-        )
-
-    with pytest.warns(note) as seen:
-        acc(fare_structure=fs)
-    assert _count(seen, note) == 1
-
-    def pareto(**kw):
-        return peabiru.pareto_frontier(
-            network, points.iloc[:3], points, departure_datetime=departure,
-            fare_structure=fs, fare_cutoffs=[0, 4.4, 8.8], seed=42, n_threads=2, **kw,
-        )
-
-    with pytest.warns(note) as seen:
-        pareto()
-    assert _count(seen, note) == 1
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", note)
-        acc()
-        pareto(mode="WALK")
-
-
-def test_fares_on_timetables_do_not_warn():
-    import datetime as dt
-    import warnings
-
-    path = os.environ.get("PEABIRU_POA")
-    if not path or not os.path.isdir(path):
-        pytest.skip("PEABIRU_POA does not name a directory with the Porto Alegre sample")
-    net = peabiru.build_network(path, n_threads=2)
-    box = peabiru.street_network_bbox(net, output="vector")
-    xmin, ymin, xmax, ymax = (box[k] for k in ("xmin", "ymin", "xmax", "ymax"))
-    k = pd.Series(range(1, 31))
-    pts = pd.DataFrame({
-        "id": k.astype(str),
-        "lon": xmin + (0.3 + 0.4 * ((k * 0.6180339887) % 1)) * (xmax - xmin),
-        "lat": ymin + (0.3 + 0.4 * ((k * 0.7548776662) % 1)) * (ymax - ymin),
-    })
-    fs = peabiru.setup_fare_structure(net, 4.8)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", peabiru.FareFrequencyWarning)
-        ttm = peabiru.travel_time_matrix(
-            net, pts, pts, mode=["WALK", "TRANSIT"],
-            departure_datetime=dt.datetime(2019, 5, 13, 14, 0), seed=42, n_threads=2,
+            departure_datetime=departure, cutoffs=30, seed=42, n_threads=2,
             fare_structure=fs,
         )
-    assert len(ttm) > 0
+        pf = peabiru.pareto_frontier(
+            network, points.iloc[:3], points, departure_datetime=departure,
+            fare_structure=fs, fare_cutoffs=[0, 4.4, 8.8], seed=42, n_threads=2,
+        )
+    # a fare of 4.4 buys a ride: rows where the time changes at that cutoff
+    assert ((pf["monetary_cost"] > 4) & (pf["monetary_cost"] < 5)).any()

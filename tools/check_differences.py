@@ -49,9 +49,10 @@ ITEMS: dict[str, frozenset[str]] = {
     # r5r refuses; peabiru routes with expected waits
     "itineraries-frequency": ALL,
     "platform-order": ALL,
+    # where peabiru routes differently on purpose
+    "fares-frequency": ALL,
     # warnings peabiru adds
     "elevation-wrapped": ALL,
-    "fares-frequency": ALL,
     "isochrone-repair": frozenset({"R"}),
     # errors where r5r fails later or routes on wrong values
     "errors-instead-of-failures": ALL,

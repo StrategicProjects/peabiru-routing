@@ -372,18 +372,6 @@ peabiru_note <- function(text, class) {
   )))
 }
 
-# With a fare structure and public transport in the modes, on a network
-# with frequency-based trips: the message that says, once per call, what
-# becomes of those trips in the travel times.
-fare_frequency_note <- function(network, fare_structure, mode_list, departure) {
-  if (is.null(fare_structure) || !mode_list$transit) {
-    return(invisible(NULL))
-  }
-  note <- rs_fare_frequency_note(network$ptr, departure$yyyymmdd, mode_list$transit_mode)
-  if (!is.null(note)) peabiru_note(note, "peabiru_fare_frequency")
-  invisible(NULL)
-}
-
 #' Calculate travel time and monetary cost Pareto frontier
 #'
 #' Fits the Pareto frontier of travel time and fare between each origin and
@@ -396,13 +384,9 @@ fare_frequency_note <- function(network, fare_structure, mode_list, departure) {
 #' `4.800000190734863`). The departure times are sampled at random: pass
 #' `seed` for reproducible results.
 #'
-#' Trips given by frequencies (`frequencies.txt`) are not ridden when fares
-#' are counted, except in the last period each of them has in the day (see
-#' the section "Fares and frequency-based trips" of
-#' [travel_time_matrix()]): on a network with such trips a message of
-#' class `peabiru_fare_frequency` says so once per call, and the frontier
-#' only has the trips of the timetabled routes, or the trip by the street
-#' mode alone.
+#' Trips given by frequencies (`frequencies.txt`) are ridden as in
+#' [travel_time_matrix()] (see its section "Fares and frequency-based
+#' trips").
 #'
 #' @inheritParams travel_time_matrix
 #' @param fare_structure A fare structure (see [setup_fare_structure()]);
@@ -505,7 +489,6 @@ pareto_frontier <- function(network,
   check_output_dir(output_dir)
   if (!is.null(output_dir)) unsupported("'output_dir' in pareto_frontier()")
   check_fare_cutoffs(fare_cutoffs)
-  fare_frequency_note(network, fare_structure, mode_list, departure)
   if (length(percentiles) == 0L) {
     return(as_output(new_df(list(from_id = character(), to_id = character(),
                                  percentile = integer(), travel_time = integer(),

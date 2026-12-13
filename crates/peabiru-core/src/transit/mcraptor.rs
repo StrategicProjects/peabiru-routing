@@ -22,6 +22,12 @@
 //! - a state that no list accepts is not kept (R5 leaves it to the garbage
 //!   collector);
 //! - `bestStatesBeforeRound` keeps only the states a round can board with.
+//!
+//! One decision differs on purpose: on a pattern of frequency-based trips
+//! a state boards every trip at its earliest departure over all the
+//! trip's frequency entries ([`McRaptor::ride_frequencies`]), where R5
+//! keeps only the last entry of the last trip and so does not ride those
+//! trips before their last period of the day.
 
 use super::layer::TransitLayer;
 use super::raptor::{route_type_mode, Offsets, TransitMode, UNREACHED};
@@ -113,14 +119,13 @@ struct Entry {
 /// what the calculator returns and its variables.
 type Memo = Option<(FareBounds, FareProgress)>;
 
-/// The pattern scratch of a state on board (`tripIndicesInPattern`,
-/// `boardStopPositionInPattern`, `boardTimeForFrequencyTrips`), and the
-/// fare of the states that alight from that boarding.
+/// The pattern scratch of a state on board a scheduled trip
+/// (`tripIndicesInPattern`, `boardStopPositionInPattern`), and the fare of
+/// the states that alight from that boarding.
 #[derive(Debug, Clone, Copy)]
 struct Slot {
     trip: i32,
     board_pos: i32,
-    freq_time: i32,
     /// `None` after every `put`.
     memo: Memo,
 }
@@ -143,6 +148,18 @@ struct Rider {
     /// its own stop, offers states no worse than this one's at every stop
     /// (see [`McRaptor::ride_timetable`]).
     shadowed: bool,
+    memo: Memo,
+}
+
+/// A state on board a frequency-based trip (see
+/// [`McRaptor::ride_frequencies`]): the trip, where and when it boarded.
+#[derive(Debug, Clone, Copy)]
+struct FreqRider {
+    s: u32,
+    s_time: i32,
+    trip: u32,
+    board_pos: u32,
+    board_time: i32,
     memo: Memo,
 }
 
@@ -344,6 +361,8 @@ pub(crate) struct McRaptor<'a> {
     on_board: Vec<u32>,
     /// The same along a pattern with a timetable.
     riders: Vec<Rider>,
+    /// The same along a pattern of frequency-based trips.
+    freq_riders: Vec<FreqRider>,
     /// With the fare list, [`FareCalculator::exact_within`] the rides of
     /// a search: `ride_timetable` may then leave shadowed states behind.
     exact_fares: bool,
@@ -359,8 +378,8 @@ pub(crate) struct McRaptor<'a> {
     best_at_target: i32,
     /// `Suboptimal`'s limit, shared by every list.
     max_duration: i32,
-    /// Per pattern scratch: the latest (trip, board position, board time)
-    /// put for a state, by arena index.
+    /// Per pattern scratch: the latest (trip, board position) of a
+    /// scheduled trip put for a state, by arena index.
     slot: Vec<Slot>,
 }
 
@@ -549,6 +568,7 @@ impl<'a> McRaptor<'a> {
             by_transfer: Bits::new(n_stops),
             on_board: Vec::new(),
             riders: Vec::new(),
+            freq_riders: Vec::new(),
             exact_fares,
             shadow: Vec::new(),
             shadow_trips: Vec::new(),
@@ -948,23 +968,26 @@ impl<'a> McRaptor<'a> {
                 done?;
                 continue;
             }
+            if pattern.has_frequencies && !pattern.has_schedules {
+                let mut riders = std::mem::take(&mut self.freq_riders);
+                let done = self.ride_frequencies(pat, before, &mut riders);
+                self.freq_riders = riders;
+                done?;
+                continue;
+            }
             for (pos, &stop) in pattern.stops.iter().enumerate() {
                 // get off the bus
                 for &s in states.iter() {
                     let Slot {
-                        trip,
-                        board_pos,
-                        freq_time,
-                        ..
+                        trip, board_pos, ..
                     } = self.slot[s as usize];
+                    // only scheduled trips are boarded here (a pattern of
+                    // frequency-based trips alone is ridden by
+                    // `ride_frequencies`, one with both is an error at the
+                    // first boarding)
                     let sched = &pattern.trips[trip as usize];
-                    let (arrival, board_time) = if sched.is_frequency() {
-                        let travel =
-                            sched.arrivals[pos].wrapping_sub(sched.departures[board_pos as usize]);
-                        (freq_time.wrapping_add(travel), freq_time)
-                    } else {
-                        (sched.arrivals[pos], sched.departures[board_pos as usize])
-                    };
+                    let (arrival, board_time) =
+                        (sched.arrivals[pos], sched.departures[board_pos as usize]);
                     // the memo of this boarding: `put` emptied it, and the
                     // pattern and the board time are the same until the
                     // next `put` for the state (the board time comes from
@@ -998,41 +1021,113 @@ impl<'a> McRaptor<'a> {
                             }
                             if t.departures[pos] > s_time.wrapping_add(BOARD_SLACK) {
                                 states.push(s);
-                                self.put(s, (ti as i32, pos as i32, 0));
+                                self.put(s, ti as i32, pos as i32);
                                 break;
                             }
                         }
-                    } else if pattern.has_frequencies {
-                        for (ti, t) in pattern.trips.iter().enumerate() {
-                            if !self.active[t.service as usize] {
-                                continue;
-                            }
-                            let earliest = s_time.wrapping_add(BOARD_SLACK);
-                            for (e, f) in t.frequencies.iter().enumerate() {
-                                let mut departure = f
-                                    .start
-                                    .wrapping_add(self.offsets.offsets[pat][ti][e])
-                                    .wrapping_add(t.departures[pos]);
-                                let latest = f.end.wrapping_add(t.departures[pos]);
-                                if earliest > latest {
-                                    continue;
-                                }
-                                if f.headway <= 0 {
-                                    return Err(format!(
-                                        "frequency of trip {} has headway {}",
-                                        t.trip_id, f.headway
-                                    ));
-                                }
-                                while departure < earliest {
-                                    departure = departure.wrapping_add(f.headway);
-                                }
-                                if departure > latest {
-                                    continue;
-                                }
-                                states.push(s);
-                                self.put(s, (ti as i32, pos as i32, departure));
-                            }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// One pattern of [`McRaptor::ride_patterns`] whose trips all run by
+    /// frequency (GTFS `frequencies.txt`).
+    ///
+    /// A state boards every trip of the pattern that runs on the date, each
+    /// at its earliest departure from the state's stop over all the
+    /// trip's frequency entries: entry `e` has vehicles leaving the stop at
+    /// `start + offset + k * headway + departures[pos]` (`offset` the
+    /// draw's Monte Carlo offset of the entry, `k >= 0`) up to
+    /// `end + departures[pos]`, and the state takes the first of them at or
+    /// after its time plus the board slack. Each such boarding is its own
+    /// state on board ([`FreqRider`]), with its trip, board position and
+    /// board time, and offers a state at every later stop of the pattern
+    /// (the trip's travel time from the board position added to the board
+    /// time). Several trips of one pattern can have different running
+    /// times, so the one that leaves first need not arrive first: every
+    /// one is ridden, and the dominating lists keep what is worth keeping.
+    /// A state that boards again where the pattern comes back to its stop
+    /// adds a new state on board and keeps the earlier one.
+    ///
+    /// R5 keeps a single boarding per state in maps where a later one
+    /// replaces an earlier one, entry after entry and trip after trip, so
+    /// that only the last entry of the last trip with a departure was
+    /// ridden: a trip was not ridden before the start of its last period.
+    fn ride_frequencies(
+        &mut self,
+        pat: usize,
+        before: &[(u32, i32)],
+        riders: &mut Vec<FreqRider>,
+    ) -> Result<(), String> {
+        let layer = self.layer;
+        let pattern = &layer.patterns[pat];
+        riders.clear();
+        for (pos, &stop) in pattern.stops.iter().enumerate() {
+            // get off the bus
+            for r in riders.iter_mut() {
+                let t = &pattern.trips[r.trip as usize];
+                let travel = t.arrivals[pos].wrapping_sub(t.departures[r.board_pos as usize]);
+                let added = self.add_state(
+                    stop,
+                    r.board_pos as i32,
+                    pos as i32,
+                    r.board_time.wrapping_add(travel),
+                    r.board_time,
+                    pat as i32,
+                    r.trip as i32,
+                    r.s,
+                    r.s_time,
+                    FareFrom::Ride(&mut r.memo),
+                );
+                if added? {
+                    self.touched_stops.set(stop as usize);
+                }
+            }
+            // get on the bus
+            let (from, to) = self.before_range[stop as usize];
+            for &(s, s_time) in &before[from as usize..to as usize] {
+                let earliest = s_time.wrapping_add(BOARD_SLACK);
+                for (ti, t) in pattern.trips.iter().enumerate() {
+                    if !self.active[t.service as usize] {
+                        continue;
+                    }
+                    let mut first: Option<i32> = None;
+                    for (e, f) in t.frequencies.iter().enumerate() {
+                        let mut departure = f
+                            .start
+                            .wrapping_add(self.offsets.offsets[pat][ti][e])
+                            .wrapping_add(t.departures[pos]);
+                        let latest = f.end.wrapping_add(t.departures[pos]);
+                        if earliest > latest {
+                            continue;
                         }
+                        if f.headway <= 0 {
+                            return Err(format!(
+                                "frequency of trip {} has headway {}",
+                                t.trip_id, f.headway
+                            ));
+                        }
+                        while departure < earliest {
+                            departure = departure.wrapping_add(f.headway);
+                        }
+                        if departure > latest {
+                            continue;
+                        }
+                        if first.map_or(true, |d| departure < d) {
+                            first = Some(departure);
+                        }
+                    }
+                    if let Some(board_time) = first {
+                        riders.push(FreqRider {
+                            s,
+                            s_time,
+                            trip: ti as u32,
+                            board_pos: pos as u32,
+                            board_time,
+                            memo: None,
+                        });
                     }
                 }
             }
@@ -1279,21 +1374,19 @@ impl<'a> McRaptor<'a> {
     }
 
     /// The pattern scratch maps (`tripIndicesInPattern`,
-    /// `boardStopPositionInPattern`, `boardTimeForFrequencyTrips`): a later
-    /// put replaces an earlier one (and forgets the fare kept for it).
-    fn put(&mut self, s: u32, (trip, board_pos, freq_time): (i32, i32, i32)) {
+    /// `boardStopPositionInPattern`) of scheduled trips: a later put
+    /// replaces an earlier one (and forgets the fare kept for it).
+    fn put(&mut self, s: u32, trip: i32, board_pos: i32) {
         let i = s as usize;
         let slot = Slot {
             trip,
             board_pos,
-            freq_time,
             memo: None,
         };
         if self.slot.len() <= i {
             let empty = Slot {
                 trip: 0,
                 board_pos: 0,
-                freq_time: 0,
                 memo: None,
             };
             self.slot.resize(self.arena.len().max(i + 1), empty);
@@ -1789,6 +1882,208 @@ mod tests {
                 "{searches} {with_states} {with_times} {errors}"
             );
             assert!(errors < searches / 2, "{errors} of {searches}");
+        }
+    }
+
+    /// A frequency entry as `(start, end, headway)`, seconds.
+    type Entry3 = (i32, i32, i32);
+
+    /// A layer of three stops: pattern 0 runs 0 -> 1 by frequency, one
+    /// trip per item of `trips` (its travel time in seconds and its
+    /// entries `(start, end, headway)`), and pattern 1 runs 1 -> 2 by
+    /// schedule (trips leaving stop 1 at `scheduled`, 10 minutes to stop
+    /// 2); with the fare structure of `random_structure` (one route per
+    /// two patterns).
+    fn frequency_net(trips: &[(i32, &[Entry3])], scheduled: &[i32]) -> Net {
+        let (mut layer, fares) = random_structure(3, 2);
+        layer.stop_ids = (0..3).map(|s| s.to_string()).collect();
+        layer.patterns_for_stop = vec![vec![0], vec![0, 1], vec![1]].into();
+        let p = &mut layer.patterns[0];
+        p.stops = vec![0, 1].into();
+        p.has_frequencies = true;
+        for (t, &(travel, entries)) in trips.iter().enumerate() {
+            p.trips.push(TripSchedule {
+                direction_id: None,
+                block_id: None,
+                trip_id: format!("F{t}"),
+                service: 0,
+                arrivals: vec![0, travel],
+                departures: vec![0, travel],
+                frequencies: entries
+                    .iter()
+                    .map(|&(start, end, headway)| FrequencyEntry {
+                        start,
+                        end,
+                        headway,
+                        exact: false,
+                    })
+                    .collect(),
+            });
+        }
+        let p = &mut layer.patterns[1];
+        p.stops = vec![1, 2].into();
+        p.has_schedules = true;
+        for (t, &dep) in scheduled.iter().enumerate() {
+            p.trips.push(TripSchedule {
+                direction_id: None,
+                block_id: None,
+                trip_id: format!("S{t}"),
+                service: 0,
+                arrivals: vec![dep, dep + 600],
+                departures: vec![dep, dep + 600],
+                frequencies: Vec::new(),
+            });
+        }
+        Net {
+            layer,
+            fares,
+            transfers: vec![Vec::new(); 3],
+            allowed: vec![true; 2],
+            active: vec![true],
+        }
+    }
+
+    /// The first vehicle of entry `(start, end, headway)` with offset
+    /// `offset` leaving at or after `earliest`, if any.
+    fn first_vehicle(entry: Entry3, offset: i32, earliest: i32) -> Option<i32> {
+        let (start, end, headway) = entry;
+        let mut d = start + offset;
+        while d < earliest {
+            d += headway;
+        }
+        (d <= end).then_some(d)
+    }
+
+    /// Stop times of one draw from stop 0 at `dep`, with the fare list
+    /// (no fare limit) or the suboptimal list, and the frequency offsets
+    /// of the draw.
+    fn one_draw(
+        net: &Net,
+        dep: i32,
+        fare_list: bool,
+        max_rides: usize,
+    ) -> (Vec<i32>, Vec<Vec<i32>>) {
+        let calc = FareCalculator::new(&net.fares, &net.layer).unwrap();
+        let req = McRequest {
+            from_time: dep,
+            to_time: dep + 60,
+            max_trip_s: 20 * 3600,
+            max_rides,
+            suboptimal_minutes: 0,
+            max_fare: i32::MAX,
+            monte_carlo_draws: 1,
+            walk_mms: 1300.0,
+            seed: Some(17),
+            origin: (-30.0, -51.0),
+        };
+        let dom = if fare_list {
+            Dominance::Fare(&calc)
+        } else {
+            Dominance::Suboptimal {
+                max_duration: 20 * 3600,
+                shortest: false,
+            }
+        };
+        let schedules = Schedules::new(&net.layer, &net.allowed, &net.active);
+        let mut router = McRaptor::new(
+            &net.layer,
+            &net.transfers,
+            &net.allowed,
+            &net.active,
+            &schedules,
+            &req,
+            dom,
+            None,
+            7,
+        );
+        let mut times = Vec::new();
+        router
+            .route_departures(&[dep], &[(0, 0)], &CancelToken::default(), |_, out| {
+                if let DrawOut::Times(t) = out {
+                    times = t.to_vec();
+                }
+            })
+            .unwrap();
+        (times, router.offsets.offsets[0].clone())
+    }
+
+    /// A frequency-based trip with three periods of the day is boarded in
+    /// the period of the departure, at its first vehicle after the board
+    /// slack (not only in its last period); of two trips with different
+    /// running times the one that arrives first is taken, though it
+    /// leaves later; and the scheduled pattern after it is reached from
+    /// that arrival.
+    #[test]
+    fn frequency_trips_are_boarded_at_their_earliest_departure() {
+        let (h, m) = (3600, 60);
+        let periods = [
+            (7 * h, 8 * h, 10 * m),
+            (12 * h, 13 * h, 10 * m),
+            (18 * h, 19 * h, 10 * m),
+        ];
+        let net = frequency_net(&[(5 * m, &periods)], &[]);
+        for fare_list in [true, false] {
+            for dep in [
+                7 * h + 10 * m,
+                7 * h + 55 * m,
+                12 * h,
+                12 * h + 30 * m,
+                18 * h + 5 * m,
+            ] {
+                let (times, offsets) = one_draw(&net, dep, fare_list, 2);
+                let board = periods
+                    .iter()
+                    .zip(&offsets[0])
+                    .filter_map(|(&e, &o)| first_vehicle(e, o, dep + BOARD_SLACK))
+                    .min()
+                    .expect("a vehicle");
+                // the period of the departure, or the next one when the
+                // last vehicle of this one has left
+                assert!(board - dep <= 10 * m + BOARD_SLACK || dep == 7 * h + 55 * m);
+                assert!(board < dep + 5 * h, "{dep} {board}");
+                assert_eq!(times[1], board + 5 * m - dep, "dep {dep} fares {fare_list}");
+            }
+        }
+        // two trips: a slow one every 5 minutes, a fast one every 30
+        let slow = [(7 * h, 9 * h, 5 * m)];
+        let fast = [(7 * h, 9 * h, 30 * m)];
+        let net = frequency_net(&[(20 * m, &slow), (4 * m, &fast)], &[]);
+        let mut fast_won = 0;
+        for fare_list in [true, false] {
+            for k in 0..12 {
+                let dep = 7 * h + k * 7 * m;
+                let (times, offsets) = one_draw(&net, dep, fare_list, 2);
+                let arrive = |e, o: i32, travel: i32| {
+                    first_vehicle(e, o, dep + BOARD_SLACK).map(|d| d + travel)
+                };
+                let a = arrive(slow[0], offsets[0][0], 20 * m);
+                let b = arrive(fast[0], offsets[1][0], 4 * m);
+                let best = a.into_iter().chain(b).min().unwrap();
+                fast_won += usize::from(b < a || a.is_none());
+                assert_eq!(times[1], best - dep, "dep {dep} fares {fare_list}");
+            }
+        }
+        assert!(fast_won > 0);
+        // then a scheduled trip: the first leaving stop 1 more than the
+        // slack after the frequency trip arrives
+        let scheduled: Vec<i32> = (0..40).map(|k| 7 * h + k * 7 * m + 13).collect();
+        let net = frequency_net(&[(5 * m, &periods)], &scheduled);
+        for fare_list in [true, false] {
+            for dep in [7 * h + 10 * m, 12 * h + 20 * m] {
+                let (times, offsets) = one_draw(&net, dep, fare_list, 2);
+                let arrive = periods
+                    .iter()
+                    .zip(&offsets[0])
+                    .filter_map(|(&e, &o)| first_vehicle(e, o, dep + BOARD_SLACK))
+                    .min()
+                    .unwrap()
+                    + 5 * m;
+                assert_eq!(times[1], arrive - dep);
+                match scheduled.iter().find(|&&d| d > arrive + BOARD_SLACK) {
+                    Some(&d) => assert_eq!(times[2], d + 10 * m - dep, "dep {dep}"),
+                    None => assert_eq!(times[2], UNREACHED, "dep {dep}"),
+                }
+            }
         }
     }
 

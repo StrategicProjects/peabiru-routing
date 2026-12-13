@@ -3,6 +3,34 @@
 Changes of the Rust crate `peabiru-core`, the command-line tool, and the
 Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
+## Development version
+
+### Fares on frequency-based trips (all packages)
+
+- With a fare structure, `travel_time_matrix()`, `accessibility()` and
+  `pareto_frontier()` (`travelTimeMatrix()`, `accessibility()` and
+  `paretoFrontier()` in JavaScript; `peabiru matrix`, `accessibility`,
+  `pareto`, `locate` and `catchment` with `--fare-structure`;
+  `TransitParams::fare_structure` in the core) now ride trips given by
+  frequencies (GTFS `frequencies.txt`) in every period of the day. A state
+  boards each trip of a pattern at its first vehicle after the board slack
+  over all the trip's periods (the vehicles of a period placed by the
+  draw's random offset, as without fares); before, a later period of a
+  trip, and a later trip of the pattern, replaced the boarding found in an
+  earlier one, so that those trips were ridden only in their last period
+  of the day. **Results with fares on networks with frequency-based trips
+  change**: on the São Paulo sample at 14:00 the matrix with fares was
+  the walking matrix and now rides the subway and the buses; with fares
+  that never bind, the travel times are those without fares up to the
+  sampling of the departure times. Networks of timetables give the same
+  results as before, byte for byte. This is a deliberate difference from
+  r5r (see the comparison pages).
+- Removed, since the trips are now ridden: the note added in 0.1.8 that
+  said they were not, `fare_frequency_note()` in the core,
+  `peabiru.FareFrequencyWarning` in Python (an exported name, gone after
+  one release), the `onWarning` text in JavaScript and the `note:` line of
+  the command-line tool.
+
 ## 0.1.8
 
 ### Demand loaded on public transport (all packages)

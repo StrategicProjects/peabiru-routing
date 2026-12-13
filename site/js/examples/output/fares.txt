@@ -1,6 +1,8 @@
 fare types: SUBWAY, BUS, RAIL
 routes: 19
 729 pairs within 6.60
-1 note: The network has frequency-based trips (GTFS frequencies.txt). With a fare structure they are not ridden, except in the last period each of them has in the day: until then the travel times are those by the street mode alone, as no timetabled trip of the requested modes runs on the date.
-729 rows; cutoffs as R5 reads them: 0
+1040 rows; cutoffs as the router reads them: 0, 4.400000095367432, 6.599999904632568
+  at 0.00: 729 rows
+  at 4.40: 262 rows
+  at 6.60: 49 rows
 read back the same: true

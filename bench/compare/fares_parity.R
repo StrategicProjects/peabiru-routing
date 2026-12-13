@@ -12,7 +12,11 @@
 # origins and destinations are random sample points, shuffled; Porto Alegre
 # uses the fare structure r5r ships (fares_poa.zip) and edits of it, Sao
 # Paulo one made with setup_fare_structure() (its feed is frequency-based:
-# every run passes a seed). PEABIRU_ELEVATION=TOBLER or MINETTI also copies
+# every run passes a seed). On Sao Paulo the travel times and frontiers with
+# fares differ from r5r's on purpose: r5r rides a frequency-based trip only
+# in the last period it has in the day, peabiru in every period (see the
+# comparison pages); `spo` is therefore not run by default, and when asked
+# for, its matrices and frontiers are expected to differ. PEABIRU_ELEVATION=TOBLER or MINETTI also copies
 # r5r's poa_elevation.tif into the Porto Alegre directories (poa, city) and
 # builds both networks with that slope cost. Exits with status 1 if any
 # scenario differs.
@@ -23,7 +27,7 @@ args <- commandArgs(TRUE)
 n_o <- suppressWarnings(as.integer(args[grepl("^[0-9]+$", args)]))
 n_o <- if (length(n_o) == 1) n_o else 30L
 cities <- intersect(args, c("poa", "spo", "city"))
-if (length(cities) == 0) cities <- c("poa", "spo")
+if (length(cities) == 0) cities <- "poa"
 lib <- Sys.getenv("PEABIRU_R_LIB")
 if (nzchar(lib)) .libPaths(c(lib, .libPaths()))
 if (is.null(getOption("java.parameters"))) options(java.parameters = "-Xmx8G")
