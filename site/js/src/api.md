@@ -1353,7 +1353,7 @@ export declare function assignDemand(
 
 Loads a table of demand on the public transport network: the passengers each trip pattern carries between consecutive stops, the boardings, alightings and transfers at each stop, totals per route, and what became of the demand of each pair. Passengers are in the unit of `trips` (trips in the time window).
 
-There are two methods. With `method: "shortest"`, the default, the trips of a pair are spread evenly over the departure minutes of the time window, and the trips of a minute all take the fastest trip that leaves at that minute, the one `expandedTravelTimeMatrix()` reports for it. This is an all-or-nothing assignment per departure minute: vehicles have no capacity in where the demand goes (`capacity` reports where the loads exceed what they carry, without moving anyone), travel times do not change with the loads (no crowding, no queue to board), and the passengers of a pair are not divided among lines that would serve them about as well (two lines share the demand of a pair only as far as each is the fastest at some departure minute). A trip that takes as long by the access mode alone as by public transport counts as `direct`.
+There are two methods. With `method: "shortest"`, the default, the trips of a pair are spread evenly over the departure minutes of the time window, and the trips of a minute all take the fastest trip that leaves at that minute, the one `expandedTravelTimeMatrix()` reports for it. This is an all-or-nothing assignment per departure minute: vehicles have no capacity in where the demand goes (`capacity` reports where the loads exceed what they carry, without moving anyone; with `capacityLimit: true` those who do not fit are left at the stop and go on by a later vehicle or another way), travel times do not change with the loads (no crowding beyond those waits), and the passengers of a pair are not divided among lines that would serve them about as well (two lines share the demand of a pair only as far as each is the fastest at some departure minute). A trip that takes as long by the access mode alone as by public transport counts as `direct`.
 
 On a network with frequency-based trips (`frequencies.txt`) there are no random draws, so no seed: a vehicle of such a trip is boarded after its expected wait, half a headway, as `tripOptions()` boards it.
 
@@ -1363,7 +1363,7 @@ With `method: "frequency_share"` the service of the time window is read as lines
 
 Each destination is worked out once for all its origins, so with this method the time grows with the number of destinations with demand.
 
-The departure times within the window play no part, only how many departures there are. `"shortest"` suits a service with few departures, which travellers look up before leaving, and transfers that are timed: it loads each departure minute on the trip the timetable gives. `"frequency_share"` suits frequent lines that run in parallel, where travellers go to the stop and take what comes first: it shares the demand among them, where `"shortest"` shares it only as far as each line is the fastest at some minute. A line with two departures in an hour is for it a line every 30 minutes, and a connection that the timetable holds is a wait of half a headway like any other. Neither method moves passengers for capacity or crowding.
+The departure times within the window play no part, only how many departures there are. `"shortest"` suits a service with few departures, which travellers look up before leaving, and transfers that are timed: it loads each departure minute on the trip the timetable gives. `"frequency_share"` suits frequent lines that run in parallel, where travellers go to the stop and take what comes first: it shares the demand among them, where `"shortest"` shares it only as far as each line is the fastest at some minute. A line with two departures in an hour is for it a line every 30 minutes, and a connection that the timetable holds is a wait of half a headway like any other. Neither method moves passengers for crowding; only `capacityLimit: true` (method `"shortest"`) moves those who do not fit in a vehicle.
 
 Reference: Spiess, H. and Florian, M. (1989). Optimal strategies: a new assignment model for transit networks. Transportation Research Part B: Methodological, 23(2), 83-102. https://doi.org/10.1016/0191-2615(89)90034-9
 
@@ -1373,9 +1373,11 @@ Each origin is searched once for all its destinations, so the time grows with th
 
 With `byTrip: true` (method `"shortest"` only) the result has a fifth table, `trips`: the passengers on each trip between consecutive stops, to see which vehicle runs full and not only which line. A trip of the timetable is one vehicle. A frequency-based trip is a template that vehicles repeat during each period of `frequencies.txt`, and the search boards it at an expected time rather than on a given vehicle: its rows are per period (`frequency_start`), all the vehicles of the period that the trips of the window ride together, and the load per vehicle is not known. A ride is put on the first trip of its pattern (and period) that runs on the date with its times, as the ride details of `detailedItineraries()` name it. Summed over the trips, the loads are those of `segments` (to about 1e-9); the other tables are the same with and without `byTrip`.
 
-With `capacity`, where the demand goes does not change: the loads are what travellers would choose with room for all, and a `load_factor` above 1 says where they would not fit. Nobody is left at the stop, sent to another line or slowed down. The rows of `segments` and `trips` gain `capacity` (the passengers that the vehicles carrying the load can carry) and `load_factor` (`load / capacity`), and those of `routes` gain `max_load_factor` (the largest, over the pairs of consecutive stops of the route and direction, of the load of its patterns there over their capacity there), `max_load_factor_from_stop_id` and `max_load_factor_to_stop_id`; they are null for a route without a capacity, and so for a segment whose vehicles include one without. `stops`, `pairs` and the other fields do not change. The capacity of a row is the vehicle capacity times the vehicles the load is spread over:
+With `capacity`, where the demand goes does not change: the loads are what travellers would choose with room for all, and a `load_factor` above 1 says where they would not fit. Nobody is left at the stop, sent to another line or slowed down (unless `capacityLimit: true`, below). The rows of `segments` and `trips` gain `capacity` (the passengers that the vehicles carrying the load can carry) and `load_factor` (`load / capacity`), and those of `routes` gain `max_load_factor` (the largest, over the pairs of consecutive stops of the route and direction, of the load of its patterns there over their capacity there), `max_load_factor_from_stop_id` and `max_load_factor_to_stop_id`; they are null for a route without a capacity, and so for a segment whose vehicles include one without. `stops`, `pairs` and the other fields do not change. The capacity of a row is the vehicle capacity times the vehicles the load is spread over:
 
 - with `method: "shortest"`, on a segment, the vehicles of the pattern that leave its first stop between the first and the last vehicle with passengers there, those in between without passengers included. A row of `trips` of the timetable is one vehicle. A period of a frequency-based trip counts the vehicles between the first and the last it loads there, one per headway; since they are boarded at their expected time rather than on a given vehicle, the count can be fractional. With `capacity` the trips are followed as with `byTrip: true`, which takes a little more time and memory; - with `method: "frequency_share"`, on every segment of a pattern, its departures in the window as its frequency counts them.
+
+With `capacityLimit: true` (method `"shortest"`) the capacity is a limit: a vehicle takes no more than its capacity, and the others are left at the stop. The trips are first loaded as without the limit; the vehicles are then followed in time order. At each departure from a stop, the passengers on board keep their places, and the room left goes to those who want to board in the order they reached the stop (those who reached it at the same time share it in proportion to their number). Those left behind go on from that stop at that time by the fastest trip the timetable then offers, never on a vehicle that refused them: a later vehicle of the same line, another line (a walk to another stop included), or a walk to the destination, with at most `maxRides` vehicles in the whole trip. They do not foresee crowding and can be refused again; those who cannot arrive within `maxTripDuration` of their departure are `not_served` (the rides they made stay in the loads). A trip of the timetable is one vehicle; the vehicles of a period of a frequency-based trip are counted one per headway from the start of the period, a passenger boarded at an expected time is on the vehicle of the headway its departure falls in, and there a boarding is decided at its own time, when the vehicle has room on every segment of the ride (the `capacity` of a period on a segment counts those vehicles, from the first to the last with passengers there). Vehicles without a capacity take everyone. The rows of `segments`, `stops`, `routes` and `trips` gain `denied_boardings`, the boardings refused for lack of room, and those of `pairs` gain `denied` (the trips refused at least once), `not_served` and `extra_time` (the mean minutes the trips served took beyond their trip without the limit); the five times of `pairs` are then means over the trips served, as travelled. Every boarding comes after the moment it is decided, so one pass in time order gives the result. When nobody is refused, the tables are those without the limit with the new fields at 0 (but for the `capacity` and `load_factor` of frequency-based trips, which count whole vehicles); otherwise they are added up again one departure minute at a time, so the loads of the pairs never refused can differ from those without the limit in the last digits. The call runs on one worker (or inline), whatever `nThreads`.
 
 ```js
 const demand = [
@@ -1405,6 +1407,12 @@ const loaded = await peabiru.assignDemand(network, demand, points, points, {
   departureDatetime: "2019-05-13 14:00:00", timeWindow: 30, capacity: 80,
 });
 const crowded = [...loaded.segments].sort((a, b) => b.load_factor - a.load_factor).slice(0, 5);
+
+// the capacity as a limit: where travellers were left behind
+const limited = await peabiru.assignDemand(network, demand, points, points, {
+  departureDatetime: "2019-05-13 14:00:00", timeWindow: 30, capacity: 80, capacityLimit: true,
+});
+const leftBehind = limited.stops.filter((s) => s.denied_boardings > 0);
 ```
 
 ### Demand {#Demand}
@@ -1432,7 +1440,8 @@ Options of `assignDemand()`, with their defaults.
 - `method?: string`: How the trips are chosen: `"shortest"` (default), the fastest trip of each departure minute by the timetable, or `"frequency_share"`, the strategy of least expected time on the lines of the window, the demand shared among the attractive lines of each stop by frequency (see `assignDemand()`).
 - `waitFactor?: number`: For `method: "frequency_share"`: the expected wait for the first vehicle of lines that together pass every `h` minutes is `waitFactor * h` (after the 60 s of every boarding). The default 0.5 is that of vehicles evenly spaced and travellers who reach the stop at any moment; 1 is that of vehicles that come at random. It must be positive, and any value but 0.5 throws with `method: "shortest"`, which reads the waits from the timetable.
 - `byTrip?: boolean`: Whether to add the table `trips`, the load of each trip (default false; see `assignDemand()`). `true` throws with `method: "frequency_share"`, which shares the passengers of a stop among lines by their frequencies and puts none on a given trip.
-- `capacity?: number | Capacities | null`: The capacity of the vehicles, for the load against it (default null, none): passengers per vehicle on every route, or a table of capacities (see [`Capacities`](#Capacities)). With it, `segments` and `trips` have `capacity` and `load_factor`, and `routes` has `max_load_factor` and its two stops (see `assignDemand()`). It changes no load.
+- `capacity?: number | Capacities | null`: The capacity of the vehicles, for the load against it (default null, none): passengers per vehicle on every route, or a table of capacities (see [`Capacities`](#Capacities)). With it, `segments` and `trips` have `capacity` and `load_factor`, and `routes` has `max_load_factor` and its two stops (see `assignDemand()`). It changes no load unless `capacityLimit`.
+- `capacityLimit?: boolean`: Whether `capacity` is a limit (default false; see `assignDemand()`): a traveller who does not fit in a vehicle is left at the stop and waits for a later vehicle or goes another way. `true` throws without `capacity` and with `method: "frequency_share"`, which puts no passenger on a given vehicle. The call then runs on one worker (or inline), whatever `nThreads`: the vehicles are followed in time order over all the demand at once.
 - `mode?: string | string[]`: Public transport and the street mode that reaches it, as `mode` of the routing functions (default `["WALK", "TRANSIT"]`). A street mode alone throws [`UnsupportedError`](#UnsupportedError).
 - `modeEgress?: string`: `"WALK"` (default), `"BICYCLE"` or `"CAR"`: from public transport to the destinations.
 - `departureDatetime?: DateTime | null`: The start of the time window. Required.
@@ -1486,6 +1495,7 @@ The passengers a trip pattern carries between two consecutive stops.
 - `load: number`: Passengers on board between the two stops, all the departures of the window together.
 - `capacity?: number | null`: With `capacity`: the passengers the vehicles that carry the load can carry, vehicle capacity times the vehicles (see `assignDemand()`); null where a vehicle has no capacity.
 - `load_factor?: number | null`: With `capacity`: `load / capacity`.
+- `denied_boardings?: number`: With `capacityLimit`: the boardings refused for lack of room at `from_stop_id` (a traveller refused twice counts twice).
 
 ### AssignedStopRow {#AssignedStopRow}
 
@@ -1502,6 +1512,7 @@ The passengers at a stop.
 - `alightings: number`: Passengers who leave a vehicle at the stop.
 - `transfers_in: number`: The boardings that follow another ride, at this stop or after a walk from another.
 - `first_boardings: number`: The boardings of the first ride of a trip.
+- `denied_boardings?: number`: With `capacityLimit`: the boardings refused for lack of room at the stop.
 
 ### AssignedRouteRow {#AssignedRouteRow}
 
@@ -1524,6 +1535,7 @@ The passengers of a route and direction.
 - `max_load_factor?: number | null`: With `capacity`: the largest load factor between two consecutive stops, the loads and capacities of the patterns of the route and direction added up where they run between the same two stops; null without capacity.
 - `max_load_factor_from_stop_id?: string | null`: The two stops of `max_load_factor`, `"feed:stop_id"`; null without capacity.
 - `max_load_factor_to_stop_id?: string | null`
+- `denied_boardings?: number`: With `capacityLimit`: the boardings the vehicles of the route and direction refused for lack of room.
 
 ### AssignedPairRow {#AssignedPairRow}
 
@@ -1546,6 +1558,9 @@ What became of the demand of a pair.
 - `wait_time: number | null`: Mean minutes waiting at stops, the first boarding included.
 - `walk_time: number | null`: Mean minutes on the streets: to the first stop, between stops and from the last one.
 - `ride_time: number | null`: Mean minutes in vehicles; `travel_time` is the sum of the three.
+- `denied?: number`: With `capacityLimit`: the trips refused at least once by a full vehicle.
+- `not_served?: number`: With `capacityLimit`: the trips that, refused, could not then arrive within `maxTripDuration`; part of `assigned`.
+- `extra_time?: number | null`: With `capacityLimit`: the mean minutes the trips served took beyond their trip without the limit; null when none is served.
 
 ## Public transport scenarios
 
@@ -2436,6 +2451,7 @@ The passengers on a trip between two consecutive stops of its pattern (`byTrip`)
 - `load: number`: Passengers on board between the two stops.
 - `capacity?: number | null`: With `capacity`: the capacity of the vehicle of a trip of the timetable or, for a period of a frequency-based trip, vehicle capacity times the vehicles of the period from the first to the last that carry passengers on the segment; null for a trip without capacity.
 - `load_factor?: number | null`: With `capacity`: `load / capacity`.
+- `denied_boardings?: number`: With `capacityLimit`: the boardings the trip refused for lack of room at `from_stop_id`.
 
 ### NewStop {#NewStop}
 

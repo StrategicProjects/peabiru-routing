@@ -625,6 +625,19 @@ fn vertex_time(net: &StreetNetwork, v: usize, best: u32, limit: u32, starts: &St
     t
 }
 
+/// An edge's time as the plain search leaves it in `edge_time`: `best`,
+/// its node's least time in the unlimited search, when below `limit`, and
+/// otherwise only a start state on it (see [`vertex_time`]).
+fn edge_time(e: usize, best: u32, limit: u32, starts: &Starts) -> i32 {
+    let mut t = if best < limit { best as i32 } else { i32::MAX };
+    for &(s, ts) in starts {
+        if s == e {
+            t = t.min(ts);
+        }
+    }
+    t
+}
+
 /// A hierarchy restricted to the times of some vertices.
 struct Prepared<'a> {
     net: &'a StreetNetwork,
@@ -700,6 +713,27 @@ impl<'a> Prepared<'a> {
             best = best.min(q.lanes[l as usize][lane]);
         }
         vertex_time(self.net, self.vertices[i] as usize, best, limit, starts)
+    }
+
+    /// Cars: `(edge, time)` at the end of every edge into target vertex
+    /// `i` from the origin in `lane`, as the plain search would leave them
+    /// in `edge_time`.
+    fn edge_times(
+        &self,
+        q: &Query,
+        lane: usize,
+        i: usize,
+        limit: u32,
+        starts: &Starts,
+        mut f: impl FnMut(usize, i32),
+    ) {
+        debug_assert!(self.e.problem.car);
+        let v = self.vertices[i] as usize;
+        let locals = &self.local[self.node_off[i] as usize..self.node_off[i + 1] as usize];
+        for (&e, &l) in self.net.in_edges(v).iter().zip(locals) {
+            let e = e as usize;
+            f(e, edge_time(e, q.lanes[l as usize][lane], limit, starts));
+        }
     }
 }
 
@@ -794,6 +828,7 @@ fn matrix(
     params: &RouteParams,
 ) -> Result<Vec<Option<u32>>, RouteError> {
     let mode = g.mode;
+    let car = mode == Mode::Car;
     let m = params.max_trip_duration;
     let limit = (m * 60) as u32;
     let nd = destinations.len();
@@ -836,10 +871,15 @@ fn matrix(
                 let (Some(o), Some(st)) = (&splits[k], &starts[k]) else {
                     continue;
                 };
-                // The destination times read `vertex_time` as after a
+                // The destination times read `vertex_time` (cars: the
+                // `edge_time` of the edges into those vertices) as after a
                 // plain search from this origin.
                 for (i, &v) in p.vertices.iter().enumerate() {
-                    search.vertex_time[v as usize] = p.time(&q, k, i, limit, st);
+                    if car {
+                        p.edge_times(&q, k, i, limit, st, |e, t| search.edge_time[e] = t);
+                    } else {
+                        search.vertex_time[v as usize] = p.time(&q, k, i, limit, st);
+                    }
                 }
                 for (j, d) in dest_splits.iter().enumerate() {
                     let Some(d) = d else { continue };
@@ -851,7 +891,13 @@ fn matrix(
                     }
                 }
                 for &v in &p.vertices {
-                    search.vertex_time[v as usize] = i32::MAX;
+                    if car {
+                        for &e in net.in_edges(v as usize) {
+                            search.edge_time[e as usize] = i32::MAX;
+                        }
+                    } else {
+                        search.vertex_time[v as usize] = i32::MAX;
+                    }
                 }
             }
         }

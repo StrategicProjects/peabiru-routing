@@ -350,6 +350,57 @@ test_that("assign_demand gives the load against the capacity of the vehicles", {
   expect_identical(fs$segments$load_factor, fs$segments$load / fs$segments$capacity)
 })
 
+test_that("assign_demand takes the capacity as a limit", {
+  points <- fixture_points()
+  demand <- demand_fixture(points, 4L)
+  plain <- assign_fixture(demand, by_trip = TRUE, capacity = 5)
+  x <- assign_fixture(demand, by_trip = TRUE, capacity = 5, capacity_limit = TRUE)
+  for (t in c("segments", "stops", "routes", "trips")) {
+    expect_identical(names(x[[t]]), c(names(plain[[t]]), "denied_boardings"))
+    expect_identical(typeof(x[[t]]$denied_boardings), "double")
+  }
+  expect_identical(names(x$pairs), c(names(plain$pairs), "denied", "not_served", "extra_time"))
+  total <- sum(x$stops$denied_boardings)
+  expect_gt(total, 0)
+  for (t in c("segments", "routes", "trips")) {
+    expect_equal(sum(x[[t]]$denied_boardings), total, tolerance = 1e-9)
+  }
+  expect_true(all(x$segments$load_factor <= 1 + 1e-9))
+  expect_true(all(x$trips$load_factor <= 1 + 1e-9))
+  p <- x$pairs
+  expect_true(all(p$not_served <= p$denied + 1e-9))
+  expect_true(all(p$denied <= p$assigned + 1e-9))
+  never <- p$denied == 0
+  expect_true(all(p$extra_time[never & p$assigned > 0] == 0))
+  cols <- c("from_id", "to_id", "trips", "assigned", "direct", "unassigned", "travel_time")
+  expect_equal(as.data.frame(p[never, cols]), as.data.frame(plain$pairs[never, cols]),
+               tolerance = 1e-9)
+  served <- p$assigned - p$not_served > 1e-9
+  expect_true(all(p$extra_time[served] >= -1e-9))
+  expect_equal(p$wait_time[served] + p$walk_time[served] + p$ride_time[served],
+               p$travel_time[served], tolerance = 1e-9)
+  # the threads change nothing
+  expect_identical(assign_fixture(demand, by_trip = TRUE, capacity = 5,
+                                  capacity_limit = TRUE, n_threads = 1), x)
+  # a limit nobody reaches: the tables without it, the new columns at 0
+  big <- assign_fixture(demand, capacity = 1e12, capacity_limit = TRUE)
+  huge <- assign_fixture(demand, capacity = 1e12)
+  # (the capacity of a period counts whole vehicles there)
+  whole <- c("capacity", "load_factor", "max_load_factor")
+  for (t in c("segments", "stops", "routes")) {
+    expect_true(all(big[[t]]$denied_boardings == 0))
+    keep <- setdiff(names(huge[[t]]), whole)
+    expect_identical(big[[t]][keep], huge[[t]][keep])
+  }
+  expect_identical(big$pairs[names(huge$pairs)], huge$pairs)
+  # the checks
+  expect_error(assign_fixture(demand, capacity_limit = TRUE), "give 'capacity'")
+  expect_error(assign_fixture(demand, method = "frequency_share", capacity = 80,
+                              capacity_limit = TRUE),
+               "'capacity_limit' is an argument of method = \"shortest\"", fixed = TRUE)
+  expect_error(assign_fixture(demand, capacity = 80, capacity_limit = NA), "'capacity_limit'")
+})
+
 test_that("assign_demand checks the capacity", {
   points <- fixture_points()
   demand <- demand_fixture(points)[1:20, ]

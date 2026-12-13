@@ -251,6 +251,8 @@ test("assignDemand: the workers share out the work, and the tables are those of 
       OPTIONS, { ...OPTIONS, byTrip: true }, { ...OPTIONS, method: "frequency_share", timeWindow: 30 },
       { ...OPTIONS, byTrip: true, capacity: 80 }, { ...OPTIONS, capacity: [{ mode: "SUBWAY", capacity: 1200 }, { mode: "RAIL", capacity: 1500 }] },
       { ...OPTIONS, method: "frequency_share", timeWindow: 30, capacity: 80 },
+      // the limit runs on one worker whatever nThreads
+      { ...OPTIONS, byTrip: true, capacity: 5, capacityLimit: true },
     ]) {
       const ref = await peabiru.assignDemand(inline, demand, points, points, opts);
       for (const nThreads of [1, 2, 3, null]) {
@@ -347,4 +349,43 @@ test("assignDemand: the load against the capacity of the vehicles", async () => 
   await assert.rejects(call([{ mode: "BUS", direction_id: 0, capacity: 1 }]), /both directions/);
   await assert.rejects(call([{ mode: "BUS", capacity: 1 }, { mode: "bus", capacity: 2 }]), /row 2 repeats/);
   await assert.rejects(call([{ route_id: "nowhere", capacity: 1 }]), /route_id 'nowhere' is not a route of the network/);
+});
+
+test("assignDemand: the capacity as a limit", async () => {
+  const net = await sampleNetwork();
+  const points = samplePoints();
+  const demand = someDemand(points, 4);
+  const plain = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, byTrip: true, capacity: 5 });
+  const x = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, byTrip: true, capacity: 5, capacityLimit: true });
+  for (const t of ["segments", "stops", "routes", "trips"]) {
+    assert.deepEqual(Object.keys(x[t][0]), [...Object.keys(plain[t][0]), "denied_boardings"]);
+  }
+  assert.deepEqual(Object.keys(x.pairs[0]), [...Object.keys(plain.pairs[0]), "denied", "not_served", "extra_time"]);
+  const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
+  const total = sum(x.stops, "denied_boardings");
+  assert.ok(total > 0);
+  for (const t of ["segments", "routes", "trips"]) assert.ok(Math.abs(sum(x[t], "denied_boardings") - total) <= 1e-9 * total);
+  for (const s of [...x.segments, ...x.trips]) assert.ok(s.load_factor <= 1 + 1e-9);
+  for (const p of x.pairs) {
+    assert.ok(p.not_served <= p.denied + 1e-9 && p.denied <= p.assigned + 1e-9);
+    if (p.denied === 0 && p.assigned > 0) assert.equal(p.extra_time, 0);
+  }
+  // a limit nobody reaches: the tables without it, the new fields at 0
+  const big = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacity: 1e12, capacityLimit: true });
+  const huge = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacity: 1e12 });
+  const strip = (rows, cols) => rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !cols.includes(k))));
+  // (the capacity of a period counts whole vehicles there)
+  const whole = ["capacity", "load_factor", "max_load_factor"];
+  for (const t of ["segments", "stops", "routes"]) {
+    assert.ok(big[t].every((r) => r.denied_boardings === 0));
+    assert.deepEqual(strip(big[t], ["denied_boardings", ...whole]), strip(huge[t], whole));
+  }
+  assert.deepEqual(strip(big.pairs, ["denied", "not_served", "extra_time"]), huge.pairs);
+  // the checks
+  await assert.rejects(peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacityLimit: true }), { name: "RangeError", message: /give 'capacity'/ });
+  await assert.rejects(
+    peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, method: "frequency_share", capacity: 80, capacityLimit: true }),
+    { name: "RangeError", message: /'capacityLimit' is an option of method "shortest"/ },
+  );
+  await assert.rejects(peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacity: 80, capacityLimit: 1 }), /capacityLimit/);
 });

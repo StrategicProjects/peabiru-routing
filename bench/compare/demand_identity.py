@@ -3,8 +3,8 @@ packages and in the CLI, and in JavaScript the same on the calling thread and
 on workers: every value of every column, on the sample network
 (python/peabiru/data/spo), for both methods, with the table of trips, with
 the capacity of the vehicles (one number, and a table of routes, directions
-and modes that leaves some routes without), and on a network of a public
-transport scenario.
+and modes that leaves some routes without), with the capacity as a limit,
+and on a network of a public transport scenario.
 
     R_LIBS=<library with peabiru> PEABIRU_CLI=<peabiru binary> \
         python bench/compare/demand_identity.py
@@ -43,16 +43,26 @@ TABLE = [
     {"route_id": None, "direction_id": None, "mode": "SUBWAY", "capacity": 1200},
 ]
 
-# name -> (method, wait_factor, by_trip, time_window, scenario, capacity)
+# smaller vehicles, which fill up: the same keys
+SMALL = [
+    {"route_id": "METRÔ L3", "direction_id": 1, "mode": None, "capacity": 40},
+    {"route_id": "2002-10", "direction_id": None, "mode": None, "capacity": 12},
+    {"route_id": None, "direction_id": None, "mode": "SUBWAY", "capacity": 60},
+]
+
+# name -> (method, wait_factor, by_trip, time_window, scenario, capacity, limit)
 CASES = {
-    "shortest": ("shortest", 0.5, True, 60, False, None),
-    "frequency_share": ("frequency_share", 0.5, False, 60, False, None),
-    "frequency_share_wait1": ("frequency_share", 1.0, False, 30, False, None),
-    "scenario_shortest": ("shortest", 0.5, True, 45, True, None),
-    "shortest_capacity": ("shortest", 0.5, True, 60, False, 80),
-    "shortest_capacity_table": ("shortest", 0.5, True, 30, False, TABLE),
-    "frequency_share_capacity": ("frequency_share", 0.5, False, 60, False, TABLE),
-    "scenario_capacity": ("shortest", 0.5, True, 45, True, 80.5),
+    "shortest": ("shortest", 0.5, True, 60, False, None, False),
+    "frequency_share": ("frequency_share", 0.5, False, 60, False, None, False),
+    "frequency_share_wait1": ("frequency_share", 1.0, False, 30, False, None, False),
+    "scenario_shortest": ("shortest", 0.5, True, 45, True, None, False),
+    "shortest_capacity": ("shortest", 0.5, True, 60, False, 80, False),
+    "shortest_capacity_table": ("shortest", 0.5, True, 30, False, TABLE, False),
+    "frequency_share_capacity": ("frequency_share", 0.5, False, 60, False, TABLE, False),
+    "scenario_capacity": ("shortest", 0.5, True, 45, True, 80.5, False),
+    "shortest_limit": ("shortest", 0.5, True, 60, False, 15, True),
+    "shortest_limit_table": ("shortest", 0.5, False, 30, False, SMALL, True),
+    "scenario_limit": ("shortest", 0.5, True, 45, True, 20.5, True),
 }
 
 SCENARIO = [
@@ -90,7 +100,8 @@ for (name in names(cases)) {
   x <- assign_demand(if (k[[5]]) sc else net, demand, points, points,
                      method = k[[1]], departure_datetime = departure,
                      time_window = k[[4]], n_threads = 2,
-                     wait_factor = k[[2]], by_trip = k[[3]], capacity = cap)
+                     wait_factor = k[[2]], by_trip = k[[3]], capacity = cap,
+                     capacity_limit = k[[7]])
   for (t in names(x)) out[[paste0(name, "_", t)]] <- x[[t]]
 }
 cols <- lapply(out, function(d) lapply(as.list(d), function(x) if (is.factor(x)) as.character(x) else x))
@@ -116,9 +127,9 @@ const demand = readFileSync(demandFile, "utf8").trim().split("\n").slice(1).map(
 });
 const cases = JSON.parse(readFileSync(casesFile, "utf8"));
 const out = {};
-for (const [name, [method, waitFactor, byTrip, timeWindow, scenario, capacity]] of Object.entries(cases)) {
+for (const [name, [method, waitFactor, byTrip, timeWindow, scenario, capacity, capacityLimit]] of Object.entries(cases)) {
   const x = await peabiru.assignDemand(scenario ? sc : net, demand, points, points, {
-    method, departureDatetime: "2019-05-13 14:00:00", timeWindow, waitFactor, byTrip, capacity,
+    method, departureDatetime: "2019-05-13 14:00:00", timeWindow, waitFactor, byTrip, capacity, capacityLimit,
   });
   for (const [t, rows] of Object.entries(x)) out[name + "_" + t] = rows;
 }
@@ -153,14 +164,20 @@ def python_tables(points, demand):
         peabiru.remove_trips("CPTM L11", direction_id=1),
     ])
     out = {}
-    for name, (method, wait_factor, by_trip, window, scenario, capacity) in CASES.items():
+    for name, (method, wait_factor, by_trip, window, scenario, capacity, limit) in CASES.items():
         if isinstance(capacity, list):
             capacity = pd.DataFrame(capacity).astype({"direction_id": "Int32"})
         x = peabiru.assign_demand(
             sc if scenario else net, demand, points, points, method=method,
             departure_datetime=datetime(2019, 5, 13, 14, 0), time_window=window,
             n_threads=2, wait_factor=wait_factor, by_trip=by_trip, capacity=capacity,
+            capacity_limit=limit,
         )
+        if limit:
+            refused = x["stops"]["denied_boardings"].sum()
+            assert refused > 0, f"{name}: nobody refused"
+            print(f"{name}: {refused:.1f} boardings refused, "
+                  f"{x['pairs']['not_served'].sum():.1f} trips not served")
         for t, d in x.items():
             out[f"{name}_{t}"] = d
     return {
@@ -185,7 +202,7 @@ def cli_tables(cli, tmp, points, demand):
     demand.to_csv(dem, index=False)
     (tmp / "scenario.json").write_text(json.dumps(SCENARIO))
     out = {}
-    for name, (method, wait_factor, by_trip, window, scenario, capacity) in CASES.items():
+    for name, (method, wait_factor, by_trip, window, scenario, capacity, limit) in CASES.items():
         args = [cli, "assign", str(DATA), "--origins", str(pts), "--demand", str(dem),
                 "--departure", "2019-05-13T14:00", "--time-window", str(window),
                 "--method", method, "--threads", "2", "--quiet"]
@@ -204,6 +221,8 @@ def cli_tables(cli, tmp, points, demand):
             args += ["--capacity", str(path)]
         elif capacity is not None:
             args += ["--capacity", str(capacity)]
+        if limit:
+            args += ["--capacity-limit"]
         tables = ["segments", "stops", "routes", "pairs"] + (["trips"] if by_trip else [])
         for t in tables:
             file = tmp / f"cli_{name}_{t}.csv"
@@ -288,7 +307,7 @@ def main():
     cells = sum(len(v) for t in mine.values() for v in t.values())
     rows = {name: len(next(iter(t.values()))) for name, t in mine.items()}
     print(f"{len(mine)} tables, {cells} values in each of R, Python, JavaScript "
-          f"(inline, 1 and 3 workers){' and the CLI' if cli else ''}: "
+          f"(inline, 1 and 3 workers; with the limit, one){' and the CLI' if cli else ''}: "
           f"{'identical' if bad == 0 else f'{bad} columns differ'}")
     print("rows:", ", ".join(f"{k} {v}" for k, v in rows.items()))
     return 1 if bad else 0

@@ -99,8 +99,10 @@ for (t in c("ttm_transit", "ttm_walk")) {
 }
 ```
 
-Only r5r and r5py compute the same matrices as peabiru; for the street
-packages the tables below also show how far their answers are from peabiru's.
+Only r5r and r5py compute the same matrices as peabiru (by car, peabiru
+also counts the turn onto the destination's street segment, up to 90
+seconds, which r5r leaves out); for the street packages the tables below
+also show how far their answers are from peabiru's.
 
 ## All tasks
 

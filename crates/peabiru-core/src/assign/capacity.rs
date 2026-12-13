@@ -219,6 +219,14 @@ fn period_vehicles(span: (i32, i32), headway: i32) -> f64 {
     (f64::from(span.1) - f64::from(span.0)) / f64::from(headway) + 1.0
 }
 
+/// With the limit, the vehicles of a frequency period from the one of the
+/// first start of `span` to the one of the last, one per headway from the
+/// start of the period (see `super::limit::slot`), both included.
+fn period_slots(span: (i32, i32), f: &crate::transit::layer::FrequencyEntry) -> f64 {
+    let slot = |s: i32| (i64::from(s) - i64::from(f.start)).div_euclid(i64::from(f.headway));
+    (slot(span.1) - slot(span.0) + 1) as f64
+}
+
 /// A trip ridden: `(pattern, trip, period)`.
 pub(super) type TripKey = (u32, u32, u32);
 /// Per trip ridden, per segment of its pattern.
@@ -230,6 +238,9 @@ pub(super) struct Setup {
     /// The services running on the date.
     active: Vec<bool>,
     kind: Kind,
+    /// The capacity is a limit: the vehicles of a frequency period are
+    /// counted one per headway.
+    slots: bool,
 }
 
 enum Kind {
@@ -270,7 +281,25 @@ impl Setup {
             caps,
             active: layer.active_services(tp.date, weekday(tp.date)),
             kind,
+            slots: p.capacity_limit,
         }))
+    }
+
+    /// Passengers per vehicle of trip `trip` of pattern `pattern`; `None`
+    /// when it has no capacity.
+    pub(super) fn of_trip(&self, layer: &TransitLayer, pattern: u32, trip: u32) -> Option<f64> {
+        let pat = &layer.patterns[pattern as usize];
+        self.caps.of(pat, pat.trips[trip as usize].direction_id)
+    }
+
+    /// The vehicles of a frequency period whose vehicles with passengers
+    /// start at `span`.
+    fn vehicles(&self, span: (i32, i32), f: &crate::transit::layer::FrequencyEntry) -> f64 {
+        if self.slots {
+            period_slots(span, f)
+        } else {
+            period_vehicles(span, f.headway)
+        }
     }
 
     fn running(&self, service: u32) -> bool {
@@ -341,11 +370,8 @@ impl Setup {
                             let span = trip_span[key][i];
                             a = a.min(i64::from(span.0) + dep);
                             b = b.max(i64::from(span.1) + dep);
-                            let h = trip.frequencies[key.2 as usize].headway;
-                            off.add(
-                                self.caps.of(pat, trip.direction_id),
-                                period_vehicles(span, h),
-                            );
+                            let f = &trip.frequencies[key.2 as usize];
+                            off.add(self.caps.of(pat, trip.direction_id), self.vehicles(span, f));
                         }
                     }
                     // the trips of the timetable that leave the stop
@@ -386,7 +412,12 @@ impl Setup {
             return Some(c);
         }
         let span = trip_span?.get(&key)?[segment];
-        let h = trip.frequencies[key.2 as usize].headway;
-        Some(c * period_vehicles(span, h))
+        if span.0 > span.1 {
+            // no vehicle of the period with passengers on the segment (a
+            // row of refused boardings alone, with the limit)
+            return None;
+        }
+        let f = &trip.frequencies[key.2 as usize];
+        Some(c * self.vehicles(span, f))
     }
 }

@@ -22,9 +22,11 @@ things it leaves out matter when reading its loads:
 - Vehicles have no capacity in where the demand goes. A segment is
   loaded with every passenger whose fastest trip rides it, however many;
   with `capacity`, the tables also say where the loads exceed what the
-  vehicles carry ([below](#load-against-capacity)), without moving anyone.
-- Travel times do not change with the loads: no crowding, no queue to
-  board.
+  vehicles carry ([below](#load-against-capacity)), without moving anyone,
+  and with `capacityLimit: true` those who do not fit are left at the stop
+  ([capacity as a limit](#capacity-as-a-limit)).
+- Travel times do not change with the loads: no crowding (beyond the
+  waits of those left at a full vehicle with `capacityLimit: true`).
 - The passengers of a pair are not divided among lines that would serve
   them about as well. Two lines share the demand of a pair only as far as
   each is the fastest at some departure minute, so of two lines along the
@@ -218,9 +220,11 @@ a connection that the timetable holds is a wait of half a headway like
 any other, and a trip that left its first stop before the window does
 not count, even if it passes later.
 
-Neither method moves passengers for capacity: vehicles are never full and
-travel times do not change with the loads. `capacity` reports the load
-against what the vehicles carry, for both methods ([next](#load-against-capacity)).
+Neither method moves passengers for capacity on its own: vehicles are never
+full and travel times do not change with the loads. `capacity` reports the
+load against what the vehicles carry, for both methods
+([next](#load-against-capacity)); with `"shortest"`, `capacityLimit: true`
+also leaves at the stop those who do not fit.
 
 Reference: Spiess, H. and Florian, M. (1989). Optimal strategies: a new
 assignment model for transit networks. *Transportation Research Part B:
@@ -242,7 +246,8 @@ and `pairs` do not change, nor do the other fields.
 Where the demand goes does not change either: the loads are what
 travellers would choose with room for all, and a `load_factor` above 1
 says where they would not fit. Nobody is left at the stop, sent to
-another line or slowed down by a full vehicle.
+another line or slowed down by a full vehicle, unless the capacity is a
+limit ([below](#capacity-as-a-limit)).
 
 ```js
 {{#include ../examples/demand.mjs:capacity}}
@@ -272,6 +277,59 @@ A route without a capacity (a table that leaves it out) has the new
 columns `null`, never zero, and so does a segment whose vehicles include
 one without. The table's `route_id` must be routes of the network; a
 capacity must be a positive number.
+
+### Capacity as a limit
+
+With `capacityLimit: true` (method `"shortest"`), a vehicle takes no more
+than its capacity. The trips are first loaded as above; the vehicles are
+then followed in time order. At each departure from a stop, the
+passengers on board keep their places, and the room left goes to those
+who want to board in the order they reached the stop (those who reached
+it at the same moment share it in proportion to their number). Those left
+behind go on from that stop at that moment by the fastest trip the
+timetable then offers, never on a vehicle that refused them: a later
+vehicle of the same line, another line (with a walk to another stop if
+need be), or a walk to the destination, with at most `maxRides`
+vehicles in the whole trip. They do not foresee crowding and can be
+refused again. Those who cannot arrive within `maxTripDuration` of
+their departure are `not_served`; the rides they made stay in the loads.
+
+A trip of a timetable is one vehicle. The vehicles of a period of a
+frequency-based trip are counted one per headway from the start of the
+period: a passenger boarded at an expected time is on the vehicle of the
+headway the departure falls in, a boarding there is decided at its own
+moment, when the vehicle has room on every segment of the ride, and the
+next vehicle of the line comes a headway later. Vehicles without a
+capacity take everyone.
+
+The rows of `segments`, `stops`, `routes` and `trips` end with `denied_boardings`,
+the boardings refused for lack of room (a traveller refused twice counts
+twice), and those of `pairs` with `denied` (the trips refused at least once),
+`not_served` (part of `assigned`) and `extra_time`, the mean minutes the
+trips served took beyond their trip without the limit. The five times of
+`pairs` are then means over the trips served, as travelled. Here with
+smaller vehicles, so that some are full:
+
+```js
+{{#include ../examples/demand.mjs:limit}}
+```
+
+```text
+{{#include ../examples/output/demand.txt:47:52}}
+```
+
+When nobody is refused the tables are those without the limit, the new
+columns at 0 (but for the `capacity` and `load_factor` of frequency-based
+trips, which count whole vehicles). Otherwise they are added up again from
+the trips, so the loads of pairs never refused can differ from those
+without the limit in the last digits. Every boarding comes after the
+moment it is decided, so one pass in time order gives the result, whatever
+the workers; the time grows with the travellers refused, each of whom is
+routed again.
+
+The vehicles are followed over all the demand at once, so with
+`capacityLimit` the call runs on one worker (or inline), whatever
+`nThreads`.
 
 ## Size, time and workers
 

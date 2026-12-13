@@ -31,7 +31,7 @@ print(car.dtypes)
            from_id            to_id  travel_time_p50
 0  89a8100c00fffff  89a8100c00fffff                2
 1  89a8100c00fffff  89a8100c007ffff                4
-2  89a8100c00fffff  89a8100c077ffff                2
+2  89a8100c00fffff  89a8100c077ffff                3
 from_id            object
 to_id              object
 travel_time_p50     Int32
@@ -131,7 +131,7 @@ print([round(float(m["travel_time_p50"].mean()), 2) for m in (every, bus, bike_c
 ```
 
 ```text
-[18.03, 19.35, 12.62]
+[18.03, 19.35, 12.14]
 ```
 
 ### Departure times

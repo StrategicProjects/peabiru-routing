@@ -27,7 +27,8 @@ assign_demand(
   progress = TRUE,
   wait_factor = 0.5,
   by_trip = FALSE,
-  capacity = NULL
+  capacity = NULL,
+  capacity_limit = FALSE
 )
 }
 \arguments{
@@ -118,6 +119,13 @@ which comes before one of its mode. A \code{route_id} that is not a route of
 the network, a capacity that is not a positive number and a key that is
 in the table twice are errors. \code{NULL}, the default, adds nothing and
 changes nothing.}
+
+\item{capacity_limit}{A logical. Whether \code{capacity} is a limit (see the
+section "Capacity as a limit"): a traveller who does not fit in a
+vehicle is left at the stop and waits for a later vehicle or goes
+another way. Defaults to \code{FALSE}; \code{TRUE} needs \code{capacity} and is an
+error with \code{method = "frequency_share"}, which puts no passenger on a
+given vehicle.}
 }
 \value{
 A named list of four tables (five with \code{by_trip = TRUE}).
@@ -186,6 +194,17 @@ there), \code{max_load_factor_from_stop_id} and
 \code{max_load_factor_to_stop_id}. They are \code{NA} for a route without a
 capacity. \code{stops}, \code{pairs} and the other columns do not change.
 
+With \code{capacity_limit = TRUE} the loads are those that fit, and
+\code{segments}, \code{stops}, \code{routes} and \code{trips} end with \code{denied_boardings},
+the boardings refused for lack of room (at the first stop of the
+segment, at the stop, by the vehicles of the route, by the trip; a
+traveller refused twice counts twice), and \code{pairs} with \code{denied} (the
+trips refused at least once), \code{not_served} (those that then could not
+arrive within \code{max_trip_duration}, part of \code{assigned}) and
+\code{extra_time} (the mean minutes the trips served took beyond their trip
+without the limit). The five times of \code{pairs} are then means over the
+trips served, as travelled.
+
 The tables add up: for each pair, \code{assigned + direct + unassigned} is
 its \code{trips}; the \code{first_boardings} of all stops are the \code{assigned} of
 all pairs; the boardings of the stops, of the routes and the alightings
@@ -214,9 +233,11 @@ what it leaves out matters when reading the loads:
 \item vehicles have no capacity in where the demand goes: a segment is
 loaded with every passenger whose fastest trip rides it, however many
 (\code{capacity} reports where that exceeds what the vehicles carry,
-without moving anyone);
-\item travel times do not change with the loads: there is no crowding and no
-queue to board;
+without moving anyone; with \code{capacity_limit = TRUE} those who do not
+fit are left at the stop and go on by a later vehicle or another way);
+\item travel times do not change with the loads: there is no crowding
+(beyond the waits of those left at a full vehicle with
+\code{capacity_limit = TRUE});
 \item the passengers of a pair are not divided among lines that would serve
 them about as well. Two lines share the demand of a pair only as far as
 each is the fastest at some departure minute, so of two lines on the
@@ -303,7 +324,8 @@ demand among them, where \code{"shortest"} shares it only as far as each line
 is the fastest at some minute. A line with two departures in an hour is
 for it a line every 30 minutes, and a connection that the timetable
 holds is a wait of half a headway like any other. Neither method moves
-passengers for capacity or crowding.
+passengers for crowding; only \code{capacity_limit = TRUE} (method
+\code{"shortest"}) moves those who do not fit in a vehicle.
 }
 
 \section{Load against capacity}{
@@ -311,7 +333,8 @@ passengers for capacity or crowding.
 With \code{capacity}, where the demand goes does not change: the loads are
 what travellers would choose with room for all, and a \code{load_factor}
 above 1 says where they would not fit. Nobody is left at the stop, sent
-to another line or slowed down. The capacity of a row is the vehicle
+to another line or slowed down (unless \code{capacity_limit = TRUE}, below).
+The capacity of a row is the vehicle
 capacity times the vehicles the load is spread over:
 \itemize{
 \item with \code{method = "shortest"}, on a segment, the vehicles of the pattern
@@ -329,6 +352,45 @@ departures in the window as its frequency counts them.
 
 A segment whose vehicles include one without a capacity has the columns
 \code{NA}, never zero.
+}
+
+\section{Capacity as a limit}{
+
+With \code{capacity_limit = TRUE} (method \code{"shortest"}) a vehicle takes no
+more than its capacity, and the others are left at the stop:
+\itemize{
+\item the trips are first loaded as without the limit. The vehicles are then
+followed in time order: at each departure from a stop, the passengers
+on board keep their places, and the room left goes to those who want
+to board in the order they reached the stop; those who reached it at
+the same time share it in proportion to their number;
+\item those left behind go on from that stop at that time by the fastest
+trip the timetable then offers, never on a vehicle that refused them:
+a later vehicle of the same line, another line (a walk to another stop
+included), or a walk to the destination; at most \code{max_rides} vehicles
+in the whole trip. They do not foresee crowding, and can be refused
+again. Those who cannot arrive within \code{max_trip_duration} of their
+departure are \code{not_served} (the rides they made stay in the loads);
+\item a trip of the timetable is one vehicle. The vehicles of a period of a
+frequency-based trip are counted one per headway from the start of the
+period, and a passenger boarded at an expected time is on the vehicle
+of the headway its departure falls in; there a boarding is decided at
+its own time, when the vehicle has room on every segment of the ride,
+and the next vehicle of the line comes a headway later. The \code{capacity}
+of a period on a segment counts those vehicles, from the first to the
+last with passengers there;
+\item vehicles without a capacity take everyone.
+}
+
+Every boarding comes after the moment it is decided, so one pass in time
+order gives the result: it does not depend on \code{n_threads}. When nobody is
+refused, the tables are those without the limit with the new columns at 0
+(but for the \code{capacity} and \code{load_factor} of frequency-based trips, which
+count whole vehicles). Otherwise they are added up again one departure
+minute at a time, so the loads of the pairs never refused can differ from
+those without the limit in the last digits. The time grows with the
+travellers refused, each of whom is routed again (those refused at the
+same stop and time together).
 }
 
 \examples{
@@ -399,6 +461,24 @@ loaded <- assign_demand(
 routes <- loaded$routes
 routes[order(-routes$max_load_factor),
        c("route_id", "direction_id", "max_load", "max_load_factor")]
+
+# the capacity as a limit, on vehicles small enough to fill up (30 a
+# train, 10 a bus): where travellers were left behind, and the extra
+# minutes of the pairs refused
+small <- data.frame(mode = c("SUBWAY", "BUS"), capacity = c(30, 10))
+limited <- assign_demand(
+  network, demand, points, points,
+  departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+                                  tz = "America/Sao_Paulo"),
+  time_window = 30,
+  capacity = small,
+  capacity_limit = TRUE,
+  n_threads = 2
+)
+st <- limited$stops
+head(st[order(-st$denied_boardings, st$stop_id),
+        c("stop_id", "boardings", "denied_boardings")], 5)
+summary(limited$pairs$extra_time[limited$pairs$denied > 0])
 }
 \references{
 Spiess, H. and Florian, M. (1989). Optimal strategies: a new assignment

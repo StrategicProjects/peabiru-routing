@@ -2147,9 +2147,20 @@ export interface AssignDemandOptions {
    * none): passengers per vehicle on every route, or a table of
    * capacities (see `Capacities`). With it, `segments` and `trips` have
    * `capacity` and `load_factor`, and `routes` has `max_load_factor` and
-   * its two stops (see `assignDemand()`). It changes no load.
+   * its two stops (see `assignDemand()`). It changes no load unless
+   * `capacityLimit`.
    */
   capacity?: number | Capacities | null;
+  /**
+   * Whether `capacity` is a limit (default false; see `assignDemand()`):
+   * a traveller who does not fit in a vehicle is left at the stop and
+   * waits for a later vehicle or goes another way. `true` throws without
+   * `capacity` and with `method: "frequency_share"`, which puts no
+   * passenger on a given vehicle. The call then runs on one worker (or
+   * inline), whatever `nThreads`: the vehicles are followed in time order
+   * over all the demand at once.
+   */
+  capacityLimit?: boolean;
   /**
    * Public transport and the street mode that reaches it, as `mode` of
    * the routing functions (default `["WALK", "TRANSIT"]`). A street mode
@@ -2215,6 +2226,8 @@ export interface AssignedSegmentRow {
   capacity?: number | null;
   /** With `capacity`: `load / capacity`. */
   load_factor?: number | null;
+  /** With `capacityLimit`: the boardings refused for lack of room at `from_stop_id` (a traveller refused twice counts twice). */
+  denied_boardings?: number;
 }
 
 /** The passengers at a stop. */
@@ -2229,6 +2242,8 @@ export interface AssignedStopRow {
   transfers_in: number;
   /** The boardings of the first ride of a trip. */
   first_boardings: number;
+  /** With `capacityLimit`: the boardings refused for lack of room at the stop. */
+  denied_boardings?: number;
 }
 
 /** The passengers of a route and direction. */
@@ -2252,6 +2267,8 @@ export interface AssignedRouteRow {
   /** The two stops of `max_load_factor`, `"feed:stop_id"`; null without capacity. */
   max_load_factor_from_stop_id?: string | null;
   max_load_factor_to_stop_id?: string | null;
+  /** With `capacityLimit`: the boardings the vehicles of the route and direction refused for lack of room. */
+  denied_boardings?: number;
 }
 
 /** What became of the demand of a pair. */
@@ -2276,6 +2293,12 @@ export interface AssignedPairRow {
   walk_time: number | null;
   /** Mean minutes in vehicles; `travel_time` is the sum of the three. */
   ride_time: number | null;
+  /** With `capacityLimit`: the trips refused at least once by a full vehicle. */
+  denied?: number;
+  /** With `capacityLimit`: the trips that, refused, could not then arrive within `maxTripDuration`; part of `assigned`. */
+  not_served?: number;
+  /** With `capacityLimit`: the mean minutes the trips served took beyond their trip without the limit; null when none is served. */
+  extra_time?: number | null;
 }
 
 /**
@@ -2306,6 +2329,8 @@ export interface AssignedTripRow {
   capacity?: number | null;
   /** With `capacity`: `load / capacity`. */
   load_factor?: number | null;
+  /** With `capacityLimit`: the boardings the trip refused for lack of room at `from_stop_id`. */
+  denied_boardings?: number;
 }
 
 /** The result of `assignDemand()`. */
@@ -2339,9 +2364,10 @@ export interface DemandAssignment {
  * leaves at that minute, the one `expandedTravelTimeMatrix()` reports for
  * it. This is an all-or-nothing assignment per departure minute: vehicles
  * have no capacity in where the demand goes (`capacity` reports where the
- * loads exceed what they carry, without moving anyone), travel times do
- * not change with the loads (no
- * crowding, no queue to board), and the passengers of a pair are not
+ * loads exceed what they carry, without moving anyone; with
+ * `capacityLimit: true` those who do not fit are left at the stop and go
+ * on by a later vehicle or another way), travel times do not change with
+ * the loads (no crowding beyond those waits), and the passengers of a pair are not
  * divided among lines that would serve them about as well (two lines
  * share the demand of a pair only as far as each is the fastest at some
  * departure minute). A trip that takes as long by the access mode alone
@@ -2396,7 +2422,8 @@ export interface DemandAssignment {
  * line is the fastest at some minute. A line with two departures in an
  * hour is for it a line every 30 minutes, and a connection that the
  * timetable holds is a wait of half a headway like any other. Neither
- * method moves passengers for capacity or crowding.
+ * method moves passengers for crowding; only `capacityLimit: true`
+ * (method `"shortest"`) moves those who do not fit in a vehicle.
  *
  * Reference: Spiess, H. and Florian, M. (1989). Optimal strategies: a new
  * assignment model for transit networks. Transportation Research Part B:
@@ -2436,7 +2463,8 @@ export interface DemandAssignment {
  * With `capacity`, where the demand goes does not change: the loads are
  * what travellers would choose with room for all, and a `load_factor`
  * above 1 says where they would not fit. Nobody is left at the stop, sent
- * to another line or slowed down. The rows of `segments` and `trips` gain
+ * to another line or slowed down (unless `capacityLimit: true`, below).
+ * The rows of `segments` and `trips` gain
  * `capacity` (the passengers that the vehicles carrying the load can
  * carry) and `load_factor` (`load / capacity`), and those of `routes`
  * gain `max_load_factor` (the largest, over the pairs of consecutive
@@ -2458,6 +2486,41 @@ export interface DemandAssignment {
  *   `byTrip: true`, which takes a little more time and memory;
  * - with `method: "frequency_share"`, on every segment of a pattern, its
  *   departures in the window as its frequency counts them.
+ *
+ * With `capacityLimit: true` (method `"shortest"`) the capacity is a limit:
+ * a vehicle takes no more than its capacity, and the others are left at the
+ * stop. The trips are first loaded as without the limit; the vehicles are
+ * then followed in time order. At each departure from a stop, the
+ * passengers on board keep their places, and the room left goes to those
+ * who want to board in the order they reached the stop (those who reached
+ * it at the same time share it in proportion to their number). Those left
+ * behind go on from that stop at that time by the fastest trip the
+ * timetable then offers, never on a vehicle that refused them: a later
+ * vehicle of the same line, another line (a walk to another stop included),
+ * or a walk to the destination, with at most `maxRides` vehicles in the
+ * whole trip. They do not foresee crowding and can be refused again; those
+ * who cannot arrive within `maxTripDuration` of their departure are
+ * `not_served` (the rides they made stay in the loads). A trip of the
+ * timetable is one vehicle; the vehicles of a period of a frequency-based
+ * trip are counted one per headway from the start of the period, a
+ * passenger boarded at an expected time is on the vehicle of the headway
+ * its departure falls in, and there a boarding is decided at its own time,
+ * when the vehicle has room on every segment of the ride (the `capacity` of
+ * a period on a segment counts those vehicles, from the first to the last
+ * with passengers there). Vehicles without a capacity take everyone. The
+ * rows of `segments`, `stops`, `routes` and `trips` gain
+ * `denied_boardings`, the boardings refused for lack of room, and those of
+ * `pairs` gain `denied` (the trips refused at least once), `not_served` and
+ * `extra_time` (the mean minutes the trips served took beyond their trip
+ * without the limit); the five times of `pairs` are then means over the
+ * trips served, as travelled. Every boarding comes after the moment it is
+ * decided, so one pass in time order gives the result. When nobody is
+ * refused, the tables are those without the limit with the new fields at 0
+ * (but for the `capacity` and `load_factor` of frequency-based trips, which
+ * count whole vehicles); otherwise they are added up again one departure
+ * minute at a time, so the loads of the pairs never refused can differ from
+ * those without the limit in the last digits. The call runs on one worker
+ * (or inline), whatever `nThreads`.
  *
  * ```js
  * const demand = [
@@ -2487,6 +2550,12 @@ export interface DemandAssignment {
  *   departureDatetime: "2019-05-13 14:00:00", timeWindow: 30, capacity: 80,
  * });
  * const crowded = [...loaded.segments].sort((a, b) => b.load_factor - a.load_factor).slice(0, 5);
+ *
+ * // the capacity as a limit: where travellers were left behind
+ * const limited = await peabiru.assignDemand(network, demand, points, points, {
+ *   departureDatetime: "2019-05-13 14:00:00", timeWindow: 30, capacity: 80, capacityLimit: true,
+ * });
+ * const leftBehind = limited.stops.filter((s) => s.denied_boardings > 0);
  * ```
  */
 export declare function assignDemand(

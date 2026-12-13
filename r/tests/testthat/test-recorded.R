@@ -24,8 +24,8 @@ test_that("street travel times are the recorded ones", {
   expect_identical(c(nrow(bike), sum(bike$travel_time_p50)), c(729L, 8615L))
   expect_identical(at(bike, 5), c(7L, 17L, 11L, 4L, 15L, 8L, 11L, 2L))
   car <- routed(travel_time_matrix, pts, pts, mode = "CAR")
-  expect_identical(c(nrow(car), sum(car$travel_time_p50)), c(729L, 5440L))
-  expect_identical(at(car, 5), c(4L, 11L, 5L, 9L, 6L, 4L, 6L, 8L))
+  expect_identical(c(nrow(car), sum(car$travel_time_p50)), c(729L, 5584L))
+  expect_identical(at(car, 5), c(5L, 11L, 5L, 9L, 6L, 5L, 6L, 8L))
   # more origins than destinations: walked from the destinations
   swapped <- routed(travel_time_matrix, pts, pts[1:3, ], mode = "WALK")
   expect_identical(c(nrow(swapped), sum(swapped$travel_time_p50)), c(81L, 1840L))
@@ -79,8 +79,8 @@ test_that("accessibility is the recorded one, to the last bit", {
   a <- routed(accessibility, pts, pts, opportunities_colnames = "jobs", mode = "CAR",
               decay_function = "exponential", cutoffs = 10)
   expect_identical(digits17(a$accessibility[c(1, 2, 20, 27)]),
-                   c("62514.940838627299", "65467.132766161711", "58939.338366800912",
-                     "54160.888871551251"))
+                   c("61626.665311727425", "64431.092454834943", "57806.089663502586",
+                     "53307.450892066474"))
 })
 
 test_that("expanded and arrival matrices are the recorded ones", {
@@ -230,7 +230,7 @@ test_that("the street and transit networks are the recorded ones", {
 test_that("scenarios give the recorded travel times", {
   pts <- fixture_points()
   half <- routed(travel_time_matrix, pts, pts, mode = "CAR", carspeed_scale = 0.5)
-  expect_identical(c(nrow(half), sum(half$travel_time_p50)), c(729L, 7392L))
+  expect_identical(c(nrow(half), sum(half$travel_time_p50)), c(729L, 7552L))
   skip_if_not_installed("sf")
   ways <- unique(street_network_to_sf(fixture_network())$edges$osm_id)
   lts <- data.frame(osm_id = ways[seq(1, length(ways), by = 3)], lts = 4L)
@@ -239,13 +239,13 @@ test_that("scenarios give the recorded travel times", {
   kmh <- data.frame(osm_id = ways[seq(2, length(ways), by = 2)], max_speed = 12,
                     speed_type = "km/h")
   car <- routed(travel_time_matrix, pts, pts, mode = "CAR", new_carspeeds = kmh)
-  expect_identical(c(nrow(car), sum(car$travel_time_p50)), c(729L, 7739L))
+  expect_identical(c(nrow(car), sum(car$travel_time_p50)), c(729L, 7883L))
 })
 
 test_that("slope costs give the recorded travel times", {
   pts <- fixture_points()
   local_output("data.frame")
-  expected <- list(TOBLER = c(14875L, 8871L, 5440L), MINETTI = c(15356L, 9081L, 5440L))
+  expected <- list(TOBLER = c(14875L, 8871L, 5584L), MINETTI = c(15356L, 9081L, 5584L))
   for (model in names(expected)) {
     dir <- tempfile("recorded-elev")
     dir.create(dir)
@@ -277,9 +277,9 @@ test_that("isochrones are the recorded ones", {
                tolerance = 1e-9)
   lines <- routed(isochrone, pts[1, ], mode = "CAR", cutoffs = c(0, 5, 10),
                   departure_datetime = departure, polygon_output = FALSE)
-  expect_identical(nrow(lines), 4158L)
-  expect_identical(as.integer(table(lines$isochrone)), c(1206L, 2952L))
-  expect_identical(sum(lines$travel_time_p50), 26934L)
+  expect_identical(nrow(lines), 4122L)
+  expect_identical(as.integer(table(lines$isochrone)), c(1064L, 3058L))
+  expect_identical(sum(lines$travel_time_p50), 27368L)
   expect_identical(as.integer(lines$edge_index[1:5]), c(18L, 19L, 54L, 55L, 112L))
 })
 

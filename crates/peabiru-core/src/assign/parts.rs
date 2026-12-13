@@ -10,8 +10,8 @@
 
 use super::strategy::{self, Ops, Outcome};
 use super::{
-    capacity, check_by_trip, run_shortest, shortest_params, AssignMethod, AssignParams,
-    DemandAssignment, OriginLoad, PairSums, Plan, Ride, Totals, TripRide,
+    capacity, check_by_trip, check_limit, run_shortest, shortest_params, AssignMethod,
+    AssignParams, DemandAssignment, OriginLoad, PairSums, Plan, Ride, Totals, TripRide,
 };
 use crate::street::StreetNetwork;
 use crate::transit::matrix::{TransitData, TransitParams};
@@ -46,6 +46,15 @@ fn setup(
     p: &AssignParams,
 ) -> Result<(TransitParams, Option<capacity::Setup>, Plan), RouteError> {
     check_by_trip(p)?;
+    check_limit(p)?;
+    if p.capacity_limit {
+        return Err(RouteError::Invalid(
+            "capacity_limit: an assignment with the capacity as a limit follows every vehicle \
+             from all the origins together and cannot be worked out in parts; work it out in \
+             one piece"
+                .into(),
+        ));
+    }
     let tp = match p.method {
         AssignMethod::Shortest => shortest_params(p)?,
         AssignMethod::FrequencyShare => strategy::strategy_params(p)?,

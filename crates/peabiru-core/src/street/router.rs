@@ -466,7 +466,11 @@ impl ModeGraph {
 pub(crate) struct Search {
     /// Best time at the end of each directed edge, over states without
     /// restriction progress.
-    edge_time: Vec<i32>,
+    pub(super) edge_time: Vec<i32>,
+    /// Whether the state behind `edge_time` was made on foot by
+    /// [`continue_on_foot`] (a car does not turn there: see
+    /// [`car_time_at_split`]).
+    edge_on_foot: Vec<bool>,
     /// Best time at each vertex (min over all incoming edge states).
     pub(super) vertex_time: Vec<i32>,
     touched_edges: Vec<u32>,
@@ -486,12 +490,17 @@ pub(crate) struct Search {
     heap: JavaHeap,
     /// Queue of `(time, edge)` for the others.
     radix: RadixHeap,
+    /// Measurement only: states inside turn restrictions compared by time
+    /// (an earlier state with the same progress replaces a later one).
+    #[cfg(test)]
+    pub(crate) fastest_restricted: bool,
 }
 
 impl Search {
     pub(crate) fn new(net: &StreetNetwork) -> Self {
         Search {
             edge_time: vec![i32::MAX; net.n_edges()],
+            edge_on_foot: vec![false; net.n_edges()],
             vertex_time: vec![i32::MAX; net.n_vertices()],
             touched_edges: Vec::new(),
             touched_vertices: Vec::new(),
@@ -501,6 +510,8 @@ impl Search {
             restricted_at: std::collections::HashMap::new(),
             heap: JavaHeap::default(),
             radix: RadixHeap::default(),
+            #[cfg(test)]
+            fastest_restricted: false,
         }
     }
 
@@ -513,6 +524,7 @@ impl Search {
     fn reset(&mut self) {
         for &e in &self.touched_edges {
             self.edge_time[e as usize] = i32::MAX;
+            self.edge_on_foot[e as usize] = false;
         }
         for &v in &self.touched_vertices {
             self.vertex_time[v as usize] = i32::MAX;
@@ -581,6 +593,20 @@ impl Search {
             return self.add_plain(e, to, t).then_some(CLEAN);
         }
         let ids = self.restricted_at.entry(e as u32).or_default();
+        #[cfg(test)]
+        if self.fastest_restricted {
+            if let Some(&id) = ids
+                .iter()
+                .find(|&&id| self.restricted[id as usize].1 == map)
+            {
+                if t < self.restricted_time[id as usize] {
+                    self.restricted_time[id as usize] = t;
+                    self.touch_vertex(to, t);
+                    return Some(id);
+                }
+                return None;
+            }
+        }
         if ids.iter().any(|&id| self.restricted[id as usize].1 == map) {
             return None;
         }
@@ -734,6 +760,10 @@ fn route_impl<const JAVA: bool>(
                 continue; // dominated since it was queued
             }
         } else {
+            #[cfg(test)]
+            if t > s.restricted_time[tag as usize] {
+                continue; // improved since it was queued (measurement only)
+            }
             map.extend_from_slice(&s.restricted[tag as usize].1);
         }
         let e_link = net.edge_flags[e] & LINK != 0;
@@ -878,7 +908,12 @@ pub(crate) fn continue_on_foot(
             }
             if t1 < limit {
                 if let Some(tag) = s.add_state(a.edge as usize, a.to as usize, t1, next_map, true) {
-                    let tag = if tag == CLEAN { CLEAN_WALK } else { tag };
+                    let tag = if tag == CLEAN {
+                        s.edge_on_foot[a.edge as usize] = true;
+                        CLEAN_WALK
+                    } else {
+                        tag
+                    };
                     s.heap.offer((t1, a.edge, tag));
                 }
             }
@@ -913,6 +948,7 @@ fn continue_on_foot_plain(net: &StreetNetwork, foot: &ModeGraph, limit: i32, s: 
                 t1 += 1;
             }
             if t1 < limit && s.add_plain(a.edge as usize, a.to as usize, t1) {
+                s.edge_on_foot[a.edge as usize] = true;
                 s.radix.push(t1, a.edge);
             }
         }
@@ -921,6 +957,10 @@ fn continue_on_foot_plain(net: &StreetNetwork, foot: &ModeGraph, limit: i32, s: 
 
 /// Time in seconds from the searched origin to a linked destination
 /// (R5 `LinkedPointSet.eval`), or `None` when unreachable.
+///
+/// Walking and cycling add the partial edge to the time at either vertex
+/// of the destination's edge. A car turns onto the destination's edge:
+/// see [`car_time_at_split`].
 pub(super) fn time_to_point(
     net: &StreetNetwork,
     g: &ModeGraph,
@@ -929,23 +969,27 @@ pub(super) fn time_to_point(
     s: &Search,
 ) -> Option<i64> {
     let sp = &g.sp;
-    let on = match g.mode {
-        Mode::Car => (cms_to_ms(net.edge_speed_cms[dest.edge as usize]) * 1000.0f32) as i32,
-        _ => sp.on_street_mms,
-    };
     let off = sp.walk_mms;
     if dest.edge == origin.edge {
+        let on = match g.mode {
+            Mode::Car => (cms_to_ms(net.edge_speed_cms[dest.edge as usize]) * 1000.0f32) as i32,
+            _ => sp.on_street_mms,
+        };
         let along = (origin.distance0_mm - dest.distance0_mm).abs();
         return Some(i64::from(
             origin.distance_to_edge_mm / off + along / on + dest.distance_to_edge_mm / off,
         ));
     }
+    let off_t = i64::from(dest.distance_to_edge_mm / off);
+    if g.mode == Mode::Car {
+        return car_time_at_split(net, dest, s).map(|t| t + off_t);
+    }
+    let on = sp.on_street_mms;
     let t0 = s.vertex_time[dest.vertex0 as usize];
     let t1 = s.vertex_time[dest.vertex1 as usize];
     if t0 == i32::MAX && t1 == i32::MAX {
         return None;
     }
-    let off_t = i64::from(dest.distance_to_edge_mm / off);
     let via = |t: i32, d: i32| {
         if t == i32::MAX {
             i64::MAX
@@ -954,6 +998,126 @@ pub(super) fn time_to_point(
         }
     };
     Some(via(t0, dest.distance0_mm).min(via(t1, dest.distance1_mm)))
+}
+
+/// Seconds by car from the searched origin to the split point of `dest`
+/// on its street (the walk off the street apart), or `None` when no state
+/// of the search can reach it.
+///
+/// The car reaches the split point from one of the two vertices of the
+/// destination's edge, by the direction of the edge that leaves that
+/// vertex: from `vertex0` by the forward edge, `distance0_mm` along it,
+/// and from `vertex1` by the backward edge, `distance1_mm` along it. For
+/// every state at the end of an edge into that vertex it adds the turn
+/// from that edge onto the direction (a state inside a turn restriction
+/// that forbids the turn does not count; a state made on foot by
+/// [`continue_on_foot`] turns at no cost) and the partial edge at the
+/// direction's own speed, in whole seconds as R5's `LinkedPointSet.eval`
+/// times it (`distance_mm / speed_mm_s`). R5 adds the partial edge to the
+/// least time at the vertex, without the turn, at the forward direction's
+/// speed both ways.
+pub(crate) fn car_time_at_split(net: &StreetNetwork, dest: &Split, s: &Search) -> Option<i64> {
+    let mut best = i64::MAX;
+    for (edge, v, d) in [
+        (dest.edge as usize, dest.vertex0, dest.distance0_mm),
+        (dest.edge as usize + 1, dest.vertex1, dest.distance1_mm),
+    ] {
+        let on = (cms_to_ms(net.edge_speed_cms[edge]) * 1000.0f32) as i32;
+        if on <= 0 {
+            continue; // no speed to time the partial edge by
+        }
+        let part = i64::from(d / on);
+        let inn = net.in_angle(edge);
+        for &inc in net.in_edges(v as usize) {
+            let inc = inc as usize;
+            let t = s.edge_time[inc];
+            if t != i32::MAX {
+                let turn = if s.edge_on_foot[inc] {
+                    0
+                } else {
+                    car_turn_cost(net.out_angle(inc), inn)
+                };
+                best = best.min(i64::from(t) + i64::from(turn) + part);
+            }
+            if s.restricted.is_empty() {
+                continue;
+            }
+            let Some(ids) = s.restricted_at.get(&(inc as u32)) else {
+                continue;
+            };
+            for &id in ids {
+                let id = id as usize;
+                let turn = if s.restricted_walk[id] {
+                    0
+                } else if advance_restrictions(net, &s.restricted[id].1, edge as u32).is_none() {
+                    continue; // a forbidden turn
+                } else {
+                    car_turn_cost(net.out_angle(inc), inn)
+                };
+                best = best.min(i64::from(s.restricted_time[id]) + i64::from(turn) + part);
+            }
+        }
+    }
+    (best != i64::MAX).then_some(best)
+}
+
+/// Measurement only: the car's seconds to `dest` (off the street
+/// included) by R5's rule (the least vertex time plus the partial edge at
+/// the forward speed), with the turn onto the destination's edge but the
+/// forward speed both ways, and with the turn and each direction's speed
+/// (`time_to_point`); `i64::MAX` where none.
+#[cfg(test)]
+pub(crate) fn car_breakdown(
+    net: &StreetNetwork,
+    g: &ModeGraph,
+    dest: &Split,
+    s: &Search,
+) -> [i64; 3] {
+    let off_t = i64::from(dest.distance_to_edge_mm / g.sp.walk_mms);
+    let fwd = (cms_to_ms(net.edge_speed_cms[dest.edge as usize]) * 1000.0f32) as i32;
+    let via = |t: i32, d: i32| {
+        if t == i32::MAX {
+            i64::MAX
+        } else {
+            i64::from(t) + i64::from(d / fwd) + off_t
+        }
+    };
+    let r5 = via(s.vertex_time[dest.vertex0 as usize], dest.distance0_mm)
+        .min(via(s.vertex_time[dest.vertex1 as usize], dest.distance1_mm));
+    let mut turn_fwd = i64::MAX;
+    for (edge, v, d) in [
+        (dest.edge as usize, dest.vertex0, dest.distance0_mm),
+        (dest.edge as usize + 1, dest.vertex1, dest.distance1_mm),
+    ] {
+        let part = i64::from(d / fwd);
+        let inn = net.in_angle(edge);
+        for &inc in net.in_edges(v as usize) {
+            let inc = inc as usize;
+            let t = s.edge_time[inc];
+            if t != i32::MAX {
+                turn_fwd = turn_fwd
+                    .min(i64::from(t) + i64::from(car_turn_cost(net.out_angle(inc), inn)) + part);
+            }
+            for &id in s
+                .restricted_at
+                .get(&(inc as u32))
+                .map_or(&[][..], |v| &v[..])
+            {
+                let id = id as usize;
+                if advance_restrictions(net, &s.restricted[id].1, edge as u32).is_none() {
+                    continue;
+                }
+                turn_fwd = turn_fwd.min(
+                    i64::from(s.restricted_time[id])
+                        + i64::from(car_turn_cost(net.out_angle(inc), inn))
+                        + part,
+                );
+            }
+        }
+    }
+    let turn_fwd = turn_fwd.saturating_add(off_t);
+    let own = car_time_at_split(net, dest, s).map_or(i64::MAX, |t| t + off_t);
+    [r5, turn_fwd, own]
 }
 
 #[cfg(test)]

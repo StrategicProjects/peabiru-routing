@@ -46,6 +46,81 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - This is a difference from r5r, whose itineraries take the detour (see
   the comparison pages).
 
+- `assign_demand(capacity_limit = TRUE)` (`capacityLimit: true` in
+  JavaScript, `peabiru assign --capacity-limit` on the command line,
+  `AssignParams::capacity_limit` in the core) makes the capacity a limit,
+  with method `shortest`: a vehicle takes no more than its capacity. The
+  trips are loaded as before, then the vehicles are followed in time
+  order: at each departure from a stop those on board keep their places
+  and the room left goes to those who reached the stop first (those who
+  came at the same moment share it in proportion). Those left behind go on
+  from that stop at that moment by the fastest trip the timetable then
+  offers, never on a vehicle that refused them (a later vehicle of the
+  line, another line, a walk), within `max_rides` and `max_trip_duration`;
+  they do not foresee crowding. A trip of the timetable is one vehicle;
+  the vehicles of a frequency period are counted one per headway from its
+  start. Every boarding comes at least a minute after it is decided, so one
+  pass is exact and the tables do not depend on the threads. `segments`,
+  `stops`, `routes` and `trips` gain `denied_boardings`, and `pairs` gains
+  `denied`, `not_served` (part of `assigned`) and `extra_time` (mean
+  minutes beyond the trip without the limit); the means of `pairs` are then
+  those of the trips served. When nobody is refused the tables are those
+  without the limit, the new columns at 0 (with the `capacity` of frequency
+  periods in whole vehicles). It needs `capacity`, and is an error with
+  `frequency_share` and in the parts of the JavaScript workers: with the
+  limit `assignDemand()` runs on one worker. Without it nothing changes
+  (the command line gives the same bytes as before on the samples of São
+  Paulo and Porto Alegre, every table, both methods). On Porto Alegre (100
+  points, 3,950 pairs, 99,374 trips in 30 minutes, vehicles of 80), where
+  the loads without the limit reach 13.7 times the capacity of a vehicle,
+  65% of the assigned trips are refused at least once and 36% cannot then
+  arrive within the 70 minutes allowed; the trips served that were refused
+  take a median of 4.6 more minutes (12.3 at the 90th percentile). With a
+  tenth of the demand (loads up to 1.37 times the capacity), 0.8% are
+  refused, 0.14% not served, and the extra time has a median of 0.6
+  minutes. The call took about 5.5 s instead of 1.4 s with the full demand
+  (about 1.5 s instead of 1.4 s with a tenth; network build of 0.85 s
+  included) and 25% more memory.
+
+### Car travel times count the turn onto the destination's street (all packages)
+
+- **Travel times by car change.** The time by car to a point was the
+  earliest time at either end of the point's street segment plus the part
+  of the segment up to the point, at the speed of the segment's forward
+  direction both ways, as r5r times it: the turn from the street the car
+  arrives by onto the segment was left out. It is now counted (0, 10, 30 or
+  90 seconds; a turn restriction that forbids it is kept), with the speed
+  of the direction driven, as the car itineraries count them. This changes
+  the travel-time matrices with `mode = "CAR"` (`travel_time_matrix()`,
+  `expanded_travel_time_matrix()`, `arrival_travel_time_matrix()`,
+  `pareto_frontier()` without fares), `accessibility()` and `isochrone()`
+  by car, the direct trip by car with `mode = c("CAR", "TRANSIT")`, and the
+  legs by car from public transport to the destination (`mode_egress =
+  "CAR"`); the times to the stops of a car access do not change. A time is
+  r5r's or longer by up to 90 seconds before the rounding to whole minutes,
+  rarely shorter (where the direction driven is faster than the forward
+  one). On r5r's Porto Alegre sample (1,227 points, 1,483,605 pairs),
+  270,072 pairs take one minute more, 2 take two more and 5 one less; on
+  its Sao Paulo sample (323 points), 19,893 of 104,329 pairs take one
+  minute more and 135 two more. Car matrices are no longer r5r's in every
+  pair: a deliberate difference (`diff:car-turn-at-destination`).
+- A car itinerary now takes the matrix's seconds but for a second of
+  rounding (on networks with turn restrictions, inside which the matrix
+  keeps the first way to reach a street and not the fastest, an itinerary
+  may still be faster by up to a minute: 205 of 4,422 pairs on the city of
+  Porto Alegre). On r5r's Porto Alegre sample (60 origins to 1,227 points,
+  73,008 pairs), itinerary minus matrix was 0.68 minutes at the median,
+  1.13 at the 90th percentile and 1.82 at most; now 0.50, 0.90 and 1.00
+  (the matrix rounds down to whole minutes).
+- What does not change: walking and cycling times, everything by public
+  transport without a car, the format of saved networks and the public
+  API. Car matrices take about 3% to 6% longer (Porto Alegre: 1,227 x
+  1,227 points by contraction hierarchy 0.80 to 0.85 s, by search 1.15 to
+  1.20 s; the city with its turn restrictions, 1,600 x 1,600 points, 7.7
+  to 7.9 s, 4 threads).
+
+## 0.1.9
+
 ### Car itineraries take the fastest route (all packages)
 
 - The trip by car alone of `detailed_itineraries()` (and the direct trip by

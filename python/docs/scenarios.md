@@ -42,7 +42,7 @@ print(len(primary_ids), "primary ways;", "by car:", summary("CAR"))
 ```
 
 ```text
-88 primary ways; by car: (729, 7.46)
+88 primary ways; by car: (729, 7.66)
 ```
 
 ## Car speeds by way
@@ -65,11 +65,11 @@ print("20 km/h, the rest at 80%:   ", summary("CAR", new_carspeeds=at_20, carspe
 ```
 
 ```text
-primary roads at half speed: (729, 7.54)
-primary roads at 20 km/h:    (729, 7.6)
-primary roads closed:        (651, 7.52)
-every street at 80%:         (729, 8.14)
-20 km/h, the rest at 80%:    (729, 8.26)
+primary roads at half speed: (729, 7.76)
+primary roads at 20 km/h:    (729, 7.81)
+primary roads closed:        (651, 7.74)
+every street at 80%:         (729, 8.36)
+20 km/h, the rest at 80%:    (729, 8.47)
 ```
 
 With the primary roads closed, one of the points, which snaps to one of
@@ -96,7 +96,7 @@ print("30% of the speed within 500 m of the centre:", summary("CAR", new_carspee
 ```
 
 ```text
-30% of the speed within 500 m of the centre: (729, 9.66)
+30% of the speed within 500 m of the centre: (729, 9.85)
 ```
 
 ## Levels of traffic stress

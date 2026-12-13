@@ -70,7 +70,9 @@ fn capacity_rules(
 /// missing, `from` and `to` of `pairs` 1-based. With a capacity,
 /// `segments` and `trips` end with `capacity` and `load_factor`, and
 /// `routes` with `max_load_factor`, `max_load_factor_from_stop_id` and
-/// `max_load_factor_to_stop_id`.
+/// `max_load_factor_to_stop_id`. With `capacity_limit`, `segments`,
+/// `stops`, `routes` and `trips` end with `denied_boardings`, and `pairs`
+/// with `denied`, `not_served` and `extra_time`.
 /// @noRd
 #[extendr]
 #[allow(clippy::too_many_arguments)]
@@ -106,6 +108,7 @@ fn rs_assign_demand(
     capacity_direction: &[i32],
     capacity_mode: Vec<String>,
     capacity_value: &[f64],
+    capacity_limit: bool,
 ) -> Result<Robj> {
     let method = match method {
         "shortest" => AssignMethod::Shortest,
@@ -143,6 +146,7 @@ fn rs_assign_demand(
         capacity_value,
     )
     .map_err(err)?;
+    p.capacity_limit = capacity_limit;
     p.mode = street_mode(mode)?;
     p.transit_modes = transit_modes(transit)?;
     p.egress_mode = street_mode(egress_mode)?;
@@ -184,15 +188,22 @@ fn rs_assign_demand(
         cols.push(("capacity", c.clone().into()));
         cols.push(("load_factor", f.clone().into()));
     }
+    if let Some(v) = &s.denied_boardings {
+        cols.push(("denied_boardings", v.clone().into()));
+    }
     let segments = table(cols)?;
     let s = &t.stops;
-    let stops = list!(
-        stop_id = s.stop_id.clone(),
-        boardings = s.boardings.clone(),
-        alightings = s.alightings.clone(),
-        transfers_in = s.transfers_in.clone(),
-        first_boardings = s.first_boardings.clone()
-    );
+    let mut cols: Vec<(&str, Robj)> = vec![
+        ("stop_id", s.stop_id.clone().into()),
+        ("boardings", s.boardings.clone().into()),
+        ("alightings", s.alightings.clone().into()),
+        ("transfers_in", s.transfers_in.clone().into()),
+        ("first_boardings", s.first_boardings.clone().into()),
+    ];
+    if let Some(v) = &s.denied_boardings {
+        cols.push(("denied_boardings", v.clone().into()));
+    }
+    let stops = table(cols)?;
     let r = &t.routes;
     let mut cols: Vec<(&str, Robj)> = vec![
         ("route_id", r.route_id.clone().into()),
@@ -216,21 +227,30 @@ fn rs_assign_demand(
         cols.push(("max_load_factor_from_stop_id", texts(a)));
         cols.push(("max_load_factor_to_stop_id", texts(b)));
     }
+    if let Some(v) = &r.denied_boardings {
+        cols.push(("denied_boardings", v.clone().into()));
+    }
     let routes = table(cols)?;
     let r = &t.pairs;
-    let pairs = list!(
-        from = one(&r.origin),
-        to = one(&r.destination),
-        trips = r.trips.clone(),
-        assigned = r.assigned.clone(),
-        direct = r.direct.clone(),
-        unassigned = r.unassigned.clone(),
-        travel_time = r.travel_time.clone(),
-        rides = r.rides.clone(),
-        wait_time = r.wait_time.clone(),
-        walk_time = r.walk_time.clone(),
-        ride_time = r.ride_time.clone()
-    );
+    let mut cols: Vec<(&str, Robj)> = vec![
+        ("from", one(&r.origin).into()),
+        ("to", one(&r.destination).into()),
+        ("trips", r.trips.clone().into()),
+        ("assigned", r.assigned.clone().into()),
+        ("direct", r.direct.clone().into()),
+        ("unassigned", r.unassigned.clone().into()),
+        ("travel_time", r.travel_time.clone().into()),
+        ("rides", r.rides.clone().into()),
+        ("wait_time", r.wait_time.clone().into()),
+        ("walk_time", r.walk_time.clone().into()),
+        ("ride_time", r.ride_time.clone().into()),
+    ];
+    if let (Some(a), Some(b), Some(c)) = (&r.denied, &r.not_served, &r.extra_time) {
+        cols.push(("denied", a.clone().into()));
+        cols.push(("not_served", b.clone().into()));
+        cols.push(("extra_time", c.clone().into()));
+    }
+    let pairs = table(cols)?;
     let Some(r) = &t.trips else {
         return Ok(list!(
             segments = segments,
@@ -255,6 +275,9 @@ fn rs_assign_demand(
     if let (Some(c), Some(f)) = (&r.capacity, &r.load_factor) {
         cols.push(("capacity", c.clone().into()));
         cols.push(("load_factor", f.clone().into()));
+    }
+    if let Some(v) = &r.denied_boardings {
+        cols.push(("denied_boardings", v.clone().into()));
     }
     let trips = table(cols)?;
     Ok(list!(

@@ -105,6 +105,7 @@ fn call(
     capacity_direction: &[i32],
     capacity_mode: Vec<String>,
     capacity_value: &[f64],
+    capacity_limit: bool,
 ) -> Result<Call, JsError> {
     let method = match method {
         "shortest" => AssignMethod::Shortest,
@@ -141,6 +142,7 @@ fn call(
         capacity_value,
     )
     .map_err(err)?;
+    p.capacity_limit = capacity_limit;
     p.mode = street_mode(access_mode)?;
     p.transit_modes = parse_transit_modes(transit_modes)?;
     p.egress_mode = street_mode(egress_mode)?;
@@ -206,6 +208,7 @@ pub fn assign_demand(
     capacity_direction: &[i32],
     capacity_mode: Vec<String>,
     capacity_value: &[f64],
+    capacity_limit: bool,
 ) -> Result<Array, JsError> {
     let c = call(
         olat,
@@ -237,6 +240,7 @@ pub fn assign_demand(
         capacity_direction,
         capacity_mode,
         capacity_value,
+        capacity_limit,
     )?;
     let t = assign_demand_core(&network.net, &c.o, &c.d, &c.demand, &c.p).map_err(route_err)?;
     Ok(tables(&t))
@@ -278,6 +282,7 @@ pub fn assign_demand_part(
     capacity_direction: &[i32],
     capacity_mode: Vec<String>,
     capacity_value: &[f64],
+    capacity_limit: bool,
     part: usize,
     parts: usize,
 ) -> Result<Vec<u8>, JsError> {
@@ -311,6 +316,7 @@ pub fn assign_demand_part(
         capacity_direction,
         capacity_mode,
         capacity_value,
+        capacity_limit,
     )?;
     unstable::assign_demand_part(&network.net, &c.o, &c.d, &c.demand, &c.p, part, parts)
         .map_err(route_err)
@@ -351,6 +357,7 @@ pub fn assign_demand_merge(
     capacity_direction: &[i32],
     capacity_mode: Vec<String>,
     capacity_value: &[f64],
+    capacity_limit: bool,
     parts: Array,
 ) -> Result<Array, JsError> {
     let c = call(
@@ -383,12 +390,18 @@ pub fn assign_demand_merge(
         capacity_direction,
         capacity_mode,
         capacity_value,
+        capacity_limit,
     )?;
     let bytes: Vec<Vec<u8>> = parts.iter().map(|v| Uint8Array::new(&v).to_vec()).collect();
     let refs: Vec<&[u8]> = bytes.iter().map(Vec::as_slice).collect();
     let t = unstable::assign_demand_merge(&network.net, &c.o, &c.d, &c.demand, &c.p, &refs)
         .map_err(route_err)?;
     Ok(tables(&t))
+}
+
+/// `denied_boardings`, when there are.
+fn denied_column(v: &Option<Vec<f64>>) -> Vec<JsValue> {
+    v.as_deref().map(f64_array).into_iter().collect()
 }
 
 /// `capacity` and `load_factor`, when there are.
@@ -423,16 +436,22 @@ fn tables(t: &DemandAssignment) -> Array {
         ]
         .into_iter()
         .chain(capacity_columns(&s.capacity, &s.load_factor))
+        .chain(denied_column(&s.denied_boardings))
         .collect(),
     );
     let s = &t.stops;
-    let stops = table(vec![
-        strings(&s.stop_id),
-        f64_array(&s.boardings),
-        f64_array(&s.alightings),
-        f64_array(&s.transfers_in),
-        f64_array(&s.first_boardings),
-    ]);
+    let stops = table(
+        vec![
+            strings(&s.stop_id),
+            f64_array(&s.boardings),
+            f64_array(&s.alightings),
+            f64_array(&s.transfers_in),
+            f64_array(&s.first_boardings),
+        ]
+        .into_iter()
+        .chain(denied_column(&s.denied_boardings))
+        .collect(),
+    );
     let r = &t.routes;
     let routes = table(
         vec![
@@ -456,10 +475,11 @@ fn tables(t: &DemandAssignment) -> Array {
                 _ => Vec::new(),
             },
         )
+        .chain(denied_column(&r.denied_boardings))
         .collect(),
     );
     let r = &t.pairs;
-    let pairs = table(vec![
+    let mut pairs = vec![
         u32_array(&r.origin),
         u32_array(&r.destination),
         f64_array(&r.trips),
@@ -471,7 +491,11 @@ fn tables(t: &DemandAssignment) -> Array {
         nan_array(&r.wait_time),
         nan_array(&r.walk_time),
         nan_array(&r.ride_time),
-    ]);
+    ];
+    if let (Some(a), Some(b), Some(c)) = (&r.denied, &r.not_served, &r.extra_time) {
+        pairs.extend([f64_array(a), f64_array(b), nan_array(c)]);
+    }
+    let pairs = table(pairs);
     let mut out = vec![segments, stops, routes, pairs];
     if let Some(r) = &t.trips {
         out.push(table(
@@ -489,6 +513,7 @@ fn tables(t: &DemandAssignment) -> Array {
             ]
             .into_iter()
             .chain(capacity_columns(&r.capacity, &r.load_factor))
+            .chain(denied_column(&r.denied_boardings))
             .collect(),
         ));
     }

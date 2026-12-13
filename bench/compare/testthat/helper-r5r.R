@@ -62,6 +62,32 @@ expect_identical_r5r <- function(pb, r5) {
   expect_identical(no_selfref(pb), no_selfref(r5))
 }
 
+# Travel times that involve a car, against r5r's: the relation of
+# car_relation() (bench/compare/car_relation.R; the difference
+# "car-turn-at-destination"): peabiru counts the turn from the last street
+# onto the destination's street segment, so a car time is r5r's minute less
+# one to plus two. `car_limit`: max_car_time of a car leg to or from public
+# transport, which the turn can take a leg over. Returns the counts of each
+# difference, invisibly (printed with PEABIRU_PARITY_CAR_REPORT set).
+source(file.path("..", "car_relation.R"), local = TRUE)
+expect_car_times_r5r <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5) {
+  rel <- car_relation(no_selfref(pb), no_selfref(r5), limit, car_limit, min_equal)
+  expect(length(rel) == 0, paste(c("car times against r5r's:", rel), collapse = "\n  "))
+  if (nzchar(Sys.getenv("PEABIRU_PARITY_CAR_REPORT"))) message("car times: ", car_relation_counts(rel))
+  invisible(attr(rel, "counts"))
+}
+
+# expect_car_times_r5r() for the street modes in `mode` and `mode_egress`
+# that include a car, expect_identical_r5r() otherwise.
+expect_r5r_by_mode <- function(pb, r5, mode, mode_egress = NULL, limit = 120,
+                               car_limit = NULL) {
+  if ("CAR" %in% toupper(c(mode, mode_egress))) {
+    expect_car_times_r5r(pb, r5, limit, car_limit)
+  } else {
+    expect_identical_r5r(pb, r5)
+  }
+}
+
 # ---- what the package's own tests give through their helpers ---------------
 
 # The small network shipped with peabiru, and the rasters of its tests
@@ -268,25 +294,31 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
 #   tolerance (by car; or along one segment, a few seconds faster than
 #   r5r's detour), or where only peabiru has one (r5r's slower trip was
 #   beyond the limit, or slower than public transport with
-#   `shortest_path`), it must agree with the travel-time matrix of peabiru
-#   and of r5r by that mode for the pair (the two identical):
-#   - a trip along one street segment (along_one_segment(): its line runs
-#     on one street edge from where the origin meets the street, as
-#     find_snap() gives it, to where the destination does) takes the
-#     matrix's time, which goes along the segment too: on foot and by car
-#     its minutes are the matrix's to one minute up (the matrix rounds its
-#     seconds down to the minute; the itinerary's are the matrix's
-#     seconds), by bicycle at least the matrix's (a bicycle is walked along
-#     a segment of a higher level of traffic stress than `max_lts`, which
-#     the matrix times at the cycling speed);
-#   - on foot and by bicycle, every faster trip must be along one segment;
-#   - another car route: at least the matrix's minutes less one, and at most
-#     the matrix's minutes plus 2.6. The matrix rounds its seconds down to
-#     the minute (up to 1 minute); it does not count the turn from the last
-#     street onto the destination's street segment, which the itinerary
-#     does (up to 1.5 minutes, a U-turn); and inside turn restrictions it
-#     keeps the first state to reach an edge, not the fastest (so it may be
-#     a little slower; the minute below).
+#   `shortest_path`), it must agree with peabiru's travel-time matrix by
+#   that mode for the pair (itself checked against r5r's: identical on foot
+#   and by bicycle; by car in the relation of expect_car_times_r5r(), since
+#   peabiru's counts the turn onto the destination's street segment):
+#   - on foot, the trip must run along one street segment
+#     (along_one_segment(): its line runs on one street edge from where the
+#     origin meets the street, as find_snap() gives it, to where the
+#     destination does) and takes the matrix's seconds, which go along the
+#     segment too: its minutes are the matrix's to one minute up (the
+#     matrix rounds its seconds down to the minute);
+#   - by bicycle, the trip must run along one segment and take at least the
+#     matrix's minutes (a bicycle is walked along a segment of a higher
+#     level of traffic stress than `max_lts`, which the matrix times at the
+#     cycling speed);
+#   - by car, any route, along one segment or not: at least the matrix's
+#     minutes less one, and at most the matrix's minutes plus a minute and
+#     the rounding of total_duration. Away from the destination's segment
+#     the matrix counts the seconds the itinerary does (the turn onto the
+#     segment included), but for a second of rounding on the partial edge;
+#     along one segment the matrix goes straight along it too, at the speed
+#     of the segment's forward direction where the itinerary takes the
+#     speed of the direction driven (the same seconds where both are the
+#     same); the matrix rounds down to the minute (up to 1 minute); inside
+#     turn restrictions it keeps the first state to reach an edge, not the
+#     fastest (so it may be a little slower; the minute below).
 #   These trips (and the public transport trips of r5r's they replace, which
 #   must then be slower) are taken out of both before the strict comparison.
 #
@@ -349,8 +381,13 @@ expect_direct_faster <- function(pb, r5, network, mode, walk_speed, limit, args,
     along <- along_one_segment(pb[check, ], mode, network, args)
     n_along <- sum(along)
     up_to_minute <- t >= m - 1e-9 & t <= m + 1 + 1e-9
+    # by car: the matrix's seconds but for a second of rounding (and the
+    # speed of the direction driven along one segment), and inside turn
+    # restrictions up to a minute faster; the matrix rounds down to whole
+    # minutes and total_duration is rounded to a tenth
+    car_bound <- t >= m - 1 - 1e-9 & t <= m + 1 + 0.05 + 1 / 60 + 1e-9
     ok <- !is.na(m) & switch(mode,
-      CAR = ifelse(along, up_to_minute, t >= m - 1 - 1e-9 & t <= m + 2.6 + 1e-9),
+      CAR = car_bound,
       WALK = along & up_to_minute,
       BICYCLE = along & t >= m - 1e-9
     )
@@ -407,8 +444,9 @@ street_args <- function(args) {
 }
 
 # The travel-time matrix by `mode` (minutes) of peabiru and of r5r for the
-# pairs of the rows `x`, with the street arguments of the call `args`; the
-# two must be identical (r5r's only when `r5r_network` is given).
+# pairs of the rows `x`, with the street arguments of the call `args`; r5r's
+# (when `r5r_network` is given) identical on foot and by bicycle, and by car
+# in the relation of expect_car_times_r5r() to peabiru's.
 street_matrix_minutes <- function(x, mode, network, r5r_network, args, walk_speed) {
   pts <- unique(data.frame(lat = c(x$from_lat, x$to_lat), lon = c(x$from_lon, x$to_lon)))
   pts$id <- paste(pts$lat, pts$lon)
@@ -421,10 +459,15 @@ street_matrix_minutes <- function(x, mode, network, r5r_network, args, walk_spee
   if (!is.null(r5r_network)) {
     r <- as.data.frame(suppressWarnings(do.call(
       r5r::travel_time_matrix, c(list(r5r_network), a, progress = FALSE))))
-    key <- function(y) paste(y$from_id, y$to_id, sep = "\r")
-    both <- merge(data.frame(k = key(m), a = m$travel_time_p50),
-                  data.frame(k = key(r), b = r$travel_time_p50), by = "k", all = TRUE)
-    expect_identical(both$a, both$b)
+    if (mode == "CAR") {
+      # peabiru's counts the turn onto the destination's street segment
+      expect_car_times_r5r(m, r, limit = a$max_trip_duration, min_equal = 0)
+    } else {
+      key <- function(y) paste(y$from_id, y$to_id, sep = "\r")
+      both <- merge(data.frame(k = key(m), a = m$travel_time_p50),
+                    data.frame(k = key(r), b = r$travel_time_p50), by = "k", all = TRUE)
+      expect_identical(both$a, both$b)
+    }
   }
   want <- paste(paste(x$from_lat, x$from_lon), paste(x$to_lat, x$to_lon), sep = "\r")
   have <- paste(m$from_id, m$to_id, sep = "\r")

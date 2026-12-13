@@ -120,6 +120,31 @@ pub struct AssignParams {
     /// they would not fit. Without it, those columns are `None` and no work
     /// is spent on them.
     pub capacity: Option<VehicleCapacity>,
+    /// The capacity as a limit, only with [`AssignMethod::Shortest`] and
+    /// [`AssignParams::capacity`] (default `false`): a traveller who does
+    /// not fit in a vehicle is left at the stop, and waits for a later
+    /// vehicle or goes another way, worked out again from that stop at that
+    /// time; those who then cannot arrive within `max_trip_duration` are
+    /// not served. Passengers on board keep their places; at a stop the
+    /// room left goes to those who reached the stop first, and those who
+    /// reached it at the same time share it in proportion. A trip of the
+    /// timetable is one vehicle; the vehicles of a frequency period are
+    /// counted one per headway, and a passenger boarded at an expected time
+    /// is on the vehicle of the headway it falls in. A traveller never
+    /// boards a vehicle that has refused it, and does not foresee crowding:
+    /// the trip worked out again is the fastest by the timetable. Vehicles
+    /// without a capacity have no limit.
+    ///
+    /// The tables then have the loads that fit
+    /// (`load_factor <= 1` up to floating point), and the boardings
+    /// refused ([`AssignedStops::denied_boardings`] and the columns of the
+    /// same name of the other tables, [`AssignedPairs::not_served`],
+    /// [`AssignedPairs::extra_time`]). When no boarding is refused they are
+    /// exactly the tables without the limit, with those columns at 0, but
+    /// for the `capacity` (and `load_factor`) of frequency periods, which
+    /// count whole vehicles, one per headway from the start of the period,
+    /// from the first to the last with passengers on the segment.
+    pub capacity_limit: bool,
     /// The public transport modes to ride (default: all of them); it must
     /// not be empty.
     pub transit_modes: Vec<TransitMode>,
@@ -150,6 +175,7 @@ impl Default for AssignParams {
             wait_factor: 0.5,
             by_trip: false,
             capacity: None,
+            capacity_limit: false,
             transit_modes: t.transit_modes,
             n_threads: t.n_threads,
             cancel: CancelToken::default(),
@@ -255,6 +281,12 @@ pub struct AssignedSegments {
     pub capacity: Option<Vec<Option<f64>>>,
     /// `load / capacity`, with [`AssignParams::capacity`].
     pub load_factor: Option<Vec<Option<f64>>>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): the boardings
+    /// the vehicles of the pattern that leave `from_stop_id` refused, for
+    /// lack of room; a traveller refused twice counts twice. With the limit
+    /// the table also has a row, with no load, where boardings were refused
+    /// and nobody rode.
+    pub denied_boardings: Option<Vec<f64>>,
 }
 
 /// The loads of each trip of [`DemandAssignment`]
@@ -315,6 +347,11 @@ pub struct AssignedTrips {
     /// `load / capacity`, with [`AssignParams::capacity`]: for a trip of
     /// the timetable, the load of its vehicle against its capacity.
     pub load_factor: Option<Vec<Option<f64>>>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): the boardings
+    /// the trip (for a frequency-based trip, the vehicles of the period)
+    /// refused at `from_stop_id`, as
+    /// [`AssignedSegments::denied_boardings`].
+    pub denied_boardings: Option<Vec<f64>>,
 }
 
 /// The stops of [`DemandAssignment`]: one row per stop where someone
@@ -335,6 +372,12 @@ pub struct AssignedStops {
     /// The boardings of the first ride of a trip: `boardings -
     /// transfers_in`, added up on its own.
     pub first_boardings: Vec<f64>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): the boardings
+    /// refused at the stop for lack of room (a traveller refused twice
+    /// counts twice), not among `boardings`. With the limit the table also
+    /// has a row for a stop where boardings were refused and nobody boarded
+    /// or alighted.
+    pub denied_boardings: Option<Vec<f64>>,
 }
 
 /// The routes of [`DemandAssignment`]: one row per route and direction
@@ -377,6 +420,9 @@ pub struct AssignedRoutes {
     pub max_load_factor_from_stop_id: Option<Vec<Option<String>>>,
     #[allow(missing_docs)]
     pub max_load_factor_to_stop_id: Option<Vec<Option<String>>>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): the boardings
+    /// the vehicles of the row refused.
+    pub denied_boardings: Option<Vec<f64>>,
 }
 
 /// The pairs of [`DemandAssignment`]: one row per row of the demand, in
@@ -414,7 +460,22 @@ pub struct AssignedPairs {
     /// from the last stop (by the access and egress modes).
     pub walk_time: Vec<Option<f64>>,
     /// Mean minutes in vehicles; `travel_time` is the sum of the three.
+    ///
+    /// With [`AssignParams::capacity_limit`], `travel_time` and the four
+    /// columns before this are the means of the trips served, as travelled
+    /// (the waits for a vehicle with room in `wait_time`).
     pub ride_time: Vec<Option<f64>>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): the assigned
+    /// trips refused boarding at least once.
+    pub denied: Option<Vec<f64>>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): the assigned
+    /// trips that, refused boarding, could not arrive within
+    /// `max_trip_duration`; the others of `assigned` are served.
+    pub not_served: Option<Vec<f64>>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): mean minutes the
+    /// trips served took beyond their trip without the limit (0 for those
+    /// never refused); `None` in a row where no trip is served.
+    pub extra_time: Option<Vec<Option<f64>>>,
 }
 
 /// The demand, checked and grouped by origin.
@@ -603,6 +664,9 @@ struct OriginLoad {
     /// after the start of the template); not read for a trip of the
     /// timetable.
     trip_spans: Vec<(i32, i32)>,
+    /// With the limit: every departure minute of its pairs with a trip by
+    /// public transport, in the order its destinations and minutes met them.
+    travellers: Vec<limit::Traveller>,
 }
 
 /// A worker's buffers.
@@ -621,17 +685,21 @@ struct Scratch {
 
 /// What every origin shares.
 struct Assigner<'a> {
-    ctx: Context<'a>,
+    ctx: &'a Context<'a>,
     layer: &'a TransitLayer,
     active: Vec<bool>,
     plan: &'a Plan,
     demand: &'a [(u32, u32, f64)],
     time_window: usize,
     max_trip_duration: i32,
+    /// The first departure, seconds after midnight.
+    departure: i32,
     /// The trip each ride is on (the table of trips, the capacity).
     by_trip: bool,
     /// When the vehicles of frequency periods are boarded (the capacity).
     spans: bool,
+    /// Every departure minute with its rides (the limit).
+    limit: bool,
 }
 
 impl Assigner<'_> {
@@ -919,6 +987,26 @@ impl Assigner<'_> {
                                 }
                                 trip_run.1 += 1;
                             }
+                            if self.limit {
+                                let mut t = limit::Traveller {
+                                    row,
+                                    departure: self.departure + 60 * minute as i32,
+                                    access,
+                                    egress,
+                                    total,
+                                    legs: Vec::with_capacity(legs.len()),
+                                };
+                                for leg in legs {
+                                    let r = self.ride(leg)?;
+                                    t.legs.push(limit::LegV {
+                                        trip: self.trip_ride(leg, &r)?,
+                                        board_time: leg.board_time,
+                                        ride_time: leg.ride_time,
+                                        transfer: leg.transfer_time,
+                                    });
+                                }
+                                out.travellers.push(t);
+                            }
                             let entry = &out.paths[slot[path] as usize];
                             if trace.is_some() {
                                 MinuteChoice::Transit {
@@ -989,6 +1077,8 @@ struct Totals {
     /// Whether the tables have the table of trips.
     by_trip: bool,
     capacity: Option<capacity::Setup>,
+    /// With the limit: the boardings refused.
+    denied: Option<limit::Denied>,
 }
 
 impl Totals {
@@ -1021,6 +1111,7 @@ impl Totals {
             trip_span: None,
             by_trip: false,
             capacity: None,
+            denied: None,
         }
     }
 
@@ -1122,6 +1213,12 @@ impl Totals {
             out.routes.max_load_factor_from_stop_id = Some(Vec::new());
             out.routes.max_load_factor_to_stop_id = Some(Vec::new());
         }
+        let den = self.denied.as_ref();
+        if den.is_some() {
+            out.segments.denied_boardings = Some(Vec::new());
+            out.routes.denied_boardings = Some(Vec::new());
+            out.stops.denied_boardings = Some(Vec::new());
+        }
         let direction = |pat: &Pattern| {
             let mut directions = pat.trips.iter().map(|trip| trip.direction_id);
             directions
@@ -1134,6 +1231,7 @@ impl Totals {
         struct Group {
             boardings: f64,
             seconds: f64,
+            denied: f64,
             metres: Option<f64>,
             /// Per pair of consecutive stops, in the order met: the load.
             pairs: Vec<((u32, u32), f64)>,
@@ -1146,7 +1244,8 @@ impl Totals {
 
         for (p, pat) in layer.patterns.iter().enumerate() {
             let loads = &self.load[self.offset[p]..self.offset[p + 1]];
-            if self.pattern_boardings[p] <= 0.0 {
+            let pattern_denied = den.map_or(0.0, |d| d.pattern[p]);
+            if self.pattern_boardings[p] <= 0.0 && pattern_denied <= 0.0 {
                 continue;
             }
             let dir = direction(pat);
@@ -1161,7 +1260,11 @@ impl Totals {
             });
             let seg = &mut out.segments;
             for (i, &l) in loads.iter().enumerate() {
-                if l > 0.0 {
+                let dn = den.map_or(0.0, |d| d.seg[self.offset[p] + i]);
+                if l > 0.0 || dn > 0.0 {
+                    if let Some(v) = &mut seg.denied_boardings {
+                        v.push(dn);
+                    }
                     if let (Some(caps), Some(c), Some(f)) =
                         (&caps, &mut seg.capacity, &mut seg.load_factor)
                     {
@@ -1187,6 +1290,7 @@ impl Totals {
                     Group {
                         boardings: 0.0,
                         seconds: 0.0,
+                        denied: 0.0,
                         metres: Some(0.0),
                         pairs: Vec::new(),
                         caps: Vec::new(),
@@ -1196,6 +1300,7 @@ impl Totals {
             });
             g.boardings += self.pattern_boardings[p];
             g.seconds += self.pattern_seconds[p];
+            g.denied += pattern_denied;
             let dists = crate::itinerary::stop_distances(net, layer, p);
             for (i, &l) in loads.iter().enumerate() {
                 if l <= 0.0 {
@@ -1234,6 +1339,9 @@ impl Totals {
             r.boardings.push(g.boardings);
             r.passenger_km.push(g.metres.map(|m| m / 1000.0));
             r.passenger_hours.push(g.seconds / 3600.0);
+            if let Some(v) = &mut r.denied_boardings {
+                v.push(g.denied);
+            }
             // the first of the largest
             let mut best: Option<((u32, u32), f64)> = None;
             for &(key, l) in &g.pairs {
@@ -1272,12 +1380,20 @@ impl Totals {
                 tr.capacity = Some(Vec::new());
                 tr.load_factor = Some(Vec::new());
             }
+            if den.is_some() {
+                tr.denied_boardings = Some(Vec::new());
+            }
             for (&(p, t, period), loads) in trips {
+                let trip_denied = den.and_then(|d| d.trip.get(&(p, t, period)));
                 let pat = &layer.patterns[p as usize];
                 let trip = &pat.trips[t as usize];
                 let start = (period != NO_PERIOD).then(|| trip.frequencies[period as usize].start);
                 for (i, &l) in loads.iter().enumerate() {
-                    if l > 0.0 {
+                    let dn = trip_denied.map_or(0.0, |v| v[i]);
+                    if l > 0.0 || dn > 0.0 {
+                        if let Some(v) = &mut tr.denied_boardings {
+                            v.push(dn);
+                        }
                         tr.pattern.push(p);
                         tr.route_id.push(pat.route_id.clone());
                         tr.direction_id.push(trip.direction_id);
@@ -1305,7 +1421,11 @@ impl Totals {
 
         let st = &mut out.stops;
         for (s, id) in layer.stop_ids.iter().enumerate() {
-            if self.boardings[s] > 0.0 || self.alightings[s] > 0.0 {
+            let dn = den.map_or(0.0, |d| d.stop[s]);
+            if self.boardings[s] > 0.0 || self.alightings[s] > 0.0 || dn > 0.0 {
+                if let Some(v) = &mut st.denied_boardings {
+                    v.push(dn);
+                }
                 st.stop_id.push(id.clone());
                 st.boardings.push(self.boardings[s]);
                 st.alightings.push(self.alightings[s]);
@@ -1373,7 +1493,7 @@ fn prepare<'a>(
     plan: &'a Plan,
     demand: &'a [(u32, u32, f64)],
     tp: &'a TransitParams,
-    ctx: Context<'a>,
+    ctx: &'a Context<'a>,
 ) -> Assigner<'a> {
     Assigner {
         ctx,
@@ -1383,8 +1503,10 @@ fn prepare<'a>(
         demand,
         time_window: tp.time_window as usize,
         max_trip_duration: tp.max_trip_duration,
+        departure: tp.departure_time,
         by_trip: false,
         spans: false,
+        limit: false,
     }
 }
 
@@ -1395,6 +1517,29 @@ fn check_by_trip(p: &AssignParams) -> Result<(), RouteError> {
             "by_trip: the table of trips is one of the method shortest; frequency_share shares \
              the passengers of a stop among lines by their frequencies, and no passenger is on \
              a given trip"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// The refusals of the capacity as a limit.
+fn check_limit(p: &AssignParams) -> Result<(), RouteError> {
+    if !p.capacity_limit {
+        return Ok(());
+    }
+    if p.method != AssignMethod::Shortest {
+        return Err(RouteError::Invalid(
+            "capacity_limit: the limit is one of the method shortest; frequency_share shares \
+             the passengers of a stop among lines by their frequencies, and no passenger is on \
+             a given vehicle"
+                .into(),
+        ));
+    }
+    if p.capacity.is_none() {
+        return Err(RouteError::Invalid(
+            "capacity_limit: give the capacity of the vehicles (capacity) to limit the loads \
+             to it"
                 .into(),
         ));
     }
@@ -1429,18 +1574,47 @@ fn run_shortest(
     tp: &TransitParams,
     plan: &Plan,
     range: std::ops::Range<usize>,
-    mut sink: impl FnMut(OriginLoad) -> Result<(), RouteError>,
+    sink: impl FnMut(OriginLoad) -> Result<(), RouteError>,
 ) -> Result<(), RouteError> {
-    let cancel = &p.cancel;
+    let ctx = shortest_context(net, layer, data, destinations, tp, plan)?;
+    run_shortest_with(&ctx, layer, origins, demand, p, tp, plan, range, sink)
+}
+
+/// The search of the method shortest, to the destinations of the plan.
+fn shortest_context<'a>(
+    net: &'a StreetNetwork,
+    layer: &'a TransitLayer,
+    data: &'a TransitData,
+    destinations: &[(f64, f64)],
+    tp: &'a TransitParams,
+    plan: &Plan,
+) -> Result<Context<'a>, RouteError> {
     let dest_points: Vec<(f64, f64)> = plan
         .dests
         .iter()
         .map(|&d| destinations[d as usize])
         .collect();
-    let ctx = Context::with_expected_waits(net, layer, data, &dest_points, tp)?;
+    Context::with_expected_waits(net, layer, data, &dest_points, tp)
+}
+
+/// [`run_shortest`] with the search made.
+#[allow(clippy::too_many_arguments)]
+fn run_shortest_with(
+    ctx: &Context<'_>,
+    layer: &TransitLayer,
+    origins: &[(f64, f64)],
+    demand: &[(u32, u32, f64)],
+    p: &AssignParams,
+    tp: &TransitParams,
+    plan: &Plan,
+    range: std::ops::Range<usize>,
+    mut sink: impl FnMut(OriginLoad) -> Result<(), RouteError>,
+) -> Result<(), RouteError> {
+    let cancel = &p.cancel;
     let mut a = prepare(layer, plan, demand, tp, ctx);
     a.by_trip = p.by_trip || p.capacity.is_some();
     a.spans = p.capacity.is_some();
+    a.limit = p.capacity_limit;
     let n = range.end;
     let threads = worker_threads(p.n_threads, range.len());
     let mut scratch: Vec<Scratch> = (0..threads).map(|_| Scratch::default()).collect();
@@ -1488,6 +1662,7 @@ pub(crate) fn assign_demand(
     p: &AssignParams,
 ) -> Result<DemandAssignment, RouteError> {
     check_by_trip(p)?;
+    check_limit(p)?;
     match p.method {
         AssignMethod::Shortest => {}
         AssignMethod::FrequencyShare => {
@@ -1499,6 +1674,18 @@ pub(crate) fn assign_demand(
     let plan = Plan::new(origins.len(), destinations.len(), demand)?;
     let mut totals = Totals::for_call(layer, demand.len(), p, setup);
     let all = 0..plan.origins.len();
+    if p.capacity_limit {
+        let ctx = shortest_context(net, layer, data, destinations, &tp, &plan)?;
+        let mut travellers = Vec::new();
+        run_shortest_with(&ctx, layer, origins, demand, p, &tp, &plan, all, |mut o| {
+            totals.add(layer, &o);
+            travellers.append(&mut o.travellers);
+            Ok(())
+        })?;
+        return limit::assign(
+            net, layer, data, &ctx, &plan, demand, p, &tp, totals, travellers,
+        );
+    }
     run_shortest(
         net,
         layer,
@@ -1540,7 +1727,7 @@ pub(crate) fn minute_choices(
         .map(|&d| destinations[d as usize])
         .collect();
     let ctx = Context::with_expected_waits(net, layer, data, &dest_points, &tp)?;
-    let a = prepare(layer, &plan, demand, &tp, ctx);
+    let a = prepare(layer, &plan, demand, &tp, &ctx);
     let mut sc = Scratch::default();
     let mut out = Vec::new();
     for k in 0..plan.origins.len() {
@@ -1550,7 +1737,66 @@ pub(crate) fn minute_choices(
     Ok(out)
 }
 
+/// What the simulation of the capacity as a limit starts from, for a
+/// brute force in the tests: the departure minutes of the assignment
+/// without the limit, per demand row the egress of its destination, the
+/// walks between stops and the walking speed (millimetres per second).
+#[cfg(test)]
+pub(crate) struct LimitInputs {
+    pub(crate) travellers: Vec<limit::Traveller>,
+    pub(crate) egress: Vec<Vec<(u32, i32)>>,
+    pub(crate) transfers: Vec<Vec<(u32, i32)>>,
+    pub(crate) walk_mms: i32,
+}
+
+#[cfg(test)]
+pub(crate) fn limit_inputs(
+    net: &StreetNetwork,
+    layer: &TransitLayer,
+    data: &TransitData,
+    origins: &[(f64, f64)],
+    destinations: &[(f64, f64)],
+    demand: &[(u32, u32, f64)],
+    p: &AssignParams,
+) -> Result<LimitInputs, RouteError> {
+    let tp = shortest_params(p)?;
+    let plan = Plan::new(origins.len(), destinations.len(), demand)?;
+    let ctx = shortest_context(net, layer, data, destinations, &tp, &plan)?;
+    let mut q = p.clone();
+    q.capacity_limit = true;
+    let mut travellers = Vec::new();
+    let all = 0..plan.origins.len();
+    run_shortest_with(
+        &ctx,
+        layer,
+        origins,
+        demand,
+        &q,
+        &tp,
+        &plan,
+        all,
+        |mut o| {
+            travellers.append(&mut o.travellers);
+            Ok(())
+        },
+    )?;
+    let egress = demand
+        .iter()
+        .map(|&(_, d, _)| match plan.dests.binary_search(&d) {
+            Ok(j) => ctx.egress(j).to_vec(),
+            Err(_) => Vec::new(),
+        })
+        .collect();
+    Ok(LimitInputs {
+        travellers,
+        egress,
+        transfers: data.transfers.to_vec(),
+        walk_mms: ctx.walk_mms(),
+    })
+}
+
 mod capacity;
+mod limit;
 mod parts;
 mod strategy;
 #[cfg(test)]

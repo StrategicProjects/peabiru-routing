@@ -55,7 +55,10 @@ for c in "${cities[@]}"; do
       done
     fi
     echo "== parity $c $m"
-    python3 -I "$repo/bench/compare/parity.py" "$root/bench/results/r5r/${c}_$m.csv" "$f" || status=1
+    # by car, peabiru counts the turn onto the destination's street segment
+    # (the difference car-turn-at-destination): a relation, not equality
+    car=(); [ "$m" = CAR ] && car=(--car 120)
+    python3 -I "$repo/bench/compare/parity.py" "${car[@]}" "$root/bench/results/r5r/${c}_$m.csv" "$f" || status=1
   done
 done
 [ "$timing" = 1 ] && cat "$OUT/timings.csv"
