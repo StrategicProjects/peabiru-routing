@@ -69,7 +69,12 @@ expect_identical_r5r <- function(pb, r5) {
 # one to plus two. `car_limit`: max_car_time of a car leg to or from public
 # transport, which the turn can take a leg over. Returns the counts of each
 # difference, invisibly (printed with PEABIRU_PARITY_CAR_REPORT set).
-source(file.path("..", "car_relation.R"), local = TRUE)
+# (from bench/compare/testthat under testthat; from the repository's root or
+# from bench/compare when a script of bench/compare sources this file)
+car_relation_file <- c(file.path("..", "car_relation.R"),
+                       file.path("bench", "compare", "car_relation.R"), "car_relation.R")
+source(car_relation_file[file.exists(car_relation_file)][1], local = TRUE)
+rm(car_relation_file)
 expect_car_times_r5r <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5) {
   rel <- car_relation(no_selfref(pb), no_selfref(r5), limit, car_limit, min_equal)
   expect(length(rel) == 0, paste(c("car times against r5r's:", rel), collapse = "\n  "))
