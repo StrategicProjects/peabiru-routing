@@ -30,3 +30,9 @@ METRÔ L3  0             848.5               856              681.1             
 2002-10   0             513.2               518.6            408.7              421
 2161-10   0             60.8                56               60.8               56
 5290-10   0             0                   6.4              0                  6.4
+route_id  trip_id     frequency_start  from_stop_id    to_stop_id      load
+METRÔ L1  METRÔ L1-1  50400            spo_gtfs:19000  spo_gtfs:18868  726.6
+METRÔ L1  METRÔ L1-1  50400            spo_gtfs:18870  spo_gtfs:19000  684.1
+METRÔ L1  METRÔ L1-0  50400            spo_gtfs:18868  spo_gtfs:19000  680.1
+METRÔ L1  METRÔ L1-0  50400            spo_gtfs:19000  spo_gtfs:18870  643.0
+true

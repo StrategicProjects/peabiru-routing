@@ -178,6 +178,57 @@ print(abs(result["stops"]["first_boardings"].sum() - total) < 1e-6,
 True True True
 ```
 
+## The load of each trip
+
+The segments add up all the vehicles of a pattern in the window. To see
+which vehicle runs full, ask for the table `"trips"` with `by_trip=True`
+(method `"shortest"` only): one row per trip and segment with passengers.
+
+```python
+by_trip = peabiru.assign_demand(
+    network, demand, points, points,
+    departure_datetime=dt.datetime(2019, 5, 13, 14, 0),
+    time_window=60,
+    by_trip=True,
+    n_threads=2,
+)
+trips = by_trip["trips"]
+print(trips.sort_values("load", ascending=False)
+      [["route_id", "trip_id", "frequency_start", "from_stop_id", "to_stop_id", "load"]]
+      .head(4).round(1).to_string())
+```
+
+```text
+    route_id     trip_id  frequency_start    from_stop_id      to_stop_id   load
+37  METRÔ L1  METRÔ L1-1            50400  spo_gtfs:19000  spo_gtfs:18868  726.6
+36  METRÔ L1  METRÔ L1-1            50400  spo_gtfs:18870  spo_gtfs:19000  684.1
+30  METRÔ L1  METRÔ L1-0            50400  spo_gtfs:18868  spo_gtfs:19000  680.1
+31  METRÔ L1  METRÔ L1-0            50400  spo_gtfs:19000  spo_gtfs:18870  643.0
+```
+
+On a timetable, each row is one vehicle: `departure` is its time at
+`from_stop_id` (as in the table `"stop_times"` of `transit_patterns()`,
+to which the rows join by `pattern`, `trip_id` and `stop_sequence`) and
+`load` the passengers it carries to the next stop. The trips of the São
+Paulo sample all run by frequency: such a trip is a template that
+vehicles repeat during each period of `frequencies.txt`, boarded at its
+expected time rather than on a given vehicle, so its rows are per period
+(`frequency_start`), all the vehicles of the period that the trips of the
+window ride together, and `departure` counts from the start of each
+vehicle. The load per vehicle of such a trip is not known.
+
+The other four tables are the same with and without `by_trip`, and the
+trips add up to the segments:
+
+```python
+per_segment = trips.groupby(["pattern", "stop_sequence"])["load"].sum()
+print(np.abs(per_segment.to_numpy() - result["segments"]["load"].to_numpy()).max() < 1e-6)
+```
+
+```text
+True
+```
+
 ## Two methods
 
 What was loaded above is `method="shortest"`, the default: the timetable

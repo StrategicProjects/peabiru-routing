@@ -1,3 +1,15 @@
+# peabiru (development version)
+
+* `assign_demand(by_trip = TRUE)` adds a fifth table, `trips`: the
+  passengers of each trip between consecutive stops of its pattern, which
+  joins to the tables `trips`, `stop_times` and `frequencies` of
+  `transit_patterns()`. A trip of the timetable is one vehicle; a
+  frequency-based trip has one row per period of 'frequencies.txt', all
+  the vehicles of the period together. Summed over the trips the loads are
+  those of `segments`, and the other four tables do not change. Only with
+  `method = "shortest"`: `by_trip = TRUE` is an error with
+  `method = "frequency_share"`.
+
 # peabiru 0.1.8
 
 * New function `assign_demand()`: a table of demand (`from_id`, `to_id`,

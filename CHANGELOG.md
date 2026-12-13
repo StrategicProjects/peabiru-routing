@@ -3,6 +3,32 @@
 Changes of the Rust crate `peabiru-core`, the command-line tool, and the
 Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
+## Development version
+
+### Demand loaded on public transport (all packages)
+
+- `assign_demand(by_trip = TRUE)` (`byTrip: true` in JavaScript,
+  `peabiru assign --table trips` on the command line,
+  `AssignParams::by_trip` in the core, whose result has the new
+  `DemandAssignment::trips`) adds a fifth table, `trips`: the passengers
+  of each trip between consecutive stops of its pattern (`pattern`,
+  `route_id`, `direction_id`, `trip_id`, `frequency_start`,
+  `stop_sequence`, `from_stop_id`, `to_stop_id`, `departure`, `load`),
+  which join to the tables `trips`, `stop_times` and `frequencies` of
+  `transit_patterns()`. A trip of the timetable is one vehicle; a
+  frequency-based trip, boarded at expected times rather than on a given
+  vehicle, has one row per period of `frequencies.txt`, all the vehicles
+  of the period together. Summed over the trips the loads are those of
+  `segments`, and the other four tables are the same with and without the
+  table. Method `shortest` only: asking for it with `frequency_share` is
+  an error.
+- JavaScript: `assignDemand()` runs on the workers of a network, as the
+  routing functions do: the origins with demand (with `frequency_share`,
+  the destinations) are shared out among them, and one adds the shares up
+  in the order a single worker would, so the tables are the same whatever
+  the number of workers. `nThreads` now limits the workers it uses (it had
+  no effect), and networks of scenarios are shared out too.
+
 ## 0.1.8
 
 ### Demand loaded on public transport (all packages)

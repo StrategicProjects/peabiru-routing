@@ -2398,7 +2398,7 @@ export interface DemandAssignment {
  * const byTrip = await peabiru.assignDemand(network, demand, points, points, {
  *   departureDatetime: "2019-05-13 14:00:00", timeWindow: 30, byTrip: true,
  * });
- * const fullest = byTrip.trips.reduce((a, b) => (b.load > a.load ? b : a));
+ * const fullest = [...byTrip.trips].sort((a, b) => b.load - a.load).slice(0, 5);
  * ```
  */
 export declare function assignDemand(

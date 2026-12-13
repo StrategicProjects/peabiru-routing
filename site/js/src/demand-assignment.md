@@ -116,6 +116,32 @@ The tables add up, to the rounding of sums of floating-point numbers:
 {{#include ../examples/output/demand.txt:22:22}}
 ```
 
+## The load of each trip
+
+The segments add up all the vehicles of a pattern in the window. To see
+which vehicle runs full, ask for the table `trips` with `byTrip: true`
+(method `"shortest"` only): one row per trip and segment with passengers.
+
+```js
+{{#include ../examples/demand.mjs:trips}}
+```
+
+```text
+{{#include ../examples/output/demand.txt:33:}}
+```
+
+On a timetable, each row is one vehicle: `departure` is its time at
+`from_stop_id` (as in `stop_times` of `transitPatterns()`, to which the
+rows join by `pattern`, `trip_id` and `stop_sequence`) and `load` the
+passengers it carries to the next stop. The trips of the São Paulo sample
+all run by frequency: such a trip is a template that vehicles repeat
+during each period of `frequencies.txt`, boarded at its expected time
+rather than on a given vehicle, so its rows are per period
+(`frequency_start`), all the vehicles of the period that the trips of the
+window ride together, and `departure` counts from the start of each
+vehicle. The load per vehicle of such a trip is not known. The other four
+tables are the same with and without `byTrip`.
+
 ## Two methods
 
 What was loaded above is `method: "shortest"`, the default: the timetable
@@ -157,7 +183,7 @@ The same demand by both methods, route by route:
 ```
 
 ```text
-{{#include ../examples/output/demand.txt:23:}}
+{{#include ../examples/output/demand.txt:23:32}}
 ```
 
 On this sample the two agree closely, as they should: its trips are
@@ -207,10 +233,14 @@ demand cost nothing. With `method: "frequency_share"` each destination is
 worked out once for all its origins, so the time grows with the number of
 destinations that have demand.
 
-Unlike the routing functions, `assignDemand()` does not share the origins
-among the workers of the network: one worker (or the calling thread, on a
-network without workers) works the whole table out, so that the sums are
-added in one order and the tables are the same on any network, and the
-same as in R, Python and on the command line. `nThreads` is checked and
-has no effect; on a network with workers the call does not block the
-calling thread, and `signal` stops it.
+On a network with workers, `assignDemand()` shares the origins with
+demand (with `"frequency_share"`, the destinations) among them, as the
+routing functions share their origins: each worker works out the loads of
+a contiguous share, and one of them adds the shares up in the order of
+the origins (or destinations), the order in which a single worker adds
+them. The tables are therefore the same to the last digit whatever the
+number of workers, and the same as in R, Python and on the command line.
+`nThreads` limits the workers the call uses; the call does not block the
+calling thread, and `signal` stops it. A network of a scenario
+(`applyTransitScenario()`) has workers of its own and is shared out in
+the same way.

@@ -1,5 +1,6 @@
 // A table of demand loaded on the public transport of the sample: what
-// became of each pair, the load along a line, the stops and the routes.
+// became of each pair, the load along a line, the stops and the routes,
+// and the load of each trip.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as peabiru from "peabiru";
@@ -91,6 +92,21 @@ const both = shared.routes.map((r) => ({
 }));
 show(both.sort(by("boardings_share")), Object.keys(both[0]));
 // ANCHOR_END: methods
+
+// ANCHOR: trips
+const byTrip = await peabiru.assignDemand(network, demand, points, points, {
+  departureDatetime: "2019-05-13 14:00:00", timeWindow: 60, byTrip: true,
+});
+show([...byTrip.trips].sort(by("load")).slice(0, 4),
+  ["route_id", "trip_id", "frequency_start", "from_stop_id", "to_stop_id", "load"]);
+// summed over the trips, the loads of the segments
+const perSegment = new Map();
+for (const t of byTrip.trips) {
+  const k = `${t.pattern} ${t.stop_sequence}`;
+  perSegment.set(k, (perSegment.get(k) ?? 0) + t.load);
+}
+console.log(loads.segments.every((s) => near(perSegment.get(`${s.pattern} ${s.stop_sequence}`), s.load)));
+// ANCHOR_END: trips
 
 assert.ok(sum(pairs, "assigned") > 0 && line.some((s) => s.load > 0));
 assert.ok(shared.pairs.every((p) => [p.assigned, p.direct, p.unassigned].filter((v) => v === p.trips).length === 1));

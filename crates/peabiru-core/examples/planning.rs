@@ -95,6 +95,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // The load of each trip (method shortest only): the fullest trip
+    // between two stops. On this sample every trip runs by frequency, and
+    // its rows are per period, all the vehicles of the period together.
+    ap.method = AssignMethod::Shortest;
+    ap.by_trip = true;
+    let loaded = assign_demand(&net, &points.coords, &points.coords, &demand, &ap)?;
+    if let Some(trips) = &loaded.trips {
+        let fullest =
+            (0..trips.load.len()).max_by(|&a, &b| trips.load[a].total_cmp(&trips.load[b]));
+        if let Some(k) = fullest {
+            let period = trips.frequency_start[k].map_or_else(String::new, |s| {
+                format!(" (period from {:02}:{:02})", s / 3600, s / 60 % 60)
+            });
+            println!(
+                "the fullest trip: {}{period}, {} to {}, {:.0} passengers",
+                trips.trip_id[k], trips.from_stop_id[k], trips.to_stop_id[k], trips.load[k]
+            );
+        }
+    }
+
     // The network kept in a file, and read back without building it again.
     let file = std::env::temp_dir().join(format!("peabiru-example-{}.network", std::process::id()));
     net.save(&file)?;
