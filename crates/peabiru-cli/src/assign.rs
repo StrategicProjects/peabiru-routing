@@ -65,7 +65,8 @@ fn read_capacity(v: &str) -> Res<VehicleCapacity> {
     let path = std::path::Path::new(v.trim());
     if !path.is_file() {
         return Err(usage(format!(
-            "--capacity must be a positive number of passengers per vehicle or a CSV file of              them, got '{v}'"
+            "--capacity must be a positive number of passengers per vehicle or a CSV file of \
+             them, got '{v}'"
         )));
     }
     let csv = Csv::read(path)?;

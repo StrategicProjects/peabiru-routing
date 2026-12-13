@@ -1,14 +1,14 @@
 // A table of demand loaded on the public transport of the sample: what
 // became of each pair, the load along a line, the stops and the routes,
-// and the load of each trip.
+// the load of each trip, and the load against the capacity of the vehicles.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as peabiru from "peabiru";
 import { parsePoints } from "./sample.mjs";
 
-/** Print rows (objects) as an aligned table of the given columns, numbers to one decimal. */
-function show(rows, columns) {
-  const text = (v) => (typeof v === "number" && !Number.isInteger(v) ? v.toFixed(1) : String(v));
+/** Print rows (objects) as an aligned table of the given columns, numbers to `digits` decimals. */
+function show(rows, columns, digits = 1) {
+  const text = (v) => (typeof v === "number" && !Number.isInteger(v) ? v.toFixed(digits) : String(v));
   const cells = [columns, ...rows.map((r) => columns.map((c) => text(r[c])))];
   const width = columns.map((_, k) => Math.max(...cells.map((r) => r[k].length)));
   for (const r of cells) console.log(r.map((v, k) => v.padEnd(width[k])).join("  ").trimEnd());
@@ -108,5 +108,17 @@ for (const t of byTrip.trips) {
 console.log(loads.segments.every((s) => near(perSegment.get(`${s.pattern} ${s.stop_sequence}`), s.load)));
 // ANCHOR_END: trips
 
+// ANCHOR: capacity
+const loaded = await peabiru.assignDemand(network, demand, points, points, {
+  departureDatetime: "2019-05-13 14:00:00", timeWindow: 60, byTrip: true,
+  capacity: [{ mode: "SUBWAY", capacity: 1200 }, { mode: "BUS", capacity: 80 }],
+});
+show([...loaded.routes].sort(by("max_load_factor")).slice(0, 3),
+  ["route_id", "direction_id", "max_load", "max_load_factor", "max_load_factor_from_stop_id", "max_load_factor_to_stop_id"], 2);
+show([...loaded.trips].sort(by("load_factor")).slice(0, 3),
+  ["route_id", "frequency_start", "from_stop_id", "load", "capacity", "load_factor"], 2);
+// ANCHOR_END: capacity
+
+assert.ok(loaded.segments.every((s) => s.load_factor === s.load / s.capacity));
 assert.ok(sum(pairs, "assigned") > 0 && line.some((s) => s.load > 0));
 assert.ok(shared.pairs.every((p) => [p.assigned, p.direct, p.unassigned].filter((v) => v === p.trips).length === 1));

@@ -103,8 +103,9 @@ crossed South America from the Atlantic to the Andes.
   transfers at each stop and the totals of each route. Each departure
   minute's trips take the fastest trip of that minute, or, with
   `method = "frequency_share"`, the demand is shared among the attractive
-  lines of each stop by frequency (optimal strategies); there is no
-  capacity and no crowding.
+  lines of each stop by frequency (optimal strategies). With `capacity`
+  the tables also give the load against what the vehicles carry; the
+  passengers are not moved for it, and there is no crowding.
 - **Public transport scenarios** (since 0.1.8):
   `apply_transit_scenario()` gives a new network with the timetable
   changed (more or fewer departures on a route, trips removed, faster or

@@ -2330,7 +2330,9 @@ export interface DemandAssignment {
  * time window, and the trips of a minute all take the fastest trip that
  * leaves at that minute, the one `expandedTravelTimeMatrix()` reports for
  * it. This is an all-or-nothing assignment per departure minute: vehicles
- * have no capacity, travel times do not change with the loads (no
+ * have no capacity in where the demand goes (`capacity` reports where the
+ * loads exceed what they carry, without moving anyone), travel times do
+ * not change with the loads (no
  * crowding, no queue to board), and the passengers of a pair are not
  * divided among lines that would serve them about as well (two lines
  * share the demand of a pair only as far as each is the fastest at some
@@ -2386,7 +2388,7 @@ export interface DemandAssignment {
  * line is the fastest at some minute. A line with two departures in an
  * hour is for it a line every 30 minutes, and a connection that the
  * timetable holds is a wait of half a headway like any other. Neither
- * method has capacity or crowding.
+ * method moves passengers for capacity or crowding.
  *
  * Reference: Spiess, H. and Florian, M. (1989). Optimal strategies: a new
  * assignment model for transit networks. Transportation Research Part B:
@@ -2423,6 +2425,32 @@ export interface DemandAssignment {
  * those of `segments` (to about 1e-9); the other tables are the same with
  * and without `byTrip`.
  *
+ * With `capacity`, where the demand goes does not change: the loads are
+ * what travellers would choose with room for all, and a `load_factor`
+ * above 1 says where they would not fit. Nobody is left at the stop, sent
+ * to another line or slowed down. The rows of `segments` and `trips` gain
+ * `capacity` (the passengers that the vehicles carrying the load can
+ * carry) and `load_factor` (`load / capacity`), and those of `routes`
+ * gain `max_load_factor` (the largest, over the pairs of consecutive
+ * stops of the route and direction, of the load of its patterns there
+ * over their capacity there), `max_load_factor_from_stop_id` and
+ * `max_load_factor_to_stop_id`; they are null for a route without a
+ * capacity, and so for a segment whose vehicles include one without.
+ * `stops`, `pairs` and the other fields do not change. The capacity of a
+ * row is the vehicle capacity times the vehicles the load is spread over:
+ *
+ * - with `method: "shortest"`, on a segment, the vehicles of the pattern
+ *   that leave its first stop between the first and the last vehicle with
+ *   passengers there, those in between without passengers included. A row
+ *   of `trips` of the timetable is one vehicle. A period of a
+ *   frequency-based trip counts the vehicles between the first and the
+ *   last it loads there, one per headway; since they are boarded at their
+ *   expected time rather than on a given vehicle, the count can be
+ *   fractional. With `capacity` the trips are followed as with
+ *   `byTrip: true`, which takes a little more time and memory;
+ * - with `method: "frequency_share"`, on every segment of a pattern, its
+ *   departures in the window as its frequency counts them.
+ *
  * ```js
  * const demand = [
  *   { from_id: "a", to_id: "c", trips: 120 },
@@ -2445,6 +2473,12 @@ export interface DemandAssignment {
  *   departureDatetime: "2019-05-13 14:00:00", timeWindow: 30, byTrip: true,
  * });
  * const fullest = [...byTrip.trips].sort((a, b) => b.load - a.load).slice(0, 5);
+ *
+ * // the load against vehicles of 80 passengers: the fullest segments
+ * const loaded = await peabiru.assignDemand(network, demand, points, points, {
+ *   departureDatetime: "2019-05-13 14:00:00", timeWindow: 30, capacity: 80,
+ * });
+ * const crowded = [...loaded.segments].sort((a, b) => b.load_factor - a.load_factor).slice(0, 5);
  * ```
  */
 export declare function assignDemand(

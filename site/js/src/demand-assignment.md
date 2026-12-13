@@ -19,8 +19,10 @@ leaves at that minute: the trip
 for it. It is an all-or-nothing assignment per departure minute, and three
 things it leaves out matter when reading its loads:
 
-- Vehicles have no capacity. A segment is loaded with every passenger
-  whose fastest trip rides it, however many.
+- Vehicles have no capacity in where the demand goes. A segment is
+  loaded with every passenger whose fastest trip rides it, however many;
+  with `capacity`, the tables also say where the loads exceed what the
+  vehicles carry ([below](#load-against-capacity)), without moving anyone.
 - Travel times do not change with the loads: no crowding, no queue to
   board.
 - The passengers of a pair are not divided among lines that would serve
@@ -216,13 +218,60 @@ a connection that the timetable holds is a wait of half a headway like
 any other, and a trip that left its first stop before the window does
 not count, even if it passes later.
 
-Neither method has capacity: vehicles are never full and travel times do
-not change with the loads.
+Neither method moves passengers for capacity: vehicles are never full and
+travel times do not change with the loads. `capacity` reports the load
+against what the vehicles carry, for both methods ([next](#load-against-capacity)).
 
 Reference: Spiess, H. and Florian, M. (1989). Optimal strategies: a new
 assignment model for transit networks. *Transportation Research Part B:
 Methodological*, 23(2), 83-102.
 [doi:10.1016/0191-2615(89)90034-9](https://doi.org/10.1016/0191-2615(89)90034-9)
+
+## Load against capacity
+
+`capacity` gives the passengers a vehicle carries: one number for every
+route, or a table (an array of rows or an object of columns) with
+`capacity` and either `route_id` (and maybe `direction_id`: 0 or 1,
+missing or `null` for both directions) or `mode` (`"BUS"`, `"SUBWAY"`,
+`"RAIL"`...). A row of a route and direction comes before one of the
+route, which comes before one of its mode. With it, the rows of
+`segments` and `trips` gain `capacity` and `load_factor`, and those of
+`routes` gain `max_load_factor` and the two stops where it is; `stops`
+and `pairs` do not change, nor do the other fields.
+
+Where the demand goes does not change either: the loads are what
+travellers would choose with room for all, and a `load_factor` above 1
+says where they would not fit. Nobody is left at the stop, sent to
+another line or slowed down by a full vehicle.
+
+```js
+{{#include ../examples/demand.mjs:capacity}}
+```
+
+```text
+{{#include ../examples/output/demand.txt:39:46}}
+```
+
+`load_factor` is `load / capacity`, and `capacity` is the vehicle's
+capacity times the vehicles that the load is spread over:
+
+- With `"shortest"`, on a segment: the vehicles of the pattern that leave
+  its first stop between the first and the last vehicle with passengers
+  there, those in between without passengers included. A row of `trips`
+  of a timetable is one vehicle. A period of a frequency-based trip
+  counts the vehicles between the first and the last it loads there, one
+  per headway; since these are boarded at their expected time rather
+  than on a given vehicle, the count can be fractional, as above.
+- With `"frequency_share"`, on every segment of a pattern: its departures
+  in the window, as its frequency counts them.
+- `max_load_factor` is the largest, over the pairs of consecutive stops
+  of the route and direction, of the load of its patterns there over
+  their capacity there.
+
+A route without a capacity (a table that leaves it out) has the new
+columns `null`, never zero, and so does a segment whose vehicles include
+one without. The table's `route_id` must be routes of the network; a
+capacity must be a positive number.
 
 ## Size, time and workers
 

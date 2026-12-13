@@ -219,8 +219,10 @@ fn period_vehicles(span: (i32, i32), headway: i32) -> f64 {
     (f64::from(span.1) - f64::from(span.0)) / f64::from(headway) + 1.0
 }
 
-/// Per `(pattern, trip, period)` ridden, per segment of its pattern.
-pub(super) type TripMap<T> = BTreeMap<(u32, u32, u32), Vec<T>>;
+/// A trip ridden: `(pattern, trip, period)`.
+pub(super) type TripKey = (u32, u32, u32);
+/// Per trip ridden, per segment of its pattern.
+pub(super) type TripMap<T> = BTreeMap<TripKey, Vec<T>>;
 
 /// What the capacity of an assignment needs from the call.
 pub(super) struct Setup {
@@ -314,7 +316,7 @@ impl Setup {
                     return vec![None; loads.len()];
                 };
                 let p = p as u32;
-                let ridden: Vec<(&(u32, u32, u32), &Vec<f64>)> = trip_load
+                let ridden: Vec<(&TripKey, &Vec<f64>)> = trip_load
                     .range((p, 0, 0)..=(p, u32::MAX, u32::MAX))
                     .collect();
                 let mut out = vec![None; loads.len()];

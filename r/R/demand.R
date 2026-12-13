@@ -12,8 +12,10 @@
 #' for it. This is an all-or-nothing assignment per departure minute, and
 #' what it leaves out matters when reading the loads:
 #'
-#' * vehicles have no capacity: a segment is loaded with every passenger
-#'   whose fastest trip rides it, however many;
+#' * vehicles have no capacity in where the demand goes: a segment is
+#'   loaded with every passenger whose fastest trip rides it, however many
+#'   (`capacity` reports where that exceeds what the vehicles carry,
+#'   without moving anyone);
 #' * travel times do not change with the loads: there is no crowding and no
 #'   queue to board;
 #' * the passengers of a pair are not divided among lines that would serve
@@ -96,8 +98,30 @@
 #' demand among them, where `"shortest"` shares it only as far as each line
 #' is the fastest at some minute. A line with two departures in an hour is
 #' for it a line every 30 minutes, and a connection that the timetable
-#' holds is a wait of half a headway like any other. Neither method has
-#' capacity or crowding.
+#' holds is a wait of half a headway like any other. Neither method moves
+#' passengers for capacity or crowding.
+#'
+#' @section Load against capacity:
+#' With `capacity`, where the demand goes does not change: the loads are
+#' what travellers would choose with room for all, and a `load_factor`
+#' above 1 says where they would not fit. Nobody is left at the stop, sent
+#' to another line or slowed down. The capacity of a row is the vehicle
+#' capacity times the vehicles the load is spread over:
+#'
+#' * with `method = "shortest"`, on a segment, the vehicles of the pattern
+#'   that leave its first stop between the first and the last vehicle with
+#'   passengers there, those in between without passengers included. A row
+#'   of `trips` of the timetable is one vehicle. A period of a
+#'   frequency-based trip counts the vehicles between the first and the
+#'   last it loads there, one per headway; since they are boarded at their
+#'   expected time rather than on a given vehicle, the count can be
+#'   fractional. With `capacity` the trips are followed as with
+#'   `by_trip = TRUE`, which takes a little more time and memory;
+#' * with `method = "frequency_share"`, on every segment of a pattern, its
+#'   departures in the window as its frequency counts them.
+#'
+#' A segment whose vehicles include one without a capacity has the columns
+#' `NA`, never zero.
 #'
 #' @references
 #' Spiess, H. and Florian, M. (1989). Optimal strategies: a new assignment
@@ -134,6 +158,17 @@
 #'   `FALSE`; `TRUE` is an error with `method = "frequency_share"`, which
 #'   shares the passengers of a stop among lines by their frequencies and
 #'   puts none on a given trip.
+#' @param capacity The passengers a vehicle carries, to report the load
+#'   against it (see the section "Load against capacity"): one positive
+#'   number for every route, or a `data.frame` with `capacity` and, on each
+#'   row, either `route_id` (with `direction_id` 0 or 1, or `NA` for both
+#'   directions) or `mode` (`"BUS"`, `"SUBWAY"`, `"RAIL"`, `"TRAM"`,
+#'   `"FERRY"`, `"CABLE_CAR"`, `"GONDOLA"`, `"FUNICULAR"`; upper or lower
+#'   case). A row of a route and direction comes before one of the route,
+#'   which comes before one of its mode. A `route_id` that is not a route of
+#'   the network, a capacity that is not a positive number and a key that is
+#'   in the table twice are errors. `NULL`, the default, adds nothing and
+#'   changes nothing.
 #' @param mode A character vector, public transport and the street mode
 #'   that reaches it (see the section "Transport modes" of
 #'   [travel_time_matrix()]). Defaults to `c("WALK", "TRANSIT")`; a street
@@ -203,6 +238,15 @@
 #'     the two stops (on all the vehicles of the period together, for a
 #'     frequency-based trip).
 #'
+#'   With `capacity`, `segments` and `trips` end with `capacity` (the
+#'   passengers that the vehicles carrying the load can carry) and
+#'   `load_factor` (`load / capacity`), and `routes` with `max_load_factor`
+#'   (the largest, over the pairs of consecutive stops of the route and
+#'   direction, of the load of its patterns there over their capacity
+#'   there), `max_load_factor_from_stop_id` and
+#'   `max_load_factor_to_stop_id`. They are `NA` for a route without a
+#'   capacity. `stops`, `pairs` and the other columns do not change.
+#'
 #'   The tables add up: for each pair, `assigned + direct + unassigned` is
 #'   its `trips`; the `first_boardings` of all stops are the `assigned` of
 #'   all pairs; the boardings of the stops, of the routes and the alightings
@@ -271,6 +315,21 @@
 #' trips <- by_trip$trips
 #' head(trips[order(-trips$load), c("route_id", "trip_id", "frequency_start",
 #'                                  "from_stop_id", "to_stop_id", "load")], 5)
+#'
+#' # the load against the capacity: 1200 passengers a train, 80 a bus;
+#' # the routes whose fullest stretch is fullest first
+#' capacity <- data.frame(mode = c("SUBWAY", "BUS"), capacity = c(1200, 80))
+#' loaded <- assign_demand(
+#'   network, demand, points, points,
+#'   departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+#'                                   tz = "America/Sao_Paulo"),
+#'   time_window = 30,
+#'   capacity = capacity,
+#'   n_threads = 2
+#' )
+#' routes <- loaded$routes
+#' routes[order(-routes$max_load_factor),
+#'        c("route_id", "direction_id", "max_load", "max_load_factor")]
 assign_demand <- function(network,
                           demand,
                           origins,

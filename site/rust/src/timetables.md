@@ -74,8 +74,34 @@ there.
 
 The first follows timed transfers and suits services with few departures;
 the second suits corridors where several frequent lines run together.
-Neither has vehicle capacities: the loads are what the travellers would
-choose with room for all.
+Neither moves passengers for vehicle capacities: the loads are what the
+travellers would choose with room for all.
+
+### Load against capacity
+
+`AssignParams::capacity` gives the passengers a vehicle carries:
+`VehicleCapacity::Uniform(c)` for every route, or
+`VehicleCapacity::Rules` with `CapacityRule::Route` (a `route_id`, and a
+`direction_id` or none for both directions) and `CapacityRule::Mode`
+rows. A route and direction comes before a route, which comes before a
+mode. With it, `segments` and `trips` gain `capacity` and `load_factor`
+(`Some` columns), and `routes` gains `max_load_factor` and the two stops
+where it is; `stops` and `pairs` do not change, nor does where the demand
+goes. A `load_factor` above 1 says where the travellers would not fit;
+nobody is left at the stop, sent to another line or slowed down.
+
+The capacity of a row is the vehicle capacity times the vehicles the load
+is spread over. With `Shortest`, on a segment, the vehicles of the pattern
+that leave its first stop between the first and the last vehicle with
+passengers there, the empty ones in between included; a timetable trip
+is one vehicle, and a frequency period counts its vehicles between the
+first and the last it loads, one per headway (fractional, as they are
+boarded at their expected time). With `FrequencyShare`, on every segment
+of a pattern, its departures in the window as its frequency counts them.
+A route without a capacity has `None` in the new columns, never zero; a
+`route_id` that is not a route of the network, a capacity that is not a
+positive number and a key given twice are errors. Without capacity the
+tables are as before and nothing more is computed.
 
 ## A saved network
 
@@ -107,5 +133,6 @@ Shortest: 2843 trips on public transport, 4177 direct, 0 unassigned; 3280 boardi
 FrequencyShare: 2870 trips on public transport, 4150 direct, 0 unassigned; 3320 boardings on 7 routes
   the busiest segment: route METRÔ L1, spo_gtfs:19000 to spo_gtfs:18868, 560 passengers
 the fullest trip: METRÔ L1-1 (period from 14:00), spo_gtfs:19000 to spo_gtfs:18868, 495 passengers
+the route fullest for its vehicles: 2002-10, spo_gtfs:6714596 to spo_gtfs:8010197, load factor 0.31
 saved in 1.4 MB; the network read back has the same trips: true
 ```

@@ -39,7 +39,10 @@ fn without_capacity(t: &DemandAssignment) -> DemandAssignment {
 /// routes the largest of the load factors of their stop pairs.
 fn check_columns(t: &DemandAssignment) {
     let s = &t.segments;
-    let (cap, lf) = (s.capacity.as_ref().unwrap(), s.load_factor.as_ref().unwrap());
+    let (cap, lf) = (
+        s.capacity.as_ref().unwrap(),
+        s.load_factor.as_ref().unwrap(),
+    );
     assert_eq!(cap.len(), s.load.len());
     assert_eq!(lf.len(), s.load.len());
     for k in 0..s.load.len() {
@@ -54,7 +57,10 @@ fn check_columns(t: &DemandAssignment) {
         }
     }
     if let Some(tr) = &t.trips {
-        let (cap, lf) = (tr.capacity.as_ref().unwrap(), tr.load_factor.as_ref().unwrap());
+        let (cap, lf) = (
+            tr.capacity.as_ref().unwrap(),
+            tr.load_factor.as_ref().unwrap(),
+        );
         assert_eq!(cap.len(), tr.load.len());
         for k in 0..tr.load.len() {
             assert_eq!(lf[k], cap[k].map(|c| tr.load[k] / c));
@@ -161,7 +167,10 @@ fn the_capacity_of_the_vehicles_of_the_hand_made_feed() {
         Some(at)
     );
     assert_eq!(f[row("RX")], None);
-    assert_eq!(r.max_load_factor_from_stop_id.as_ref().unwrap()[row("RX")], None);
+    assert_eq!(
+        r.max_load_factor_from_stop_id.as_ref().unwrap()[row("RX")],
+        None
+    );
 
     // a rule of a direction wins over one of the route, which wins over
     // one of the mode: R1 runs direction 0 (40), R2 keeps 30, RX takes the
@@ -320,7 +329,10 @@ f1,06:00:00,08:10:00,600\nf1,08:10:00,12:00:00,300\n",
     let t = assign_demand(&net, &o, &d, &demand, &f).unwrap();
     check_columns(&t);
     assert_eq!(t.segments.capacity.as_ref().unwrap(), &[Some(60.0 * 3.0)]);
-    assert_eq!(t.segments.load_factor.as_ref().unwrap(), &[Some(20.0 / 180.0)]);
+    assert_eq!(
+        t.segments.load_factor.as_ref().unwrap(),
+        &[Some(20.0 / 180.0)]
+    );
 }
 
 /// The counting rule of the method shortest, on loads made up: the trips
@@ -389,7 +401,10 @@ f1,00:00:00,00:00:00,A,1\nf1,00:06:00,00:06:00,C,2\n",
         setup.segments(layer, 0, &[9.0], Some(&load), Some(&spans)),
         [Some(40.0)]
     );
-    assert_eq!(setup.trip_row(layer, (0, 0, 0), 0, Some(&spans)), Some(40.0));
+    assert_eq!(
+        setup.trip_row(layer, (0, 0, 0), 0, Some(&spans)),
+        Some(40.0)
+    );
 }
 
 /// A scenario network takes the capacities of its routes by `route_id`,
@@ -426,7 +441,10 @@ fn the_capacity_of_the_routes_of_a_scenario() {
         .filter(|&k| tr.route_id[k] == "RN")
         .collect();
     assert!(!rows.is_empty());
-    let sum: f64 = rows.iter().map(|&k| tr.capacity.as_ref().unwrap()[k].unwrap()).sum();
+    let sum: f64 = rows
+        .iter()
+        .map(|&k| tr.capacity.as_ref().unwrap()[k].unwrap())
+        .sum();
     assert!(close(sum, c), "{sum} {c}");
     // the route is not in the network the scenario was applied to
     match assign_demand(&net, &o, &d, &demand, &p) {
@@ -497,7 +515,12 @@ fn capacities_that_cannot_be_read_are_refused() {
 /// shortest on a network without frequencies) or `c` times the departures
 /// of the window counted from `transit_patterns()` (method
 /// frequency_share).
-fn check_sample(net: &Network, pts: &[(f64, f64)], demand: &[(u32, u32, f64)], method: AssignMethod) {
+fn check_sample(
+    net: &Network,
+    pts: &[(f64, f64)],
+    demand: &[(u32, u32, f64)],
+    method: AssignMethod,
+) {
     let mut p = sample_params(15);
     p.method = method;
     p.n_threads = 0;
@@ -538,7 +561,12 @@ fn check_sample(net: &Network, pts: &[(f64, f64)], demand: &[(u32, u32, f64)], m
             let tr = assign_demand(net, pts, pts, demand, &p).unwrap();
             check_columns(&tr);
             let rows = tr.trips.as_ref().unwrap();
-            assert!(rows.capacity.as_ref().unwrap().iter().all(|&x| x == Some(c)));
+            assert!(rows
+                .capacity
+                .as_ref()
+                .unwrap()
+                .iter()
+                .all(|&x| x == Some(c)));
             // the departures of the loaded trips from the first stop of
             // each segment, and all the departures of the pattern there
             let mut loaded: BTreeMap<(u32, u32), (i32, i32)> = BTreeMap::new();
@@ -635,7 +663,9 @@ fn the_capacity_on_the_sample_with_frequencies() {
     for k in 0..tr.load.len() {
         let c = tr.capacity.as_ref().unwrap()[k].unwrap();
         assert!(c >= 80.0 - 1e-9, "at least one vehicle: {c}");
-        *sums.entry((tr.pattern[k], tr.stop_sequence[k])).or_insert(0.0) += c;
+        *sums
+            .entry((tr.pattern[k], tr.stop_sequence[k]))
+            .or_insert(0.0) += c;
     }
     let s = &t.segments;
     for k in 0..s.load.len() {
@@ -645,7 +675,10 @@ fn the_capacity_on_the_sample_with_frequencies() {
     let mut plain = p.clone();
     plain.capacity = None;
     let without = assign_demand(&net, pts, pts, &demand, &plain).unwrap();
-    assert_eq!(format!("{:?}", without_capacity(&t)), format!("{without:?}"));
+    assert_eq!(
+        format!("{:?}", without_capacity(&t)),
+        format!("{without:?}")
+    );
     check_parts(&net, pts, pts, &demand, &p, &t);
 }
 

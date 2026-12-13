@@ -1,6 +1,7 @@
 //! Planning tables: the timetable as tables, the supply and the fleet of a
 //! day, a table of demand loaded on public transport by the two methods,
-//! and the network kept in a file.
+//! the load against the capacity of the vehicles, and the network kept in
+//! a file.
 //!
 //! ```sh
 //! cargo run --release -p peabiru-core --example planning [network_dir]
@@ -10,7 +11,8 @@ mod common;
 
 use peabiru_core::{
     assign_demand, build_from_dir, transit_patterns, transit_supply, transit_vehicles,
-    AssignMethod, AssignParams, BuildOptions, Network, SupplyParams, VehiclesParams,
+    AssignMethod, AssignParams, BuildOptions, CapacityRule, Network, SupplyParams, TransitMode,
+    VehicleCapacity, VehiclesParams,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -111,6 +113,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!(
                 "the fullest trip: {}{period}, {} to {}, {:.0} passengers",
                 trips.trip_id[k], trips.from_stop_id[k], trips.to_stop_id[k], trips.load[k]
+            );
+        }
+    }
+
+    // The load against the capacity of the vehicles: 1200 passengers a
+    // train, 80 a bus. Where the demand goes does not change; the tables
+    // gain the capacity of the vehicles that carry each load and the load
+    // factor, load over capacity.
+    ap.capacity = Some(VehicleCapacity::Rules(vec![
+        CapacityRule::Mode {
+            mode: TransitMode::Subway,
+            capacity: 1200.0,
+        },
+        CapacityRule::Mode {
+            mode: TransitMode::Bus,
+            capacity: 80.0,
+        },
+    ]));
+    let against = assign_demand(&net, &points.coords, &points.coords, &demand, &ap)?;
+    let r = &against.routes;
+    if let Some(factor) = &r.max_load_factor {
+        let fullest = (0..factor.len())
+            .filter(|&k| factor[k].is_some())
+            .max_by(|&a, &b| factor[a].unwrap().total_cmp(&factor[b].unwrap()));
+        if let Some(k) = fullest {
+            let from = r.max_load_factor_from_stop_id.as_ref().unwrap();
+            let to = r.max_load_factor_to_stop_id.as_ref().unwrap();
+            println!(
+                "the route fullest for its vehicles: {}, {} to {}, load factor {:.2}",
+                r.route_id[k],
+                from[k].as_deref().unwrap_or(""),
+                to[k].as_deref().unwrap_or(""),
+                factor[k].unwrap()
             );
         }
     }

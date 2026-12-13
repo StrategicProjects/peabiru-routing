@@ -21,8 +21,7 @@ fn capacity_rules(
     if value.is_empty() {
         return Ok((!capacity.is_nan()).then_some(VehicleCapacity::Uniform(capacity)));
     }
-    if route.len() != value.len() || direction.len() != value.len() || mode.len() != value.len()
-    {
+    if route.len() != value.len() || direction.len() != value.len() || mode.len() != value.len() {
         return Err("the columns of the capacities differ in length".into());
     }
     let mut rules = Vec::with_capacity(value.len());
@@ -30,14 +29,21 @@ fn capacity_rules(
         let capacity = value[k];
         rules.push(if route_id.is_empty() {
             let Some(mode) = TransitMode::from_name(&mode[k]) else {
-                return Err(format!("capacity row {}: unknown mode '{}'", k + 1, mode[k]));
+                return Err(format!(
+                    "capacity row {}: unknown mode '{}'",
+                    k + 1,
+                    mode[k]
+                ));
             };
             CapacityRule::Mode { mode, capacity }
         } else {
             let direction_id = match direction[k] {
                 d if d < 0 => None,
                 d => Some(u8::try_from(d).map_err(|_| {
-                    format!("capacity row {}: direction_id must be 0 or 1, got {d}", k + 1)
+                    format!(
+                        "capacity row {}: direction_id must be 0 or 1, got {d}",
+                        k + 1
+                    )
                 })?),
             };
             CapacityRule::Route {
@@ -195,7 +201,10 @@ fn rs_assign_demand(
         ("passenger_km", r.passenger_km.clone().into()),
         ("passenger_hours", r.passenger_hours.clone().into()),
         ("max_load", r.max_load.clone().into()),
-        ("max_load_from_stop_id", r.max_load_from_stop_id.clone().into()),
+        (
+            "max_load_from_stop_id",
+            r.max_load_from_stop_id.clone().into(),
+        ),
         ("max_load_to_stop_id", r.max_load_to_stop_id.clone().into()),
     ];
     if let (Some(f), Some(a), Some(b)) = (
