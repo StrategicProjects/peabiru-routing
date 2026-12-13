@@ -203,14 +203,6 @@ rs_assign_demand <- function(ptr, olat, olon, dlat, dlon, from, to, trips, metho
 #' @noRd
 rs_check_fare_structure <- function(ptr, fare_structure) .Call(wrap__rs_check_fare_structure, ptr, fare_structure)
 
-#' The text of the note of fares on a network with frequency-based trips
-#' (the core's `fare_frequency_note`) for a call with a fare structure on
-#' `date` (`yyyymmdd`) with the transit modes `transit_mode` (as the R
-#' code's `mode_list$transit_mode`), or `NULL` when there is nothing to
-#' say.
-#' @noRd
-rs_fare_frequency_note <- function(ptr, date, transit_mode) .Call(wrap__rs_fare_frequency_note, ptr, date, transit_mode)
-
 #' `setup_fare_structure()` as a list (columns of the tables).
 #' @noRd
 rs_setup_fare_structure <- function(ptr, base_fare, by) .Call(wrap__rs_setup_fare_structure, ptr, base_fare, by)

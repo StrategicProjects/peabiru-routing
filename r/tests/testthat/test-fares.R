@@ -132,87 +132,41 @@ test_that("detailed itineraries with fares carry fare columns", {
                "calculating fares")
 })
 
-# The messages of class `class` that `expr` gives, counted, with its value.
-count_notes <- function(expr, class) {
-  n <- 0L
-  handler <- function(m) {
-    n <<- n + 1L
-    invokeRestart("muffleMessage")
-  }
-  value <- do.call(withCallingHandlers, c(list(quote(expr)), stats::setNames(list(handler), class)))
-  list(n = n, value = value)
-}
-
-test_that("fares on a network with frequency-based trips are noted, once per call", {
+test_that("fares on a network with frequency-based trips ride them, without a note", {
   local_output("data.frame")
   net <- fixture_network()
   pts <- fixture_points()
   fs <- setup_fare_structure(net, base_fare = 4.4)
-  ttm <- function(...) {
-    travel_time_matrix(net, pts, pts, departure_datetime = departure, seed = 42,
+  transit <- c("WALK", "TRANSIT")
+  ttm <- function(when, ...) {
+    travel_time_matrix(net, pts, pts, departure_datetime = when, seed = 42,
                        n_threads = 2, ...)
   }
-  transit <- c("WALK", "TRANSIT")
-  expect_message(ttm(mode = transit, fare_structure = fs), class = "peabiru_fare_frequency")
-  expect_message(ttm(mode = transit, fare_structure = fs),
-                 "With a fare structure they are not ridden, except in the last period")
-  fared <- count_notes(ttm(mode = transit, fare_structure = fs), "peabiru_fare_frequency")
-  expect_identical(fared$n, 1L)
-  # what it says: the travel times are those of walking
-  walk <- ttm(mode = "WALK")
-  expect_identical(fared$value, walk)
-  # not without fares, nor on foot alone
-  plain <- count_notes(ttm(mode = transit), "peabiru_fare_frequency")
-  expect_identical(plain$n, 0L)
-  expect_false(identical(plain$value, walk))
-  expect_identical(count_notes(ttm(mode = "WALK", fare_structure = fs),
-                               "peabiru_fare_frequency")$n, 0L)
-  # in the last period of the trips (from 23:00 in the fixture) they are ridden
-  night <- as.POSIXct("2019-05-13 23:30:00", tz = "America/Sao_Paulo")
-  late <- suppressMessages(travel_time_matrix(
-    net, pts, pts, mode = transit, departure_datetime = night, seed = 42, n_threads = 2,
-    fare_structure = fs
-  ))
-  expect_false(identical(late, walk))
-
-  acc <- function(...) {
-    accessibility(net, pts, pts, opportunities_colnames = "jobs", mode = transit,
-                  departure_datetime = departure, cutoffs = 30, seed = 42, n_threads = 2, ...)
+  key <- function(m) paste(m$from_id, m$to_id)
+  # the trips of the fixture run by frequency in several periods of the
+  # day: with fares they are ridden in each, as without fares
+  for (hour in c("07:00", "14:00")) {
+    when <- as.POSIXct(paste("2019-05-13", hour), tz = "America/Sao_Paulo")
+    expect_no_message(fared <- ttm(when, mode = transit, fare_structure = fs))
+    walk <- ttm(when, mode = "WALK")
+    plain <- ttm(when, mode = transit)
+    expect_setequal(key(fared), key(plain))
+    w <- walk$travel_time_p50[match(key(fared), key(walk))]
+    p <- plain$travel_time_p50[match(key(fared), key(plain))]
+    on_foot <- !is.na(w)
+    # never slower than walking, faster for many pairs, and close to the
+    # times without fares (the departures are sampled differently)
+    expect_true(all(fared$travel_time_p50[on_foot] <= w[on_foot]))
+    expect_gt(sum(fared$travel_time_p50[on_foot] < w[on_foot]), 100)
+    expect_lt(stats::median(abs(fared$travel_time_p50 - p)), 2)
   }
-  expect_identical(count_notes(acc(fare_structure = fs), "peabiru_fare_frequency")$n, 1L)
-  expect_identical(count_notes(acc(), "peabiru_fare_frequency")$n, 0L)
-  pf <- function(...) {
-    pareto_frontier(net, pts[1:3, ], pts, departure_datetime = departure, fare_structure = fs,
-                    fare_cutoffs = c(0, 4.4, 8.8), seed = 42, n_threads = 2, ...)
-  }
-  expect_identical(count_notes(pf(), "peabiru_fare_frequency")$n, 1L)
-  expect_identical(count_notes(pf(mode = "WALK"), "peabiru_fare_frequency")$n, 0L)
-
-  # detailed_itineraries() and trip_options() ride those trips with fares
-  di <- count_notes(suppressMessages(withCallingHandlers(
-    detailed_itineraries(net, pts[1:12, ], pts[13:24, ], mode = transit,
-                         departure_datetime = departure, fare_structure = fs,
-                         drop_geometry = TRUE, n_threads = 2),
-    peabiru_fare_frequency = function(m) stop("a note of fares and frequencies")
-  )), "peabiru_fare_frequency")
-  expect_identical(di$n, 0L)
-  expect_true(any(di$value$mode != "WALK"))
-  to <- count_notes(trip_options(net, pts[1:6, ], pts[13:18, ], mode = transit,
-                                 departure_datetime = departure, fare_structure = fs,
-                                 itineraries = FALSE, n_threads = 2), "peabiru_fare_frequency")
-  expect_identical(to$n, 0L)
-})
-
-test_that("fares on a network of timetables are not noted", {
-  net <- poa_network()
-  pts <- points_within(net, 30)
   when <- as.POSIXct("2019-05-13 14:00:00", tz = "America/Sao_Paulo")
-  fs <- setup_fare_structure(net, base_fare = 4.8)
-  n <- count_notes(
-    travel_time_matrix(net, pts, pts, mode = c("WALK", "TRANSIT"), departure_datetime = when,
-                       seed = 42, n_threads = 2, fare_structure = fs),
-    "peabiru_fare_frequency"
-  )
-  expect_identical(n$n, 0L)
-  expect_gt(nrow(n$value), 0)
+  expect_no_message(accessibility(net, pts, pts, opportunities_colnames = "jobs",
+                                  mode = transit, departure_datetime = when, cutoffs = 30,
+                                  seed = 42, n_threads = 2, fare_structure = fs))
+  expect_no_message(pf <- pareto_frontier(net, pts[1:3, ], pts, departure_datetime = when,
+                                          fare_structure = fs, fare_cutoffs = c(0, 4.4, 8.8),
+                                          seed = 42, n_threads = 2))
+  # a fare of 4.4 buys a ride: rows where the time changes at that cutoff
+  expect_gt(sum(pf$monetary_cost > 4 & pf$monetary_cost < 5), 0)
 })

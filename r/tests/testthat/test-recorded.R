@@ -155,18 +155,20 @@ test_that("fare structures, their files and fare-limited results are the recorde
   write_fare_structure(read_fare_structure(z), z2)
   expect_identical(readBin(z2, "raw", 1e5), readBin(z, "raw", 1e5))
 
-  # the sample network's routes are given by frequencies, which the fare
-  # router does not ride: with fares the trips are the walks
+  # the sample network's routes are given by frequencies, ridden with fares
+  # in every period (the walks alone sum to 14359 minutes)
   t <- travel_time_matrix(net, pts, pts, mode = c("WALK", "TRANSIT"),
                           departure_datetime = departure, fare_structure = fs, max_fare = 6.6,
                           draws_per_minute = 2, seed = 42, n_threads = 2)
-  expect_identical(c(nrow(t), sum(t$travel_time_p50)), c(729L, 14359L))
+  expect_identical(c(nrow(t), sum(t$travel_time_p50)), c(729L, 13102L))
   pf <- pareto_frontier(net, pts[1:10, ], pts, mode = c("WALK", "TRANSIT"),
                         departure_datetime = departure, fare_structure = fs,
                         fare_cutoffs = c(0, 4.4, 6.6, 8.8), seed = 42, n_threads = 2)
-  expect_identical(c(nrow(pf), sum(pf$travel_time)), c(270L, 5348L))
-  expect_identical(unique(pf$monetary_cost), 0)
-  expect_identical(pf$travel_time[c(1, 2, 3, 100, 270)], c(0L, 7L, 10L, 19L, 26L))
+  expect_identical(c(nrow(pf), sum(pf$travel_time)), c(384L, 7921L))
+  expect_identical(digits17(unique(pf$monetary_cost)),
+                   c("0", "4.4000000953674316", "6.5999999046325684"))
+  expect_identical(as.vector(table(pf$monetary_cost)), c(270L, 96L, 18L))
+  expect_identical(pf$travel_time[c(1, 2, 3, 100, 270, 384)], c(0L, 7L, 10L, 19L, 24L, 26L))
 })
 
 test_that("snapping, the bounding box and the service calendar are the recorded ones", {

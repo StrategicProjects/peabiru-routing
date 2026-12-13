@@ -45,7 +45,6 @@ functions and gives the same results.
 
 from ._checks import (
     ExpectedWaitWarning,
-    FareFrequencyWarning,
     SupplyDirectionWarning,
     UnsupportedError,
 )
@@ -125,7 +124,6 @@ __all__ = [
     "Network",
     "TripOptions",
     "ExpectedWaitWarning",
-    "FareFrequencyWarning",
     "SupplyDirectionWarning",
     "UnsupportedError",
     "__version__",

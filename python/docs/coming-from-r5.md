@@ -241,6 +241,24 @@ accessibility, isochrones and the Pareto frontier), without `seed`,
 frequency-based GTFS feeds give random results in both packages; with a
 `seed`, the draws are the same.
 
+### Where peabiru routes differently on purpose
+
+<!-- diff:fares-frequency -->
+- **Fares on a network with frequency-based trips.** With a fare
+  structure, r5r's `travel_time_matrix()`, `accessibility()` and
+  `pareto_frontier()` board a trip of `frequencies.txt` only in the last
+  period it has in the day (a later period, or a later trip of the same
+  pattern, overrides an earlier one), so that before that period those
+  trips are not ridden: the travel times are those of the timetabled
+  trips, or of the street mode alone on a feed that is all frequencies,
+  and r5r says nothing. peabiru boards every trip at its first vehicle
+  after the traveller is ready, in whichever period that falls, as it
+  does without fares. On such networks the results with fares differ
+  from r5r's (on the São Paulo sample at 14:00, 270 of 729 pairs are
+  faster than on foot with fares, 272 without, where r5r gives the
+  walking times); on a network of timetables they are r5r's. See
+  [Fares](fares.md#frequency-based-trips).
+
 ### Warnings peabiru adds
 
 <!-- diff:elevation-wrapped -->
@@ -253,18 +271,6 @@ frequency-based GTFS feeds give random results in both packages; with a
   also warns.) r5r warns on every call with a scenario that walking and
   cycling may be affected by missing elevation; peabiru warns, in its own
   words, only on a network with elevation.
-
-<!-- diff:fares-frequency -->
-- **Fares on a network with frequency-based trips.** With a fare
-  structure, `travel_time_matrix()`, `accessibility()` and
-  `pareto_frontier()` board a trip of `frequencies.txt` only in the last
-  period it has in the day; before that those trips are not ridden, and
-  the travel times are those of the timetabled trips, or of the street
-  mode alone on a feed that is all frequencies. The travel times are the
-  same in the two packages; r5r returns them without a word, peabiru warns
-  once per call
-  ([`FareFrequencyWarning`][peabiru.FareFrequencyWarning]). See
-  [Fares](fares.md#frequency-based-trips).
 
 ### Errors where r5r fails later or routes on corrupted values
 

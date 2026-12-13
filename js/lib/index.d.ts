@@ -436,12 +436,9 @@ export interface TravelTimeMatrixOptions extends RoutingOptions {
    * A fare structure (see `setupFareStructure()`), or null (default): no
    * fares. With one, public transport is routed with the multi-criteria
    * router (McRAPTOR) over `timeWindow * drawsPerMinute` sampled
-   * departure times. Trips given by frequencies (GTFS `frequencies.txt`)
-   * are then boarded only in the last period each has in the day: before
-   * it they are not ridden, and the travel times are those of the
-   * timetabled trips, or of the street mode alone where there are none.
-   * On a network with such trips a warning (`onWarning`) says so once per
-   * call; the result is the same with or without it.
+   * departure times. A trip given by frequencies (GTFS `frequencies.txt`)
+   * is then boarded at its first vehicle after the traveller is ready, in
+   * whichever of its periods that vehicle runs, as without fares.
    */
   fareStructure?: FareStructure | null;
   /** The highest fare of a trip (default Infinity); a finite value needs a `fareStructure`. */
@@ -1379,11 +1376,8 @@ export interface ParetoFrontierOptions
   /** 1 to 5 distinct whole numbers from 1 to 99 (default 50). */
   percentiles?: number | number[];
   /**
-   * Required: the fare structure. Trips given by frequencies (GTFS
-   * `frequencies.txt`) are not ridden when fares are counted, except in
-   * the last period each has in the day (see `fareStructure` of
-   * `travelTimeMatrix()`); on a network with such trips a warning
-   * (`onWarning`) says so once per call.
+   * Required: the fare structure (see `fareStructure` of
+   * `travelTimeMatrix()`).
    */
   fareStructure?: FareStructure;
   /** Required: the fare cutoffs, at least 0, distinct. */

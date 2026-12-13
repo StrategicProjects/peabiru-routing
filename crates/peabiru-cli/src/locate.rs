@@ -252,7 +252,6 @@ fn route_costs(
         check_service(ctx, &built.net, when.date)?;
     }
     let (fares, max_fare) = fares(r.fares, &built.net)?;
-    fare_frequency_note(ctx, &built.net, fares.is_some(), &m, when.date);
     let scen = scenario(ctx, r.scenario, &built.net)?;
     let c = Call {
         net: &built.net,

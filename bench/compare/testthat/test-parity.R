@@ -253,16 +253,78 @@ test_that("fare structures equal r5r's, and each reads the other's files", {
   }
 })
 
+# Porto Alegre (r5r's sample: timetables only, two feeds), for the fares.
+r5r_poa_network <- local({
+  net <- NULL
+  function() {
+    if (!is.null(net)) return(net)
+    src <- r5r_sample("poa", packages = "sf") # helper-r5r.R
+    dir <- file.path(tempdir(), "peabiru-parity-poa")
+    unlink(dir, recursive = TRUE)
+    dir.create(dir)
+    file.copy(file.path(src, c("poa_osm.pbf", "poa_eptc.zip", "poa_trensurb.zip")), dir)
+    r5 <- r5r_network_or_skip(dir)
+    pb <- build_network(dir, n_threads = 2)
+    points <- read.csv(file.path(src, "poa_hexgrid.csv"), colClasses = c(id = "character"))
+    net <<- list(r5 = r5, pb = pb, points = points)
+    net
+  }
+})
+
+# Fares are compared on timetables: on frequency-based trips the two
+# packages differ on purpose (below).
 test_that("travel times with fares and the Pareto frontier equal r5r's", {
+  n <- r5r_poa_network()
+  local_output("data.table")
+  set.seed(3)
+  pts <- n$points[sample(nrow(n$points), 40), ]
+  fs <- r5r::setup_fare_structure(n$r5, 4.8)
+  fs$fares_per_transfer$fare <- 7.2
+  both <- function(fun, ...) {
+    pb <- getExportedValue("peabiru", fun)(n$pb, ..., n_threads = 2)
+    r5 <- getExportedValue("r5r", fun)(n$r5, ..., n_threads = 2, progress = FALSE)
+    expect_identical_r5r(pb, r5)
+  }
+  both("travel_time_matrix", origins = pts, destinations = pts,
+       mode = c("WALK", "TRANSIT"), departure_datetime = departure,
+       fare_structure = fs, max_fare = 7.2, draws_per_minute = 2, seed = 42)
+  both("pareto_frontier", origins = pts[1:10, ], destinations = pts,
+       mode = c("WALK", "TRANSIT"), departure_datetime = departure,
+       fare_structure = fs, fare_cutoffs = c(0, 4.8, 7.2, 9.6), seed = 42)
+})
+
+# A deliberate difference: with a fare structure r5r rides a frequency-based
+# trip only in the last period it has in the day (on this sample at 14:00 its
+# times with fares are the walking times); peabiru rides it in every period,
+# and its times with fares that never bind are those without fares up to
+# the sampling of the departures.
+test_that("with fares, frequency-based trips are ridden where r5r walks", {
   n <- r5r_network()
+  local_output("data.frame")
   pts <- n$points[1:40, ]
   fs <- r5r::setup_fare_structure(n$r5, 4.4)
-  fs$fares_per_transfer$fare <- 6.6
-  expect_same_as_r5r("travel_time_matrix", origins = pts, destinations = pts,
-                     mode = c("WALK", "TRANSIT"), departure_datetime = departure,
-                     fare_structure = fs, max_fare = 6.6, draws_per_minute = 2,
-                     seed = 42)
-  expect_same_as_r5r("pareto_frontier", origins = pts[1:10, ], destinations = pts,
-                     mode = c("WALK", "TRANSIT"), departure_datetime = departure,
-                     fare_structure = fs, fare_cutoffs = c(0, 4.4, 6.6, 8.8), seed = 42)
+  args <- list(origins = pts, destinations = pts, departure_datetime = departure,
+               seed = 42, n_threads = 2)
+  times <- function(m) {
+    m <- as.data.frame(m)
+    stats::setNames(m$travel_time_p50, paste(m$from_id, m$to_id))
+  }
+  transit <- c("WALK", "TRANSIT")
+  r5_walk <- times(do.call(r5r::travel_time_matrix,
+                           c(list(n$r5, mode = "WALK", progress = FALSE), args)))
+  r5_fares <- times(do.call(r5r::travel_time_matrix,
+                            c(list(n$r5, mode = transit, fare_structure = fs,
+                                   progress = FALSE), args)))
+  expect_identical(r5_fares[order(names(r5_fares))], r5_walk[order(names(r5_walk))])
+  pb_walk <- times(do.call(travel_time_matrix, c(list(n$pb, mode = "WALK"), args)))
+  expect_identical(pb_walk[order(names(pb_walk))], r5_walk[order(names(r5_walk))])
+  pb_fares <- times(do.call(travel_time_matrix,
+                            c(list(n$pb, mode = transit, fare_structure = fs), args)))
+  pb_plain <- times(do.call(travel_time_matrix, c(list(n$pb, mode = transit), args)))
+  expect_setequal(names(pb_fares), names(pb_plain))
+  k <- intersect(names(pb_fares), names(pb_walk))
+  expect_true(all(pb_fares[k] <= pb_walk[k]))
+  # 46 of the 1600 pairs on this machine
+  expect_gt(sum(pb_fares[k] < pb_walk[k]), 20)
+  expect_lt(stats::median(abs(pb_fares - pb_plain[names(pb_fares)])), 2)
 })

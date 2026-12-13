@@ -23,6 +23,19 @@
   the network and replaces a valid cache. The 'Python' package and the
   command-line tool use the same file. Networks saved by 0.1.8 still load.
 
+* `travel_time_matrix()`, `accessibility()` and `pareto_frontier()` with a
+  `fare_structure` now ride trips given by frequencies (`frequencies.txt`)
+  in every period of the day: each trip is boarded at its first vehicle
+  after the traveller is ready, in whichever of its periods that vehicle
+  runs, as without fares. Before, such a trip was boarded only in the last
+  period it has in the day. **Results with fares on networks with
+  frequency-based trips change** (on the sample network at 14:00 the matrix
+  with fares was the walking matrix; it now rides the subway and the
+  buses); networks of timetables give the same results as before. This is
+  a deliberate difference from r5r (see the article "Coming from r5r").
+  The message of class `peabiru_fare_frequency`, added in 0.1.8 to say
+  that those trips were not ridden, is removed.
+
 # peabiru 0.1.8
 
 * New function `assign_demand()`: a table of demand (`from_id`, `to_id`,

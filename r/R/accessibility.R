@@ -30,9 +30,7 @@
 #'
 #' With a `fare_structure`, public transport is routed with fares as in
 #' [travel_time_matrix()] (see its sections "Departures and Monte Carlo
-#' draws" and "Fares and frequency-based trips": trips given by
-#' frequencies are not ridden before their last period of the day, and a
-#' message of class `peabiru_fare_frequency` says so once per call).
+#' draws" and "Fares and frequency-based trips").
 #'
 #' @inheritParams travel_time_matrix
 #' @param origins A `data.frame` with columns `id`, `lon` and `lat` (WGS
@@ -157,7 +155,6 @@ accessibility <- function(network,
   threads <- assign_n_threads(n_threads)
   check_messages(verbose, progress)
   check_fares(fare_structure, max_fare, network)
-  fare_frequency_note(network, fare_structure, mode_list, departure)
   check_output_dir(output_dir)
   scenario <- scenario_spec(new_carspeeds, carspeed_scale, new_lts, network)
 

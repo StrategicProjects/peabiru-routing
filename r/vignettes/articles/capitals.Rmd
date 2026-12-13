@@ -524,11 +524,12 @@ who cannot pay for its transfers. peabiru routes with fares: a
 discounted, `max_fare` keeps the fastest trip within a budget, and
 `pareto_frontier()` gives the travel time at each budget.
 
-**Why not in the three cities above.** With fares, public transport is
-routed by the multi-criteria router, which does not handle lines given by
-frequency (with a fare structure the travel times of the matrices and of
-the frontier fall back to walking):
-that excludes São Paulo and Rio de Janeiro, whose feeds do carry the fares
+**Why not in the three cities above.** When this page was written
+(peabiru 0.1.8), the multi-criteria router used with fares rode a line
+given by frequency only in the last period it has in the day, so that
+with a fare structure the travel times of the matrices and of the frontier
+fell back to walking; it rides them in every period since:
+that excluded São Paulo and Rio de Janeiro, whose feeds do carry the fares
 (`fare_attributes.txt`: R$ 5.30 the bus and R$ 5.40 the metro and the train
 in São Paulo, R$ 9.38 the two together; in Rio de Janeiro R$ 5.00 on the
 buses, with one transfer within three hours, and on the BRT, and R$ 15.00

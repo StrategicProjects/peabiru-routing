@@ -282,6 +282,24 @@ In the functions that draw departures (the matrices, `accessibility()`,
 feeds give different results on every run in both packages; with the same
 `seed` they give the same.
 
+### Where peabiru routes differently on purpose
+
+<!-- diff:fares-frequency -->
+- **Fares on a network with frequency-based trips.** With a fare
+  structure, r5r's `travel_time_matrix()`, `accessibility()` and
+  `pareto_frontier()` board a trip of `frequencies.txt` only in the last
+  period it has in the day (a later period, or a later trip of the same
+  pattern, overrides an earlier one), so that before that period those
+  trips are not ridden: the travel times are those of the timetabled
+  trips, or of the street mode alone on a feed that is all frequencies,
+  and r5r says nothing. peabiru boards every trip at its first vehicle
+  after the traveller is ready, in whichever period that falls, as it
+  does without fares. On such networks the results with fares differ
+  from r5r's (on the Sao Paulo sample at 14:00, 270 of 729 pairs are
+  faster than on foot with fares, 272 without, where r5r gives the
+  walking times); on a network of timetables they are r5r's. See
+  [Fares](fares.html#frequency-based-trips).
+
 ### Warnings peabiru adds
 
 <!-- diff:elevation-wrapped -->
@@ -291,17 +309,6 @@ feeds give different results on every run in both packages; with the same
   `NaN` no-data value 0 m. peabiru stores them as r5r does, so the slope
   costs are r5r's, and warns, counting them and the samples equal to the
   raster's no-data value; r5r is silent.
-
-<!-- diff:fares-frequency -->
-- **Fares on a network with frequency-based trips.** With a fare
-  structure, `travel_time_matrix()`, `accessibility()` and
-  `pareto_frontier()` board a trip of `frequencies.txt` only in the last
-  period it has in the day; before that those trips are not ridden, and
-  the travel times are those of the timetabled trips, or of the street
-  mode alone on a feed that is all frequencies. The travel times are the
-  same in the two packages; r5r returns them without a word, peabiru says
-  so once per call (a message of class `peabiru_fare_frequency`). See
-  [Fares](fares.html#frequency-based-trips).
 
 <!-- diff:isochrone-repair -->
 - **Isochrone polygons whose area the repair changes.** r5r passes the
@@ -471,9 +478,10 @@ result might be thought to be peabiru's own doing:
   cells with no car route to the rest of the network have none in r5r
   either.
 - **Frequency-based lines with fares.** With a fare structure, the travel
-  times of trips on lines given by frequency fall back to walking in both
-  packages (in the matrices and the frontier; for
-  `detailed_itineraries()` on such feeds, see the differences above).
+  times of trips on lines given by frequency fall back to walking in r5r
+  before the last period of each line (in the matrices and the frontier);
+  peabiru rides them (see the differences above, and for
+  `detailed_itineraries()` on such feeds as well).
 
 ## Reference
 

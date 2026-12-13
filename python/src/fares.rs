@@ -206,24 +206,6 @@ fn fare_check(network: &Bound<'_, Network>, fare: &Bound<'_, PyDict>) -> PyResul
     s.validate_for(&network.get().net).map_err(value_err)
 }
 
-/// The text of the note of fares on a network with frequency-based trips
-/// (the core's `fare_frequency_note`) for a call with a fare structure on
-/// `date` (`yyyymmdd`) with `transit_modes` (as `transit_ttm` takes
-/// them), or `None` when there is nothing to say.
-#[pyfunction]
-fn fare_frequency_note(
-    network: &Bound<'_, Network>,
-    date: u32,
-    transit_modes: &str,
-) -> PyResult<Option<String>> {
-    let modes = parse_transit_modes(transit_modes)?;
-    Ok(peabiru_core::fare_frequency_note(
-        &network.get().net,
-        date,
-        &modes,
-    ))
-}
-
 /// `pareto_frontier()`: `(from, to, percentile, travel_time)` as
 /// int32 bytes and `monetary_cost` as float64 bytes; `transit_modes`
 /// empty routes by `mode` alone.
@@ -326,7 +308,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fare_read, m)?)?;
     m.add_function(wrap_pyfunction!(fare_write, m)?)?;
     m.add_function(wrap_pyfunction!(fare_check, m)?)?;
-    m.add_function(wrap_pyfunction!(fare_frequency_note, m)?)?;
     m.add_function(wrap_pyfunction!(pareto, m)?)?;
     Ok(())
 }

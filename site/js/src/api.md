@@ -192,7 +192,7 @@ Also takes every option of [`RoutingOptions`](#RoutingOptions).
 - `departureDatetime?: DateTime | null`: Required with public transport; the current time otherwise (default null).
 - `timeWindow?: number`: Minutes of departure times, from `departureDatetime` on (default 10).
 - `percentiles?: number | number[]`: 1 to 5 distinct whole numbers from 1 to 99 (default 50): the percentiles of the travel times over the window.
-- `fareStructure?: FareStructure | null`: A fare structure (see `setupFareStructure()`), or null (default): no fares. With one, public transport is routed with the multi-criteria router (McRAPTOR) over `timeWindow * drawsPerMinute` sampled departure times. Trips given by frequencies (GTFS `frequencies.txt`) are then boarded only in the last period each has in the day: before it they are not ridden, and the travel times are those of the timetabled trips, or of the street mode alone where there are none. On a network with such trips a warning (`onWarning`) says so once per call; the result is the same with or without it.
+- `fareStructure?: FareStructure | null`: A fare structure (see `setupFareStructure()`), or null (default): no fares. With one, public transport is routed with the multi-criteria router (McRAPTOR) over `timeWindow * drawsPerMinute` sampled departure times. A trip given by frequencies (GTFS `frequencies.txt`) is then boarded at its first vehicle after the traveller is ready, in whichever of its periods that vehicle runs, as without fares.
 - `maxFare?: number`: The highest fare of a trip (default Infinity); a finite value needs a `fareStructure`.
 
 ### TravelTimeMatrix {#TravelTimeMatrix}
@@ -620,7 +620,7 @@ Options of `paretoFrontier()`.
 - `departureDatetime?: DateTime | null`: Required with public transport.
 - `timeWindow?: number`: Minutes of departure times, from `departureDatetime` on (default 10), sampled once a minute.
 - `percentiles?: number | number[]`: 1 to 5 distinct whole numbers from 1 to 99 (default 50).
-- `fareStructure?: FareStructure`: Required: the fare structure. Trips given by frequencies (GTFS `frequencies.txt`) are not ridden when fares are counted, except in the last period each has in the day (see `fareStructure` of `travelTimeMatrix()`); on a network with such trips a warning (`onWarning`) says so once per call.
+- `fareStructure?: FareStructure`: Required: the fare structure (see `fareStructure` of `travelTimeMatrix()`).
 - `fareCutoffs?: number | number[]`: Required: the fare cutoffs, at least 0, distinct.
 
 ### ParetoFrontierTable {#ParetoFrontierTable}

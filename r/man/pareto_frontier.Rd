@@ -115,13 +115,9 @@ cutoff as the router reads it, a 32-bit float (\code{4.8} is
 \code{seed} for reproducible results.
 }
 \details{
-Trips given by frequencies (\code{frequencies.txt}) are not ridden when fares
-are counted, except in the last period each of them has in the day (see
-the section "Fares and frequency-based trips" of
-\code{\link[=travel_time_matrix]{travel_time_matrix()}}): on a network with such trips a message of
-class \code{peabiru_fare_frequency} says so once per call, and the frontier
-only has the trips of the timetabled routes, or the trip by the street
-mode alone.
+Trips given by frequencies (\code{frequencies.txt}) are ridden as in
+\code{\link[=travel_time_matrix]{travel_time_matrix()}} (see its section "Fares and frequency-based
+trips").
 }
 \examples{
 data_path <- system.file("extdata/spo", package = "peabiru")

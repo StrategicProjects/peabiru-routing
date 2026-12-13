@@ -235,17 +235,13 @@ combinations are an error.
 \section{Fares and frequency-based trips}{
 
 With a \code{fare_structure}, a trip given by frequencies (\code{frequencies.txt})
-is boarded only in the last period it has in the day (its last row in
-\code{frequencies.txt}). Earlier in the day those trips are not ridden: the
-travel times only use the timetabled trips, and are the times by the
-street mode alone when the network has no timetabled trip of the modes
-asked for on the date, as on the sample network of Sao Paulo. When the
-call has a fare structure and public transport and such trips run on the
-date, a message of class \code{peabiru_fare_frequency} says so once per call
-(\code{suppressMessages()} silences it); the result is the same with or
-without it. \code{\link[=accessibility]{accessibility()}} and \code{\link[=pareto_frontier]{pareto_frontier()}} do the same.
-\code{\link[=detailed_itineraries]{detailed_itineraries()}} and \code{\link[=trip_options]{trip_options()}} ride frequency-based
-trips with fares, at their expected times.
+is boarded at its first vehicle after the traveller is ready at the
+stop, in whichever of its periods (rows of \code{frequencies.txt}) that
+vehicle runs, with the vehicles of each period placed at random in every
+draw as without fares. When the fares never limit a trip (no \code{max_fare})
+the travel times are those without fares, up to the sampling: with fares
+the \code{time_window * draws_per_minute} departure times are drawn at random
+in the window. \code{\link[=accessibility]{accessibility()}} and \code{\link[=pareto_frontier]{pareto_frontier()}} do the same.
 }
 
 \section{Walking with more origins than destinations}{

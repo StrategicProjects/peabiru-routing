@@ -2055,13 +2055,10 @@ fn a_transit_scenario_from_a_json_file() {
 }
 
 /// With a fare structure on the sample, whose trips run by frequency, the
-/// commands that count fares in the travel times say once that those
-/// trips are not ridden; not without fares, not with --quiet, and not the
-/// commands that ride them with fares. The tables are the same either way.
+/// commands that count fares in the travel times ride those trips, as
+/// without fares, and say nothing about them.
 #[test]
-fn fares_on_a_frequency_network_are_noted() {
-    const NOTE: &str = "note: The network has frequency-based trips (GTFS frequencies.txt). \
-                        With a fare structure they are not ridden";
+fn fares_on_a_frequency_network_ride_the_trips() {
     let p = points();
     let z = tmp("note-fares.zip");
     let z = z.to_str().unwrap();
@@ -2075,33 +2072,19 @@ fn fares_on_a_frequency_network_are_noted() {
         z,
         "-q",
     ]));
-    let notes = |o: &Output| String::from_utf8_lossy(&o.stderr).matches(NOTE).count();
+    let silent = |o: &Output| !String::from_utf8_lossy(&o.stderr).contains("frequenc");
     let transit = ["--mode", "WALK,TRANSIT", "--seed", "42"];
     let with_fares = ["--fare-structure", z];
 
     let matrix = [&["matrix", SPO, "--origins", &p], &transit[..], &DEP[..]].concat();
-    let plain = run(&matrix);
-    assert_eq!(notes(&plain), 0);
     let fared = run(&[&matrix[..], &with_fares[..]].concat());
     let table = ok(&fared);
-    assert_eq!(
-        notes(&fared),
-        1,
-        "{}",
-        String::from_utf8_lossy(&fared.stderr)
-    );
-    assert!(String::from_utf8_lossy(&fared.stderr)
-        .contains("the travel times are those by the street mode alone"));
-    let quiet = run(&[&matrix[..], &with_fares[..], &["-q"]].concat());
-    assert_eq!(ok(&quiet), table);
-    assert!(quiet.stderr.is_empty());
-    // what it says: the travel times of walking
+    assert!(silent(&fared), "{}", String::from_utf8_lossy(&fared.stderr));
     let walk = ok(&run(&["matrix", SPO, "--origins", &p, "-q"]));
-    assert_eq!(table, walk);
-    assert_ne!(ok(&plain), walk);
-    // on foot alone, the fare structure is checked and nothing is said
+    assert_ne!(table, walk);
+    // on foot alone, the fare structure is checked and the times are walking
     let on_foot = run(&["matrix", SPO, "--origins", &p, "--fare-structure", z]);
-    assert_eq!((ok(&on_foot), notes(&on_foot)), (walk, 0));
+    assert_eq!(ok(&on_foot), walk);
 
     let access = [
         &[
@@ -2117,10 +2100,9 @@ fn fares_on_a_frequency_network_are_noted() {
         &DEP[..],
     ]
     .concat();
-    assert_eq!(notes(&run(&access)), 0);
     let fared = run(&[&access[..], &with_fares[..]].concat());
     ok(&fared);
-    assert_eq!(notes(&fared), 1);
+    assert!(silent(&fared));
 
     let pareto = [
         &["pareto", SPO, "--origins", &p, "--fare-structure", z],
@@ -2129,34 +2111,10 @@ fn fares_on_a_frequency_network_are_noted() {
     ]
     .concat();
     let fared = run(&pareto);
-    ok(&fared);
-    assert_eq!(
-        notes(&fared),
-        1,
-        "{}",
-        String::from_utf8_lossy(&fared.stderr)
-    );
-    let quiet = run(&[&pareto[..], &["-q"]].concat());
-    assert_eq!(ok(&quiet), stdout(&fared));
-    assert!(quiet.stderr.is_empty());
-
-    // itineraries and options ride the trips with fares: no such note
-    for cmd in ["itineraries", "options"] {
-        let mut a = [
-            &[cmd, SPO, "--origins", &p, "--mode", "WALK,TRANSIT"],
-            &with_fares[..],
-            &DEP[..],
-        ]
-        .concat();
-        a.push("--all-to-all");
-        if cmd == "itineraries" {
-            a.push("--drop-geometry");
-        }
-        let o = run(&a);
-        let text = ok(&o);
-        assert_eq!(notes(&o), 0);
-        assert!(text.contains("SUBWAY"), "{cmd} rode nothing");
-    }
+    let frontier = ok(&fared);
+    assert!(silent(&fared));
+    // rows at the cutoff of one ride: the trips are ridden for a fare
+    assert!(frontier.lines().any(|l| l.contains(",4.4")), "{frontier}");
 }
 
 /// `peabiru supply` says when routes have trips without `direction_id`:

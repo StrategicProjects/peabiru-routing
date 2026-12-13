@@ -5,6 +5,10 @@
 //! [`super::mcraptor`] was made faster. Kept, for the tests only, as what
 //! the faster router must reproduce: `mcraptor`'s tests run both on random
 //! networks and compare everything a search hands back.
+//!
+//! One rule is not R5's: frequency-based trips are boarded at their
+//! earliest departure over all their entries, every trip of the pattern
+//! (see [`super::mcraptor`]'s `ride_frequencies`), the same in both.
 
 #![allow(dead_code)]
 
@@ -504,19 +508,18 @@ impl<'a> McRaptor<'a> {
             }
             let pattern = &layer.patterns[pat];
             states.clear();
+            if pattern.has_frequencies && !pattern.has_schedules {
+                self.ride_frequencies(pat, &before)?;
+                continue;
+            }
             for (pos, &stop) in pattern.stops.iter().enumerate() {
                 let reached_before = before[stop as usize].is_some();
                 // get off the bus
                 for &s in &states {
-                    let (trip, board_pos, freq_time) = self.slot[s as usize];
+                    let (trip, board_pos, _) = self.slot[s as usize];
                     let sched = &pattern.trips[trip as usize];
-                    let (arrival, board_time) = if sched.is_frequency() {
-                        let travel =
-                            sched.arrivals[pos].wrapping_sub(sched.departures[board_pos as usize]);
-                        (freq_time.wrapping_add(travel), freq_time)
-                    } else {
-                        (sched.arrivals[pos], sched.departures[board_pos as usize])
-                    };
+                    let (arrival, board_time) =
+                        (sched.arrivals[pos], sched.departures[board_pos as usize]);
                     if self.add_state(
                         stop, board_pos, pos as i32, arrival, board_time, pat as i32, trip, s,
                     )? {
@@ -551,37 +554,6 @@ impl<'a> McRaptor<'a> {
                                 break;
                             }
                         }
-                    } else if pattern.has_frequencies {
-                        for (ti, t) in pattern.trips.iter().enumerate() {
-                            if !self.active[t.service as usize] {
-                                continue;
-                            }
-                            let earliest = st.time.wrapping_add(BOARD_SLACK);
-                            for (e, f) in t.frequencies.iter().enumerate() {
-                                let mut departure = f
-                                    .start
-                                    .wrapping_add(self.offsets.offsets[pat][ti][e])
-                                    .wrapping_add(t.departures[pos]);
-                                let latest = f.end.wrapping_add(t.departures[pos]);
-                                if earliest > latest {
-                                    continue;
-                                }
-                                if f.headway <= 0 {
-                                    return Err(format!(
-                                        "frequency of trip {} has headway {}",
-                                        t.trip_id, f.headway
-                                    ));
-                                }
-                                while departure < earliest {
-                                    departure = departure.wrapping_add(f.headway);
-                                }
-                                if departure > latest {
-                                    continue;
-                                }
-                                states.push(s);
-                                self.put(s, (ti as i32, pos as i32, departure));
-                            }
-                        }
                     }
                 }
             }
@@ -590,6 +562,79 @@ impl<'a> McRaptor<'a> {
         self.mark_patterns();
         self.round += 1;
         Ok(!self.touched_patterns.is_empty())
+    }
+
+    /// A pattern of frequency-based trips alone: every state boards every
+    /// trip that runs, at the trip's earliest departure over all its
+    /// entries, and each boarding offers a state at every later stop.
+    fn ride_frequencies(&mut self, pat: usize, before: &[Option<Vec<u32>>]) -> Result<(), String> {
+        let layer = self.layer;
+        let pattern = &layer.patterns[pat];
+        // (state, trip, board position, board time)
+        let mut riders: Vec<(u32, i32, i32, i32)> = Vec::new();
+        for (pos, &stop) in pattern.stops.iter().enumerate() {
+            for &(s, trip, board_pos, board_time) in &riders {
+                let t = &pattern.trips[trip as usize];
+                let travel = t.arrivals[pos].wrapping_sub(t.departures[board_pos as usize]);
+                if self.add_state(
+                    stop,
+                    board_pos,
+                    pos as i32,
+                    board_time.wrapping_add(travel),
+                    board_time,
+                    pat as i32,
+                    trip,
+                    s,
+                )? {
+                    self.touched_stops.set(stop as usize);
+                }
+            }
+            let Some(candidates) = before[stop as usize].as_ref() else {
+                continue;
+            };
+            for &s in candidates {
+                let st = self.arena[s as usize];
+                if st.round != self.round - 1 {
+                    continue;
+                }
+                let earliest = st.time.wrapping_add(BOARD_SLACK);
+                for (ti, t) in pattern.trips.iter().enumerate() {
+                    if !self.active[t.service as usize] {
+                        continue;
+                    }
+                    let mut first: Option<i32> = None;
+                    for (e, f) in t.frequencies.iter().enumerate() {
+                        let mut departure = f
+                            .start
+                            .wrapping_add(self.offsets.offsets[pat][ti][e])
+                            .wrapping_add(t.departures[pos]);
+                        let latest = f.end.wrapping_add(t.departures[pos]);
+                        if earliest > latest {
+                            continue;
+                        }
+                        if f.headway <= 0 {
+                            return Err(format!(
+                                "frequency of trip {} has headway {}",
+                                t.trip_id, f.headway
+                            ));
+                        }
+                        while departure < earliest {
+                            departure = departure.wrapping_add(f.headway);
+                        }
+                        if departure > latest {
+                            continue;
+                        }
+                        if first.map_or(true, |d| departure < d) {
+                            first = Some(departure);
+                        }
+                    }
+                    if let Some(d) = first {
+                        riders.push((s, ti as i32, pos as i32, d));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The pattern scratch maps (`tripIndicesInPattern`,

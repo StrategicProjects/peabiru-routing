@@ -7,8 +7,8 @@ use extendr_api::prelude::*;
 use extendr_api::Result;
 use peabiru_core::unstable::{fwrite_csv_native, zip_deflated, FwriteColumn};
 use peabiru_core::{
-    fare_frequency_note, pareto_frontier, read_fare_structure, setup_fare_structure, FarePerRoute,
-    FarePerTransfer, FarePerType, FareStructure, TransitParams,
+    pareto_frontier, read_fare_structure, setup_fare_structure, FarePerRoute, FarePerTransfer,
+    FarePerType, FareStructure, TransitParams,
 };
 use std::sync::Arc;
 
@@ -300,22 +300,6 @@ fn rs_check_fare_structure(ptr: Robj, fare_structure: Robj) -> Result<()> {
     s.validate_for(&n.net).map_err(err)
 }
 
-/// The text of the note of fares on a network with frequency-based trips
-/// (the core's `fare_frequency_note`) for a call with a fare structure on
-/// `date` (`yyyymmdd`) with the transit modes `transit_mode` (as the R
-/// code's `mode_list$transit_mode`), or `NULL` when there is nothing to
-/// say.
-/// @noRd
-#[extendr]
-fn rs_fare_frequency_note(ptr: Robj, date: i32, transit_mode: &str) -> Result<Robj> {
-    let n = network(&ptr)?;
-    let modes = super::transit_modes(transit_mode)?;
-    Ok(match fare_frequency_note(&n.net, date as u32, &modes) {
-        Some(note) => note.into(),
-        None => ().into(),
-    })
-}
-
 /// `setup_fare_structure()` as a list (columns of the tables).
 /// @noRd
 #[extendr]
@@ -464,7 +448,6 @@ fn rs_pareto_frontier(
 extendr_module! {
     mod fares;
     fn rs_check_fare_structure;
-    fn rs_fare_frequency_note;
     fn rs_setup_fare_structure;
     fn rs_read_fare_structure;
     fn rs_fwrite;

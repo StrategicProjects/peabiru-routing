@@ -109,56 +109,56 @@ test("detailed itineraries with fares carry fare columns", async () => {
   assert.deepEqual(Object.keys(di[0]).slice(9, 13), ["total_distance", "total_fare", "segment", "mode"]);
 });
 
-test("fares on the sample's frequency-based trips are said once per call", async () => {
+test("fares on the sample's frequency-based trips ride them, without a warning", async () => {
   const fs = await peabiru.setupFareStructure(net, 4.4);
-  const transit = { mode: ["WALK", "TRANSIT"], departureDatetime: DEPARTURE, seed: 42 };
-  const NOTE = /^The network has frequency-based trips \(GTFS frequencies\.txt\)\. With a fare structure they are not ridden, except in the last period/;
   const call = async (fn, network, ...args) => {
     const warnings = [];
     const options = args.pop();
     const result = await fn(network, ...args, { ...options, onWarning: (w) => warnings.push(w) });
-    return { result, notes: warnings.filter((w) => NOTE.test(w)), warnings };
+    return { result, warnings };
   };
+  const times = (m) => new Map(m.from_id.map((f, i) => [`${f} ${m.to_id[i]}`, m.travel_time_p50[i]]));
+  // the trips of the sample run by frequency in several periods of the
+  // day: with fares they are ridden in each, as without fares
+  for (const when of ["2019-05-13 07:00:00", DEPARTURE]) {
+    const transit = { mode: ["WALK", "TRANSIT"], departureDatetime: when, seed: 42 };
+    const fared = await call(peabiru.travelTimeMatrix, net, pts, pts, { ...transit, fareStructure: fs });
+    assert.deepEqual(fared.warnings, []);
+    const walk = times(await peabiru.travelTimeMatrix(net, pts, pts, { mode: "WALK", departureDatetime: when }));
+    const plain = times(await peabiru.travelTimeMatrix(net, pts, pts, transit));
+    const got = times(fared.result);
+    assert.deepEqual([...got.keys()].sort(), [...plain.keys()].sort());
+    let faster = 0;
+    const diffs = [];
+    for (const [k, t] of got) {
+      const w = walk.get(k);
+      if (w !== undefined) {
+        assert.ok(t <= w, `${k}: ${t} > ${w}`);
+        faster += t < w ? 1 : 0;
+      }
+      diffs.push(Math.abs(t - plain.get(k)));
+    }
+    assert.ok(faster > 100, `${when}: ${faster}`);
+    diffs.sort((a, b) => a - b);
+    assert.ok(diffs[Math.floor(diffs.length / 2)] < 2, `${when}: median difference`);
+  }
+  const transit = { mode: ["WALK", "TRANSIT"], departureDatetime: DEPARTURE, seed: 42 };
   const fared = await call(peabiru.travelTimeMatrix, net, pts, pts, { ...transit, fareStructure: fs });
-  assert.equal(fared.notes.length, 1);
-  assert.match(fared.notes[0], /the travel times are those by the street mode alone/);
-  // what it says: the travel times of walking
-  const walk = await peabiru.travelTimeMatrix(net, pts, pts, { mode: "WALK", departureDatetime: DEPARTURE });
-  assert.deepEqual(fared.result, walk);
-  // not without fares, nor on foot alone
-  const plain = await call(peabiru.travelTimeMatrix, net, pts, pts, transit);
-  assert.deepEqual(plain.warnings, []);
-  assert.notDeepEqual(plain.result, walk);
-  assert.deepEqual((await call(peabiru.travelTimeMatrix, net, pts, pts, { mode: "WALK", fareStructure: fs })).warnings, []);
-  // in the last period of the trips (from 23:00 in the sample) they are ridden
-  const late = await call(peabiru.travelTimeMatrix, net, pts, pts, { ...transit, departureDatetime: "2019-05-13 23:30:00", fareStructure: fs });
-  assert.equal(late.notes.length, 1);
-  assert.notDeepEqual(late.result, walk);
-
   const jobs = { ...pts, opportunities: pts.jobs };
   const access = { ...transit, cutoffs: 30 };
-  assert.equal((await call(peabiru.accessibility, net, pts, jobs, { ...access, fareStructure: fs })).notes.length, 1);
-  assert.deepEqual((await call(peabiru.accessibility, net, pts, jobs, access)).warnings, []);
+  assert.deepEqual((await call(peabiru.accessibility, net, pts, jobs, { ...access, fareStructure: fs })).warnings, []);
   const frontier = { departureDatetime: DEPARTURE, fareStructure: fs, fareCutoffs: [0, 4.4, 8.8], seed: 42 };
-  assert.equal((await call(peabiru.paretoFrontier, net, head(3), pts, frontier)).notes.length, 1);
-  assert.deepEqual((await call(peabiru.paretoFrontier, net, head(3), pts, { ...frontier, mode: "WALK" })).warnings, []);
+  const pf = await call(peabiru.paretoFrontier, net, head(3), pts, frontier);
+  assert.deepEqual(pf.warnings, []);
+  // a fare of 4.4 buys a ride: rows where the time changes at that cutoff
+  assert.ok(pf.result.monetary_cost.some((c) => c > 4 && c < 5));
 
-  // detailedItineraries() and tripOptions() ride those trips with fares
-  const part = (a, b) => ({ id: pts.id.slice(a, b), lon: pts.lon.slice(a, b), lat: pts.lat.slice(a, b) });
-  const it = await call(peabiru.detailedItineraries, net, part(0, 12), part(12, 24), { mode: ["WALK", "TRANSIT"], departureDatetime: DEPARTURE, fareStructure: fs, dropGeometry: true });
-  assert.deepEqual(it.notes, []);
-  assert.ok(it.result.some((r) => r.mode !== "WALK"));
-  const to = await call(peabiru.tripOptions, net, part(0, 6), part(12, 18), { mode: ["WALK", "TRANSIT"], departureDatetime: DEPARTURE, fareStructure: fs });
-  assert.deepEqual(to.notes, []);
-
-  // once with workers too, and the same result
+  // the same with workers
   const pool = await peabiru.loadNetwork(await net.toBytes(), { nThreads: 2 });
   try {
     const pooled = await call(peabiru.travelTimeMatrix, pool, pts, pts, { ...transit, fareStructure: fs });
-    assert.deepEqual(pooled.notes, fared.notes);
+    assert.deepEqual(pooled.warnings, []);
     assert.deepEqual(pooled.result, fared.result);
-    assert.equal((await call(peabiru.accessibility, pool, pts, jobs, { ...access, fareStructure: fs })).notes.length, 1);
-    assert.equal((await call(peabiru.paretoFrontier, pool, head(3), pts, frontier)).notes.length, 1);
   } finally {
     pool.free();
   }

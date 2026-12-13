@@ -48,6 +48,14 @@ of a structure are read as written
 with four decimals, fares into 32-bit floats and counts into
 32-bit integers, and the calculator works in integer cents.
 
+A frequency-based trip (GTFS `frequencies.txt`) is boarded at its first
+vehicle after the traveller is ready at the stop, in whichever of its
+periods that vehicle runs, with the vehicles of each period placed by the
+draw's random offset as without fares; every trip of a pattern is tried,
+as trips of one pattern may run at different speeds. When no fare limit
+binds, the travel times are those without fares up to the sampling of the
+departure times.
+
 `pareto_frontier` routes the matrix once per fare
 cutoff, and per destination and percentile a row at each cutoff where the
 travel time changes. `detailed_itineraries` takes the same structure in
