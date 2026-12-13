@@ -16,6 +16,7 @@
 - [Elevation](elevation.md)
 - [Scenarios](scenarios.md)
 - [Inspecting a network](inspect.md)
+- [Timetables, supply and demand](planning.md)
 - [The command line](cli.md)
 - [Compared with r5r](parity.md)
 
