@@ -199,7 +199,7 @@ test_that("fares on a network with frequency-based trips are noted, once per cal
   expect_true(any(di$value$mode != "WALK"))
   to <- count_notes(trip_options(net, pts[1:6, ], pts[13:18, ], mode = transit,
                                  departure_datetime = departure, fare_structure = fs,
-                                 n_threads = 2), "peabiru_fare_frequency")
+                                 itineraries = FALSE, n_threads = 2), "peabiru_fare_frequency")
   expect_identical(to$n, 0L)
 })
 
