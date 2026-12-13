@@ -5,6 +5,47 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
 ## Development version
 
+### Two points on the same street segment (all packages)
+
+- When the origin and the destination meet the same street segment (the
+  street between two intersections), the direct trip of
+  `detailed_itineraries()` (alone, or as the direct trip among public
+  transport itineraries) and the direct option of `trip_options()` now go
+  straight along the segment when the mode may travel it in that direction
+  and that is faster, as the travel-time matrices do. The search toward
+  the destination reached the destination only from one of the segment's
+  two ends, so the trip went to a corner and came back. On r5r's Porto
+  Alegre sample, of 2,454 pairs of points 10 to 250 m apart, 414 walking
+  itineraries change (by a median of 1.4 minutes, up to 15.9), 358 by
+  bicycle (0.3, up to 4.4) and 729 by car (1.5, up to 5.8). **These
+  itineraries change**: `segment_duration`, `total_duration`, `distance`,
+  `total_distance`, the line (now the piece of the segment between where
+  the two points meet it) and `osm_id_list` / `edge_id_list` (the
+  segment's way and edge). On foot they now take the matrix's time to the
+  second (they were 2.0 minutes slower than the matrix at the median and
+  up to 16.6), and so do cars where the segment has the same speed both
+  ways; a one-way street is driven in its direction only (car points link
+  only to streets they may drive both ways). A bicycle rides along the
+  segment where it may ride it (its permissions and `max_lts`) and is
+  walked at the walking speed where it may not but walking is allowed:
+  the matrix times that stretch at the cycling speed whatever the segment
+  allows, so a walked bicycle is slower than the matrix (up to 2 minutes
+  on that sample); where walking along is slower than riding to a corner
+  and back (the partial streets at both ends of the search are timed at
+  the cycling speed whatever their level of traffic stress), the detour
+  stays. The same point as origin and destination is a trip of no length
+  along the street (only the walks off the street, there and back), where
+  it went to a corner and back.
+- What does not change: every other pair (byte for byte, on the samples
+  of Porto Alegre and São Paulo in all three modes and with public
+  transport), the legs to and from public transport, the travel-time
+  matrices, isochrones and accessibility, and the format of saved networks.
+  With `shortest_path` and public transport, the faster walk may now beat
+  a public transport trip, and in `trip_options()` it may dominate public
+  transport options it did not before (3 pairs of the sample).
+- This is a difference from r5r, whose itineraries take the detour (see
+  the comparison pages).
+
 ### Car itineraries take the fastest route (all packages)
 
 - The trip by car alone of `detailed_itineraries()` (and the direct trip by

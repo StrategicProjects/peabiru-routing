@@ -1,5 +1,24 @@
 # peabiru (development version)
 
+* `detailed_itineraries()`: between two points on the same street segment
+  (the street between two intersections), the direct trip now goes
+  straight along the segment when the mode may travel it in that direction
+  and that is faster, as `travel_time_matrix()` does; it went to an end of
+  the segment and back. Also the direct trip with public transport and the
+  direct option of `trip_options()`. These itineraries change: their times,
+  distances, lines (the piece of the segment between where the two points
+  meet it) and `osm_id_list` / `edge_id_list`. On r5r's Porto Alegre
+  sample, of 2,454 pairs of points 10 to 250 m apart, 414 walking, 358
+  cycling and 729 car itineraries change; on foot they now take the
+  matrix's time (they were 2.0 minutes slower at the median, up to 16.6).
+  A one-way street is driven in its direction only. A bicycle is walked
+  along a segment it may not ride (`max_lts`), at `walk_speed`, where the
+  matrix rides it; the detour stays where it is faster than walking along.
+  The same point as origin and destination is a trip of no length along
+  the street. Other pairs, the legs to and from public transport and the
+  matrices do not change. This is a difference from r5r (see the article
+  "Compared with r5r").
+
 * `detailed_itineraries()`: the trip by car takes the fastest route (also
   the direct car trip with `mode = c("CAR", "TRANSIT")`, and the direct
   option by car of `trip_options()`). The search toward the destination

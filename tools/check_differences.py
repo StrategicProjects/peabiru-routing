@@ -56,6 +56,9 @@ ITEMS: dict[str, frozenset[str]] = {
     "fares-frequency": ALL,
     # r5r's car itineraries are not the fastest route; peabiru's are
     "itineraries-car-fastest": ALL,
+    # r5r's itineraries go to an end of the street segment both points meet
+    # and back; peabiru's go straight along it, as the matrices do
+    "itineraries-same-segment": ALL,
     # warnings peabiru adds
     "elevation-wrapped": ALL,
     "isochrone-repair": frozenset({"R"}),

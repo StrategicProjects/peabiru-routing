@@ -184,9 +184,8 @@ three packages; they are listed here as they apply to JavaScript.
   same way. The `distance` of the first leg of a public transport trip
   includes the walk from the origin to the street (its duration already
   did, as in r5r; the last leg's line ends at the destination itself). The
-  lines are r5r's: they run along the streets. A pair whose two points
-  meet the same street segment keeps the time of the search, which walks
-  to an end of the segment and back; the matrix walks along the segment.
+  lines are r5r's: they run along the streets. For a pair whose two points
+  meet the same street segment, see the item on it below.
 
 ### Where peabiru routes differently on purpose
 
@@ -231,7 +230,39 @@ three packages; they are listed here as they apply to JavaScript.
   the matrix, as in r5r) keeps the first to arrive; in a few pairs the
   itinerary is then slightly faster than the matrix. The legs by car to
   and from public transport (`modeEgress: "CAR"`, car access) and the
-  trips on foot and by bicycle are r5r's.
+  trips on foot and by bicycle are r5r's (but for the next item).
+
+<!-- diff:itineraries-same-segment -->
+- When the origin and the destination
+  meet the same street segment (the street between two intersections),
+  r5r's travel-time matrices go straight along the segment, but its
+  detailed itineraries reach the destination only from one of the
+  segment's two ends: the trip goes to a corner and comes back. On r5r's
+  Porto Alegre sample, of 2,454 pairs of points 10 to 250 m apart, 414
+  walking itineraries, 358 by bicycle and 729 by car take that detour,
+  2.0, 1.0 and 2.1 minutes slower than the matrix at the median (up to
+  16.6, 4.7 and 6.2). peabiru's direct trip (in `detailedItineraries()`, alone
+  or as the direct trip among public transport itineraries, and the
+  direct option of `tripOptions()`) goes straight along the segment when
+  the mode may travel it in that direction and that is faster than the
+  detour. On foot it then takes the time of `travelTimeMatrix()` (the
+  same seconds; its minutes are the matrix's to one minute up, since the
+  matrix rounds down), and so does a car where the segment has the same
+  speed both ways; a one-way street is driven in its direction only (as
+  in r5r, a car point links only to a street it may drive both ways). A
+  bicycle rides along the segment where it may ride it (its permissions
+  and `maxLts`) and is walked at `walkSpeed` where it may not but
+  walking is allowed; the matrix times that stretch at `bikeSpeed`
+  whatever the segment allows, so a walked bicycle is slower than the
+  matrix (on that sample by up to 2 minutes); where walking along is
+  slower than riding to a corner and back (the stretches at both ends of
+  r5r's search are timed at `bikeSpeed` whatever their level of traffic
+  stress), the detour stays. The line of such a trip is the piece of the
+  segment between where the two points meet it, `osm_id_list` and `edge_id_list`
+  the segment's way and edge, and `distance` that piece plus the walks off
+  the street. The same point as origin and destination is a trip of no
+  length along the street (the walks off the street there and back), where
+  r5r's goes to a corner and back. Every other pair is r5r's.
 
 ### Warnings peabiru adds
 
