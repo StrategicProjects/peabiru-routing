@@ -6,12 +6,62 @@ use super::{
 };
 use js_sys::{Array, Uint8Array};
 use peabiru_core::{
-    assign_demand as assign_demand_core, unstable, AssignMethod, AssignParams, DemandAssignment,
+    assign_demand as assign_demand_core, unstable, AssignMethod, AssignParams, CapacityRule,
+    DemandAssignment, TransitMode, VehicleCapacity,
 };
 use wasm_bindgen::prelude::*;
 
 fn u32_array(v: &[u32]) -> JsValue {
     i32_array(&v.iter().map(|&x| x as i32).collect::<Vec<_>>())
+}
+
+/// The capacity of the vehicles as the package hands it over: one number
+/// (`capacity`, NaN for none) or, when `value` is not empty, the rows of a
+/// table, each of a route (`route` not empty; `direction` -1 for both
+/// directions) or of a mode.
+fn capacity_rules(
+    capacity: f64,
+    route: Vec<String>,
+    direction: &[i32],
+    mode: &[String],
+    value: &[f64],
+) -> Result<Option<VehicleCapacity>, String> {
+    if value.is_empty() {
+        return Ok((!capacity.is_nan()).then_some(VehicleCapacity::Uniform(capacity)));
+    }
+    if route.len() != value.len() || direction.len() != value.len() || mode.len() != value.len() {
+        return Err("the columns of the capacities differ in length".into());
+    }
+    let mut rules = Vec::with_capacity(value.len());
+    for (k, route_id) in route.into_iter().enumerate() {
+        let capacity = value[k];
+        rules.push(if route_id.is_empty() {
+            let Some(mode) = TransitMode::from_name(&mode[k]) else {
+                return Err(format!(
+                    "capacity row {}: unknown mode '{}'",
+                    k + 1,
+                    mode[k]
+                ));
+            };
+            CapacityRule::Mode { mode, capacity }
+        } else {
+            let direction_id = match direction[k] {
+                d if d < 0 => None,
+                d => Some(u8::try_from(d).map_err(|_| {
+                    format!(
+                        "capacity row {}: direction_id must be 0 or 1, got {d}",
+                        k + 1
+                    )
+                })?),
+            };
+            CapacityRule::Route {
+                route_id,
+                direction_id,
+                capacity,
+            }
+        });
+    }
+    Ok(Some(VehicleCapacity::Rules(rules)))
 }
 
 /// Missing values as NaN.
@@ -50,6 +100,11 @@ fn call(
     max_lts: i32,
     wait_factor: f64,
     by_trip: bool,
+    capacity: f64,
+    capacity_route: Vec<String>,
+    capacity_direction: &[i32],
+    capacity_mode: Vec<String>,
+    capacity_value: &[f64],
 ) -> Result<Call, JsError> {
     let method = match method {
         "shortest" => AssignMethod::Shortest,
@@ -78,6 +133,14 @@ fn call(
     p.method = method;
     p.wait_factor = wait_factor;
     p.by_trip = by_trip;
+    p.capacity = capacity_rules(
+        capacity,
+        capacity_route,
+        capacity_direction,
+        &capacity_mode,
+        capacity_value,
+    )
+    .map_err(err)?;
     p.mode = street_mode(access_mode)?;
     p.transit_modes = parse_transit_modes(transit_modes)?;
     p.egress_mode = street_mode(egress_mode)?;
@@ -138,6 +201,11 @@ pub fn assign_demand(
     max_lts: i32,
     wait_factor: f64,
     by_trip: bool,
+    capacity: f64,
+    capacity_route: Vec<String>,
+    capacity_direction: &[i32],
+    capacity_mode: Vec<String>,
+    capacity_value: &[f64],
 ) -> Result<Array, JsError> {
     let c = call(
         olat,
@@ -164,6 +232,11 @@ pub fn assign_demand(
         max_lts,
         wait_factor,
         by_trip,
+        capacity,
+        capacity_route,
+        capacity_direction,
+        capacity_mode,
+        capacity_value,
     )?;
     let t = assign_demand_core(&network.net, &c.o, &c.d, &c.demand, &c.p).map_err(route_err)?;
     Ok(tables(&t))
@@ -200,6 +273,11 @@ pub fn assign_demand_part(
     max_lts: i32,
     wait_factor: f64,
     by_trip: bool,
+    capacity: f64,
+    capacity_route: Vec<String>,
+    capacity_direction: &[i32],
+    capacity_mode: Vec<String>,
+    capacity_value: &[f64],
     part: usize,
     parts: usize,
 ) -> Result<Vec<u8>, JsError> {
@@ -228,6 +306,11 @@ pub fn assign_demand_part(
         max_lts,
         wait_factor,
         by_trip,
+        capacity,
+        capacity_route,
+        capacity_direction,
+        capacity_mode,
+        capacity_value,
     )?;
     unstable::assign_demand_part(&network.net, &c.o, &c.d, &c.demand, &c.p, part, parts)
         .map_err(route_err)
@@ -263,6 +346,11 @@ pub fn assign_demand_merge(
     max_lts: i32,
     wait_factor: f64,
     by_trip: bool,
+    capacity: f64,
+    capacity_route: Vec<String>,
+    capacity_direction: &[i32],
+    capacity_mode: Vec<String>,
+    capacity_value: &[f64],
     parts: Array,
 ) -> Result<Array, JsError> {
     let c = call(
@@ -290,6 +378,11 @@ pub fn assign_demand_merge(
         max_lts,
         wait_factor,
         by_trip,
+        capacity,
+        capacity_route,
+        capacity_direction,
+        capacity_mode,
+        capacity_value,
     )?;
     let bytes: Vec<Vec<u8>> = parts.iter().map(|v| Uint8Array::new(&v).to_vec()).collect();
     let refs: Vec<&[u8]> = bytes.iter().map(Vec::as_slice).collect();
@@ -298,19 +391,40 @@ pub fn assign_demand_merge(
     Ok(tables(&t))
 }
 
+/// `capacity` and `load_factor`, when there are.
+fn capacity_columns(c: &Option<Vec<Option<f64>>>, f: &Option<Vec<Option<f64>>>) -> Vec<JsValue> {
+    match (c, f) {
+        (Some(c), Some(f)) => vec![nan_array(c), nan_array(f)],
+        _ => Vec::new(),
+    }
+}
+
+/// Texts with `null` where missing.
+fn texts(v: &[Option<String>]) -> JsValue {
+    v.iter()
+        .map(|x| x.as_deref().map_or(JsValue::NULL, JsValue::from_str))
+        .collect::<Array>()
+        .into()
+}
+
 /// The tables as arrays of columns.
 fn tables(t: &DemandAssignment) -> Array {
     let table = |cols: Vec<JsValue>| -> JsValue { cols.into_iter().collect::<Array>().into() };
     let s = &t.segments;
-    let segments = table(vec![
-        u32_array(&s.pattern),
-        strings(&s.route_id),
-        nan_array(&s.direction_id),
-        u32_array(&s.stop_sequence),
-        strings(&s.from_stop_id),
-        strings(&s.to_stop_id),
-        f64_array(&s.load),
-    ]);
+    let segments = table(
+        vec![
+            u32_array(&s.pattern),
+            strings(&s.route_id),
+            nan_array(&s.direction_id),
+            u32_array(&s.stop_sequence),
+            strings(&s.from_stop_id),
+            strings(&s.to_stop_id),
+            f64_array(&s.load),
+        ]
+        .into_iter()
+        .chain(capacity_columns(&s.capacity, &s.load_factor))
+        .collect(),
+    );
     let s = &t.stops;
     let stops = table(vec![
         strings(&s.stop_id),
@@ -320,16 +434,30 @@ fn tables(t: &DemandAssignment) -> Array {
         f64_array(&s.first_boardings),
     ]);
     let r = &t.routes;
-    let routes = table(vec![
-        strings(&r.route_id),
-        nan_array(&r.direction_id),
-        f64_array(&r.boardings),
-        nan_array(&r.passenger_km),
-        f64_array(&r.passenger_hours),
-        f64_array(&r.max_load),
-        strings(&r.max_load_from_stop_id),
-        strings(&r.max_load_to_stop_id),
-    ]);
+    let routes = table(
+        vec![
+            strings(&r.route_id),
+            nan_array(&r.direction_id),
+            f64_array(&r.boardings),
+            nan_array(&r.passenger_km),
+            f64_array(&r.passenger_hours),
+            f64_array(&r.max_load),
+            strings(&r.max_load_from_stop_id),
+            strings(&r.max_load_to_stop_id),
+        ]
+        .into_iter()
+        .chain(
+            match (
+                &r.max_load_factor,
+                &r.max_load_factor_from_stop_id,
+                &r.max_load_factor_to_stop_id,
+            ) {
+                (Some(f), Some(a), Some(b)) => vec![nan_array(f), texts(a), texts(b)],
+                _ => Vec::new(),
+            },
+        )
+        .collect(),
+    );
     let r = &t.pairs;
     let pairs = table(vec![
         u32_array(&r.origin),
@@ -346,18 +474,23 @@ fn tables(t: &DemandAssignment) -> Array {
     ]);
     let mut out = vec![segments, stops, routes, pairs];
     if let Some(r) = &t.trips {
-        out.push(table(vec![
-            u32_array(&r.pattern),
-            strings(&r.route_id),
-            nan_array(&r.direction_id),
-            strings(&r.trip_id),
-            nan_array(&r.frequency_start),
-            u32_array(&r.stop_sequence),
-            strings(&r.from_stop_id),
-            strings(&r.to_stop_id),
-            i32_array(&r.departure),
-            f64_array(&r.load),
-        ]));
+        out.push(table(
+            vec![
+                u32_array(&r.pattern),
+                strings(&r.route_id),
+                nan_array(&r.direction_id),
+                strings(&r.trip_id),
+                nan_array(&r.frequency_start),
+                u32_array(&r.stop_sequence),
+                strings(&r.from_stop_id),
+                strings(&r.to_stop_id),
+                i32_array(&r.departure),
+                f64_array(&r.load),
+            ]
+            .into_iter()
+            .chain(capacity_columns(&r.capacity, &r.load_factor))
+            .collect(),
+        ));
     }
     out.into_iter().collect()
 }

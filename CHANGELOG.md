@@ -22,6 +22,18 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   `segments`, and the other four tables are the same with and without the
   table. Method `shortest` only: asking for it with `frequency_share` is
   an error.
+- `assign_demand(capacity = )` (`capacity` in JavaScript, `peabiru assign
+  --capacity N|FILE.csv` on the command line, `AssignParams::capacity`
+  with `VehicleCapacity` and `CapacityRule` in the core) reports the load
+  against the capacity of the vehicles: one number for every route, or a
+  table by `route_id` (and `direction_id`) or `mode`. `segments` and
+  `trips` gain `capacity` (vehicle capacity times the vehicles the load is
+  spread over) and `load_factor`, `routes` gains `max_load_factor`,
+  `max_load_factor_from_stop_id` and `max_load_factor_to_stop_id`; routes
+  without a capacity have them missing. Where the demand goes does not
+  change: a `load_factor` above 1 says where the travellers would not fit.
+  Both methods. Without it the tables are as before. The format of the
+  shares of the JavaScript workers is version 2.
 - JavaScript: `assignDemand()` runs on the workers of a network, as the
   routing functions do: the origins with demand (with `frequency_share`,
   the destinations) are shared out among them, and one adds the shares up

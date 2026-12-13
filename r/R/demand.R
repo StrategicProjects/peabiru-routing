@@ -12,8 +12,10 @@
 #' for it. This is an all-or-nothing assignment per departure minute, and
 #' what it leaves out matters when reading the loads:
 #'
-#' * vehicles have no capacity: a segment is loaded with every passenger
-#'   whose fastest trip rides it, however many;
+#' * vehicles have no capacity in where the demand goes: a segment is
+#'   loaded with every passenger whose fastest trip rides it, however many
+#'   (`capacity` reports where that exceeds what the vehicles carry,
+#'   without moving anyone);
 #' * travel times do not change with the loads: there is no crowding and no
 #'   queue to board;
 #' * the passengers of a pair are not divided among lines that would serve
@@ -96,8 +98,30 @@
 #' demand among them, where `"shortest"` shares it only as far as each line
 #' is the fastest at some minute. A line with two departures in an hour is
 #' for it a line every 30 minutes, and a connection that the timetable
-#' holds is a wait of half a headway like any other. Neither method has
-#' capacity or crowding.
+#' holds is a wait of half a headway like any other. Neither method moves
+#' passengers for capacity or crowding.
+#'
+#' @section Load against capacity:
+#' With `capacity`, where the demand goes does not change: the loads are
+#' what travellers would choose with room for all, and a `load_factor`
+#' above 1 says where they would not fit. Nobody is left at the stop, sent
+#' to another line or slowed down. The capacity of a row is the vehicle
+#' capacity times the vehicles the load is spread over:
+#'
+#' * with `method = "shortest"`, on a segment, the vehicles of the pattern
+#'   that leave its first stop between the first and the last vehicle with
+#'   passengers there, those in between without passengers included. A row
+#'   of `trips` of the timetable is one vehicle. A period of a
+#'   frequency-based trip counts the vehicles between the first and the
+#'   last it loads there, one per headway; since they are boarded at their
+#'   expected time rather than on a given vehicle, the count can be
+#'   fractional. With `capacity` the trips are followed as with
+#'   `by_trip = TRUE`, which takes a little more time and memory;
+#' * with `method = "frequency_share"`, on every segment of a pattern, its
+#'   departures in the window as its frequency counts them.
+#'
+#' A segment whose vehicles include one without a capacity has the columns
+#' `NA`, never zero.
 #'
 #' @references
 #' Spiess, H. and Florian, M. (1989). Optimal strategies: a new assignment
@@ -134,6 +158,17 @@
 #'   `FALSE`; `TRUE` is an error with `method = "frequency_share"`, which
 #'   shares the passengers of a stop among lines by their frequencies and
 #'   puts none on a given trip.
+#' @param capacity The passengers a vehicle carries, to report the load
+#'   against it (see the section "Load against capacity"): one positive
+#'   number for every route, or a `data.frame` with `capacity` and, on each
+#'   row, either `route_id` (with `direction_id` 0 or 1, or `NA` for both
+#'   directions) or `mode` (`"BUS"`, `"SUBWAY"`, `"RAIL"`, `"TRAM"`,
+#'   `"FERRY"`, `"CABLE_CAR"`, `"GONDOLA"`, `"FUNICULAR"`; upper or lower
+#'   case). A row of a route and direction comes before one of the route,
+#'   which comes before one of its mode. A `route_id` that is not a route of
+#'   the network, a capacity that is not a positive number and a key that is
+#'   in the table twice are errors. `NULL`, the default, adds nothing and
+#'   changes nothing.
 #' @param mode A character vector, public transport and the street mode
 #'   that reaches it (see the section "Transport modes" of
 #'   [travel_time_matrix()]). Defaults to `c("WALK", "TRANSIT")`; a street
@@ -203,6 +238,15 @@
 #'     the two stops (on all the vehicles of the period together, for a
 #'     frequency-based trip).
 #'
+#'   With `capacity`, `segments` and `trips` end with `capacity` (the
+#'   passengers that the vehicles carrying the load can carry) and
+#'   `load_factor` (`load / capacity`), and `routes` with `max_load_factor`
+#'   (the largest, over the pairs of consecutive stops of the route and
+#'   direction, of the load of its patterns there over their capacity
+#'   there), `max_load_factor_from_stop_id` and
+#'   `max_load_factor_to_stop_id`. They are `NA` for a route without a
+#'   capacity. `stops`, `pairs` and the other columns do not change.
+#'
 #'   The tables add up: for each pair, `assigned + direct + unassigned` is
 #'   its `trips`; the `first_boardings` of all stops are the `assigned` of
 #'   all pairs; the boardings of the stops, of the routes and the alightings
@@ -271,6 +315,21 @@
 #' trips <- by_trip$trips
 #' head(trips[order(-trips$load), c("route_id", "trip_id", "frequency_start",
 #'                                  "from_stop_id", "to_stop_id", "load")], 5)
+#'
+#' # the load against the capacity: 1200 passengers a train, 80 a bus;
+#' # the routes whose fullest stretch is fullest first
+#' capacity <- data.frame(mode = c("SUBWAY", "BUS"), capacity = c(1200, 80))
+#' loaded <- assign_demand(
+#'   network, demand, points, points,
+#'   departure_datetime = as.POSIXct("2019-05-13 14:00:00",
+#'                                   tz = "America/Sao_Paulo"),
+#'   time_window = 30,
+#'   capacity = capacity,
+#'   n_threads = 2
+#' )
+#' routes <- loaded$routes
+#' routes[order(-routes$max_load_factor),
+#'        c("route_id", "direction_id", "max_load", "max_load_factor")]
 assign_demand <- function(network,
                           demand,
                           origins,
@@ -292,7 +351,8 @@ assign_demand <- function(network,
                           verbose = FALSE,
                           progress = TRUE,
                           wait_factor = 0.5,
-                          by_trip = FALSE) {
+                          by_trip = FALSE,
+                          capacity = NULL) {
   kind <- output_class()
   origins <- assign_points_input(origins, "origins")
   destinations <- assign_points_input(destinations, "destinations")
@@ -319,6 +379,7 @@ assign_demand <- function(network,
          "\"frequency_share\" the passengers of a stop are shared among lines by ",
          "their frequencies, and no passenger is on a given trip.", call. = FALSE)
   }
+  cap <- capacity_input(capacity)
   dem <- demand_input(demand, origins, destinations)
   mode_list <- assign_mode(mode, mode_egress)
   if (!mode_list$transit) {
@@ -357,7 +418,8 @@ assign_demand <- function(network,
     departure$yyyymmdd, departure$seconds, as.integer(time_window),
     max_walk_time, max_bike_time, max_car_time, max_trip_duration,
     as.double(walk_speed), as.double(bike_speed), as.integer(max_rides),
-    as.integer(max_lts), threads, as.double(wait_factor), isTRUE(by_trip)
+    as.integer(max_lts), threads, as.double(wait_factor), isTRUE(by_trip),
+    cap$capacity, cap$route_id, cap$direction_id, cap$mode, cap$value
   ))
   p <- res$pairs
   res$pairs <- c(
@@ -415,4 +477,115 @@ demand_input <- function(demand, origins, destinations) {
          call. = FALSE)
   }
   list(from = as.integer(from), to = as.integer(to), trips = trips)
+}
+
+# The capacity of the vehicles checked, as the engine takes it: one number
+# (NaN for none) and the columns of a table (route_id, "" in the rows of a
+# mode; direction_id, -1 for both directions; mode, "" in the rows of a
+# route; value).
+capacity_input <- function(capacity) {
+  out <- list(capacity = NaN, route_id = character(0), direction_id = integer(0),
+              mode = character(0), value = double(0))
+  if (is.null(capacity)) {
+    return(out)
+  }
+  shape <- "Must be a positive number or a data.frame of capacities"
+  if (!inherits(capacity, "data.frame")) {
+    if (!is.numeric(capacity) || length(capacity) != 1L) {
+      fail_assert("capacity", shape)
+    }
+    if (!(is.finite(capacity) && capacity > 0)) {
+      fail_assert("capacity", "Must be a positive finite number")
+    }
+    out$capacity <- as.double(capacity)
+    return(out)
+  }
+  capacity <- as.data.frame(capacity)
+  cols <- names(capacity)
+  allowed <- c("route_id", "direction_id", "mode", "capacity")
+  extra <- setdiff(cols, allowed)
+  if (length(extra)) {
+    fail_assert("capacity", paste0(
+      "Names must be a subset of {'route_id','direction_id','mode','capacity'}, ",
+      "but has extra elements {", paste0("'", extra, "'", collapse = ","), "}"
+    ))
+  }
+  if (!("capacity" %in% cols) || !any(c("route_id", "mode") %in% cols)) {
+    fail_assert("capacity", "Names must include 'capacity' and one of {'route_id','mode'}")
+  }
+  n <- nrow(capacity)
+  if (n == 0L) {
+    fail_assert("capacity", "Must have at least 1 row")
+  }
+  if (!is.numeric(capacity$capacity)) {
+    fail_assert("capacity$capacity", "Must be of type 'numeric'")
+  }
+  value <- as.double(capacity$capacity)
+  bad <- !is.finite(value) | value <= 0
+  if (any(bad)) {
+    fail_assert("capacity$capacity", paste0(
+      "Must be positive finite numbers; row ", which(bad)[1L], " is not"
+    ))
+  }
+  texts <- function(name) {
+    if (!(name %in% cols)) {
+      return(rep(NA_character_, n))
+    }
+    v <- as.character(capacity[[name]])
+    empty <- which(!is.na(v) & v == "")
+    if (length(empty)) {
+      fail_assert(paste0("capacity$", name),
+                  paste0("Must not be empty strings; row ", empty[1L], " is"))
+    }
+    v
+  }
+  route_id <- texts("route_id")
+  mode <- toupper(texts("mode"))
+  modes <- c("TRAM", "SUBWAY", "RAIL", "BUS", "FERRY", "CABLE_CAR", "GONDOLA",
+             "FUNICULAR")
+  bad <- which(!is.na(mode) & !(mode %in% modes))
+  if (length(bad)) {
+    fail_assert("capacity$mode", paste0(
+      "Must be a public transport mode (", paste(modes, collapse = ", "),
+      "); row ", bad[1L], " is '", mode[bad[1L]], "'"
+    ))
+  }
+  direction_id <- rep(-1L, n)
+  if ("direction_id" %in% cols) {
+    d <- capacity$direction_id
+    if (!(is.numeric(d) || all(is.na(d))) || is.logical(d) && !all(is.na(d))) {
+      fail_assert("capacity$direction_id", "Must be of type 'numeric'")
+    }
+    d <- as.double(d)
+    bad <- which(!is.na(d) & !(d %in% c(0, 1)))
+    if (length(bad)) {
+      fail_assert("capacity$direction_id",
+                  paste0("Must be 0, 1 or missing; row ", bad[1L], " is not"))
+    }
+    direction_id[!is.na(d)] <- as.integer(d[!is.na(d)])
+  }
+  both <- !is.na(route_id) & !is.na(mode)
+  neither <- is.na(route_id) & is.na(mode)
+  if (any(both | neither)) {
+    k <- which(both | neither)[1L]
+    stop("Each row of 'capacity' must have a route_id or a mode, one of the two; row ",
+         k, " has ", if (both[k]) "both" else "neither", ".", call. = FALSE)
+  }
+  bad <- which(!is.na(mode) & direction_id >= 0L)
+  if (length(bad)) {
+    stop("A row of a mode in 'capacity' is for both directions: leave 'direction_id' ",
+         "missing in row ", bad[1L], ".", call. = FALSE)
+  }
+  key <- ifelse(is.na(route_id), paste0("mode\r", mode),
+                paste0("route\r", route_id, "\r", direction_id))
+  dup <- duplicated(key)
+  if (any(dup)) {
+    stop("'capacity' must have each route_id and direction_id once, and each mode ",
+         "once: row ", which(dup)[1L], " repeats an earlier row.", call. = FALSE)
+  }
+  out$route_id <- ifelse(is.na(route_id), "", route_id)
+  out$direction_id <- direction_id
+  out$mode <- ifelse(is.na(mode), "", mode)
+  out$value <- value
+  out
 }

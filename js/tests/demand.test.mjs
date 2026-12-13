@@ -247,7 +247,11 @@ test("assignDemand: the workers share out the work, and the tables are those of 
   const input = () => ({ pbf: read("spo_osm.pbf"), gtfs: [{ name: "spo_gtfs.zip", data: read("spo_gtfs.zip") }] });
   const pool = await peabiru.buildNetwork({ ...input(), nThreads: 4 });
   try {
-    for (const opts of [OPTIONS, { ...OPTIONS, byTrip: true }, { ...OPTIONS, method: "frequency_share", timeWindow: 30 }]) {
+    for (const opts of [
+      OPTIONS, { ...OPTIONS, byTrip: true }, { ...OPTIONS, method: "frequency_share", timeWindow: 30 },
+      { ...OPTIONS, byTrip: true, capacity: 80 }, { ...OPTIONS, capacity: [{ mode: "SUBWAY", capacity: 1200 }, { mode: "RAIL", capacity: 1500 }] },
+      { ...OPTIONS, method: "frequency_share", timeWindow: 30, capacity: 80 },
+    ]) {
       const ref = await peabiru.assignDemand(inline, demand, points, points, opts);
       for (const nThreads of [1, 2, 3, null]) {
         assert.deepEqual(await peabiru.assignDemand(pool, demand, points, points, { ...opts, nThreads }), ref, `${opts.method} ${nThreads}`);
@@ -286,4 +290,61 @@ test("assignDemand: the workers share out the work, and the tables are those of 
   } finally {
     pool.free();
   }
+});
+
+test("assignDemand: the load against the capacity of the vehicles", async () => {
+  const net = await sampleNetwork();
+  const points = samplePoints();
+  const demand = someDemand(points, 4);
+  const plain = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, byTrip: true });
+  const x = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, byTrip: true, capacity: 80 });
+  assert.deepEqual(Object.keys(x.segments[0]), [...Object.keys(plain.segments[0]), "capacity", "load_factor"]);
+  assert.deepEqual(Object.keys(x.trips[0]), [...Object.keys(plain.trips[0]), "capacity", "load_factor"]);
+  assert.deepEqual(Object.keys(x.routes[0]), [
+    ...Object.keys(plain.routes[0]), "max_load_factor", "max_load_factor_from_stop_id", "max_load_factor_to_stop_id",
+  ]);
+  assert.deepEqual(x.stops, plain.stops);
+  assert.deepEqual(x.pairs, plain.pairs);
+  const strip = (rows, cols) => rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !cols.includes(k))));
+  assert.deepEqual(strip(x.segments, ["capacity", "load_factor"]), plain.segments);
+  assert.deepEqual(strip(x.trips, ["capacity", "load_factor"]), plain.trips);
+  for (const s of x.segments) {
+    assert.ok(s.capacity >= 80 - 1e-9);
+    assert.equal(s.load_factor, s.load / s.capacity);
+  }
+  for (const r of x.routes) {
+    const own = x.segments.filter((s) => s.route_id === r.route_id && s.direction_id === r.direction_id);
+    assert.ok(r.max_load_factor >= Math.max(...own.map((s) => s.load_factor)) - 1e-9);
+  }
+  // twice the capacity, half the factors
+  const two = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacity: 160 });
+  assert.deepEqual(two.segments.map((s) => s.load_factor), x.segments.map((s) => s.load_factor / 2));
+  // a table: a route in one direction, the trains by mode; the rest without capacity
+  const route = x.routes[0];
+  const table = [
+    { route_id: route.route_id, direction_id: route.direction_id ?? null, capacity: 40 },
+    { mode: "rail", capacity: 1500 },
+  ];
+  const y = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacity: table });
+  const cols = { route_id: table.map((r) => r.route_id ?? null), direction_id: table.map((r) => r.direction_id ?? null), mode: [null, "RAIL"], capacity: [40, 1500] };
+  assert.deepEqual(await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacity: cols }), y);
+  assert.ok(y.segments.some((s) => s.capacity === null && s.load_factor === null));
+  assert.ok(y.routes.some((r) => r.max_load_factor === null && r.max_load_factor_from_stop_id === null));
+  assert.ok(y.segments.filter((s) => s.route_id === route.route_id && s.direction_id === route.direction_id).every((s) => s.capacity > 0));
+
+  const call = (capacity, more = {}) => peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacity, ...more });
+  for (const bad of [0, -1, NaN, Infinity]) await assert.rejects(call(bad), { name: "RangeError", message: /'capacity'.*positive finite number/ });
+  await assert.rejects(call("80"), { name: "TypeError", message: /'capacity'/ });
+  await assert.rejects(call([{ route_id: "x", cap: 1 }]), /extra elements \{'cap'\}/);
+  await assert.rejects(call({ route_id: ["x"] }), /must include 'capacity'/);
+  await assert.rejects(call([]), /at least 1 row/);
+  await assert.rejects(call([{ route_id: route.route_id, capacity: 0 }]), /row 1 is not/);
+  await assert.rejects(call([{ route_id: route.route_id, capacity: "a" }]), { name: "TypeError" });
+  await assert.rejects(call([{ mode: "PLANE", capacity: 1 }]), /'capacity.mode'.*row 1 is 'PLANE'/);
+  await assert.rejects(call([{ route_id: route.route_id, direction_id: 2, capacity: 1 }]), /0, 1 or missing/);
+  await assert.rejects(call([{ route_id: route.route_id, mode: "BUS", capacity: 1 }]), /row 1 has both/);
+  await assert.rejects(call([{ capacity: 1, route_id: null }]), /row 1 has neither/);
+  await assert.rejects(call([{ mode: "BUS", direction_id: 0, capacity: 1 }]), /both directions/);
+  await assert.rejects(call([{ mode: "BUS", capacity: 1 }, { mode: "bus", capacity: 2 }]), /row 2 repeats/);
+  await assert.rejects(call([{ route_id: "nowhere", capacity: 1 }]), /route_id 'nowhere' is not a route of the network/);
 });

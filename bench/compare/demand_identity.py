@@ -1,18 +1,25 @@
 """The tables of assign_demand() are the same in the R, Python and JavaScript
-packages, and in JavaScript the same on the calling thread and on workers:
-every value of every column, on the sample network
-(python/peabiru/data/spo), for both methods, with the table of trips, and
-on a network of a public transport scenario.
+packages and in the CLI, and in JavaScript the same on the calling thread and
+on workers: every value of every column, on the sample network
+(python/peabiru/data/spo), for both methods, with the table of trips, with
+the capacity of the vehicles (one number, and a table of routes, directions
+and modes that leaves some routes without), and on a network of a public
+transport scenario.
 
-    R_LIBS=<library with peabiru> python bench/compare/demand_identity.py
+    R_LIBS=<library with peabiru> PEABIRU_CLI=<peabiru binary> \
+        python bench/compare/demand_identity.py
 
 Needs the Python package installed, the R package in a library R finds
-(with jsonlite), and the JavaScript package built (js/pkg). Exits 1 when a
-value differs.
+(with jsonlite), the JavaScript package built (js/pkg) and the CLI (the
+binary in PEABIRU_CLI, else `peabiru` on the PATH; without either the CLI
+is left out, and said so). Exits 1 when a value differs.
 """
 
+import csv
 import json
 import math
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,13 +34,31 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(peabiru.sample_data_path())
 POINTS = DATA / "spo_points.csv"
 
-# name -> (method, wait_factor, by_trip, time_window, scenario)
+# capacities by route, direction and mode: METRÔ L3 in one direction, the
+# bus 2002-10 in both, the other subway lines (and L3 in the other
+# direction) by mode; the other routes have none
+TABLE = [
+    {"route_id": "METRÔ L3", "direction_id": 1, "mode": None, "capacity": 1800},
+    {"route_id": "2002-10", "direction_id": None, "mode": None, "capacity": 90},
+    {"route_id": None, "direction_id": None, "mode": "SUBWAY", "capacity": 1200},
+]
+
+# name -> (method, wait_factor, by_trip, time_window, scenario, capacity)
 CASES = {
-    "shortest": ("shortest", 0.5, True, 60, False),
-    "frequency_share": ("frequency_share", 0.5, False, 60, False),
-    "frequency_share_wait1": ("frequency_share", 1.0, False, 30, False),
-    "scenario_shortest": ("shortest", 0.5, True, 45, True),
+    "shortest": ("shortest", 0.5, True, 60, False, None),
+    "frequency_share": ("frequency_share", 0.5, False, 60, False, None),
+    "frequency_share_wait1": ("frequency_share", 1.0, False, 30, False, None),
+    "scenario_shortest": ("shortest", 0.5, True, 45, True, None),
+    "shortest_capacity": ("shortest", 0.5, True, 60, False, 80),
+    "shortest_capacity_table": ("shortest", 0.5, True, 30, False, TABLE),
+    "frequency_share_capacity": ("frequency_share", 0.5, False, 60, False, TABLE),
+    "scenario_capacity": ("shortest", 0.5, True, 45, True, 80.5),
 }
+
+SCENARIO = [
+    {"type": "scale_frequency", "route_id": "CPTM L07", "factor": 2},
+    {"type": "remove_trips", "route_id": "CPTM L11", "direction_id": 1},
+]
 
 R = r"""
 suppressMessages(library(peabiru))
@@ -50,12 +75,22 @@ points$id <- as.character(points$id)
 demand <- read.csv(a[4], colClasses = c("character", "character", "numeric"))
 departure <- as.POSIXct("2019-05-13 14:00:00", tz = "America/Sao_Paulo")
 out <- list()
+col <- function(rows, k, na) {
+  vapply(rows, function(r) if (is.null(r[[k]])) na else r[[k]], na)
+}
 for (name in names(cases)) {
   k <- cases[[name]]
+  cap <- k[[6]]
+  if (is.list(cap)) {
+    cap <- data.frame(route_id = col(cap, "route_id", NA_character_),
+                      direction_id = col(cap, "direction_id", NA_integer_),
+                      mode = col(cap, "mode", NA_character_),
+                      capacity = as.double(col(cap, "capacity", NA_integer_)))
+  }
   x <- assign_demand(if (k[[5]]) sc else net, demand, points, points,
                      method = k[[1]], departure_datetime = departure,
                      time_window = k[[4]], n_threads = 2,
-                     wait_factor = k[[2]], by_trip = k[[3]])
+                     wait_factor = k[[2]], by_trip = k[[3]], capacity = cap)
   for (t in names(x)) out[[paste0(name, "_", t)]] <- x[[t]]
 }
 cols <- lapply(out, function(d) lapply(as.list(d), function(x) if (is.factor(x)) as.character(x) else x))
@@ -81,9 +116,9 @@ const demand = readFileSync(demandFile, "utf8").trim().split("\n").slice(1).map(
 });
 const cases = JSON.parse(readFileSync(casesFile, "utf8"));
 const out = {};
-for (const [name, [method, waitFactor, byTrip, timeWindow, scenario]] of Object.entries(cases)) {
+for (const [name, [method, waitFactor, byTrip, timeWindow, scenario, capacity]] of Object.entries(cases)) {
   const x = await peabiru.assignDemand(scenario ? sc : net, demand, points, points, {
-    method, departureDatetime: "2019-05-13 14:00:00", timeWindow, waitFactor, byTrip,
+    method, departureDatetime: "2019-05-13 14:00:00", timeWindow, waitFactor, byTrip, capacity,
   });
   for (const [t, rows] of Object.entries(x)) out[name + "_" + t] = rows;
 }
@@ -118,11 +153,13 @@ def python_tables(points, demand):
         peabiru.remove_trips("CPTM L11", direction_id=1),
     ])
     out = {}
-    for name, (method, wait_factor, by_trip, window, scenario) in CASES.items():
+    for name, (method, wait_factor, by_trip, window, scenario, capacity) in CASES.items():
+        if isinstance(capacity, list):
+            capacity = pd.DataFrame(capacity).astype({"direction_id": "Int32"})
         x = peabiru.assign_demand(
             sc if scenario else net, demand, points, points, method=method,
             departure_datetime=datetime(2019, 5, 13, 14, 0), time_window=window,
-            n_threads=2, wait_factor=wait_factor, by_trip=by_trip,
+            n_threads=2, wait_factor=wait_factor, by_trip=by_trip, capacity=capacity,
         )
         for t, d in x.items():
             out[f"{name}_{t}"] = d
@@ -130,6 +167,55 @@ def python_tables(points, demand):
         name: {c: [None if pd.isna(x) else x for x in d[c].tolist()] for c in d.columns}
         for name, d in out.items()
     }
+
+
+# the columns of text of the tables, as the CLI writes them
+TEXT = {
+    "route_id", "from_stop_id", "to_stop_id", "stop_id", "trip_id", "from_id", "to_id",
+    "max_load_from_stop_id", "max_load_to_stop_id", "max_load_factor_from_stop_id",
+    "max_load_factor_to_stop_id",
+}
+
+
+def cli_tables(cli, tmp, points, demand):
+    """The tables of `peabiru assign`, one call per table, as columns."""
+    pts = tmp / "points.csv"
+    points.to_csv(pts, index=False)
+    dem = tmp / "demand.csv"
+    demand.to_csv(dem, index=False)
+    (tmp / "scenario.json").write_text(json.dumps(SCENARIO))
+    out = {}
+    for name, (method, wait_factor, by_trip, window, scenario, capacity) in CASES.items():
+        args = [cli, "assign", str(DATA), "--origins", str(pts), "--demand", str(dem),
+                "--departure", "2019-05-13T14:00", "--time-window", str(window),
+                "--method", method, "--threads", "2", "--quiet"]
+        if wait_factor != 0.5:
+            args += ["--wait-factor", str(wait_factor)]
+        if scenario:
+            args += ["--transit-scenario", str(tmp / "scenario.json")]
+        if isinstance(capacity, list):
+            path = tmp / f"capacity_{name}.csv"
+            with path.open("w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["route_id", "direction_id", "mode", "capacity"])
+                for r in capacity:
+                    w.writerow(["" if r[k] is None else r[k]
+                                for k in ("route_id", "direction_id", "mode", "capacity")])
+            args += ["--capacity", str(path)]
+        elif capacity is not None:
+            args += ["--capacity", str(capacity)]
+        tables = ["segments", "stops", "routes", "pairs"] + (["trips"] if by_trip else [])
+        for t in tables:
+            file = tmp / f"cli_{name}_{t}.csv"
+            subprocess.run(args + ["--table", t, "-o", str(file)], check=True)
+            with file.open(newline="") as f:
+                rows = list(csv.reader(f))
+            head, body = rows[0], rows[1:]
+            out[f"{name}_{t}"] = {
+                c: [None if r[k] == "" else (r[k] if c in TEXT else float(r[k])) for r in body]
+                for k, c in enumerate(head)
+            }
+    return out
 
 
 def same(a, b):
@@ -194,10 +280,16 @@ def main():
                            check=True)
             what = "JavaScript inline" if workers == 0 else f"JavaScript on {workers} worker(s)"
             bad += compare(what, mine, json.loads(out.read_text()))
+        cli = os.environ.get("PEABIRU_CLI") or shutil.which("peabiru")
+        if cli:
+            bad += compare("CLI", mine, cli_tables(cli, tmp, points, demand))
+        else:
+            print("the CLI is left out: no PEABIRU_CLI and no peabiru on the PATH")
     cells = sum(len(v) for t in mine.values() for v in t.values())
     rows = {name: len(next(iter(t.values()))) for name, t in mine.items()}
-    print(f"{len(mine)} tables, {cells} values in each of R, Python and JavaScript "
-          f"(inline, 1 and 3 workers): {'identical' if bad == 0 else f'{bad} columns differ'}")
+    print(f"{len(mine)} tables, {cells} values in each of R, Python, JavaScript "
+          f"(inline, 1 and 3 workers){' and the CLI' if cli else ''}: "
+          f"{'identical' if bad == 0 else f'{bad} columns differ'}")
     print("rows:", ", ".join(f"{k} {v}" for k, v in rows.items()))
     return 1 if bad else 0
 

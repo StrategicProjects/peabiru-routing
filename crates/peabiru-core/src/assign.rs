@@ -111,6 +111,15 @@ pub struct AssignParams {
     /// ([`DemandAssignment::trips`]), only with [`AssignMethod::Shortest`]
     /// (default `false`). It changes none of the other tables.
     pub by_trip: bool,
+    /// The capacity of the vehicles (default `None`): with it, the tables
+    /// of segments, trips and routes have the capacity offered and the
+    /// load against it ([`AssignedSegments::capacity`],
+    /// [`AssignedTrips::capacity`], [`AssignedRoutes::max_load_factor`]).
+    /// It changes nothing in where the demand goes: the loads are those of
+    /// travellers who all find room, and a load factor above 1 says where
+    /// they would not fit. Without it, those columns are `None` and no work
+    /// is spent on them.
+    pub capacity: Option<VehicleCapacity>,
     /// The public transport modes to ride (default: all of them); it must
     /// not be empty.
     pub transit_modes: Vec<TransitMode>,
@@ -140,6 +149,7 @@ impl Default for AssignParams {
             max_rides: t.max_rides,
             wait_factor: 0.5,
             by_trip: false,
+            capacity: None,
             transit_modes: t.transit_modes,
             n_threads: t.n_threads,
             cancel: CancelToken::default(),
@@ -222,6 +232,29 @@ pub struct AssignedSegments {
     /// Passengers on board between the two stops, all departures of the
     /// window together.
     pub load: Vec<f64>,
+    /// With [`AssignParams::capacity`] (else `None`): the passengers the
+    /// vehicles that carry the load can carry, vehicle capacity times the
+    /// vehicles; `None` in a row where a vehicle has no capacity.
+    ///
+    /// With [`AssignMethod::Shortest`] the vehicles are those of the
+    /// pattern that leave `from_stop_id` from the first to the last that
+    /// carries passengers on the segment, both included (the passengers of
+    /// the window's minutes ride vehicles that leave up to
+    /// `max_trip_duration` later, so the vehicles that leave in the window
+    /// are not the ones that carry them): each trip of the timetable that
+    /// leaves the stop then is one vehicle, those without passengers
+    /// included; a period of a frequency-based trip with passengers on the
+    /// segment counts `(last - first) / headway + 1` vehicles, `first` and
+    /// `last` the earliest and latest vehicle of the period with
+    /// passengers there. With [`AssignMethod::FrequencyShare`] they are the
+    /// departures of the line in the window, as the method counts them
+    /// (a trip of the timetable that leaves its first stop in the window
+    /// is one; a period of a frequency-based trip, the seconds of it
+    /// inside the window over the headway), the same on every segment of
+    /// the pattern.
+    pub capacity: Option<Vec<Option<f64>>>,
+    /// `load / capacity`, with [`AssignParams::capacity`].
+    pub load_factor: Option<Vec<Option<f64>>>,
 }
 
 /// The loads of each trip of [`DemandAssignment`]
@@ -272,6 +305,16 @@ pub struct AssignedTrips {
     /// Passengers on board between the two stops: for a frequency-based
     /// trip, on all the vehicles of the period together.
     pub load: Vec<f64>,
+    /// With [`AssignParams::capacity`] (else `None`): the capacity of the
+    /// vehicle of a trip of the timetable or, for a period of a
+    /// frequency-based trip, vehicle capacity times the vehicles of the
+    /// period from the first to the last that carry passengers on the
+    /// segment, `(last - first) / headway + 1`; `None` for a trip without
+    /// capacity.
+    pub capacity: Option<Vec<Option<f64>>>,
+    /// `load / capacity`, with [`AssignParams::capacity`]: for a trip of
+    /// the timetable, the load of its vehicle against its capacity.
+    pub load_factor: Option<Vec<Option<f64>>>,
 }
 
 /// The stops of [`DemandAssignment`]: one row per stop where someone
@@ -323,6 +366,17 @@ pub struct AssignedRoutes {
     pub max_load_from_stop_id: Vec<String>,
     #[allow(missing_docs)]
     pub max_load_to_stop_id: Vec<String>,
+    /// With [`AssignParams::capacity`] (else `None`): the largest load
+    /// factor between two consecutive stops, the loads and the capacities
+    /// ([`AssignedSegments::capacity`]) of the patterns of the row added up
+    /// where they run between the same two stops; `None` in a row without
+    /// capacity.
+    pub max_load_factor: Option<Vec<Option<f64>>>,
+    /// The two stops of `max_load_factor`; of equal load factors, the pair
+    /// met first by pattern and position.
+    pub max_load_factor_from_stop_id: Option<Vec<Option<String>>>,
+    #[allow(missing_docs)]
+    pub max_load_factor_to_stop_id: Option<Vec<Option<String>>>,
 }
 
 /// The pairs of [`DemandAssignment`]: one row per row of the demand, in
@@ -544,6 +598,11 @@ struct OriginLoad {
     /// ride, `(range of trip_rides, passengers)`.
     trip_rides: Vec<TripRide>,
     trip_paths: Vec<(u32, u32, f64)>,
+    /// With the capacity: per entry of `trip_rides`, the earliest and the
+    /// latest start of the vehicles of a frequency period boarded (seconds
+    /// after the start of the template); not read for a trip of the
+    /// timetable.
+    trip_spans: Vec<(i32, i32)>,
 }
 
 /// A worker's buffers.
@@ -569,7 +628,10 @@ struct Assigner<'a> {
     demand: &'a [(u32, u32, f64)],
     time_window: usize,
     max_trip_duration: i32,
+    /// The trip each ride is on (the table of trips, the capacity).
     by_trip: bool,
+    /// When the vehicles of frequency periods are boarded (the capacity).
+    spans: bool,
 }
 
 impl Assigner<'_> {
@@ -827,6 +889,28 @@ impl Assigner<'_> {
                                             out.trip_rides.len() as u32,
                                             0.0,
                                         ));
+                                        if self.spans {
+                                            out.trip_spans
+                                                .resize(out.trip_rides.len(), (i32::MAX, i32::MIN));
+                                        }
+                                    }
+                                }
+                                if self.spans {
+                                    // the vehicles of frequency periods
+                                    // boarded this minute
+                                    let first = out.trip_paths[trip_slot[path] as usize].0 as usize;
+                                    for (k, leg) in legs.iter().enumerate() {
+                                        let r = out.trip_rides[first + k];
+                                        if r.period == NO_PERIOD {
+                                            continue;
+                                        }
+                                        let pat = &self.layer.patterns[r.pattern as usize];
+                                        let dep = pat.trips[r.trip as usize].departures
+                                            [r.board_pos as usize];
+                                        let start = leg.board_time.wrapping_sub(dep);
+                                        let s = &mut out.trip_spans[first + k];
+                                        s.0 = s.0.min(start);
+                                        s.1 = s.1.max(start);
                                     }
                                 }
                                 if trip_run.0 != trip_slot[path] {
@@ -894,9 +978,17 @@ struct Totals {
     /// What became of each pair when the method does not add up minutes
     /// (`pairs` is then not read).
     outcomes: Option<Vec<strategy::Outcome>>,
-    /// With the table of trips: per `(pattern, trip, period)` ridden, the
-    /// load of each segment of the pattern.
-    trip_load: Option<BTreeMap<(u32, u32, u32), Vec<f64>>>,
+    /// With the table of trips or the capacity (method shortest): per
+    /// `(pattern, trip, period)` ridden, the load of each segment of the
+    /// pattern.
+    trip_load: Option<capacity::TripMap<f64>>,
+    /// With the capacity (method shortest): per frequency period ridden,
+    /// per segment, the earliest and the latest start of its vehicles with
+    /// passengers there.
+    trip_span: Option<capacity::TripMap<(i32, i32)>>,
+    /// Whether the tables have the table of trips.
+    by_trip: bool,
+    capacity: Option<capacity::Setup>,
 }
 
 impl Totals {
@@ -926,7 +1018,32 @@ impl Totals {
                 .collect(),
             outcomes: None,
             trip_load: None,
+            trip_span: None,
+            by_trip: false,
+            capacity: None,
         }
+    }
+
+    /// The sums of a call: the loads of each trip with the table of trips
+    /// or the capacity (method shortest), and when its vehicles are
+    /// boarded with the capacity.
+    fn for_call(
+        layer: &TransitLayer,
+        n_pairs: usize,
+        p: &AssignParams,
+        capacity: Option<capacity::Setup>,
+    ) -> Totals {
+        let mut t = Totals::new(layer, n_pairs);
+        let shortest = p.method == AssignMethod::Shortest;
+        if shortest && (p.by_trip || capacity.is_some()) {
+            t.trip_load = Some(BTreeMap::new());
+        }
+        if shortest && capacity.is_some() {
+            t.trip_span = Some(BTreeMap::new());
+        }
+        t.by_trip = p.by_trip;
+        t.capacity = capacity;
+        t
     }
 
     fn add(&mut self, layer: &TransitLayer, o: &OriginLoad) {
@@ -967,6 +1084,26 @@ impl Totals {
                 }
             }
         }
+        if let Some(spans) = &mut self.trip_span {
+            for &(a, b, _) in &o.trip_paths {
+                for k in a as usize..b as usize {
+                    let r = o.trip_rides[k];
+                    if r.period == NO_PERIOD {
+                        continue;
+                    }
+                    let (first, last) = o.trip_spans[k];
+                    let p = r.pattern as usize;
+                    let n = self.offset[p + 1] - self.offset[p];
+                    let v = spans
+                        .entry((r.pattern, r.trip, r.period))
+                        .or_insert_with(|| vec![(i32::MAX, i32::MIN); n]);
+                    for s in &mut v[r.board_pos as usize..r.alight_pos as usize] {
+                        s.0 = s.0.min(first);
+                        s.1 = s.1.max(last);
+                    }
+                }
+            }
+        }
     }
 
     fn tables(
@@ -977,6 +1114,14 @@ impl Totals {
         time_window: usize,
     ) -> DemandAssignment {
         let mut out = DemandAssignment::default();
+        let cap = self.capacity.as_ref();
+        if cap.is_some() {
+            out.segments.capacity = Some(Vec::new());
+            out.segments.load_factor = Some(Vec::new());
+            out.routes.max_load_factor = Some(Vec::new());
+            out.routes.max_load_factor_from_stop_id = Some(Vec::new());
+            out.routes.max_load_factor_to_stop_id = Some(Vec::new());
+        }
         let direction = |pat: &Pattern| {
             let mut directions = pat.trips.iter().map(|trip| trip.direction_id);
             directions
@@ -992,6 +1137,9 @@ impl Totals {
             metres: Option<f64>,
             /// Per pair of consecutive stops, in the order met: the load.
             pairs: Vec<((u32, u32), f64)>,
+            /// With the capacity, per entry of `pairs`: the capacity, `None`
+            /// when a pattern there has none.
+            caps: Vec<Option<f64>>,
             index: HashMap<(u32, u32), usize>,
         }
         let mut groups: BTreeMap<(u32, u8), (Option<u8>, Group)> = BTreeMap::new();
@@ -1002,9 +1150,24 @@ impl Totals {
                 continue;
             }
             let dir = direction(pat);
+            let caps = cap.map(|c| {
+                c.segments(
+                    layer,
+                    p,
+                    loads,
+                    self.trip_load.as_ref(),
+                    self.trip_span.as_ref(),
+                )
+            });
             let seg = &mut out.segments;
             for (i, &l) in loads.iter().enumerate() {
                 if l > 0.0 {
+                    if let (Some(caps), Some(c), Some(f)) =
+                        (&caps, &mut seg.capacity, &mut seg.load_factor)
+                    {
+                        c.push(caps[i]);
+                        f.push(caps[i].map(|c| l / c));
+                    }
                     seg.pattern.push(p as u32);
                     seg.route_id.push(pat.route_id.clone());
                     seg.direction_id.push(dir);
@@ -1026,6 +1189,7 @@ impl Totals {
                         seconds: 0.0,
                         metres: Some(0.0),
                         pairs: Vec::new(),
+                        caps: Vec::new(),
                         index: HashMap::new(),
                     },
                 )
@@ -1046,8 +1210,15 @@ impl Totals {
                 let at = *g.index.entry(key).or_insert(n);
                 if at == n {
                     g.pairs.push((key, 0.0));
+                    g.caps.push(Some(0.0));
                 }
                 g.pairs[at].1 += l;
+                if let Some(caps) = &caps {
+                    g.caps[at] = match (g.caps[at], caps[i]) {
+                        (Some(a), Some(b)) => Some(a + b),
+                        _ => None,
+                    };
+                }
             }
         }
         for ((route, _), (dir, g)) in groups {
@@ -1075,10 +1246,32 @@ impl Totals {
             let id = |s: u32| layer.stop_ids.get(s as usize).cloned().unwrap_or_default();
             r.max_load_from_stop_id.push(id(a));
             r.max_load_to_stop_id.push(id(b));
+            if let (Some(f), Some(from), Some(to)) = (
+                &mut r.max_load_factor,
+                &mut r.max_load_factor_from_stop_id,
+                &mut r.max_load_factor_to_stop_id,
+            ) {
+                // the first of the largest, of the pairs with a capacity
+                let mut best: Option<((u32, u32), f64)> = None;
+                for (&(key, l), c) in g.pairs.iter().zip(&g.caps) {
+                    let Some(c) = c else { continue };
+                    let lf = l / c;
+                    if best.map_or(true, |(_, b)| lf > b) {
+                        best = Some((key, lf));
+                    }
+                }
+                f.push(best.map(|b| b.1));
+                from.push(best.map(|((a, _), _)| id(a)));
+                to.push(best.map(|((_, b), _)| id(b)));
+            }
         }
 
-        if let Some(trips) = &self.trip_load {
+        if let (true, Some(trips)) = (self.by_trip, &self.trip_load) {
             let mut tr = AssignedTrips::default();
+            if cap.is_some() {
+                tr.capacity = Some(Vec::new());
+                tr.load_factor = Some(Vec::new());
+            }
             for (&(p, t, period), loads) in trips {
                 let pat = &layer.patterns[p as usize];
                 let trip = &pat.trips[t as usize];
@@ -1097,6 +1290,13 @@ impl Totals {
                             .push(layer.stop_ids[pat.stops[i + 1] as usize].clone());
                         tr.departure.push(trip.departures[i]);
                         tr.load.push(l);
+                        if let (Some(cap), Some(c), Some(f)) =
+                            (cap, &mut tr.capacity, &mut tr.load_factor)
+                        {
+                            let v = cap.trip_row(layer, (p, t, period), i, self.trip_span.as_ref());
+                            c.push(v);
+                            f.push(v.map(|v| l / v));
+                        }
                     }
                 }
             }
@@ -1184,6 +1384,7 @@ fn prepare<'a>(
         time_window: tp.time_window as usize,
         max_trip_duration: tp.max_trip_duration,
         by_trip: false,
+        spans: false,
     }
 }
 
@@ -1238,7 +1439,8 @@ fn run_shortest(
         .collect();
     let ctx = Context::with_expected_waits(net, layer, data, &dest_points, tp)?;
     let mut a = prepare(layer, plan, demand, tp, ctx);
-    a.by_trip = p.by_trip;
+    a.by_trip = p.by_trip || p.capacity.is_some();
+    a.spans = p.capacity.is_some();
     let n = range.end;
     let threads = worker_threads(p.n_threads, range.len());
     let mut scratch: Vec<Scratch> = (0..threads).map(|_| Scratch::default()).collect();
@@ -1293,11 +1495,9 @@ pub(crate) fn assign_demand(
         }
     }
     let tp = shortest_params(p)?;
+    let setup = capacity::Setup::new(layer, p, &tp)?;
     let plan = Plan::new(origins.len(), destinations.len(), demand)?;
-    let mut totals = Totals::new(layer, demand.len());
-    if p.by_trip {
-        totals.trip_load = Some(BTreeMap::new());
-    }
+    let mut totals = Totals::for_call(layer, demand.len(), p, setup);
     let all = 0..plan.origins.len();
     run_shortest(
         net,
@@ -1350,9 +1550,11 @@ pub(crate) fn minute_choices(
     Ok(out)
 }
 
+mod capacity;
 mod parts;
 mod strategy;
 #[cfg(test)]
 mod tests;
 
+pub use capacity::{CapacityRule, VehicleCapacity};
 pub(crate) use parts::{assign_demand_merge, assign_demand_part};

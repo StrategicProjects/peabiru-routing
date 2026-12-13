@@ -247,7 +247,11 @@ Examples:
   peabiru assign data/poa --origins zones.csv --demand demand.csv \\
       --departure 2019-05-13T14:00 --time-window 60 --table pairs -o pairs.csv
   peabiru assign data/poa --origins zones.csv --demand demand.csv \\
-      --departure 2019-05-13T14:00 --time-window 60 --method frequency_share -o segments.csv";
+      --departure 2019-05-13T14:00 --time-window 60 --method frequency_share -o segments.csv
+  peabiru assign data/poa --origins zones.csv --demand demand.csv \\
+      --departure 2019-05-13T14:00 --capacity 80 --table trips -o trips.csv
+  peabiru assign data/poa --origins zones.csv --demand demand.csv \\
+      --departure 2019-05-13T14:00 --capacity capacities.csv --table routes";
 
 const SCENARIO_HELP: &str = "\
 The scenario file is a JSON list of modifications, applied in order. Each
@@ -1538,6 +1542,16 @@ pub struct AssignArgs {
     /// [default: 0.5, vehicles evenly spaced; 1: vehicles at random]
     #[arg(long, value_name = "FACTOR", help_heading = "Routing")]
     pub wait_factor: Option<f64>,
+    /// The capacity of the vehicles, for the load against it (capacity
+    /// and load_factor in the tables segments and trips, max_load_factor
+    /// in routes): passengers per vehicle on every route, or a CSV with
+    /// capacity and, per row, route_id (and direction_id, blank for both
+    /// directions) or mode (BUS, SUBWAY, ...). A rule of a route and
+    /// direction wins over one of the route, which wins over one of the
+    /// mode; routes without a rule have no capacity (blank columns). It
+    /// changes no load
+    #[arg(long, value_name = "X|FILE.csv", help_heading = "Routing")]
+    pub capacity: Option<String>,
     #[command(flatten)]
     pub street: StreetArgs,
     /// The table to write (CSV)

@@ -10,16 +10,16 @@
 
 use super::strategy::{self, Ops, Outcome};
 use super::{
-    check_by_trip, run_shortest, shortest_params, AssignMethod, AssignParams, DemandAssignment,
-    OriginLoad, PairSums, Plan, Ride, Totals, TripRide,
+    capacity, check_by_trip, run_shortest, shortest_params, AssignMethod, AssignParams,
+    DemandAssignment, OriginLoad, PairSums, Plan, Ride, Totals, TripRide,
 };
 use crate::street::StreetNetwork;
 use crate::transit::matrix::{TransitData, TransitParams};
 use crate::{RouteError, TransitLayer};
-use std::collections::BTreeMap;
 
 const MAGIC: &[u8; 4] = b"PBAD";
-const VERSION: u8 = 1;
+/// 2: the starts of the vehicles of frequency periods (the capacity).
+const VERSION: u8 = 2;
 
 /// The units of part `part` of `parts`: contiguous, the first ones one
 /// larger when they do not divide evenly.
@@ -36,21 +36,29 @@ fn method_code(m: AssignMethod) -> u8 {
     }
 }
 
-/// The checks of a call, its search parameters and the plan of its
-/// demand, as the call in one piece makes them.
+/// The checks of a call, its search parameters, its capacities and the
+/// plan of its demand, as the call in one piece makes them.
 fn setup(
+    layer: &TransitLayer,
     origins: usize,
     destinations: usize,
     demand: &[(u32, u32, f64)],
     p: &AssignParams,
-) -> Result<(TransitParams, Plan), RouteError> {
+) -> Result<(TransitParams, Option<capacity::Setup>, Plan), RouteError> {
     check_by_trip(p)?;
     let tp = match p.method {
         AssignMethod::Shortest => shortest_params(p)?,
         AssignMethod::FrequencyShare => strategy::strategy_params(p)?,
     };
+    let cap = capacity::Setup::new(layer, p, &tp)?;
     let plan = Plan::new(origins, destinations, demand)?;
-    Ok((tp, plan))
+    Ok((tp, cap, plan))
+}
+
+/// Whether the parts carry when the vehicles of frequency periods are
+/// boarded: with the capacity, method shortest.
+fn spans(p: &AssignParams) -> bool {
+    p.method == AssignMethod::Shortest && p.capacity.is_some()
 }
 
 fn n_units(p: &AssignParams, plan: &Plan) -> usize {
@@ -116,6 +124,11 @@ impl Writer {
             }
         }
         self.paths(&o.trip_paths);
+        self.len(o.trip_spans.len());
+        for &(a, b) in &o.trip_spans {
+            self.i32(a);
+            self.i32(b);
+        }
     }
 
     fn destination(&mut self, ops: &Ops, pairs: &[(u32, Outcome)]) {
@@ -247,6 +260,10 @@ impl Reader<'_> {
             });
         }
         o.trip_paths = self.paths(o.trip_rides.len())?;
+        let n = self.len(8)?;
+        for _ in 0..n {
+            o.trip_spans.push((self.i32()?, self.i32()?));
+        }
         Ok(o)
     }
 
@@ -288,15 +305,18 @@ impl Reader<'_> {
     }
 }
 
-/// Whether the rides of an origin's load are of the network's patterns.
-fn fits(layer: &TransitLayer, o: &OriginLoad, n_pairs: usize) -> bool {
+/// Whether the rides of an origin's load are of the network's patterns,
+/// with the starts of their vehicles when they are wanted (`spans`).
+fn fits(layer: &TransitLayer, o: &OriginLoad, n_pairs: usize, spans: bool) -> bool {
     let ride_ok = |p: u32, a: u32, b: u32| {
         layer
             .patterns
             .get(p as usize)
             .is_some_and(|pat| a < b && (b as usize) < pat.stops.len())
     };
-    o.pairs.iter().all(|s| (s.row as usize) < n_pairs)
+    let n_spans = if spans { o.trip_rides.len() } else { 0 };
+    o.trip_spans.len() == n_spans
+        && o.pairs.iter().all(|s| (s.row as usize) < n_pairs)
         && o.rides
             .iter()
             .all(|r| ride_ok(r.pattern, r.board_pos, r.alight_pos))
@@ -331,7 +351,7 @@ pub(crate) fn assign_demand_part(
             "part {part} of {parts}: a part must be one of at least one"
         )));
     }
-    let (tp, plan) = setup(origins.len(), destinations.len(), demand, p)?;
+    let (tp, _, plan) = setup(layer, origins.len(), destinations.len(), demand, p)?;
     let n = n_units(p, &plan);
     let range = share(n, part, parts);
     let mut w = Writer::default();
@@ -339,6 +359,7 @@ pub(crate) fn assign_demand_part(
     w.u8(VERSION);
     w.u8(method_code(p.method));
     w.u8(u8::from(p.by_trip));
+    w.u8(u8::from(spans(p)));
     for v in [n, demand.len(), range.start, range.end] {
         w.len(v);
     }
@@ -391,12 +412,9 @@ pub(crate) fn assign_demand_merge(
     p: &AssignParams,
     parts: &[&[u8]],
 ) -> Result<DemandAssignment, RouteError> {
-    let (tp, plan) = setup(origins.len(), destinations.len(), demand, p)?;
+    let (tp, cap, plan) = setup(layer, origins.len(), destinations.len(), demand, p)?;
     let n = n_units(p, &plan);
-    let mut totals = Totals::new(layer, demand.len());
-    if p.by_trip {
-        totals.trip_load = Some(BTreeMap::new());
-    }
+    let mut totals = Totals::for_call(layer, demand.len(), p, cap);
     let mut outcomes = vec![Outcome::Unassigned; demand.len()];
     let bad = |m: &str| RouteError::Invalid(m.to_string());
     let other = "a part of another assignment";
@@ -409,7 +427,7 @@ pub(crate) fn assign_demand_merge(
         if &head != MAGIC || version != VERSION {
             return Err(bad(DAMAGED));
         }
-        let (method, by_trip) = (r.u8(), r.u8());
+        let (method, by_trip, with_spans) = (r.u8(), r.u8(), r.u8());
         let mut sizes = [0usize; 4];
         for s in &mut sizes {
             *s = r.u32().map_err(|m| bad(&m))? as usize;
@@ -417,6 +435,7 @@ pub(crate) fn assign_demand_merge(
         let [units, rows, start, end] = sizes;
         if method != Ok(method_code(p.method))
             || by_trip != Ok(u8::from(p.by_trip))
+            || with_spans != Ok(u8::from(spans(p)))
             || units != n
             || rows != demand.len()
         {
@@ -431,7 +450,7 @@ pub(crate) fn assign_demand_merge(
             match p.method {
                 AssignMethod::Shortest => {
                     let o = r.origin().map_err(|m| bad(&m))?;
-                    if !fits(layer, &o, demand.len()) {
+                    if !fits(layer, &o, demand.len(), spans(p)) {
                         return Err(bad(other));
                     }
                     totals.add(layer, &o);

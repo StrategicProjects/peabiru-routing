@@ -1889,6 +1889,141 @@ fn assign_loads_a_table_of_demand() {
         2,
         "--table trips is a table of --method shortest",
     );
+    // the load against the capacity: the columns at the end, the others
+    // as they were, the load factor the load over the capacity
+    let with = |name: &str, more: &[&str]| {
+        let mut m = vec!["--capacity"];
+        m.extend(more);
+        table(name, &m)
+    };
+    let seg80 = with("segments", &["80"]);
+    let mut lines = seg80.lines();
+    assert_eq!(
+        lines.next().unwrap(),
+        format!("{},capacity,load_factor", seg.lines().next().unwrap())
+    );
+    for (l, plain) in lines.zip(seg.lines().skip(1)) {
+        let f: Vec<&str> = l.split(',').collect();
+        assert_eq!(f[..7].join(","), plain);
+        let (load, cap, lf): (f64, f64, f64) = (
+            f[6].parse().unwrap(),
+            f[7].parse().unwrap(),
+            f[8].parse().unwrap(),
+        );
+        assert!(cap >= 80.0 - 1e-9);
+        assert_eq!(lf, load / cap, "{l}");
+    }
+    let routes80 = with("routes", &["80"]);
+    assert!(routes80.starts_with(&format!(
+        "{},max_load_factor,max_load_factor_from_stop_id,max_load_factor_to_stop_id\n",
+        routes.lines().next().unwrap()
+    )));
+    let trips80 = with("trips", &["80"]);
+    assert!(trips80.starts_with(&format!(
+        "{},capacity,load_factor\n",
+        trips.lines().next().unwrap()
+    )));
+    assert_eq!(with("stops", &["80"]), stops);
+    assert_eq!(with("pairs", &["80"]), pairs);
+    assert_eq!(with("segments", &["80", "--threads", "1"]), seg80);
+    // a file: the subway by mode, one bus route in one direction; the
+    // other routes have the columns blank
+    let bus = routes
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').collect::<Vec<_>>())
+        .find(|f| !f[0].starts_with("METR"))
+        .map(|f| (f[0].to_string(), f[1].to_string()))
+        .unwrap();
+    let caps = file(
+        "assign-capacity.csv",
+        &format!(
+            "route_id,direction_id,mode,capacity\n,,subway,1200\n{},{},,80\n",
+            bus.0, bus.1
+        ),
+    );
+    let seg_file = with("segments", &[&caps]);
+    let mut blank = 0;
+    for l in seg_file.lines().skip(1) {
+        let f: Vec<&str> = l.split(',').collect();
+        if f[1].starts_with("METR") || (f[1] == bus.0 && f[2] == bus.1) {
+            assert!(!f[7].is_empty(), "{l}");
+        } else {
+            assert!(f[7].is_empty() && f[8].is_empty(), "{l}");
+            blank += 1;
+        }
+    }
+    assert!(blank > 0);
+    assert!(with("routes", &[&caps]).lines().any(|l| l.ends_with(",,,")));
+    let seg_fs80 = table(
+        "segments",
+        &["--method", "frequency_share", "--capacity", "80"],
+    );
+    assert!(seg_fs80.starts_with(&format!(
+        "{},capacity,load_factor\n",
+        seg.lines().next().unwrap()
+    )));
+    for bad_cap in ["0", "-1", "Inf", "nothing.csv"] {
+        fails(
+            &bad(&demand, &[&format!("--capacity={bad_cap}")]),
+            2,
+            "--capacity must be a positive number",
+        );
+    }
+    let cases = [
+        ("route_id,capacity\n", "has no rows"),
+        (
+            "direction_id,capacity\n0,1\n",
+            "needs a 'route_id' or a 'mode' column",
+        ),
+        ("route_id,cap\nX,1\n", "capacity"),
+        (
+            "mode,capacity\nbus,0\n",
+            ":2: capacity must be a positive number",
+        ),
+        (
+            "mode,capacity\nplane,1\n",
+            ":2: mode must be a public transport mode",
+        ),
+        (
+            "mode,direction_id,capacity\nbus,0,1\n",
+            "leave direction_id blank",
+        ),
+        (
+            "route_id,direction_id,capacity\nX,2,1\n",
+            "direction_id must be 0, 1 or blank",
+        ),
+        (
+            "route_id,mode,capacity\nX,bus,1\n",
+            "a route_id or a mode, one of the two",
+        ),
+        (
+            "route_id,mode,capacity\n,,1\n",
+            "a route_id or a mode, one of the two",
+        ),
+    ];
+    for (k, (text, needle)) in cases.iter().enumerate() {
+        let f = file(&format!("assign-capacity-bad{k}.csv"), text);
+        fails(&bad(&demand, &["--capacity", &f]), 1, needle);
+    }
+    // the network's own checks
+    for (k, (text, needle)) in [
+        (
+            "route_id,capacity\nnowhere,1\n",
+            "capacity row 1: route_id 'nowhere' is not a route",
+        ),
+        (
+            "mode,capacity\nbus,1\nBUS,2\n",
+            "capacity row 2: mode BUS is in the table more",
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let f = file(&format!("assign-capacity-core{k}.csv"), text);
+        fails(&bad(&demand, &["--capacity", &f]), 2, needle);
+    }
+
     let mut a = vec!["assign", SPO, "--origins", &p, "--demand", &demand, "-q"];
     a.extend(["--departure", "2019-05-13T14:00", "--table", "loads"]);
     assert_eq!(run(&a).status.code(), Some(2));

@@ -4,7 +4,10 @@ use super::{
     f64_bytes, i32_bytes, interruptible, parse_transit_modes, points, street_mode,
     transit_street_mode, value_err, Network,
 };
-use peabiru_core::{assign_demand as assign_demand_core, AssignMethod, AssignParams};
+use peabiru_core::{
+    assign_demand as assign_demand_core, AssignMethod, AssignParams, CapacityRule, TransitMode,
+    VehicleCapacity,
+};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
@@ -22,6 +25,55 @@ fn indices(b: &[u8], n: usize, what: &str) -> PyResult<Vec<u32>> {
             Ok(v as u32)
         })
         .collect()
+}
+
+/// The capacity of the vehicles as the package hands it over: one number
+/// (`capacity`, NaN for none) or, when `value` is not empty, the rows of a
+/// table, each of a route (`route` not empty; `direction` -1 for both
+/// directions) or of a mode.
+fn capacity_rules(
+    capacity: f64,
+    route: Vec<String>,
+    direction: &[i32],
+    mode: &[String],
+    value: &[f64],
+) -> Result<Option<VehicleCapacity>, String> {
+    if value.is_empty() {
+        return Ok((!capacity.is_nan()).then_some(VehicleCapacity::Uniform(capacity)));
+    }
+    if route.len() != value.len() || direction.len() != value.len() || mode.len() != value.len() {
+        return Err("the columns of the capacities differ in length".into());
+    }
+    let mut rules = Vec::with_capacity(value.len());
+    for (k, route_id) in route.into_iter().enumerate() {
+        let capacity = value[k];
+        rules.push(if route_id.is_empty() {
+            let Some(mode) = TransitMode::from_name(&mode[k]) else {
+                return Err(format!(
+                    "capacity row {}: unknown mode '{}'",
+                    k + 1,
+                    mode[k]
+                ));
+            };
+            CapacityRule::Mode { mode, capacity }
+        } else {
+            let direction_id = match direction[k] {
+                d if d < 0 => None,
+                d => Some(u8::try_from(d).map_err(|_| {
+                    format!(
+                        "capacity row {}: direction_id must be 0 or 1, got {d}",
+                        k + 1
+                    )
+                })?),
+            };
+            CapacityRule::Route {
+                route_id,
+                direction_id,
+                capacity,
+            }
+        });
+    }
+    Ok(Some(VehicleCapacity::Rules(rules)))
 }
 
 /// Missing values as NaN.
@@ -42,7 +94,9 @@ fn u32_bytes<'py>(py: Python<'py>, v: &[u32]) -> PyResult<Bound<'py, PyBytes>> {
 /// where missing), strings and `direction_id` are lists (`None` where
 /// missing); `pairs` has `from` and `to` as the indices given. With
 /// `by_trip`, a fifth dict `trips` (`frequency_start` a list, `None` for a
-/// trip of the timetable).
+/// trip of the timetable). With a capacity, `segments` and `trips` have
+/// `capacity` and `load_factor`, and `routes` `max_load_factor` and its
+/// two stops (`None` where missing).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assign_demand<'py>(
@@ -73,6 +127,11 @@ pub(crate) fn assign_demand<'py>(
     n_threads: usize,
     wait_factor: f64,
     by_trip: bool,
+    capacity: f64,
+    capacity_route: Vec<String>,
+    capacity_direction: Vec<i32>,
+    capacity_mode: Vec<String>,
+    capacity_value: Vec<f64>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let method = match method {
         "shortest" => AssignMethod::Shortest,
@@ -97,6 +156,14 @@ pub(crate) fn assign_demand<'py>(
     p.method = method;
     p.wait_factor = wait_factor;
     p.by_trip = by_trip;
+    p.capacity = capacity_rules(
+        capacity,
+        capacity_route,
+        &capacity_direction,
+        &capacity_mode,
+        &capacity_value,
+    )
+    .map_err(value_err)?;
     p.mode = street_mode(access_mode)?;
     p.transit_modes = parse_transit_modes(transit_modes)?;
     p.egress_mode = transit_street_mode(egress_mode)?;
@@ -126,6 +193,10 @@ pub(crate) fn assign_demand<'py>(
     seg.set_item("from_stop_id", s.from_stop_id.clone())?;
     seg.set_item("to_stop_id", s.to_stop_id.clone())?;
     seg.set_item("load", f64_bytes(py, &s.load)?)?;
+    if let (Some(c), Some(f)) = (&s.capacity, &s.load_factor) {
+        seg.set_item("capacity", nan_bytes(py, c)?)?;
+        seg.set_item("load_factor", nan_bytes(py, f)?)?;
+    }
     out.set_item("segments", seg)?;
 
     let s = &t.stops;
@@ -147,6 +218,15 @@ pub(crate) fn assign_demand<'py>(
     routes.set_item("max_load", f64_bytes(py, &r.max_load)?)?;
     routes.set_item("max_load_from_stop_id", r.max_load_from_stop_id.clone())?;
     routes.set_item("max_load_to_stop_id", r.max_load_to_stop_id.clone())?;
+    if let (Some(f), Some(a), Some(b)) = (
+        &r.max_load_factor,
+        &r.max_load_factor_from_stop_id,
+        &r.max_load_factor_to_stop_id,
+    ) {
+        routes.set_item("max_load_factor", nan_bytes(py, f)?)?;
+        routes.set_item("max_load_factor_from_stop_id", a.clone())?;
+        routes.set_item("max_load_factor_to_stop_id", b.clone())?;
+    }
     out.set_item("routes", routes)?;
 
     let r = &t.pairs;
@@ -176,6 +256,10 @@ pub(crate) fn assign_demand<'py>(
         trips.set_item("to_stop_id", r.to_stop_id.clone())?;
         trips.set_item("departure", i32_bytes(py, &r.departure)?)?;
         trips.set_item("load", f64_bytes(py, &r.load)?)?;
+        if let (Some(c), Some(f)) = (&r.capacity, &r.load_factor) {
+            trips.set_item("capacity", nan_bytes(py, c)?)?;
+            trips.set_item("load_factor", nan_bytes(py, f)?)?;
+        }
         out.set_item("trips", trips)?;
     }
     Ok(out)

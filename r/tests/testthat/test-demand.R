@@ -308,3 +308,85 @@ test_that("assign_demand gives the load of each trip with by_trip = TRUE", {
                "'by_trip' is an argument of method = \"shortest\"", fixed = TRUE)
   expect_error(assign_fixture(demand, by_trip = NA), "'by_trip'")
 })
+
+test_that("assign_demand gives the load against the capacity of the vehicles", {
+  points <- fixture_points()
+  demand <- demand_fixture(points, 4L)
+  plain <- assign_fixture(demand, by_trip = TRUE)
+  x <- assign_fixture(demand, by_trip = TRUE, capacity = 80)
+  cap2 <- c("capacity", "load_factor")
+  cap3 <- c("max_load_factor", "max_load_factor_from_stop_id", "max_load_factor_to_stop_id")
+  expect_identical(names(x$segments), c(names(plain$segments), cap2))
+  expect_identical(names(x$trips), c(names(plain$trips), cap2))
+  expect_identical(names(x$routes), c(names(plain$routes), cap3))
+  expect_identical(x$stops, plain$stops)
+  expect_identical(x$pairs, plain$pairs)
+  expect_identical(x$segments[names(plain$segments)], plain$segments)
+  expect_identical(x$trips[names(plain$trips)], plain$trips)
+  expect_identical(x$routes[names(plain$routes)], plain$routes)
+  expect_identical(vapply(x$routes[cap3], typeof, ""),
+                   c(max_load_factor = "double", max_load_factor_from_stop_id = "character",
+                     max_load_factor_to_stop_id = "character"))
+  s <- x$segments
+  expect_false(anyNA(s$capacity))
+  expect_identical(s$load_factor, s$load / s$capacity)
+  expect_true(all(x$trips$capacity >= 80 - 1e-9))
+  sums <- tapply(x$trips$capacity, paste(x$trips$pattern, x$trips$stop_sequence), sum)
+  expect_equal(as.vector(sums[paste(s$pattern, s$stop_sequence)]), s$capacity, tolerance = 1e-12)
+  two <- assign_fixture(demand, capacity = 160)
+  expect_identical(two$segments$load_factor, s$load_factor / 2)
+  # a table: a route in its direction, the trains by mode; the others without
+  r0 <- x$routes[1, ]
+  table <- data.frame(route_id = c(r0$route_id, NA), direction_id = c(r0$direction_id, NA),
+                      mode = c(NA, "rail"), capacity = c(40, 1500))
+  y <- assign_fixture(demand, capacity = table)
+  own <- y$segments$route_id == r0$route_id & y$segments$direction_id %in% r0$direction_id
+  expect_false(anyNA(y$segments$capacity[own]))
+  expect_true(anyNA(y$segments$capacity))
+  expect_true(anyNA(y$routes$max_load_factor))
+  expect_true(all(is.na(y$routes$max_load_factor_from_stop_id[is.na(y$routes$max_load_factor)])))
+  # frequency_share: as many vehicles as departures in the window
+  fs <- assign_fixture(demand, method = "frequency_share", capacity = 80)
+  expect_identical(fs$segments$load_factor, fs$segments$load / fs$segments$capacity)
+})
+
+test_that("assign_demand checks the capacity", {
+  points <- fixture_points()
+  demand <- demand_fixture(points)[1:20, ]
+  r <- assign_fixture(demand)$routes$route_id[1]
+  for (bad in list(0, -1, NaN, Inf)) {
+    expect_error(assign_fixture(demand, capacity = bad), "positive finite number")
+  }
+  for (bad in list("80", TRUE, c(80, 90))) {
+    expect_error(assign_fixture(demand, capacity = bad), "'capacity'")
+  }
+  tab <- function(...) data.frame(..., stringsAsFactors = FALSE)
+  expect_error(assign_fixture(demand, capacity = tab(route_id = r, cap = 1)),
+               "extra elements \\{'cap'\\}")
+  expect_error(assign_fixture(demand, capacity = tab(route_id = r)), "must include 'capacity'")
+  expect_error(assign_fixture(demand, capacity = tab(route_id = character(0),
+                                                     capacity = double(0))),
+               "at least 1 row")
+  expect_error(assign_fixture(demand, capacity = tab(route_id = r, capacity = 0)),
+               "row 1 is not")
+  expect_error(assign_fixture(demand, capacity = tab(route_id = r, capacity = "a")),
+               "capacity\\$capacity")
+  expect_error(assign_fixture(demand, capacity = tab(mode = "PLANE", capacity = 1)),
+               "row 1 is 'PLANE'")
+  expect_error(assign_fixture(demand, capacity = tab(route_id = r, direction_id = 2,
+                                                     capacity = 1)),
+               "0, 1 or missing")
+  expect_error(assign_fixture(demand, capacity = tab(route_id = r, mode = "BUS",
+                                                     capacity = 1)),
+               "row 1 has both")
+  expect_error(assign_fixture(demand, capacity = tab(route_id = NA, capacity = 1)),
+               "row 1 has neither")
+  expect_error(assign_fixture(demand, capacity = tab(mode = "BUS", direction_id = 0,
+                                                     capacity = 1)),
+               "both directions")
+  expect_error(assign_fixture(demand, capacity = tab(mode = c("BUS", "bus"),
+                                                     capacity = c(1, 2))),
+               "row 2 repeats")
+  expect_error(assign_fixture(demand, capacity = tab(route_id = "nowhere", capacity = 1)),
+               "route_id 'nowhere' is not a route of the network")
+})

@@ -29,6 +29,127 @@ from ._network import Network, assert_network
 from ._routing import Mode, Number, _f64, _i32, _street_limits, _strings
 
 _METHODS = ["shortest", "frequency_share"]
+_CAPACITY_COLUMNS = ["route_id", "direction_id", "mode", "capacity"]
+_VEHICLE_MODES = ["TRAM", "SUBWAY", "RAIL", "BUS", "FERRY", "CABLE_CAR", "GONDOLA", "FUNICULAR"]
+
+
+def _capacity_input(capacity: Any) -> tuple:
+    """The capacity of the vehicles checked, as the engine takes it: one
+    number (NaN for none) and the columns of a table (route_id, "" in the
+    rows of a mode; direction_id, -1 for both directions; mode, "" in the
+    rows of a route; capacity)."""
+    none: tuple = (math.nan, [], [], [], [])
+    if capacity is None:
+        return none
+    if isinstance(capacity, (bool, np.bool_)):
+        fail_assert(
+            "capacity",
+            "Must be a positive number or a DataFrame of capacities",
+            TypeError,
+        )
+    if isinstance(capacity, (int, float, np.integer, np.floating)):
+        v = float(capacity)
+        if not (math.isfinite(v) and v > 0):
+            fail_assert("capacity", "Must be a positive finite number")
+        return (v, [], [], [], [])
+    if not isinstance(capacity, pd.DataFrame):
+        fail_assert(
+            "capacity",
+            "Must be a positive number or a DataFrame of capacities",
+            TypeError,
+        )
+    cols = [str(c) for c in capacity.columns]
+    extra = [c for c in cols if c not in _CAPACITY_COLUMNS]
+    if extra:
+        fail_assert(
+            "capacity",
+            "Names must be a subset of {'route_id','direction_id','mode','capacity'}, but has "
+            "extra elements {" + ",".join(f"'{c}'" for c in extra) + "}",
+        )
+    if "capacity" not in cols or not ("route_id" in cols or "mode" in cols):
+        fail_assert(
+            "capacity",
+            "Names must include 'capacity' and one of {'route_id','mode'}",
+        )
+    n = len(capacity)
+    if n == 0:
+        fail_assert("capacity", "Must have at least 1 row")
+    col = capacity["capacity"]
+    if not pd.api.types.is_numeric_dtype(col) or pd.api.types.is_bool_dtype(col):
+        fail_assert("capacity$capacity", "Must be of type 'numeric'", TypeError)
+    value = col.to_numpy(dtype=np.float64, na_value=np.nan)
+    bad = ~np.isfinite(value) | (value <= 0)
+    if bad.any():
+        fail_assert(
+            "capacity$capacity",
+            f"Must be positive finite numbers; row {int(np.flatnonzero(bad)[0]) + 1} is not",
+        )
+
+    def texts(name: str) -> list:
+        if name not in cols:
+            return [None] * n
+        out = []
+        for k, v in enumerate(capacity[name].tolist()):
+            if v is None or (isinstance(v, float) and math.isnan(v)) or v is pd.NA:
+                out.append(None)
+                continue
+            v = str(v)
+            if v == "":
+                fail_assert(f"capacity${name}", f"Must not be empty strings; row {k + 1} is")
+            out.append(v)
+        return out
+
+    routes = texts("route_id")
+    modes = [None if m is None else m.upper() for m in texts("mode")]
+    for k, m in enumerate(modes):
+        if m is not None and m not in _VEHICLE_MODES:
+            fail_assert(
+                "capacity$mode",
+                "Must be a public transport mode (" + ", ".join(_VEHICLE_MODES)
+                + f"); row {k + 1} is '{m}'",
+            )
+    directions = [-1] * n
+    if "direction_id" in cols:
+        d = capacity["direction_id"]
+        if not (pd.api.types.is_numeric_dtype(d) or d.isna().all()) or pd.api.types.is_bool_dtype(d):
+            fail_assert("capacity$direction_id", "Must be of type 'numeric'", TypeError)
+        dv = d.to_numpy(dtype=np.float64, na_value=np.nan)
+        for k, x in enumerate(dv):
+            if math.isnan(x):
+                continue
+            if x not in (0.0, 1.0):
+                fail_assert(
+                    "capacity$direction_id", f"Must be 0, 1 or missing; row {k + 1} is not"
+                )
+            directions[k] = int(x)
+    seen: set = set()
+    for k in range(n):
+        r, m = routes[k], modes[k]
+        if (r is None) == (m is None):
+            which = "both" if r is not None else "neither"
+            raise ValueError(
+                "Each row of 'capacity' must have a route_id or a mode, one of the two; "
+                f"row {k + 1} has {which}."
+            )
+        if m is not None and directions[k] >= 0:
+            raise ValueError(
+                "A row of a mode in 'capacity' is for both directions: leave 'direction_id' "
+                f"missing in row {k + 1}."
+            )
+        key = ("route", r, directions[k]) if r is not None else ("mode", m)
+        if key in seen:
+            raise ValueError(
+                "'capacity' must have each route_id and direction_id once, and each mode "
+                f"once: row {k + 1} repeats an earlier row."
+            )
+        seen.add(key)
+    return (
+        math.nan,
+        [r or "" for r in routes],
+        directions,
+        [m or "" for m in modes],
+        [float(v) for v in value],
+    )
 
 
 def _demand_ids(demand: pd.DataFrame, column: str, points: Points, what: str) -> np.ndarray:
@@ -119,6 +240,7 @@ def assign_demand(
     progress: bool = True,
     wait_factor: float = 0.5,
     by_trip: bool = False,
+    capacity: Optional[Any] = None,
 ) -> Dict[str, pd.DataFrame]:
     """Load a table of demand on the public transport network.
 
@@ -136,8 +258,10 @@ def assign_demand(
     reports for it. This is an all-or-nothing assignment per departure
     minute, and what it leaves out matters when reading the loads:
 
-    - vehicles have no capacity: a segment is loaded with every passenger
-      whose fastest trip rides it, however many;
+    - vehicles have no capacity in where the demand goes: a segment is
+      loaded with every passenger whose fastest trip rides it, however
+      many (``capacity`` reports where that exceeds what the vehicles
+      carry, without moving anyone);
     - travel times do not change with the loads: there is no crowding and
       no queue to board;
     - passengers of a pair are not divided among lines that would serve
@@ -226,6 +350,18 @@ def assign_demand(
         ``method="frequency_share"``, which shares the passengers of a
         stop among lines by their frequencies and puts none on a given
         trip.
+    capacity : float or pandas.DataFrame, optional
+        The passengers a vehicle carries, to report the load against it
+        (see the notes): one positive number for every route, or a table
+        with ``capacity`` and, on each row, either ``route_id`` (with
+        ``direction_id`` 0 or 1, or missing for both directions) or
+        ``mode`` (``"BUS"``, ``"SUBWAY"``, ``"RAIL"``, ``"TRAM"``,
+        ``"FERRY"``, ``"CABLE_CAR"``, ``"GONDOLA"``, ``"FUNICULAR"``;
+        upper or lower case). A row of a route and direction comes before one of the
+        route, which comes before one of its mode. A ``route_id`` that is
+        not a route of the network, a capacity that is not a positive
+        number and a key that is in the table twice are errors. ``None``,
+        the default, adds nothing and changes nothing.
 
     Returns
     -------
@@ -293,6 +429,17 @@ def assign_demand(
           after the start of each vehicle) and ``load``, the passengers on
           board between the two stops (on all the vehicles of the period
           together, for a frequency-based trip).
+
+        With ``capacity``, ``"segments"`` and ``"trips"`` end with
+        ``capacity`` (the passengers that the vehicles carrying the load
+        can carry) and ``load_factor`` (``load / capacity``), and
+        ``"routes"`` with ``max_load_factor`` (the largest, over the pairs
+        of consecutive stops of the route and direction, of the load of
+        its patterns there over their capacity there),
+        ``max_load_factor_from_stop_id`` and
+        ``max_load_factor_to_stop_id``. They are missing for a route
+        without a capacity. ``"stops"``, ``"pairs"`` and the other columns
+        do not change.
 
         The tables add up: for each pair, ``assigned + direct +
         unassigned`` is its ``trips``; the ``first_boardings`` of all
@@ -396,7 +543,31 @@ def assign_demand(
     it only as far as each line is the fastest at some minute. A line
     with two departures in an hour is for it a line every 30 minutes, and
     a connection that the timetable holds is a wait of half a headway
-    like any other. Neither method has capacity or crowding.
+    like any other. Neither method moves passengers for capacity or
+    crowding.
+
+    **Load against capacity.** With ``capacity``, where the demand goes
+    does not change: the loads are what travellers would choose with room
+    for all, and a ``load_factor`` above 1 says where they would not fit.
+    Nobody is left at the stop, sent to another line or slowed down. The
+    capacity of a row is the vehicle capacity times the vehicles the load
+    is spread over:
+
+    - with ``method="shortest"``, on a segment, the vehicles of the
+      pattern that leave its first stop between the first and the last
+      vehicle with passengers there, those in between without passengers
+      included. A row of ``"trips"`` of the timetable is one vehicle. A
+      period of a frequency-based trip counts the vehicles between the
+      first and the last it loads there, one per headway; since they are
+      boarded at their expected time rather than on a given vehicle, the
+      count can be fractional. With ``capacity`` the trips are followed
+      as with ``by_trip=True``, which takes a little more time and
+      memory;
+    - with ``method="frequency_share"``, on every segment of a pattern,
+      its departures in the window as its frequency counts them.
+
+    A segment whose vehicles include one without a capacity has the
+    columns missing, never zero.
 
     References
     ----------
@@ -456,6 +627,20 @@ def assign_demand(
     >>> sums = by_trip["trips"].groupby(["pattern", "stop_sequence"])["load"].sum()
     >>> bool((abs(sums.to_numpy() - result["segments"]["load"].to_numpy()) < 1e-9).all())
     True
+
+    The load against vehicles of 80 passengers, the fullest segments first:
+
+    >>> loaded = peabiru.assign_demand(
+    ...     network, demand, points, points,
+    ...     departure_datetime=dt.datetime(2019, 5, 13, 14, 0),
+    ...     time_window=30,
+    ...     capacity=80,
+    ...     n_threads=2,
+    ... )
+    >>> seg = loaded["segments"]
+    >>> bool((seg["load_factor"] == seg["load"] / seg["capacity"]).all())
+    True
+    >>> fullest = seg.sort_values("load_factor", ascending=False)
     """
     o = assign_points_input(origins, "origins")
     d = assign_points_input(destinations, "destinations")
@@ -485,6 +670,7 @@ def assign_demand(
             "\"frequency_share\" the passengers of a stop are shared among lines by their "
             "frequencies, and no passenger is on a given trip."
         )
+    cap = _capacity_input(capacity)
     dem = _demand_input(demand, o, d)
     mode_list = assign_mode(mode, mode_egress)
     if not mode_list.transit:
@@ -522,7 +708,7 @@ def assign_demand(
             departure.yyyymmdd, departure.seconds, int(time_window),
             lim["walk"], lim["bike"], lim["car"], lim["trip"],
             float(walk_speed), float(bike_speed), int(max_rides), int(max_lts), threads,
-            float(wait_factor), bool(by_trip),
+            float(wait_factor), bool(by_trip), *cap,
         )
 
     def num(b: bytes) -> np.ndarray:
@@ -538,6 +724,9 @@ def assign_demand(
         "to_stop_id": _text(s["to_stop_id"]),
         "load": num(s["load"]),
     })
+    if "capacity" in s:
+        segments["capacity"] = num(s["capacity"])
+        segments["load_factor"] = num(s["load_factor"])
     s = r["stops"]
     stops = pd.DataFrame({
         "stop_id": _text(s["stop_id"]),
@@ -557,6 +746,10 @@ def assign_demand(
         "max_load_from_stop_id": _text(s["max_load_from_stop_id"]),
         "max_load_to_stop_id": _text(s["max_load_to_stop_id"]),
     })
+    if "max_load_factor" in s:
+        routes["max_load_factor"] = num(s["max_load_factor"])
+        routes["max_load_factor_from_stop_id"] = _text(s["max_load_factor_from_stop_id"])
+        routes["max_load_factor_to_stop_id"] = _text(s["max_load_factor_to_stop_id"])
     s = r["pairs"]
     pairs = pd.DataFrame({
         "from_id": _strings(o.ids[_i32(s["from"])]),
@@ -586,4 +779,7 @@ def assign_demand(
             "departure": _i32(s["departure"]).copy(),
             "load": num(s["load"]),
         })
+        if "capacity" in s:
+            out["trips"]["capacity"] = num(s["capacity"])
+            out["trips"]["load_factor"] = num(s["load_factor"])
     return out

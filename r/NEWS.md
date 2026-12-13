@@ -10,6 +10,14 @@
   `method = "shortest"`: `by_trip = TRUE` is an error with
   `method = "frequency_share"`.
 
+* `assign_demand()` has a new argument `capacity`, the passengers a
+  vehicle carries (one number, or a table by `route_id` and
+  `direction_id` or by `mode`), to report the load against it: `segments`
+  and `trips` gain `capacity` and `load_factor`, `routes` gains
+  `max_load_factor` and the two stops where it is (`NA` for routes without
+  a capacity). Where the demand goes does not change: a `load_factor`
+  above 1 says where the travellers would not fit. Both methods.
+
 * `build_network()` has a new argument `cache` (default `FALSE`). With
   `cache = TRUE` the network is kept in the file `peabiru.network` of
   `data_path` and read from there on the next call, in a fraction of the
