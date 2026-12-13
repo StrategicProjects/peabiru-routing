@@ -2023,6 +2023,63 @@ fn assign_loads_a_table_of_demand() {
         let f = file(&format!("assign-capacity-core{k}.csv"), text);
         fails(&bad(&demand, &["--capacity", &f]), 2, needle);
     }
+    // the capacity as a limit: the column of the refusals at the end, the
+    // loads within the capacity, the same with one thread
+    let lim = |name: &str| with(name, &["5", "--capacity-limit"]);
+    let seg5 = with("segments", &["5"]);
+    let seg_lim = lim("segments");
+    assert!(seg_lim.starts_with(&format!(
+        "{},denied_boardings\n",
+        seg5.lines().next().unwrap()
+    )));
+    for l in seg_lim.lines().skip(1) {
+        let f: Vec<&str> = l.split(',').collect();
+        assert!(f[8].parse::<f64>().unwrap() <= 1.0 + 1e-9, "{l}");
+    }
+    let stops_lim = lim("stops");
+    assert!(stops_lim.starts_with(&format!(
+        "{},denied_boardings\n",
+        stops.lines().next().unwrap()
+    )));
+    let denied = column(&stops_lim, 5);
+    assert!(denied > 0.0);
+    assert!(near(column(&seg_lim, 9), denied));
+    assert!(near(column(&lim("trips"), 12), denied));
+    let routes_lim = lim("routes");
+    assert!(routes_lim.ends_with('\n'));
+    assert!(routes_lim.starts_with(&format!(
+        "{},denied_boardings\n",
+        routes80.lines().next().unwrap()
+    )));
+    let pairs_lim = lim("pairs");
+    assert!(pairs_lim.starts_with(&format!(
+        "{},denied,not_served,extra_time\n",
+        pairs.lines().next().unwrap()
+    )));
+    assert!(column(&pairs_lim, 12) <= column(&pairs_lim, 11) + 1e-9);
+    assert_eq!(
+        with("pairs", &["5", "--capacity-limit", "--threads", "1"]),
+        pairs_lim
+    );
+    fails(
+        &bad(&demand, &["--capacity-limit"]),
+        2,
+        "--capacity-limit limits the loads to the capacity of the vehicles",
+    );
+    fails(
+        &bad(
+            &demand,
+            &[
+                "--method",
+                "frequency_share",
+                "--capacity",
+                "80",
+                "--capacity-limit",
+            ],
+        ),
+        2,
+        "--capacity-limit is an option of --method shortest",
+    );
 
     let mut a = vec!["assign", SPO, "--origins", &p, "--demand", &demand, "-q"];
     a.extend(["--departure", "2019-05-13T14:00", "--table", "loads"]);

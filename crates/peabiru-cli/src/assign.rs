@@ -170,6 +170,19 @@ pub fn assign(a: AssignArgs) -> Res<()> {
         ));
     }
     let capacity = a.capacity.as_deref().map(read_capacity).transpose()?;
+    if a.capacity_limit && capacity.is_none() {
+        return Err(usage(
+            "--capacity-limit limits the loads to the capacity of the vehicles: give it \
+             --capacity",
+        ));
+    }
+    if a.capacity_limit && method != AssignMethod::Shortest {
+        return Err(usage(
+            "--capacity-limit is an option of --method shortest: frequency_share shares the \
+             passengers of a stop among lines by their frequencies, and no passenger is on a \
+             given vehicle",
+        ));
+    }
     let (o, d) = read_od(
         &ctx,
         &a.points.origins,
@@ -195,6 +208,7 @@ pub fn assign(a: AssignArgs) -> Res<()> {
     p.method = method;
     p.by_trip = by_trip;
     p.capacity = capacity;
+    p.capacity_limit = a.capacity_limit;
     if let Some(w) = a.wait_factor {
         p.wait_factor = w;
     }
@@ -234,6 +248,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
             if caps.is_some() {
                 head.extend(["capacity", "load_factor"]);
             }
+            if s.denied_boardings.is_some() {
+                head.push("denied_boardings");
+            }
             out.row(&head)?;
             for k in 0..s.load.len() {
                 let mut row = vec![
@@ -248,27 +265,38 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                 if let Some((c, f)) = caps {
                     row.extend([real(c[k]), real(f[k])]);
                 }
+                if let Some(v) = &s.denied_boardings {
+                    row.push(num(v[k]));
+                }
                 out.row(&row)?;
             }
             s.load.len()
         }
         AssignTable::Stops => {
             let s = &t.stops;
-            out.row(&[
+            let mut head = vec![
                 "stop_id",
                 "boardings",
                 "alightings",
                 "transfers_in",
                 "first_boardings",
-            ])?;
+            ];
+            if s.denied_boardings.is_some() {
+                head.push("denied_boardings");
+            }
+            out.row(&head)?;
             for k in 0..s.stop_id.len() {
-                out.row(&[
+                let mut row = vec![
                     s.stop_id[k].clone(),
                     num(s.boardings[k]),
                     num(s.alightings[k]),
                     num(s.transfers_in[k]),
                     num(s.first_boardings[k]),
-                ])?;
+                ];
+                if let Some(v) = &s.denied_boardings {
+                    row.push(num(v[k]));
+                }
+                out.row(&row)?;
             }
             s.stop_id.len()
         }
@@ -299,6 +327,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                     "max_load_factor_to_stop_id",
                 ]);
             }
+            if r.denied_boardings.is_some() {
+                head.push("denied_boardings");
+            }
             out.row(&head)?;
             for k in 0..r.route_id.len() {
                 let mut row = vec![
@@ -318,13 +349,16 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                         b[k].clone().unwrap_or_default(),
                     ]);
                 }
+                if let Some(v) = &r.denied_boardings {
+                    row.push(num(v[k]));
+                }
                 out.row(&row)?;
             }
             r.route_id.len()
         }
         AssignTable::Pairs => {
             let r = &t.pairs;
-            out.row(&[
+            let mut head = vec![
                 "from_id",
                 "to_id",
                 "trips",
@@ -336,9 +370,17 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                 "wait_time",
                 "walk_time",
                 "ride_time",
-            ])?;
+            ];
+            let limit = match (&r.denied, &r.not_served, &r.extra_time) {
+                (Some(a), Some(b), Some(c)) => Some((a, b, c)),
+                _ => None,
+            };
+            if limit.is_some() {
+                head.extend(["denied", "not_served", "extra_time"]);
+            }
+            out.row(&head)?;
             for k in 0..r.trips.len() {
-                out.row(&[
+                let mut row = vec![
                     o.ids[r.origin[k] as usize].clone(),
                     d.ids[r.destination[k] as usize].clone(),
                     num(r.trips[k]),
@@ -350,7 +392,11 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                     real(r.wait_time[k]),
                     real(r.walk_time[k]),
                     real(r.ride_time[k]),
-                ])?;
+                ];
+                if let Some((a, b, c)) = limit {
+                    row.extend([num(a[k]), num(b[k]), real(c[k])]);
+                }
+                out.row(&row)?;
             }
             r.trips.len()
         }
@@ -374,6 +420,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
             if caps.is_some() {
                 head.extend(["capacity", "load_factor"]);
             }
+            if r.denied_boardings.is_some() {
+                head.push("denied_boardings");
+            }
             out.row(&head)?;
             for k in 0..r.load.len() {
                 let mut row = vec![
@@ -390,6 +439,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                 ];
                 if let Some((c, f)) = caps {
                     row.extend([real(c[k]), real(f[k])]);
+                }
+                if let Some(v) = &r.denied_boardings {
+                    row.push(num(v[k]));
                 }
                 out.row(&row)?;
             }
