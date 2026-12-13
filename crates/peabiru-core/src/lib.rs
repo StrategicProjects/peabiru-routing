@@ -254,7 +254,7 @@ mod sample_data;
 
 pub use assign::{
     AssignMethod, AssignParams, AssignedPairs, AssignedRoutes, AssignedSegments, AssignedStops,
-    AssignedTrips, DemandAssignment,
+    AssignedTrips, CapacityRule, DemandAssignment, VehicleCapacity,
 };
 pub use cancel::{CancelToken, RouteError};
 pub use elevation::Elevation;

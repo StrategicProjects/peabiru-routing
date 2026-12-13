@@ -1268,5 +1268,6 @@ fn a_minute_on_the_sample_with_timetables_against_the_itineraries() {
     assert!(all[2] + all[3] + all[4] + all[6] <= 20);
 }
 
+mod capacities;
 mod frequency_share;
 mod trips;

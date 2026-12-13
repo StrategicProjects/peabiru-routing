@@ -41,6 +41,7 @@ use crate::street::StreetNetwork;
 use crate::transit::expanded::{Context, OriginScratch};
 use crate::transit::matrix::{weekday, TransitData, TransitParams};
 use crate::transit::raptor::{route_type_mode, UNREACHED};
+use crate::transit::layer::{Pattern, TripSchedule};
 use crate::{RouteError, TransitLayer, TransitMode};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -207,37 +208,17 @@ impl Lines {
                 dropoffs: &pat.dropoffs,
                 service: None,
             };
-            let allowed =
-                matches!(route_type_mode(pat.route_type), Some(Some(m)) if modes.contains(&m));
-            if !allowed || n < 2 {
+            if !line_allowed(pat, modes) || n < 2 {
                 return spec;
             }
             let mut departures = 0.0;
             let mut ride = vec![0.0; n - 1];
             let mut dwell = vec![0.0; n];
             for trip in pat.trips.iter() {
-                if !active.get(trip.service as usize).copied().unwrap_or(false)
-                    || trip.arrivals.len() != n
-                    || trip.departures.len() != n
-                {
+                if !trip_runs(trip, active, n) {
                     continue;
                 }
-                let first = i64::from(trip.departures[0]);
-                let weight = if trip.is_frequency() {
-                    trip.frequencies
-                        .iter()
-                        .filter(|f| f.headway > 0)
-                        .map(|f| {
-                            let a = (i64::from(f.start) + first).max(lo);
-                            let b = (i64::from(f.end) + first).min(hi);
-                            (b - a).max(0) as f64 / f64::from(f.headway)
-                        })
-                        .sum()
-                } else if (lo..hi).contains(&first) {
-                    1.0
-                } else {
-                    0.0
-                };
+                let weight = window_departures(trip, lo, hi);
                 if weight <= 0.0 {
                     continue;
                 }
@@ -259,6 +240,42 @@ impl Lines {
             spec
         });
         Lines::new(layer.stop_ids.len(), specs, walks)
+    }
+}
+
+/// Whether the trips of a pattern are of the modes ridden.
+pub(super) fn line_allowed(pat: &Pattern, modes: &[TransitMode]) -> bool {
+    matches!(route_type_mode(pat.route_type), Some(Some(m)) if modes.contains(&m))
+}
+
+/// Whether a trip of a pattern of `n` stops runs on the date (`active`,
+/// per service) with a time at every stop.
+pub(super) fn trip_runs(trip: &TripSchedule, active: &[bool], n: usize) -> bool {
+    active.get(trip.service as usize).copied().unwrap_or(false)
+        && trip.arrivals.len() == n
+        && trip.departures.len() == n
+}
+
+/// The departures of a trip from its first stop in the window `[lo, hi)`
+/// (seconds): 1 or 0 for a trip of the timetable; for a trip of
+/// `frequencies.txt`, for each of its periods, the seconds of the period
+/// inside the window over the headway.
+pub(super) fn window_departures(trip: &TripSchedule, lo: i64, hi: i64) -> f64 {
+    let first = i64::from(trip.departures[0]);
+    if trip.is_frequency() {
+        trip.frequencies
+            .iter()
+            .filter(|f| f.headway > 0)
+            .map(|f| {
+                let a = (i64::from(f.start) + first).max(lo);
+                let b = (i64::from(f.end) + first).min(hi);
+                (b - a).max(0) as f64 / f64::from(f.headway)
+            })
+            .sum()
+    } else if (lo..hi).contains(&first) {
+        1.0
+    } else {
+        0.0
     }
 }
 
@@ -694,8 +711,9 @@ pub(super) fn assign(
     p: &AssignParams,
 ) -> Result<DemandAssignment, RouteError> {
     let tp = strategy_params(p)?;
+    let setup = super::capacity::Setup::new(layer, p, &tp)?;
     let plan = Plan::new(origins.len(), destinations.len(), demand)?;
-    let mut totals = Totals::new(layer, demand.len());
+    let mut totals = Totals::for_call(layer, demand.len(), p, setup);
     let mut outcomes = vec![Outcome::Unassigned; demand.len()];
     let all = 0..plan.dests.len();
     run(
