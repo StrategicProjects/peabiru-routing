@@ -21,7 +21,13 @@ peabiru matrix --help                # a command's options, with examples
   have slope costs (`--elevation TOBLER`, the default, `MINETTI` or
   `NONE`). Feeds with GTFS errors of priority `HIGH` are refused
   (`--ignore-gtfs-errors` builds anyway, with a warning per
-  feed). `--threads N` (0, the default, uses every core).
+  feed). `--threads N` (0, the default, uses every core). A network saved
+  with `--save-network FILE` is taken as NETWORK too, and read in a
+  fraction of the time of a build. `--cache`, with a directory, keeps the
+  network in the directory's file `peabiru.network` and reads it from there
+  while the directory's files and the build options are the same (the
+  core's `build_from_dir_cached`, the packages' `build_network(cache =
+  TRUE)`).
 - **Points**: CSV with a header and the columns `id`, `lon`, `lat` (WGS 84),
   RFC 4180 quoting; `--origins` and `--destinations` (by default the
   origins). Points with a missing coordinate are not routed (a warning);

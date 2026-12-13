@@ -370,6 +370,50 @@ fn rs_build_network(
     Ok(ptr.into())
 }
 
+/// `rs_build_network()` through the cache file of the directory: a list
+/// with the network (`ptr`), whether it was read from the cache
+/// (`loaded`), why the cache was not used (`reason`, `NULL` when it was)
+/// and why the network built could not be saved there (`save_error`, or
+/// `NULL`). `rebuild` builds and replaces a valid cache too.
+/// @noRd
+#[extendr]
+fn rs_build_network_cached(
+    data_path: &str,
+    n_threads: i32,
+    elevation: &str,
+    has_tif: bool,
+    rebuild: bool,
+) -> Result<Robj> {
+    let mut opts = BuildOptions::default();
+    opts.n_threads = threads(n_threads);
+    opts.elevation = peabiru_core::Elevation::from_name(elevation)
+        .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
+    let mut cache = peabiru_core::CacheParams::default();
+    cache.rebuild = rebuild;
+    cache.notes = vec![(
+        "has_tif".to_string(),
+        if has_tif { "true" } else { "false" }.to_string(),
+    )];
+    let lister = format!("get_gtfs_errors({data_path:?})");
+    let c = peabiru_core::build_from_dir_cached(data_path, &opts, &cache)
+        .map_err(|e| err(build_error(&e, &lister)))?;
+    let text = |s: Option<String>| -> Robj {
+        match s {
+            Some(s) => s.into(),
+            None => ().into(),
+        }
+    };
+    let ptr: Robj = ExternalPtr::new(Network { net: c.network }).into();
+    Ok(list!(
+        ptr = ptr,
+        path = c.path.to_string_lossy().into_owned(),
+        loaded = c.loaded,
+        reason = text(c.reason),
+        save_error = text(c.save_error)
+    )
+    .into())
+}
+
 /// Write the network to a file.
 /// @noRd
 #[extendr]
@@ -1234,6 +1278,7 @@ extendr_module! {
     fn rs_core_version;
     fn rs_check_output_ids;
     fn rs_build_network;
+    fn rs_build_network_cached;
     fn rs_save_network;
     fn rs_load_network;
     fn rs_network_note;

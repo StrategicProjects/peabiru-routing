@@ -1,3 +1,18 @@
+# peabiru (development version)
+
+* `build_network()` has a new argument `cache` (default `FALSE`). With
+  `cache = TRUE` the network is kept in the file `peabiru.network` of
+  `data_path` and read from there on the next call, in a fraction of the
+  time of a build, while the `.pbf`, the GTFS feeds (in the order the
+  directory lists them) and, with slope costs, the `.tif` raster have the
+  same names, sizes and modification times and the options are the same;
+  otherwise the network is built and the cache replaced. A cache that is
+  cut short, damaged or of another version is never an error, and a
+  directory that cannot be written gives a warning of class
+  `peabiru_cache_not_saved`. With `cache = TRUE`, `overwrite = TRUE` builds
+  the network and replaces a valid cache. The 'Python' package and the
+  command-line tool use the same file. Networks saved by 0.1.8 still load.
+
 # peabiru 0.1.8
 
 * New function `assign_demand()`: a table of demand (`from_id`, `to_id`,

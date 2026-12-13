@@ -115,7 +115,10 @@ crossed South America from the Atlantic to the Andes.
 - **Saved networks** (since 0.1.8): `save_network()` and
   `load_network()` keep a built network in a file and read it back in a
   fraction of the time of building it, with the same results; the file is
-  the same in R, Python, JavaScript and on the command line.
+  the same in R, Python, JavaScript and on the command line. In the
+  development version, `build_network(cache = TRUE)` (`--cache` on the
+  command line) keeps the network beside its data and reads it from there
+  while the data stay the same.
 
 Public transport can be any subset of the transit modes (`"BUS"`,
 `"RAIL"`, ...), reached by walking, bicycle or car and left the same ways.

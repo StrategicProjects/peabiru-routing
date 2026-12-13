@@ -199,13 +199,17 @@ ttm <- travel_time_matrix(network, pts_utm, pts_utm, mode = "WALK", n_threads = 
 ```
 
 <!-- diff:network-in-memory -->
-- **The network lives in memory, and is saved only when asked.** Nothing
-  is written to the data directory (no `network.dat`, no
-  `gtfs_errors.csv`), and `build_network()` always builds anew. The
-  network object does not survive `saveRDS()`: `save_network()` writes it
-  to a file of your choice and `load_network()` reads it back in a later
-  session. `overwrite` and `temp_dir` are checked as r5r
-  checks them and have no effect. A network built by `r5r::build_network()`
+- **The network lives in memory, and is saved only when asked.** By
+  default nothing is written to the data directory (no `network.dat`, no
+  `gtfs_errors.csv`), and `build_network()` always builds anew. With
+  `cache = TRUE` the network is kept in the file `peabiru.network` of the
+  data directory and read from there next time, while the `.pbf`, the GTFS
+  feeds and the raster have the same names, sizes and modification times
+  and the options are the same; `overwrite = TRUE` then builds it again,
+  as r5r's does. The network object does not survive `saveRDS()`:
+  `save_network()` writes it to a file of your choice and `load_network()`
+  reads it back in a later session. `temp_dir` is checked as r5r checks it
+  and has no effect, and so has `overwrite` without `cache`. A network built by `r5r::build_network()`
   is not accepted: build it with `peabiru::build_network()`. The network
   argument of every function is `network` (r5r's is `r5r_network`).
 

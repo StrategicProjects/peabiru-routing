@@ -329,6 +329,12 @@ pub struct NetworkArgs {
     /// and skip the build
     #[arg(long, value_name = "FILE", help_heading = "Network")]
     pub save_network: Option<PathBuf>,
+    /// Keep the network built from a directory in its file peabiru.network
+    /// and read it from there next time, while the directory's files and
+    /// the build options are the same (the file the packages'
+    /// build_network(cache = TRUE) uses)
+    #[arg(long, help_heading = "Network")]
+    pub cache: bool,
     /// Apply a public transport scenario to the network: a JSON file with
     /// a list of modifications (see `peabiru scenario --help`); the
     /// command then runs on the scenario network, and --save-network
@@ -364,7 +370,7 @@ pub struct TimesOrNetworkArgs {
         value_name = "FILE.csv",
         help_heading = "Points",
         conflicts_with_all = [
-            "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "save_network",
+            "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "save_network", "cache",
             "transit_scenario", "mode",
             "mode_egress",
             "departure", "time_window", "max_rides", "max_walk_time", "max_bike_time",
@@ -393,6 +399,12 @@ pub struct TimesOrNetworkArgs {
     /// and skip the build
     #[arg(long, value_name = "FILE", help_heading = "Network")]
     pub save_network: Option<PathBuf>,
+    /// Keep the network built from a directory in its file peabiru.network
+    /// and read it from there next time, while the directory's files and
+    /// the build options are the same (the file the packages'
+    /// build_network(cache = TRUE) uses)
+    #[arg(long, help_heading = "Network")]
+    pub cache: bool,
     /// Apply a public transport scenario to the network: a JSON file with
     /// a list of modifications (see `peabiru scenario --help`); the
     /// command then runs on the scenario network, and --save-network
@@ -417,6 +429,7 @@ impl TimesOrNetworkArgs {
             elevation: self.elevation,
             ignore_gtfs_errors: self.ignore_gtfs_errors,
             save_network: self.save_network.clone(),
+            cache: self.cache,
             transit_scenario: self.transit_scenario.clone(),
             threads: self.threads,
             quiet: self.quiet,

@@ -45,7 +45,12 @@ From a checkout of the repository: `cargo build --release -p peabiru-cli`
   --save-network city.network`, then `peabiru matrix city.network ...`);
   the R, Python and JavaScript packages read and write the same file. A
   file that is incomplete, damaged or of another version of the format is
-  refused, with a message that says which.
+  refused, with a message that says which. `--cache`, with a directory as
+  NETWORK, keeps the network in the directory's file `peabiru.network` and
+  reads it from there next time, while the directory's files (by name,
+  size and modification time) and the build options are the same, and
+  builds it again otherwise; the R and Python packages'
+  `build_network(cache = TRUE)` use the same file.
 - **Points**: CSV files with a header and the columns `id`, `lon` and `lat`
   (WGS 84), found by name, quoted fields allowed (RFC 4180). Accessibility
   reads its opportunity columns from the destinations.

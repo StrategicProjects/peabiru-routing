@@ -297,6 +297,7 @@ pub use output::CsvOutput;
 pub use patterns::{
     PatternFrequencies, PatternRows, PatternStopTimes, PatternStops, PatternTrips, TransitPatterns,
 };
+pub use saved::cache::{build_from_dir_cached, CacheParams, CachedNetwork, NETWORK_CACHE_FILE};
 pub use street::{
     BuildOptions, CarSpeeds, LtsChange, LtsLine, Mode, RouteParams, Scenario, SpeedPolygon,
     StreetEngine, StreetMatrix, StreetNetwork,

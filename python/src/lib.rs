@@ -330,6 +330,46 @@ fn build_network(
     })
 }
 
+/// `build_network()` through the cache file of the directory: the
+/// network, whether it was read from the cache, the cache file, why the
+/// cache was not used (`None` when it was) and why the network built could
+/// not be saved there (or `None`). `rebuild` builds and replaces a valid
+/// cache too.
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+fn build_network_cached(
+    py: Python<'_>,
+    data_path: String,
+    n_threads: usize,
+    elevation: String,
+    has_tif: bool,
+    rebuild: bool,
+) -> PyResult<(Network, bool, String, Option<String>, Option<String>)> {
+    let elevation = peabiru_core::Elevation::from_name(&elevation)
+        .ok_or_else(|| value_err(format!("unknown elevation model {elevation:?}")))?;
+    py.detach(move || {
+        let mut opts = BuildOptions::default();
+        opts.n_threads = n_threads;
+        opts.elevation = elevation;
+        let mut cache = peabiru_core::CacheParams::default();
+        cache.rebuild = rebuild;
+        cache.notes = vec![(
+            "has_tif".to_string(),
+            if has_tif { "true" } else { "false" }.to_string(),
+        )];
+        let lister = format!("peabiru.get_gtfs_errors({data_path:?})");
+        let c = peabiru_core::build_from_dir_cached(&data_path, &opts, &cache)
+            .map_err(|e| runtime_err(build_error(&e, &lister)))?;
+        Ok((
+            Network { net: c.network },
+            c.loaded,
+            c.path.to_string_lossy().into_owned(),
+            c.reason,
+            c.save_error,
+        ))
+    })
+}
+
 fn street_mode(mode: &str) -> PyResult<Mode> {
     match mode {
         "WALK" => Ok(Mode::Walk),
@@ -1181,6 +1221,7 @@ fn _peabiru(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add_function(wrap_pyfunction!(check_output_ids, m)?)?;
     m.add_function(wrap_pyfunction!(build_network, m)?)?;
+    m.add_function(wrap_pyfunction!(build_network_cached, m)?)?;
     m.add_function(wrap_pyfunction!(load_network, m)?)?;
     m.add_function(wrap_pyfunction!(network_from_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(street_ttm, m)?)?;

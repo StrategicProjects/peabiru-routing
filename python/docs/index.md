@@ -110,6 +110,15 @@ network is built again from the `.pbf` and GTFS files. A network can also
 be pickled, which is how it reaches the workers of a `multiprocessing`
 pool: the pickle holds the bytes of the saved network.
 
+`build_network(data_path, cache=True)` does this for you: it keeps the
+network in the file `peabiru.network` of `data_path` and reads it from
+there on the next call, as long as the data files and the options are the
+same (a file that changed, or a cache written by another version of
+peabiru, makes it build the network again and replace the cache). The
+examples here do not use it, since the sample data of the package is not
+to be written to; for your own data directory it is the simplest way to
+skip the build.
+
 Origins and
 destinations are `pandas.DataFrame`s with columns `id`, `lon` and `lat` (in
 WGS 84); the sample comes with 27 points of a hexagonal grid:

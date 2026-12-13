@@ -22,6 +22,14 @@ rs_check_output_ids <- function(ids) .Call(wrap__rs_check_output_ids, ids)
 #' @noRd
 rs_build_network <- function(data_path, n_threads, elevation, has_tif) .Call(wrap__rs_build_network, data_path, n_threads, elevation, has_tif)
 
+#' `rs_build_network()` through the cache file of the directory: a list
+#' with the network (`ptr`), whether it was read from the cache
+#' (`loaded`), why the cache was not used (`reason`, `NULL` when it was)
+#' and why the network built could not be saved there (`save_error`, or
+#' `NULL`). `rebuild` builds and replaces a valid cache too.
+#' @noRd
+rs_build_network_cached <- function(data_path, n_threads, elevation, has_tif, rebuild) .Call(wrap__rs_build_network_cached, data_path, n_threads, elevation, has_tif, rebuild)
+
 #' Write the network to a file.
 #' @noRd
 rs_save_network <- function(ptr, path) .Call(wrap__rs_save_network, ptr, path)

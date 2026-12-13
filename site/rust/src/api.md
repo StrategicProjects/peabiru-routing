@@ -11,6 +11,7 @@ Main entry points:
 | [`Network`](api/peabiru_core/struct.Network.html) | the network every function takes: streets and, with GTFS, public transport |
 | [`build_from_dir`](api/peabiru_core/fn.build_from_dir.html), [`build_from_bytes`](api/peabiru_core/fn.build_from_bytes.html) | a network from a directory, or from the files' bytes |
 | [`build_network`](api/peabiru_core/fn.build_network.html) | a street-only network from a `.pbf` |
+| [`Network::save`](api/peabiru_core/struct.Network.html#method.save), [`Network::load`](api/peabiru_core/struct.Network.html#method.load), [`build_from_dir_cached`](api/peabiru_core/fn.build_from_dir_cached.html) | a network kept in a file, and in a cache beside its data |
 | [`street_travel_time_matrix`](api/peabiru_core/fn.street_travel_time_matrix.html) | street matrix ([`StreetMatrix`](api/peabiru_core/struct.StreetMatrix.html)) |
 | [`transit_travel_time_matrix`](api/peabiru_core/fn.transit_travel_time_matrix.html) | walk + transit matrix ([`TransitMatrix`](api/peabiru_core/struct.TransitMatrix.html)) |
 | [`transit_accessibility`](api/peabiru_core/fn.transit_accessibility.html), [`street_accessibility`](api/peabiru_core/fn.street_accessibility.html) | accessibility ([`Accessibility`](api/peabiru_core/struct.Accessibility.html)) |

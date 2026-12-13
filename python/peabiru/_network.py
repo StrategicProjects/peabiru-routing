@@ -136,6 +136,9 @@ def save_network(network: Network, path: PathLike) -> str:
     the stops (most of the work of a build) are read as they were written.
     A network read back gives the same results as the one that was saved,
     in every function.
+    [`build_network(cache=True)`][peabiru.build_network] does this for
+    you, keeping the network in a file of the data directory and reading it
+    from there while the data stay the same.
 
     The file is in a binary format of peabiru's own, the same in the
     Python, R and JavaScript packages and on every platform, so a network
@@ -258,15 +261,17 @@ def build_network(
     elevation: str = "TOBLER",
     overwrite: bool = False,
     n_threads: Optional[Union[int, float]] = math.inf,
+    cache: bool = False,
 ) -> Network:
     """Build a transport network.
 
     Builds a multimodal transport network from a directory with one
     OpenStreetMap extract (``.pbf``) and zero or more GTFS feeds (``.zip``),
     and optionally an elevation raster (``.tif``). The network lives in
-    memory and is reused by every routing function; nothing is written to
-    ``data_path``. The files are recognised by their extension in lower case
-    only: a ``map.PBF`` or a ``feed.ZIP`` is ignored.
+    memory and is reused by every routing function. Nothing is written to
+    ``data_path`` unless ``cache=True`` (see the Notes). The files are
+    recognised by their extension in lower case only: a ``map.PBF`` or a
+    ``feed.ZIP`` is ignored.
 
     A ``.tif`` raster in ``data_path`` gives walking and cycling times slope
     costs (``elevation="TOBLER"``, the default, or ``"MINETTI"``; never for
@@ -332,10 +337,15 @@ def build_network(
         Minetti's energy cost of walking, or no slope costs. Case does not
         matter.
     overwrite : bool, default False
-        Only checked; it has no effect: the network is always built anew.
+        With ``cache=True``, ``True`` builds the network and replaces the
+        cache even when the cache is valid; without effect otherwise.
     n_threads : int or math.inf, default math.inf
         The number of threads used to read the ``.pbf`` file; ``math.inf``
         (or ``None``) uses all cores.
+    cache : bool, default False
+        Whether to keep the network in the file ``peabiru.network`` of
+        ``data_path`` and read it from there next time (see the Notes). By
+        default nothing is read from or written to ``data_path``.
 
     Returns
     -------
@@ -353,12 +363,43 @@ def build_network(
 
     Notes
     -----
-    Nothing is
-    written to ``data_path``; ``temp_dir`` and ``overwrite`` are checked and
-    have no effect (there is no file to keep or to rebuild). More than one
-    ``.pbf`` file is an error. In a projected raster, the pixel read for a
-    point within nanometres of a pixel boundary is the same on every
-    machine, with a warning that counts such points.
+    ``temp_dir`` is checked and has no effect, and so has ``overwrite``
+    without ``cache``. More than one ``.pbf`` file is an error. In a
+    projected raster, the pixel read for a point within nanometres of a
+    pixel boundary is the same on every machine, with a warning that
+    counts such points.
+
+    With ``cache=True`` the network is kept in the file
+    ``peabiru.network`` of ``data_path`` (written as
+    [`save_network()`][peabiru.save_network] writes) and read from there
+    by the next call with the same inputs, in a fraction of the time of a
+    build (a few hundredths of a second for a city where a build takes
+    seconds). The R package and the command-line tool use the same file
+    and the same rule, so they share the cache.
+
+    The cache is used only when it was written by this version of peabiru
+    from the same files with the same options: the ``.pbf`` file, the GTFS
+    feeds in the order the directory lists them and, with slope costs, the
+    ``.tif`` raster, each compared by its name, size and modification
+    time; ``elevation``, and whether ``data_path`` holds a raster.
+    Otherwise the network is built and the cache replaced; so is a cache
+    that is cut short or damaged, which is never an error. A file replaced
+    by another of the same size and the same modification time (copied
+    with its times kept) is not noticed: then use ``overwrite=True``, or
+    delete the file. A network read from the cache gives the same results
+    as the one built, in every function. With ``verbose=True`` a line on
+    standard error says whether the network was read from the cache or
+    built, and why the cache was not used.
+
+    When the cache cannot be written (a directory that is read-only, say),
+    the network is built and returned with a ``UserWarning``. Builds
+    running at the same time leave one whole file: each writes to a
+    temporary file and renames it into place. Like
+    [`save_network()`][peabiru.save_network], the cache leaves out what
+    the routing functions keep in a network to make later calls faster
+    (the contraction hierarchies of the street searches, for instance); a
+    network read from it makes them again when first needed. The file is
+    peabiru's own: keep nothing else under that name in ``data_path``.
 
     Examples
     --------
@@ -366,6 +407,15 @@ def build_network(
     >>> network = peabiru.build_network(peabiru.sample_data_path(), n_threads=2)
     >>> network.info()["feeds"]
     ['spo_gtfs']
+
+    Kept in the data directory and read from there the next time (here a
+    copy of the sample data, in a temporary directory):
+
+    >>> import shutil, tempfile
+    >>> data = shutil.copytree(peabiru.sample_data_path(), tempfile.mkdtemp() + "/spo")
+    >>> network = peabiru.build_network(data, n_threads=2, cache=True)
+    >>> network = peabiru.build_network(data, n_threads=2, cache=True)
+    >>> shutil.rmtree(data)
     """
     if isinstance(data_path, os.PathLike):
         data_path = os.fspath(data_path)
@@ -376,6 +426,7 @@ def build_network(
     assert_flag(temp_dir, "temp_dir")
     assert_string(elevation, "elevation")
     assert_flag(overwrite, "overwrite")
+    assert_flag(cache, "cache")
     threads = assign_n_threads(n_threads)
 
     # the elevation model
@@ -415,15 +466,36 @@ def build_network(
             )
 
     t0 = time.perf_counter()
-    core = _peabiru.build_network(data_path, threads, elevation, any_tif)
+    loaded, save_error = False, None
+    if cache:
+        # one rule for the validity of the cache, in the engine
+        core, loaded, cache_file, reason, save_error = _peabiru.build_network_cached(
+            data_path, threads, elevation, any_tif, overwrite
+        )
+        if verbose and not loaded:
+            print(f"Not using the cache '{cache_file}': {reason}.", file=sys.stderr)
+        if save_error is not None:
+            warnings.warn(
+                f"The network was built but could not be kept in the cache: {save_error}.",
+                stacklevel=2,
+            )
+    else:
+        core = _peabiru.build_network(data_path, threads, elevation, any_tif)
     # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
     network = Network(core, data_path, core.info()["elevation"], any_tif)
     for message in core.build_warnings():
         warnings.warn(message, stacklevel=2)
     if verbose:
-        print(
-            f"Finished building network at '{data_path}' in "
-            f"{time.perf_counter() - t0:.2f} s.",
-            file=sys.stderr,
-        )
+        secs = f"{time.perf_counter() - t0:.2f}"
+        if loaded:
+            print(
+                f"Read the network of '{data_path}' from the cache '{cache_file}' in {secs} s.",
+                file=sys.stderr,
+            )
+        else:
+            kept = " Kept in the cache." if cache and save_error is None else ""
+            print(
+                f"Finished building network at '{data_path}' in {secs} s.{kept}",
+                file=sys.stderr,
+            )
     return network
