@@ -2029,7 +2029,7 @@ fn assign_loads_a_table_of_demand() {
     let seg5 = with("segments", &["5"]);
     let seg_lim = lim("segments");
     assert!(seg_lim.starts_with(&format!(
-        "{},denied_boardings\n",
+        "{},denied_boardings,denied_travellers\n",
         seg5.lines().next().unwrap()
     )));
     for l in seg_lim.lines().skip(1) {
@@ -2038,17 +2038,22 @@ fn assign_loads_a_table_of_demand() {
     }
     let stops_lim = lim("stops");
     assert!(stops_lim.starts_with(&format!(
-        "{},denied_boardings\n",
+        "{},denied_boardings,denied_travellers\n",
         stops.lines().next().unwrap()
     )));
     let denied = column(&stops_lim, 5);
     assert!(denied > 0.0);
     assert!(near(column(&seg_lim, 9), denied));
     assert!(near(column(&lim("trips"), 12), denied));
+    // the travellers refused: at most the refusals, at least the pairs
+    // refused over the stops
+    let travellers = column(&stops_lim, 6);
+    assert!(travellers > 0.0 && travellers <= denied + 1e-9);
+    assert!(column(&seg_lim, 10) <= column(&seg_lim, 9) + 1e-9);
     let routes_lim = lim("routes");
     assert!(routes_lim.ends_with('\n'));
     assert!(routes_lim.starts_with(&format!(
-        "{},denied_boardings\n",
+        "{},denied_boardings,denied_travellers\n",
         routes80.lines().next().unwrap()
     )));
     let pairs_lim = lim("pairs");
@@ -2057,6 +2062,7 @@ fn assign_loads_a_table_of_demand() {
         pairs.lines().next().unwrap()
     )));
     assert!(column(&pairs_lim, 12) <= column(&pairs_lim, 11) + 1e-9);
+    assert!(column(&pairs_lim, 11) <= travellers + 1e-9);
     assert_eq!(
         with("pairs", &["5", "--capacity-limit", "--threads", "1"]),
         pairs_lim

@@ -213,17 +213,15 @@ impl Offered {
     }
 }
 
-/// The vehicles of a frequency period between the first and the last that
-/// start at `span` (seconds after the start of the template).
-fn period_vehicles(span: (i32, i32), headway: i32) -> f64 {
-    (f64::from(span.1) - f64::from(span.0)) / f64::from(headway) + 1.0
-}
-
-/// With the limit, the vehicles of a frequency period from the one of the
-/// first start of `span` to the one of the last, one per headway from the
-/// start of the period (see `super::limit::slot`), both included.
-fn period_slots(span: (i32, i32), f: &crate::transit::layer::FrequencyEntry) -> f64 {
-    let slot = |s: i32| (i64::from(s) - i64::from(f.start)).div_euclid(i64::from(f.headway));
+/// The vehicles of a frequency period from the one of the earliest start of
+/// `span` to the one of the latest, both included, those in between without
+/// passengers too: the vehicles of a period are one per headway from its
+/// start, and a passenger whose template starts at `s` (boarding time less
+/// the time of the template at the stop) is on vehicle
+/// `floor((s - start) / headway)` (see `super::limit::slot`). The same with
+/// and without the limit.
+fn period_vehicles(span: (i32, i32), f: &crate::transit::layer::FrequencyEntry) -> f64 {
+    let slot = |s: i32| super::limit::slot(f, s);
     (slot(span.1) - slot(span.0) + 1) as f64
 }
 
@@ -238,9 +236,6 @@ pub(super) struct Setup {
     /// The services running on the date.
     active: Vec<bool>,
     kind: Kind,
-    /// The capacity is a limit: the vehicles of a frequency period are
-    /// counted one per headway.
-    slots: bool,
 }
 
 enum Kind {
@@ -281,7 +276,6 @@ impl Setup {
             caps,
             active: layer.active_services(tp.date, weekday(tp.date)),
             kind,
-            slots: p.capacity_limit,
         }))
     }
 
@@ -290,16 +284,6 @@ impl Setup {
     pub(super) fn of_trip(&self, layer: &TransitLayer, pattern: u32, trip: u32) -> Option<f64> {
         let pat = &layer.patterns[pattern as usize];
         self.caps.of(pat, pat.trips[trip as usize].direction_id)
-    }
-
-    /// The vehicles of a frequency period whose vehicles with passengers
-    /// start at `span`.
-    fn vehicles(&self, span: (i32, i32), f: &crate::transit::layer::FrequencyEntry) -> f64 {
-        if self.slots {
-            period_slots(span, f)
-        } else {
-            period_vehicles(span, f.headway)
-        }
     }
 
     fn running(&self, service: u32) -> bool {
@@ -371,7 +355,10 @@ impl Setup {
                             a = a.min(i64::from(span.0) + dep);
                             b = b.max(i64::from(span.1) + dep);
                             let f = &trip.frequencies[key.2 as usize];
-                            off.add(self.caps.of(pat, trip.direction_id), self.vehicles(span, f));
+                            off.add(
+                                self.caps.of(pat, trip.direction_id),
+                                period_vehicles(span, f),
+                            );
                         }
                     }
                     // the trips of the timetable that leave the stop
@@ -397,7 +384,7 @@ impl Setup {
     /// The capacity of a row of the table of trips: one vehicle of a trip
     /// of the timetable or, for a period of a frequency-based trip, the
     /// vehicles of the period from the first to the last that carry
-    /// passengers on the segment.
+    /// passengers on the segment, one per headway from its start.
     pub(super) fn trip_row(
         &self,
         layer: &TransitLayer,
@@ -418,6 +405,6 @@ impl Setup {
             return None;
         }
         let f = &trip.frequencies[key.2 as usize];
-        Some(c * self.vehicles(span, f))
+        Some(c * period_vehicles(span, f))
     }
 }

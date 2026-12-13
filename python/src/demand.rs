@@ -97,7 +97,8 @@ fn u32_bytes<'py>(py: Python<'py>, v: &[u32]) -> PyResult<Bound<'py, PyBytes>> {
 /// trip of the timetable). With a capacity, `segments` and `trips` have
 /// `capacity` and `load_factor`, and `routes` `max_load_factor` and its
 /// two stops (`None` where missing). With `capacity_limit`, `segments`,
-/// `stops`, `routes` and `trips` have `denied_boardings`, and `pairs`
+/// `stops`, `routes` and `trips` have `denied_boardings` and
+/// `denied_travellers`, and `pairs`
 /// `denied`, `not_served` and `extra_time`.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
@@ -204,6 +205,9 @@ pub(crate) fn assign_demand<'py>(
     if let Some(v) = &s.denied_boardings {
         seg.set_item("denied_boardings", f64_bytes(py, v)?)?;
     }
+    if let Some(v) = &s.denied_travellers {
+        seg.set_item("denied_travellers", f64_bytes(py, v)?)?;
+    }
     out.set_item("segments", seg)?;
 
     let s = &t.stops;
@@ -215,6 +219,9 @@ pub(crate) fn assign_demand<'py>(
     stops.set_item("first_boardings", f64_bytes(py, &s.first_boardings)?)?;
     if let Some(v) = &s.denied_boardings {
         stops.set_item("denied_boardings", f64_bytes(py, v)?)?;
+    }
+    if let Some(v) = &s.denied_travellers {
+        stops.set_item("denied_travellers", f64_bytes(py, v)?)?;
     }
     out.set_item("stops", stops)?;
 
@@ -239,6 +246,9 @@ pub(crate) fn assign_demand<'py>(
     }
     if let Some(v) = &r.denied_boardings {
         routes.set_item("denied_boardings", f64_bytes(py, v)?)?;
+    }
+    if let Some(v) = &r.denied_travellers {
+        routes.set_item("denied_travellers", f64_bytes(py, v)?)?;
     }
     out.set_item("routes", routes)?;
 
@@ -280,6 +290,9 @@ pub(crate) fn assign_demand<'py>(
         }
         if let Some(v) = &r.denied_boardings {
             trips.set_item("denied_boardings", f64_bytes(py, v)?)?;
+        }
+        if let Some(v) = &r.denied_travellers {
+            trips.set_item("denied_travellers", f64_bytes(py, v)?)?;
         }
         out.set_item("trips", trips)?;
     }

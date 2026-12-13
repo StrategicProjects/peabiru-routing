@@ -71,8 +71,8 @@ fn capacity_rules(
 /// `segments` and `trips` end with `capacity` and `load_factor`, and
 /// `routes` with `max_load_factor`, `max_load_factor_from_stop_id` and
 /// `max_load_factor_to_stop_id`. With `capacity_limit`, `segments`,
-/// `stops`, `routes` and `trips` end with `denied_boardings`, and `pairs`
-/// with `denied`, `not_served` and `extra_time`.
+/// `stops`, `routes` and `trips` end with `denied_boardings` and
+/// `denied_travellers`, and `pairs` with `denied`, `not_served` and `extra_time`.
 /// @noRd
 #[extendr]
 #[allow(clippy::too_many_arguments)]
@@ -191,6 +191,9 @@ fn rs_assign_demand(
     if let Some(v) = &s.denied_boardings {
         cols.push(("denied_boardings", v.clone().into()));
     }
+    if let Some(v) = &s.denied_travellers {
+        cols.push(("denied_travellers", v.clone().into()));
+    }
     let segments = table(cols)?;
     let s = &t.stops;
     let mut cols: Vec<(&str, Robj)> = vec![
@@ -202,6 +205,9 @@ fn rs_assign_demand(
     ];
     if let Some(v) = &s.denied_boardings {
         cols.push(("denied_boardings", v.clone().into()));
+    }
+    if let Some(v) = &s.denied_travellers {
+        cols.push(("denied_travellers", v.clone().into()));
     }
     let stops = table(cols)?;
     let r = &t.routes;
@@ -229,6 +235,9 @@ fn rs_assign_demand(
     }
     if let Some(v) = &r.denied_boardings {
         cols.push(("denied_boardings", v.clone().into()));
+    }
+    if let Some(v) = &r.denied_travellers {
+        cols.push(("denied_travellers", v.clone().into()));
     }
     let routes = table(cols)?;
     let r = &t.pairs;
@@ -278,6 +287,9 @@ fn rs_assign_demand(
     }
     if let Some(v) = &r.denied_boardings {
         cols.push(("denied_boardings", v.clone().into()));
+    }
+    if let Some(v) = &r.denied_travellers {
+        cols.push(("denied_travellers", v.clone().into()));
     }
     let trips = table(cols)?;
     Ok(list!(

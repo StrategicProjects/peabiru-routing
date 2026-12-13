@@ -1560,7 +1560,8 @@ pub struct AssignArgs {
     /// there; those on board keep their places and those who reached the
     /// stop first board first. The tables then have the loads that fit and
     /// the boardings refused (denied_boardings in segments, stops, routes
-    /// and trips; denied, not_served and extra_time in pairs)
+    /// and trips, and denied_travellers, each traveller refused there
+    /// counted once; denied, not_served and extra_time in pairs)
     #[arg(long, help_heading = "Routing")]
     pub capacity_limit: bool,
     #[command(flatten)]

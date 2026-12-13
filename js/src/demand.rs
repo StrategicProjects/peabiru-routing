@@ -399,7 +399,7 @@ pub fn assign_demand_merge(
     Ok(tables(&t))
 }
 
-/// `denied_boardings`, when there are.
+/// `denied_boardings` or `denied_travellers`, when there are.
 fn denied_column(v: &Option<Vec<f64>>) -> Vec<JsValue> {
     v.as_deref().map(f64_array).into_iter().collect()
 }
@@ -437,6 +437,7 @@ fn tables(t: &DemandAssignment) -> Array {
         .into_iter()
         .chain(capacity_columns(&s.capacity, &s.load_factor))
         .chain(denied_column(&s.denied_boardings))
+        .chain(denied_column(&s.denied_travellers))
         .collect(),
     );
     let s = &t.stops;
@@ -450,6 +451,7 @@ fn tables(t: &DemandAssignment) -> Array {
         ]
         .into_iter()
         .chain(denied_column(&s.denied_boardings))
+        .chain(denied_column(&s.denied_travellers))
         .collect(),
     );
     let r = &t.routes;
@@ -476,6 +478,7 @@ fn tables(t: &DemandAssignment) -> Array {
             },
         )
         .chain(denied_column(&r.denied_boardings))
+        .chain(denied_column(&r.denied_travellers))
         .collect(),
     );
     let r = &t.pairs;
@@ -514,6 +517,7 @@ fn tables(t: &DemandAssignment) -> Array {
             .into_iter()
             .chain(capacity_columns(&r.capacity, &r.load_factor))
             .chain(denied_column(&r.denied_boardings))
+            .chain(denied_column(&r.denied_travellers))
             .collect(),
         ));
     }

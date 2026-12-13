@@ -74,13 +74,31 @@ pub(crate) struct Traveller {
 }
 
 /// The boardings refused: per segment of every pattern (as
-/// `Totals::load`), per stop, per pattern and per trip ridden.
+/// `Totals::load`), per stop, per pattern and per trip ridden; and the
+/// travellers refused, each counted once per place however many times it
+/// was refused there: per segment, per stop, per row of the routes
+/// ([`super::route_row`]) and per trip ridden.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Denied {
     pub(super) seg: Vec<f64>,
     pub(super) stop: Vec<f64>,
     pub(super) pattern: Vec<f64>,
     pub(super) trip: TripMap<f64>,
+    pub(super) seg_travellers: Vec<f64>,
+    pub(super) stop_travellers: Vec<f64>,
+    pub(super) route_travellers: BTreeMap<(u32, u8), f64>,
+    pub(super) trip_travellers: TripMap<f64>,
+}
+
+/// A place where a traveller can be refused, for counting each traveller
+/// once there: a stop, the boarding of a segment (pattern and position), a
+/// row of the routes, a trip (pattern, trip, period) at a position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Place {
+    Stop(u32),
+    Segment(usize),
+    Route((u32, u8)),
+    Trip((u32, u32, u32), u32),
 }
 
 /// A vehicle: pattern, trip, period ([`NO_PERIOD`] for a trip of the
@@ -145,6 +163,8 @@ struct Group {
     denied: bool,
     /// The vehicles that refused it, sorted.
     forbidden: Vec<Vehicle>,
+    /// The places where it was refused, sorted.
+    refused_at: Vec<Place>,
     end: End,
 }
 
@@ -719,6 +739,33 @@ impl Sim<'_> {
                     } else {
                         g
                     };
+                    // the travellers refused here for the first time: the
+                    // group shares its history, so all of it or none
+                    let places = [
+                        Place::Stop(stop),
+                        Place::Segment(seg),
+                        Place::Route(super::route_row(layer, p as usize)),
+                        Place::Trip((p, t, period), pos),
+                    ];
+                    let at = &mut self.groups[refused as usize].refused_at;
+                    for place in places {
+                        let Err(k) = at.binary_search(&place) else {
+                            continue;
+                        };
+                        at.insert(k, place);
+                        let dn = &mut self.denied;
+                        match place {
+                            Place::Stop(s) => dn.stop_travellers[s as usize] += d,
+                            Place::Segment(i) => dn.seg_travellers[i] += d,
+                            Place::Route(r) => *dn.route_travellers.entry(r).or_insert(0.0) += d,
+                            Place::Trip(key, i) => {
+                                dn.trip_travellers
+                                    .entry(key)
+                                    .or_insert_with(|| vec![0.0; n_seg])
+                                    [i as usize] += d
+                            }
+                        }
+                    }
                     left.push((refused, ready));
                 }
                 if a > 0.0 {
@@ -823,6 +870,10 @@ pub(super) fn assign(
         stop: vec![0.0; layer.stop_ids.len()],
         pattern: vec![0.0; layer.patterns.len()],
         trip: TripMap::new(),
+        seg_travellers: vec![0.0; n_seg],
+        stop_travellers: vec![0.0; layer.stop_ids.len()],
+        route_travellers: BTreeMap::new(),
+        trip_travellers: TripMap::new(),
     };
     let walk_mms = ctx.walk_mms();
     let mut dest = vec![u32::MAX; demand.len()];
@@ -868,6 +919,7 @@ pub(super) fn assign(
                 egress: t.egress,
                 denied: false,
                 forbidden: Vec::new(),
+                refused_at: Vec::new(),
                 end: End::Riding,
             });
             let ready = t

@@ -140,10 +140,8 @@ pub struct AssignParams {
     /// refused ([`AssignedStops::denied_boardings`] and the columns of the
     /// same name of the other tables, [`AssignedPairs::not_served`],
     /// [`AssignedPairs::extra_time`]). When no boarding is refused they are
-    /// exactly the tables without the limit, with those columns at 0, but
-    /// for the `capacity` (and `load_factor`) of frequency periods, which
-    /// count whole vehicles, one per headway from the start of the period,
-    /// from the first to the last with passengers on the segment.
+    /// exactly the tables without the limit, with those columns at 0 (the
+    /// vehicles of frequency periods are counted the same way in both).
     pub capacity_limit: bool,
     /// The public transport modes to ride (default: all of them); it must
     /// not be empty.
@@ -269,10 +267,14 @@ pub struct AssignedSegments {
     /// `max_trip_duration` later, so the vehicles that leave in the window
     /// are not the ones that carry them): each trip of the timetable that
     /// leaves the stop then is one vehicle, those without passengers
-    /// included; a period of a frequency-based trip with passengers on the
-    /// segment counts `(last - first) / headway + 1` vehicles, `first` and
-    /// `last` the earliest and latest vehicle of the period with
-    /// passengers there. With [`AssignMethod::FrequencyShare`] they are the
+    /// included. The vehicles of a period of a frequency-based trip are
+    /// one per headway from the start of the period, and a passenger
+    /// boarded at an expected time is on the vehicle of the headway its
+    /// start (boarding time less the time of the trip at the stop) falls
+    /// in: a period with passengers on the segment counts its vehicles from
+    /// the first to the last with passengers there, those in between
+    /// included, a whole number (the same with and without
+    /// [`AssignParams::capacity_limit`]). With [`AssignMethod::FrequencyShare`] they are the
     /// departures of the line in the window, as the method counts them
     /// (a trip of the timetable that leaves its first stop in the window
     /// is one; a period of a frequency-based trip, the seconds of it
@@ -287,6 +289,11 @@ pub struct AssignedSegments {
     /// the table also has a row, with no load, where boardings were refused
     /// and nobody rode.
     pub denied_boardings: Option<Vec<f64>>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): the travellers
+    /// refused at the boarding of the segment, each counted once however
+    /// many vehicles of the pattern refused it there (`<=
+    /// denied_boardings`, equal where nobody was refused twice).
+    pub denied_travellers: Option<Vec<f64>>,
 }
 
 /// The loads of each trip of [`DemandAssignment`]
@@ -341,8 +348,8 @@ pub struct AssignedTrips {
     /// vehicle of a trip of the timetable or, for a period of a
     /// frequency-based trip, vehicle capacity times the vehicles of the
     /// period from the first to the last that carry passengers on the
-    /// segment, `(last - first) / headway + 1`; `None` for a trip without
-    /// capacity.
+    /// segment, counted one per headway from the start of the period as in
+    /// [`AssignedSegments::capacity`]; `None` for a trip without capacity.
     pub capacity: Option<Vec<Option<f64>>>,
     /// `load / capacity`, with [`AssignParams::capacity`]: for a trip of
     /// the timetable, the load of its vehicle against its capacity.
@@ -352,6 +359,10 @@ pub struct AssignedTrips {
     /// refused at `from_stop_id`, as
     /// [`AssignedSegments::denied_boardings`].
     pub denied_boardings: Option<Vec<f64>>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): the travellers
+    /// the trip (the vehicles of the period) refused at `from_stop_id`,
+    /// each counted once however many of its vehicles refused it there.
+    pub denied_travellers: Option<Vec<f64>>,
 }
 
 /// The stops of [`DemandAssignment`]: one row per stop where someone
@@ -378,6 +389,14 @@ pub struct AssignedStops {
     /// has a row for a stop where boardings were refused and nobody boarded
     /// or alighted.
     pub denied_boardings: Option<Vec<f64>>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): the travellers
+    /// refused at the stop, each counted once however many vehicles refused
+    /// it there (`<= denied_boardings`, equal where nobody was refused
+    /// twice). A traveller refused at two stops counts at both, and once in
+    /// [`AssignedPairs::denied`]: added up over the stops, this is
+    /// `pairs.denied` added up plus, for each traveller, the stops after
+    /// the first where it was refused.
+    pub denied_travellers: Option<Vec<f64>>,
 }
 
 /// The routes of [`DemandAssignment`]: one row per route and direction
@@ -423,6 +442,10 @@ pub struct AssignedRoutes {
     /// With [`AssignParams::capacity_limit`] (else `None`): the boardings
     /// the vehicles of the row refused.
     pub denied_boardings: Option<Vec<f64>>,
+    /// With [`AssignParams::capacity_limit`] (else `None`): the travellers
+    /// refused at least once by the vehicles of the row, each counted once
+    /// however many times and at however many stops they refused it.
+    pub denied_travellers: Option<Vec<f64>>,
 }
 
 /// The pairs of [`DemandAssignment`]: one row per row of the demand, in
@@ -1050,6 +1073,23 @@ impl Assigner<'_> {
     }
 }
 
+/// The direction of a pattern's trips, `None` unless they all have the same.
+fn pattern_direction(pat: &Pattern) -> Option<u8> {
+    let mut directions = pat.trips.iter().map(|trip| trip.direction_id);
+    directions
+        .next()
+        .flatten()
+        .filter(|d| directions.all(|other| other == Some(*d)))
+}
+
+/// The row of [`AssignedRoutes`] of pattern `p`: its route and its
+/// direction (0, 1 or 2 for none), in the order of the rows.
+fn route_row(layer: &TransitLayer, p: usize) -> (u32, u8) {
+    let route = layer.pattern_route.get(p).copied().unwrap_or(u32::MAX);
+    let rank = pattern_direction(&layer.patterns[p]).map_or(2, |d| d.min(1));
+    (route, rank)
+}
+
 /// The sums of the tables, the origins added one after another.
 struct Totals {
     /// Per pattern, where its segments start in `load`.
@@ -1218,14 +1258,11 @@ impl Totals {
             out.segments.denied_boardings = Some(Vec::new());
             out.routes.denied_boardings = Some(Vec::new());
             out.stops.denied_boardings = Some(Vec::new());
+            out.segments.denied_travellers = Some(Vec::new());
+            out.routes.denied_travellers = Some(Vec::new());
+            out.stops.denied_travellers = Some(Vec::new());
         }
-        let direction = |pat: &Pattern| {
-            let mut directions = pat.trips.iter().map(|trip| trip.direction_id);
-            directions
-                .next()
-                .flatten()
-                .filter(|d| directions.all(|other| other == Some(*d)))
-        };
+        let direction = pattern_direction;
 
         // a row of the routes being added up
         struct Group {
@@ -1265,6 +1302,9 @@ impl Totals {
                     if let Some(v) = &mut seg.denied_boardings {
                         v.push(dn);
                     }
+                    if let (Some(v), Some(d)) = (&mut seg.denied_travellers, den) {
+                        v.push(d.seg_travellers[self.offset[p] + i]);
+                    }
                     if let (Some(caps), Some(c), Some(f)) =
                         (&caps, &mut seg.capacity, &mut seg.load_factor)
                     {
@@ -1282,9 +1322,7 @@ impl Totals {
                     seg.load.push(l);
                 }
             }
-            let route = layer.pattern_route.get(p).copied().unwrap_or(u32::MAX);
-            let rank = dir.map_or(2, |d| d.min(1));
-            let (_, g) = groups.entry((route, rank)).or_insert_with(|| {
+            let (_, g) = groups.entry(route_row(layer, p)).or_insert_with(|| {
                 (
                     dir,
                     Group {
@@ -1326,7 +1364,8 @@ impl Totals {
                 }
             }
         }
-        for ((route, _), (dir, g)) in groups {
+        for (row, (dir, g)) in groups {
+            let route = row.0;
             let r = &mut out.routes;
             r.route_id.push(
                 layer
@@ -1341,6 +1380,9 @@ impl Totals {
             r.passenger_hours.push(g.seconds / 3600.0);
             if let Some(v) = &mut r.denied_boardings {
                 v.push(g.denied);
+            }
+            if let (Some(v), Some(d)) = (&mut r.denied_travellers, den) {
+                v.push(d.route_travellers.get(&row).copied().unwrap_or(0.0));
             }
             // the first of the largest
             let mut best: Option<((u32, u32), f64)> = None;
@@ -1382,9 +1424,11 @@ impl Totals {
             }
             if den.is_some() {
                 tr.denied_boardings = Some(Vec::new());
+                tr.denied_travellers = Some(Vec::new());
             }
             for (&(p, t, period), loads) in trips {
                 let trip_denied = den.and_then(|d| d.trip.get(&(p, t, period)));
+                let trip_travellers = den.and_then(|d| d.trip_travellers.get(&(p, t, period)));
                 let pat = &layer.patterns[p as usize];
                 let trip = &pat.trips[t as usize];
                 let start = (period != NO_PERIOD).then(|| trip.frequencies[period as usize].start);
@@ -1393,6 +1437,9 @@ impl Totals {
                     if l > 0.0 || dn > 0.0 {
                         if let Some(v) = &mut tr.denied_boardings {
                             v.push(dn);
+                        }
+                        if let Some(v) = &mut tr.denied_travellers {
+                            v.push(trip_travellers.map_or(0.0, |v| v[i]));
                         }
                         tr.pattern.push(p);
                         tr.route_id.push(pat.route_id.clone());
@@ -1425,6 +1472,9 @@ impl Totals {
             if self.boardings[s] > 0.0 || self.alightings[s] > 0.0 || dn > 0.0 {
                 if let Some(v) = &mut st.denied_boardings {
                     v.push(dn);
+                }
+                if let (Some(v), Some(d)) = (&mut st.denied_travellers, den) {
+                    v.push(d.stop_travellers[s]);
                 }
                 st.stop_id.push(id.clone());
                 st.boardings.push(self.boardings[s]);

@@ -456,7 +456,10 @@ def assign_demand(
         ``denied_boardings``, the boardings refused for lack of room (at
         the first stop of the segment, at the stop, by the vehicles of the
         route, by the trip; a traveller refused twice counts twice), and
-        ``"pairs"`` with ``denied`` (the trips refused at least once),
+        ``denied_travellers``, the travellers refused there, each counted
+        once however many vehicles refused it (at most
+        ``denied_boardings``; a traveller refused at two stops counts at
+        both stops, and once in ``"pairs"``), and ``"pairs"`` with ``denied`` (the trips refused at least once),
         ``not_served`` (those that then could not arrive within
         ``max_trip_duration``, part of ``assigned``) and ``extra_time``
         (the mean minutes the trips served took beyond their trip without
@@ -580,11 +583,13 @@ def assign_demand(
     - with ``method="shortest"``, on a segment, the vehicles of the
       pattern that leave its first stop between the first and the last
       vehicle with passengers there, those in between without passengers
-      included. A row of ``"trips"`` of the timetable is one vehicle. A
-      period of a frequency-based trip counts the vehicles between the
-      first and the last it loads there, one per headway; since they are
-      boarded at their expected time rather than on a given vehicle, the
-      count can be fractional. With ``capacity`` the trips are followed
+      included. A row of ``"trips"`` of the timetable is one vehicle. The
+      vehicles of a period of a frequency-based trip are one per headway
+      from the start of the period, and a passenger boarded at an
+      expected time is on the vehicle of the headway its departure falls
+      in: the period counts its vehicles from the first to the last with
+      passengers there, those in between included, a whole number (the
+      same with ``capacity_limit=True``). With ``capacity`` the trips are followed
       as with ``by_trip=True``, which takes a little more time and
       memory;
     - with ``method="frequency_share"``, on every segment of a pattern,
@@ -617,15 +622,13 @@ def assign_demand(
       the vehicle of the headway its departure falls in; there a boarding
       is decided at its own time, when the vehicle has room on every
       segment of the ride, and the next vehicle of the line comes a
-      headway later. The ``capacity`` of a period on a segment counts
-      those vehicles, from the first to the last with passengers there;
+      headway later, the vehicles ``capacity`` counts;
     - vehicles without a capacity take everyone.
 
     Every boarding comes after the moment it is decided, so one pass in time
     order gives the result: it does not depend on ``n_threads``. When nobody
     is refused, the tables are those without the limit with the new columns
-    at 0 (but for the ``capacity`` and ``load_factor`` of frequency-based
-    trips, which count whole vehicles). Otherwise they are added up again
+    at 0. Otherwise they are added up again
     one departure minute at a time, so the loads of the pairs never refused
     can differ from those without the limit in the last digits. The time
     grows with the travellers refused, each of whom is routed again (those
@@ -820,6 +823,8 @@ def assign_demand(
         segments["load_factor"] = num(s["load_factor"])
     if "denied_boardings" in s:
         segments["denied_boardings"] = num(s["denied_boardings"])
+    if "denied_travellers" in s:
+        segments["denied_travellers"] = num(s["denied_travellers"])
     s = r["stops"]
     stops = pd.DataFrame({
         "stop_id": _text(s["stop_id"]),
@@ -830,6 +835,8 @@ def assign_demand(
     })
     if "denied_boardings" in s:
         stops["denied_boardings"] = num(s["denied_boardings"])
+    if "denied_travellers" in s:
+        stops["denied_travellers"] = num(s["denied_travellers"])
     s = r["routes"]
     routes = pd.DataFrame({
         "route_id": _text(s["route_id"]),
@@ -847,6 +854,8 @@ def assign_demand(
         routes["max_load_factor_to_stop_id"] = _text(s["max_load_factor_to_stop_id"])
     if "denied_boardings" in s:
         routes["denied_boardings"] = num(s["denied_boardings"])
+    if "denied_travellers" in s:
+        routes["denied_travellers"] = num(s["denied_travellers"])
     s = r["pairs"]
     pairs = pd.DataFrame({
         "from_id": _strings(o.ids[_i32(s["from"])]),
@@ -885,4 +894,6 @@ def assign_demand(
             out["trips"]["load_factor"] = num(s["load_factor"])
         if "denied_boardings" in s:
             out["trips"]["denied_boardings"] = num(s["denied_boardings"])
+        if "denied_travellers" in s:
+            out["trips"]["denied_travellers"] = num(s["denied_travellers"])
     return out

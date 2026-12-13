@@ -356,9 +356,17 @@ test_that("assign_demand takes the capacity as a limit", {
   plain <- assign_fixture(demand, by_trip = TRUE, capacity = 5)
   x <- assign_fixture(demand, by_trip = TRUE, capacity = 5, capacity_limit = TRUE)
   for (t in c("segments", "stops", "routes", "trips")) {
-    expect_identical(names(x[[t]]), c(names(plain[[t]]), "denied_boardings"))
+    expect_identical(names(x[[t]]),
+                     c(names(plain[[t]]), "denied_boardings", "denied_travellers"))
     expect_identical(typeof(x[[t]]$denied_boardings), "double")
+    expect_identical(typeof(x[[t]]$denied_travellers), "double")
+    # each traveller refused counted once: never more than the refusals
+    b <- x[[t]]$denied_boardings
+    v <- x[[t]]$denied_travellers
+    expect_true(all(v <= b * (1 + 1e-12) + 1e-12))
+    expect_identical(v == 0, b == 0)
   }
+  expect_gte(sum(x$stops$denied_travellers), sum(x$pairs$denied) * (1 - 1e-12))
   expect_identical(names(x$pairs), c(names(plain$pairs), "denied", "not_served", "extra_time"))
   total <- sum(x$stops$denied_boardings)
   expect_gt(total, 0)
@@ -385,13 +393,14 @@ test_that("assign_demand takes the capacity as a limit", {
   # a limit nobody reaches: the tables without it, the new columns at 0
   big <- assign_fixture(demand, capacity = 1e12, capacity_limit = TRUE)
   huge <- assign_fixture(demand, capacity = 1e12)
-  # (the capacity of a period counts whole vehicles there)
-  whole <- c("capacity", "load_factor", "max_load_factor")
+  # (the capacity of a period counts whole vehicles in both)
   for (t in c("segments", "stops", "routes")) {
     expect_true(all(big[[t]]$denied_boardings == 0))
-    keep <- setdiff(names(huge[[t]]), whole)
-    expect_identical(big[[t]][keep], huge[[t]][keep])
+    expect_true(all(big[[t]]$denied_travellers == 0))
+    expect_identical(big[[t]][names(huge[[t]])], huge[[t]])
   }
+  vehicles <- plain$trips$capacity / 5
+  expect_equal(vehicles, round(vehicles), tolerance = 1e-12)
   expect_identical(big$pairs[names(huge$pairs)], huge$pairs)
   # the checks
   expect_error(assign_fixture(demand, capacity_limit = TRUE), "give 'capacity'")

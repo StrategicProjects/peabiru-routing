@@ -77,6 +77,34 @@ fn stop_denied(t: &DemandAssignment, stop: &str) -> f64 {
     st.denied_boardings.as_ref().unwrap()[k]
 }
 
+/// `(denied_boardings, denied_travellers)` of a stop.
+fn stop_refused(t: &DemandAssignment, stop: &str) -> (f64, f64) {
+    let st = &t.stops;
+    let k = st
+        .stop_id
+        .iter()
+        .position(|s| s == &format!("hand:{stop}"))
+        .unwrap_or_else(|| panic!("{stop} in {st:?}"));
+    (
+        st.denied_boardings.as_ref().unwrap()[k],
+        st.denied_travellers.as_ref().unwrap()[k],
+    )
+}
+
+/// `denied_travellers` against `denied_boardings` in a table: as long, never
+/// more, both not negative.
+fn check_travellers(boardings: &Option<Vec<f64>>, travellers: &Option<Vec<f64>>) {
+    let (b, t) = (boardings.as_ref().unwrap(), travellers.as_ref().unwrap());
+    assert_eq!(b.len(), t.len());
+    for (k, (&b, &t)) in b.iter().zip(t).enumerate() {
+        assert!(
+            t >= 0.0 && t <= b * (1.0 + 1e-12) + 1e-12,
+            "row {k}: {t} > {b}"
+        );
+        assert_eq!(b == 0.0, t == 0.0, "row {k}: {b} {t}");
+    }
+}
+
 /// The sums that hold with the limit: those of any assignment, every load
 /// within the capacity, the boardings refused counted the same in every
 /// table, `served + not_served = assigned`, and the new columns as long
@@ -131,6 +159,21 @@ fn check_limit(t: &DemandAssignment) {
     }
     // refused boardings: in every table at least as many as pairs refused
     assert!(total + 1e-9 >= den.iter().sum::<f64>());
+    // travellers refused: at most the boardings refused, in every table;
+    // over the stops at least the pairs refused (a traveller refused at two
+    // stops counts at both)
+    check_travellers(&t.stops.denied_boardings, &t.stops.denied_travellers);
+    check_travellers(&s.denied_boardings, &s.denied_travellers);
+    check_travellers(&t.routes.denied_boardings, &t.routes.denied_travellers);
+    if let Some(tr) = &t.trips {
+        check_travellers(&tr.denied_boardings, &tr.denied_travellers);
+    }
+    let travellers: f64 = t.stops.denied_travellers.as_ref().unwrap().iter().sum();
+    let pairs: f64 = den.iter().sum();
+    assert!(
+        travellers + 1e-9 * travellers.max(1.0) >= pairs,
+        "{travellers} {pairs}"
+    );
 }
 
 /// [`check_conservation`] with the limit: rows of refusals alone (no load)
@@ -262,11 +305,16 @@ fn the_excess_rides_the_next_vehicle_and_the_rest_is_not_served() {
     check_limit(&t);
     assert_eq!(trip_loads(&t, "l1"), [(1, 10.0)]);
     assert_eq!(trip_loads(&t, "l2"), [(1, 10.0)]);
-    // 15 refused by l1, 5 of them again by l2
-    assert_eq!(stop_denied(&t, "A"), 20.0);
+    // 15 refused by l1, 5 of them again by l2: 20 refusals of 15 travellers
+    // at A, by the one pattern and route; each trip refused its own
+    assert_eq!(stop_refused(&t, "A"), (20.0, 15.0));
     let tr = t.trips.as_ref().unwrap();
     assert_eq!(tr.denied_boardings.as_ref().unwrap(), &[15.0, 5.0]);
+    assert_eq!(tr.denied_travellers.as_ref().unwrap(), &[15.0, 5.0]);
+    assert_eq!(t.segments.denied_boardings.as_ref().unwrap(), &[20.0]);
+    assert_eq!(t.segments.denied_travellers.as_ref().unwrap(), &[15.0]);
     assert_eq!(t.routes.denied_boardings.as_ref().unwrap(), &[20.0]);
+    assert_eq!(t.routes.denied_travellers.as_ref().unwrap(), &[15.0]);
     let pr = &t.pairs;
     assert_eq!(pr.assigned, [25.0]);
     assert_eq!(pr.denied.as_ref().unwrap(), &[15.0]);
@@ -297,6 +345,118 @@ fn the_excess_rides_the_next_vehicle_and_the_rest_is_not_served() {
     assert_eq!(format!("{:?}", without_limit(&t)), format!("{same:?}"));
     assert_eq!(t.pairs.extra_time.as_ref().unwrap(), &[Some(0.0)]);
     assert_eq!(t.stops.denied_boardings.as_ref().unwrap(), &[0.0, 0.0]);
+    assert_eq!(t.stops.denied_travellers.as_ref().unwrap(), &[0.0, 0.0]);
+}
+
+/// A traveller refused at two stops: `L` runs A-B (08:10, 08:20) and, as
+/// another pattern of the same route and direction, B-C (08:18, 08:28,
+/// 08:40), 10 places a vehicle. 15 from A to C want 08:10 to B and 08:18 to
+/// C; 8 from B want 08:18 too, and reach B first.
+///
+/// At A, 08:10 takes 10 and leaves 5, who take 08:20 and 08:28. At B,
+/// 08:18 takes the 8 from B (there first) and 2 of the 10 from A: 8 are
+/// refused and take 08:28, where they come before the 5 (at B since 08:15
+/// against 08:25): 2 of the 5 fit, 3 are refused and take 08:40. So A
+/// refuses 5 travellers once; B refuses 8 + 3 = 11, each once; the route
+/// refuses 16 boardings of 13 travellers (the 3 at both stops); the pairs
+/// have 5 + 8 = 13 refused, and over the stops 16 = 13 + 3.
+#[test]
+fn a_traveller_refused_at_two_stops() {
+    let net = feed(
+        &[(
+            "L",
+            Some(0),
+            vec![
+                ("ab1", vec![("A", T8 + 10 * M), ("B", T8 + 15 * M)]),
+                ("ab2", vec![("A", T8 + 20 * M), ("B", T8 + 25 * M)]),
+                ("bc1", vec![("B", T8 + 18 * M), ("C", T8 + 25 * M)]),
+                ("bc2", vec![("B", T8 + 28 * M), ("C", T8 + 35 * M)]),
+                ("bc3", vec![("B", T8 + 40 * M), ("C", T8 + 50 * M)]),
+            ],
+        )],
+        None,
+    );
+    let (o, d) = points();
+    let demand = [(0, 0, 15.0), (1, 0, 8.0)];
+    let p = params(VehicleCapacity::Uniform(10.0));
+    let mut free = p.clone();
+    free.capacity_limit = false;
+    let plain = assign_demand(&net, &o, &d, &demand, &free).unwrap();
+    assert_eq!(trip_loads(&plain, "ab1"), [(1, 15.0)]);
+    assert_eq!(trip_loads(&plain, "bc1"), [(1, 23.0)]);
+
+    let t = assign_demand(&net, &o, &d, &demand, &p).unwrap();
+    check_limit(&t);
+    for (trip, load) in [
+        ("ab1", 10.0),
+        ("ab2", 5.0),
+        ("bc1", 10.0),
+        ("bc2", 10.0),
+        ("bc3", 3.0),
+    ] {
+        assert_eq!(trip_loads(&t, trip), [(1, load)], "{trip}");
+    }
+    assert_eq!(stop_refused(&t, "A"), (5.0, 5.0));
+    assert_eq!(stop_refused(&t, "B"), (11.0, 11.0));
+    let tr = t.trips.as_ref().unwrap();
+    let refused: Vec<(&str, f64, f64)> = (0..tr.load.len())
+        .filter(|&k| tr.denied_boardings.as_ref().unwrap()[k] > 0.0)
+        .map(|k| {
+            (
+                tr.trip_id[k].as_str(),
+                tr.denied_boardings.as_ref().unwrap()[k],
+                tr.denied_travellers.as_ref().unwrap()[k],
+            )
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [("ab1", 5.0, 5.0), ("bc1", 8.0, 8.0), ("bc2", 3.0, 3.0)]
+    );
+    // two patterns, one row of the routes
+    assert_eq!(t.segments.denied_boardings.as_ref().unwrap(), &[5.0, 11.0]);
+    assert_eq!(t.segments.denied_travellers.as_ref().unwrap(), &[5.0, 11.0]);
+    assert_eq!(t.routes.denied_boardings.as_ref().unwrap(), &[16.0]);
+    assert_eq!(t.routes.denied_travellers.as_ref().unwrap(), &[13.0]);
+    let pr = &t.pairs;
+    assert_eq!(pr.denied.as_ref().unwrap(), &[13.0, 0.0]);
+    assert_eq!(pr.not_served.as_ref().unwrap(), &[0.0, 0.0]);
+    let at_stops: f64 = t.stops.denied_travellers.as_ref().unwrap().iter().sum();
+    assert_eq!(at_stops, 13.0 + 3.0);
+    brute(&net, &o, &d, &demand, &p).check(&net, &t);
+}
+
+/// A frequency-based route with fixed times (`exact_times`), a vehicle
+/// leaving A every 10 minutes from 08:00 for C: as on a timetable, 25 who
+/// want 08:10 leave 15 behind, 08:20 takes 10 of them and 08:30 the last 5.
+/// The row of the period has 20 refusals of 15 travellers.
+#[test]
+fn a_traveller_refused_by_two_vehicles_of_a_period() {
+    let net = feed(
+        &[("F", Some(0), vec![("f", vec![("A", 0), ("C", 10 * M)])])],
+        Some(
+            "trip_id,start_time,end_time,headway_secs,exact_times\n\
+             f,08:00:00,09:00:00,600,1\n",
+        ),
+    );
+    let (o, d) = points();
+    let demand = [(0, 0, 25.0)];
+    let p = params(VehicleCapacity::Uniform(10.0));
+    let t = assign_demand(&net, &o, &d, &demand, &p).unwrap();
+    check_limit(&t);
+    assert_eq!(trip_loads(&t, "f"), [(1, 25.0)]);
+    assert_eq!(stop_refused(&t, "A"), (20.0, 15.0));
+    let tr = t.trips.as_ref().unwrap();
+    assert_eq!(tr.frequency_start, [Some(T8)]);
+    assert_eq!(tr.denied_boardings.as_ref().unwrap(), &[20.0]);
+    assert_eq!(tr.denied_travellers.as_ref().unwrap(), &[15.0]);
+    // three vehicles of the period carry passengers: 08:10, 08:20, 08:30
+    assert_eq!(tr.capacity.as_ref().unwrap(), &[Some(30.0)]);
+    assert_eq!(t.segments.denied_travellers.as_ref().unwrap(), &[15.0]);
+    assert_eq!(t.routes.denied_travellers.as_ref().unwrap(), &[15.0]);
+    assert_eq!(t.pairs.denied.as_ref().unwrap(), &[15.0]);
+    assert_eq!(t.pairs.not_served.as_ref().unwrap(), &[0.0]);
+    brute(&net, &o, &d, &demand, &p).check(&net, &t);
 }
 
 /// The tables without the columns of the limit.
@@ -305,11 +465,15 @@ fn without_limit(t: &DemandAssignment) -> DemandAssignment {
     t.segments.denied_boardings = None;
     t.stops.denied_boardings = None;
     t.routes.denied_boardings = None;
+    t.segments.denied_travellers = None;
+    t.stops.denied_travellers = None;
+    t.routes.denied_travellers = None;
     t.pairs.denied = None;
     t.pairs.not_served = None;
     t.pairs.extra_time = None;
     if let Some(tr) = &mut t.trips {
         tr.denied_boardings = None;
+        tr.denied_travellers = None;
     }
     t
 }
@@ -643,22 +807,27 @@ fn check_sample(net: &Network, pts: &[(f64, f64)], demand: &[(u32, u32, f64)], w
         assert_eq!(format!("{u:?}"), format!("{t:?}"), "{threads} threads");
     }
     // room for all
-    p.capacity = Some(VehicleCapacity::Uniform(1e9));
-    let big = assign_demand(net, pts, pts, demand, &p).unwrap();
-    p.capacity_limit = false;
-    let free = assign_demand(net, pts, pts, demand, &p).unwrap();
-    let mut a = without_limit(&big);
-    let mut b = free.clone();
-    if net.layer().has_frequencies {
-        // the vehicles of a period are counted one per headway with the
-        // limit: the capacity columns differ, the loads do not
-        for x in [&mut a, &mut b] {
-            *x = super::capacities_without(x);
-        }
+    // room for all: a capacity far above any load, and the largest load
+    // of a row of the trips (no vehicle carries more: a row of a frequency
+    // period is all its vehicles), which never binds; the tables are those
+    // without the limit, the capacities of frequency periods included
+    let tr = plain.trips.as_ref().unwrap();
+    let largest = tr.load.iter().fold(0.0f64, |a, &b| a.max(b));
+    assert!(largest > 4.0, "{largest}");
+    for c in [1e9, largest] {
+        p.capacity_limit = true;
+        p.capacity = Some(VehicleCapacity::Uniform(c));
+        let big = assign_demand(net, pts, pts, demand, &p).unwrap();
+        p.capacity_limit = false;
+        let free = assign_demand(net, pts, pts, demand, &p).unwrap();
+        assert_eq!(format!("{:?}", without_limit(&big)), format!("{free:?}"));
+        let zeros = |v: &Option<Vec<f64>>| v.as_ref().unwrap().iter().all(|&x| x == 0.0);
+        assert!(zeros(&big.stops.denied_boardings) && zeros(&big.pairs.not_served));
+        assert!(zeros(&big.stops.denied_travellers));
+        let lf = free.segments.load_factor.as_ref().unwrap();
+        let top = lf.iter().flatten().fold(0.0f64, |a, &b| a.max(b));
+        eprintln!("capacity {c}: largest load factor {top}");
     }
-    assert_eq!(format!("{a:?}"), format!("{b:?}"));
-    let zeros = |v: &Option<Vec<f64>>| v.as_ref().unwrap().iter().all(|&x| x == 0.0);
-    assert!(zeros(&big.stops.denied_boardings) && zeros(&big.pairs.not_served));
 }
 
 #[test]
@@ -705,8 +874,21 @@ struct Piece {
     ready: i32,
     denied: bool,
     forbidden: Vec<Veh>,
+    /// Where it was refused.
+    places: Vec<BPlace>,
     /// `None` riding, `Some(Some(arrival))` arrived, `Some(None)` not served.
     end: Option<Option<i32>>,
+}
+
+/// A place where a traveller is refused, for the brute force: a stop, a
+/// pattern at a position, a route (`route_id`, direction of the pattern), a
+/// trip (pattern, trip, period) at a position.
+#[derive(Clone, Debug, PartialEq)]
+enum BPlace {
+    Stop(u32),
+    Segment(u32, u32),
+    Route(String, Option<u8>),
+    Trip((u32, u32, u32), u32),
 }
 
 struct BruteOut {
@@ -715,6 +897,8 @@ struct BruteOut {
     /// Per (pattern, trip, period), per segment.
     trip_loads: BTreeMap<(u32, u32, u32), Vec<f64>>,
     trip_denied: BTreeMap<(u32, u32, u32), Vec<f64>>,
+    /// The travellers refused, each once per place.
+    travellers: Vec<(BPlace, f64)>,
     /// Per demand row: denied, not served, served, sum of extra seconds.
     pairs: Vec<[f64; 4]>,
     /// The groups routed again.
@@ -1009,9 +1193,11 @@ fn brute(
             ready: t.departure + t.access + t.legs[0].transfer,
             denied: false,
             forbidden: Vec::new(),
+            places: Vec::new(),
             end: None,
         })
         .collect();
+    let mut travellers: Vec<(BPlace, f64)> = Vec::new();
     let max_t = p.max_trip_duration * 60;
     let mut trip_denied: BTreeMap<(u32, u32, u32), Vec<f64>> = BTreeMap::new();
     let mut routings = 0;
@@ -1091,6 +1277,27 @@ fn brute(
                     if !copy.forbidden.contains(&veh) {
                         copy.forbidden.push(veh);
                     }
+                    let mut dirs = pat.trips.iter().map(|x| x.direction_id);
+                    let first = dirs.next().flatten();
+                    let dir = if dirs.all(|x| x == first) {
+                        first
+                    } else {
+                        None
+                    };
+                    for place in [
+                        BPlace::Stop(stop),
+                        BPlace::Segment(veh.0, pos),
+                        BPlace::Route(pat.route_id.clone(), dir),
+                        BPlace::Trip((veh.0, veh.1, veh.2), pos),
+                    ] {
+                        if !copy.places.contains(&place) {
+                            copy.places.push(place.clone());
+                            match travellers.iter_mut().find(|(x, _)| *x == place) {
+                                Some(e) => e.1 += dn,
+                                None => travellers.push((place, dn)),
+                            }
+                        }
+                    }
                     pieces.push(copy);
                     left.push(pieces.len() - 1);
                 }
@@ -1151,6 +1358,7 @@ fn brute(
         vehicles: BTreeMap::new(),
         trip_loads: BTreeMap::new(),
         trip_denied,
+        travellers,
         pairs: vec![[0.0; 4]; demand.len()],
         routings,
     };
@@ -1239,6 +1447,66 @@ impl BruteOut {
                 close(a.0, b.0) && close(a.1, b.1),
                 "{k:?}: brute {a:?}, engine {b:?}"
             );
+        }
+        // the travellers refused, once per place
+        let mut want: Vec<(BPlace, f64)> = self.travellers.clone();
+        want.retain(|(_, w)| *w > 0.0);
+        let mut got: Vec<(BPlace, f64)> = Vec::new();
+        let st = &t.stops;
+        for k in 0..st.stop_id.len() {
+            let s = layer
+                .stop_ids
+                .iter()
+                .position(|x| *x == st.stop_id[k])
+                .unwrap();
+            got.push((
+                BPlace::Stop(s as u32),
+                st.denied_travellers.as_ref().unwrap()[k],
+            ));
+        }
+        let sg = &t.segments;
+        for k in 0..sg.load.len() {
+            got.push((
+                BPlace::Segment(sg.pattern[k], sg.stop_sequence[k] - 1),
+                sg.denied_travellers.as_ref().unwrap()[k],
+            ));
+        }
+        let rt = &t.routes;
+        for k in 0..rt.route_id.len() {
+            got.push((
+                BPlace::Route(rt.route_id[k].clone(), rt.direction_id[k]),
+                rt.denied_travellers.as_ref().unwrap()[k],
+            ));
+        }
+        for k in 0..tr.load.len() {
+            let p = tr.pattern[k];
+            let pat = &layer.patterns[p as usize];
+            let ti = pat
+                .trips
+                .iter()
+                .position(|x| x.trip_id == tr.trip_id[k])
+                .unwrap();
+            let period = match tr.frequency_start[k] {
+                None => NO_PERIOD,
+                Some(s) => pat.trips[ti]
+                    .frequencies
+                    .iter()
+                    .position(|f| f.start == s)
+                    .unwrap() as u32,
+            };
+            got.push((
+                BPlace::Trip((p, ti as u32, period), tr.stop_sequence[k] - 1),
+                tr.denied_travellers.as_ref().unwrap()[k],
+            ));
+        }
+        got.retain(|(_, w)| *w > 0.0);
+        assert_eq!(got.len(), want.len(), "brute {want:?}, engine {got:?}");
+        for (place, w) in &want {
+            let g = got
+                .iter()
+                .find(|(x, _)| x == place)
+                .unwrap_or_else(|| panic!("{place:?} not in {got:?}"));
+            assert!(close(g.1, *w), "{place:?}: brute {w}, engine {}", g.1);
         }
         let pr = &t.pairs;
         for (r, b) in self.pairs.iter().enumerate() {
