@@ -574,3 +574,200 @@ def test_the_load_of_each_trip_on_timetables(poa):
     # the same vehicle of a line carries the passengers of several minutes:
     # fewer trips than departure minutes x pairs
     assert res["trips"]["trip_id"].nunique() > 10
+
+
+# --- the load against the capacity of the vehicles -------------------------
+
+CAPACITY_SEG = ["capacity", "load_factor"]
+CAPACITY_ROUTES = ["max_load_factor", "max_load_factor_from_stop_id", "max_load_factor_to_stop_id"]
+
+
+def check_capacity(res, plain):
+    """The columns of the capacity: after those of the tables without it,
+    which they leave as they were; the load factor the load over the
+    capacity; the routes' largest factor the largest of their stop pairs."""
+    for k in ("stops", "pairs"):
+        pd.testing.assert_frame_equal(res[k], plain[k])
+    for k, extra in (("segments", CAPACITY_SEG), ("routes", CAPACITY_ROUTES), ("trips", CAPACITY_SEG)):
+        if k not in plain:
+            continue
+        assert list(res[k].columns) == list(plain[k].columns) + extra
+        pd.testing.assert_frame_equal(res[k].drop(columns=extra), plain[k])
+    for k in ("segments", "trips"):
+        if k in res:
+            t = res[k]
+            have = t["capacity"].notna()
+            assert (have == t["load_factor"].notna()).all()
+            assert (t.loc[have, "load_factor"] == t.loc[have, "load"] / t.loc[have, "capacity"]).all()
+    seg, routes = res["segments"], res["routes"]
+    pairs = (seg.dropna(subset=["capacity"])
+             .groupby(["route_id", "direction_id", "from_stop_id", "to_stop_id"], dropna=False)
+             [["load", "capacity"]].sum())
+    best = (pairs["load"] / pairs["capacity"]).groupby(level=[0, 1], dropna=False).max()
+    for _, r in routes.iterrows():
+        key = (r["route_id"], r["direction_id"])
+        if pd.isna(r["max_load_factor"]):
+            assert r["max_load_factor_from_stop_id"] is None
+        else:
+            want = best.loc[key] if not pd.isna(key[1]) else best.xs(key[0], level=0).iloc[0]
+            assert close(r["max_load_factor"], want)
+
+
+def window_departures(network, lo, hi, services=None):
+    """The departures of each pattern in the window [lo, hi) seconds, from
+    the tables of transit_patterns(): a trip of the timetable that leaves
+    its first stop in it, and for a trip of frequencies.txt the part of
+    each period inside it over the headway; only the trips of `services`
+    when given."""
+    t = peabiru.transit_patterns(network, stop_times=True)
+    if services is not None:
+        keep = t["trips"]["service_id"].isin(services)
+        t["trips"] = t["trips"][keep]
+        on = t["trips"][["pattern", "trip_id"]]
+        t["stop_times"] = t["stop_times"].merge(on)
+        t["frequencies"] = t["frequencies"].merge(on)
+    first = t["stop_times"][t["stop_times"]["stop_sequence"] == 1][["pattern", "trip_id", "departure"]]
+    f = t["frequencies"].merge(first, on=["pattern", "trip_id"])
+    a = np.maximum(f["start"] + f["departure"], lo)
+    b = np.minimum(f["end"] + f["departure"], hi)
+    f = f.assign(n=np.maximum(b - a, 0) / f["headway"])
+    out = f.groupby("pattern")["n"].sum()
+    trips = t["trips"]
+    timed = trips[~trips["frequency"] & (trips["first_departure"] >= lo) & (trips["first_departure"] < hi)]
+    return out.add(timed.groupby("pattern").size(), fill_value=0)
+
+
+def test_the_load_against_capacity(network, points):
+    """capacity on the sample with frequencies: the columns, one number and
+    a table, twice the capacity halves the factors, the threads change
+    nothing, and with frequency_share the capacity of a segment is c times
+    the departures of its pattern in the window."""
+    demand = some_demand(points, share=0.4, seed=8)
+    plain = assign(network, demand, points, by_trip=True)
+    res = assign(network, demand, points, by_trip=True, capacity=80)
+    check_capacity(res, plain)
+    assert res["segments"]["capacity"].notna().all()
+    # every frequency period counts at least the one vehicle it loads
+    assert (res["trips"]["capacity"] >= 80 - 1e-9).all()
+    sums = res["trips"].groupby(["pattern", "stop_sequence"])["capacity"].sum().to_numpy()
+    np.testing.assert_allclose(res["segments"]["capacity"], sums, rtol=1e-12)
+    two = assign(network, demand, points, capacity=160.0)
+    assert (two["segments"]["load_factor"] == res["segments"]["load_factor"] / 2).all()
+    one = assign(network, demand, points, by_trip=True, capacity=80, n_threads=1)
+    for k in res:
+        pd.testing.assert_frame_equal(one[k], res[k])
+
+    # a table: one route in its direction, the trains by mode; the others without
+    r0 = res["routes"].iloc[0]
+    table = pd.DataFrame({
+        "route_id": [r0["route_id"], None], "direction_id": [r0["direction_id"], None],
+        "mode": [None, "rail"], "capacity": [40, 1500],
+    })
+    tab = assign(network, demand, points, capacity=table)
+    check_capacity(tab, assign(network, demand, points))
+    seg = tab["segments"]
+    own = (seg["route_id"] == r0["route_id"]) & (seg["direction_id"] == r0["direction_id"])
+    assert seg.loc[own, "capacity"].notna().all() and seg["capacity"].isna().any()
+    assert tab["routes"]["max_load_factor"].isna().any()
+
+    # frequency_share: c times the departures of the window
+    fs_plain = assign(network, demand, points, method="frequency_share", time_window=30)
+    fs = assign(network, demand, points, method="frequency_share", time_window=30, capacity=80)
+    check_capacity(fs, fs_plain)
+    lo = 14 * 3600
+    dep = window_departures(network, lo, lo + 30 * 60)
+    want = 80 * dep.loc[fs["segments"]["pattern"]].to_numpy()
+    np.testing.assert_allclose(fs["segments"]["capacity"], want, rtol=1e-12)
+
+
+def test_capacity_arguments(network, points):
+    demand = some_demand(points).iloc[:20]
+    r = assign(network, demand, points)["routes"].iloc[0]["route_id"]
+    for bad in (0, -1, np.nan, np.inf):
+        with pytest.raises(ValueError, match="'capacity'.*positive finite number"):
+            assign(network, demand, points, capacity=bad)
+    for bad in ("80", True, [80]):
+        with pytest.raises(TypeError, match="'capacity'"):
+            assign(network, demand, points, capacity=bad)
+
+    def table(**cols):
+        return pd.DataFrame(cols)
+
+    cases = [
+        (table(route_id=[r], cap=[1]), r"extra elements \{'cap'\}"),
+        (table(route_id=[r]), "must include 'capacity'"),
+        (table(route_id=pd.Series([], dtype=object), capacity=pd.Series([], dtype=float)),
+         "at least 1 row"),
+        (table(route_id=[r], capacity=[0]), "row 1 is not"),
+        (table(mode=["PLANE"], capacity=[1]), r"'capacity\$mode'.*row 1 is 'PLANE'"),
+        (table(route_id=[r], direction_id=[2], capacity=[1]), "0, 1 or missing"),
+        (table(route_id=[r], mode=["BUS"], capacity=[1]), "row 1 has both"),
+        (table(route_id=[None], capacity=[1]), "row 1 has neither"),
+        (table(mode=["BUS"], direction_id=[0], capacity=[1]), "both directions"),
+        (table(mode=["BUS", "bus"], capacity=[1, 2]), "row 2 repeats"),
+        (table(route_id=[r, r], direction_id=[0, 0], capacity=[1, 2]), "row 2 repeats"),
+        (table(route_id=["nowhere"], capacity=[1]),
+         "route_id 'nowhere' is not a route of the network"),
+    ]
+    for cap, msg in cases:
+        with pytest.raises(ValueError, match=msg):
+            assign(network, demand, points, capacity=cap)
+    with pytest.raises(TypeError, match=r"capacity\$capacity"):
+        assign(network, demand, points, capacity=table(route_id=[r], capacity=["a"]))
+
+
+def monday_services(path, date="20190513"):
+    """The services of the GTFS zips of a directory that run on a Monday,
+    read from calendar.txt and calendar_dates.txt."""
+    import zipfile
+
+    running = set()
+    for z in Path(path).glob("*.zip"):
+        with zipfile.ZipFile(z) as f:
+            names = f.namelist()
+            if "calendar.txt" in names:
+                c = pd.read_csv(f.open("calendar.txt"), dtype={"service_id": str})
+                on = (c["monday"] == 1) & (c["start_date"] <= int(date)) & (c["end_date"] >= int(date))
+                running |= set(c.loc[on, "service_id"])
+            if "calendar_dates.txt" in names:
+                c = pd.read_csv(f.open("calendar_dates.txt"), dtype={"service_id": str})
+                c = c[c["date"] == int(date)]
+                running |= set(c.loc[c["exception_type"] == 1, "service_id"])
+                running -= set(c.loc[c["exception_type"] == 2, "service_id"])
+    return running
+
+
+def test_the_load_against_capacity_on_timetables(poa):
+    """On a network of timetables, by timetable: the capacity of a segment
+    is c times the departures of its pattern from its first stop between
+    the first and the last trip with passengers there (those without
+    included), counted from the stop times of transit_patterns(); a trip
+    is one vehicle."""
+    points = poa_points()
+    demand = some_demand(points, share=0.15, seed=5)
+    kw = dict(departure_datetime=DEPARTURE, time_window=30, max_walk_time=20,
+              max_trip_duration=70, n_threads=2)
+    plain = peabiru.assign_demand(poa, demand, points, points, by_trip=True, **kw)
+    res = peabiru.assign_demand(poa, demand, points, points, by_trip=True, capacity=80, **kw)
+    check_capacity(res, plain)
+    trips, seg = res["trips"], res["segments"]
+    assert (trips["capacity"] == 80).all()
+    span = trips.groupby(["pattern", "stop_sequence"])["departure"].agg(["min", "max"])
+    t = peabiru.transit_patterns(poa, stop_times=True)
+    running = monday_services(os.environ["PEABIRU_POA"])
+    st = t["stop_times"].merge(t["trips"][["pattern", "trip_id", "service_id"]])
+    st = st[st["service_id"].isin(running)].merge(span.reset_index(), on=["pattern", "stop_sequence"])
+    n = st[(st["departure"] >= st["min"]) & (st["departure"] <= st["max"])].groupby(
+        ["pattern", "stop_sequence"]).size()
+    want = 80 * n.loc[list(zip(seg["pattern"], seg["stop_sequence"]))].to_numpy()
+    np.testing.assert_array_equal(seg["capacity"].to_numpy(), want)
+    loaded = trips.groupby(["pattern", "stop_sequence"]).size()
+    print(f"{len(seg)} segments, {int((n - loaded).sum())} vehicles without passengers counted")
+    fs_plain = peabiru.assign_demand(poa, demand, points, points, method="frequency_share", **kw)
+    fs = peabiru.assign_demand(poa, demand, points, points, method="frequency_share",
+                               capacity=80, **kw)
+    check_capacity(fs, fs_plain)
+    lo = 14 * 3600
+    dep = window_departures(poa, lo, lo + 30 * 60, running)
+    np.testing.assert_allclose(
+        fs["segments"]["capacity"], 80 * dep.loc[fs["segments"]["pattern"]].to_numpy(), rtol=1e-12)

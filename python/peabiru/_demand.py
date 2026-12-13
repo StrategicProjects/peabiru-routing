@@ -29,6 +29,127 @@ from ._network import Network, assert_network
 from ._routing import Mode, Number, _f64, _i32, _street_limits, _strings
 
 _METHODS = ["shortest", "frequency_share"]
+_CAPACITY_COLUMNS = ["route_id", "direction_id", "mode", "capacity"]
+_VEHICLE_MODES = ["TRAM", "SUBWAY", "RAIL", "BUS", "FERRY", "CABLE_CAR", "GONDOLA", "FUNICULAR"]
+
+
+def _capacity_input(capacity: Any) -> tuple:
+    """The capacity of the vehicles checked, as the engine takes it: one
+    number (NaN for none) and the columns of a table (route_id, "" in the
+    rows of a mode; direction_id, -1 for both directions; mode, "" in the
+    rows of a route; capacity)."""
+    none: tuple = (math.nan, [], [], [], [])
+    if capacity is None:
+        return none
+    if isinstance(capacity, (bool, np.bool_)):
+        fail_assert(
+            "capacity",
+            "Must be a positive number or a DataFrame of capacities",
+            TypeError,
+        )
+    if isinstance(capacity, (int, float, np.integer, np.floating)):
+        v = float(capacity)
+        if not (math.isfinite(v) and v > 0):
+            fail_assert("capacity", "Must be a positive finite number")
+        return (v, [], [], [], [])
+    if not isinstance(capacity, pd.DataFrame):
+        fail_assert(
+            "capacity",
+            "Must be a positive number or a DataFrame of capacities",
+            TypeError,
+        )
+    cols = [str(c) for c in capacity.columns]
+    extra = [c for c in cols if c not in _CAPACITY_COLUMNS]
+    if extra:
+        fail_assert(
+            "capacity",
+            "Names must be a subset of {'route_id','direction_id','mode','capacity'}, but has "
+            "extra elements {" + ",".join(f"'{c}'" for c in extra) + "}",
+        )
+    if "capacity" not in cols or not ("route_id" in cols or "mode" in cols):
+        fail_assert(
+            "capacity",
+            "Names must include 'capacity' and one of {'route_id','mode'}",
+        )
+    n = len(capacity)
+    if n == 0:
+        fail_assert("capacity", "Must have at least 1 row")
+    col = capacity["capacity"]
+    if not pd.api.types.is_numeric_dtype(col) or pd.api.types.is_bool_dtype(col):
+        fail_assert("capacity$capacity", "Must be of type 'numeric'", TypeError)
+    value = col.to_numpy(dtype=np.float64, na_value=np.nan)
+    bad = ~np.isfinite(value) | (value <= 0)
+    if bad.any():
+        fail_assert(
+            "capacity$capacity",
+            f"Must be positive finite numbers; row {int(np.flatnonzero(bad)[0]) + 1} is not",
+        )
+
+    def texts(name: str) -> list:
+        if name not in cols:
+            return [None] * n
+        out = []
+        for k, v in enumerate(capacity[name].tolist()):
+            if v is None or (isinstance(v, float) and math.isnan(v)) or v is pd.NA:
+                out.append(None)
+                continue
+            v = str(v)
+            if v == "":
+                fail_assert(f"capacity${name}", f"Must not be empty strings; row {k + 1} is")
+            out.append(v)
+        return out
+
+    routes = texts("route_id")
+    modes = [None if m is None else m.upper() for m in texts("mode")]
+    for k, m in enumerate(modes):
+        if m is not None and m not in _VEHICLE_MODES:
+            fail_assert(
+                "capacity$mode",
+                "Must be a public transport mode (" + ", ".join(_VEHICLE_MODES)
+                + f"); row {k + 1} is '{m}'",
+            )
+    directions = [-1] * n
+    if "direction_id" in cols:
+        d = capacity["direction_id"]
+        if not (pd.api.types.is_numeric_dtype(d) or d.isna().all()) or pd.api.types.is_bool_dtype(d):
+            fail_assert("capacity$direction_id", "Must be of type 'numeric'", TypeError)
+        dv = d.to_numpy(dtype=np.float64, na_value=np.nan)
+        for k, x in enumerate(dv):
+            if math.isnan(x):
+                continue
+            if x not in (0.0, 1.0):
+                fail_assert(
+                    "capacity$direction_id", f"Must be 0, 1 or missing; row {k + 1} is not"
+                )
+            directions[k] = int(x)
+    seen: set = set()
+    for k in range(n):
+        r, m = routes[k], modes[k]
+        if (r is None) == (m is None):
+            which = "both" if r is not None else "neither"
+            raise ValueError(
+                "Each row of 'capacity' must have a route_id or a mode, one of the two; "
+                f"row {k + 1} has {which}."
+            )
+        if m is not None and directions[k] >= 0:
+            raise ValueError(
+                "A row of a mode in 'capacity' is for both directions: leave 'direction_id' "
+                f"missing in row {k + 1}."
+            )
+        key = ("route", r, directions[k]) if r is not None else ("mode", m)
+        if key in seen:
+            raise ValueError(
+                "'capacity' must have each route_id and direction_id once, and each mode "
+                f"once: row {k + 1} repeats an earlier row."
+            )
+        seen.add(key)
+    return (
+        math.nan,
+        [r or "" for r in routes],
+        directions,
+        [m or "" for m in modes],
+        [float(v) for v in value],
+    )
 
 
 def _demand_ids(demand: pd.DataFrame, column: str, points: Points, what: str) -> np.ndarray:
@@ -119,6 +240,7 @@ def assign_demand(
     progress: bool = True,
     wait_factor: float = 0.5,
     by_trip: bool = False,
+    capacity: Optional[Any] = None,
 ) -> Dict[str, pd.DataFrame]:
     """Load a table of demand on the public transport network.
 
@@ -485,6 +607,7 @@ def assign_demand(
             "\"frequency_share\" the passengers of a stop are shared among lines by their "
             "frequencies, and no passenger is on a given trip."
         )
+    cap = _capacity_input(capacity)
     dem = _demand_input(demand, o, d)
     mode_list = assign_mode(mode, mode_egress)
     if not mode_list.transit:
@@ -522,7 +645,7 @@ def assign_demand(
             departure.yyyymmdd, departure.seconds, int(time_window),
             lim["walk"], lim["bike"], lim["car"], lim["trip"],
             float(walk_speed), float(bike_speed), int(max_rides), int(max_lts), threads,
-            float(wait_factor), bool(by_trip),
+            float(wait_factor), bool(by_trip), *cap,
         )
 
     def num(b: bytes) -> np.ndarray:
@@ -538,6 +661,9 @@ def assign_demand(
         "to_stop_id": _text(s["to_stop_id"]),
         "load": num(s["load"]),
     })
+    if "capacity" in s:
+        segments["capacity"] = num(s["capacity"])
+        segments["load_factor"] = num(s["load_factor"])
     s = r["stops"]
     stops = pd.DataFrame({
         "stop_id": _text(s["stop_id"]),
@@ -557,6 +683,10 @@ def assign_demand(
         "max_load_from_stop_id": _text(s["max_load_from_stop_id"]),
         "max_load_to_stop_id": _text(s["max_load_to_stop_id"]),
     })
+    if "max_load_factor" in s:
+        routes["max_load_factor"] = num(s["max_load_factor"])
+        routes["max_load_factor_from_stop_id"] = _text(s["max_load_factor_from_stop_id"])
+        routes["max_load_factor_to_stop_id"] = _text(s["max_load_factor_to_stop_id"])
     s = r["pairs"]
     pairs = pd.DataFrame({
         "from_id": _strings(o.ids[_i32(s["from"])]),
@@ -586,4 +716,7 @@ def assign_demand(
             "departure": _i32(s["departure"]).copy(),
             "load": num(s["load"]),
         })
+        if "capacity" in s:
+            out["trips"]["capacity"] = num(s["capacity"])
+            out["trips"]["load_factor"] = num(s["load_factor"])
     return out

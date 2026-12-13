@@ -292,7 +292,8 @@ assign_demand <- function(network,
                           verbose = FALSE,
                           progress = TRUE,
                           wait_factor = 0.5,
-                          by_trip = FALSE) {
+                          by_trip = FALSE,
+                          capacity = NULL) {
   kind <- output_class()
   origins <- assign_points_input(origins, "origins")
   destinations <- assign_points_input(destinations, "destinations")
@@ -319,6 +320,7 @@ assign_demand <- function(network,
          "\"frequency_share\" the passengers of a stop are shared among lines by ",
          "their frequencies, and no passenger is on a given trip.", call. = FALSE)
   }
+  cap <- capacity_input(capacity)
   dem <- demand_input(demand, origins, destinations)
   mode_list <- assign_mode(mode, mode_egress)
   if (!mode_list$transit) {
@@ -357,7 +359,8 @@ assign_demand <- function(network,
     departure$yyyymmdd, departure$seconds, as.integer(time_window),
     max_walk_time, max_bike_time, max_car_time, max_trip_duration,
     as.double(walk_speed), as.double(bike_speed), as.integer(max_rides),
-    as.integer(max_lts), threads, as.double(wait_factor), isTRUE(by_trip)
+    as.integer(max_lts), threads, as.double(wait_factor), isTRUE(by_trip),
+    cap$capacity, cap$route_id, cap$direction_id, cap$mode, cap$value
   ))
   p <- res$pairs
   res$pairs <- c(
@@ -415,4 +418,115 @@ demand_input <- function(demand, origins, destinations) {
          call. = FALSE)
   }
   list(from = as.integer(from), to = as.integer(to), trips = trips)
+}
+
+# The capacity of the vehicles checked, as the engine takes it: one number
+# (NaN for none) and the columns of a table (route_id, "" in the rows of a
+# mode; direction_id, -1 for both directions; mode, "" in the rows of a
+# route; value).
+capacity_input <- function(capacity) {
+  out <- list(capacity = NaN, route_id = character(0), direction_id = integer(0),
+              mode = character(0), value = double(0))
+  if (is.null(capacity)) {
+    return(out)
+  }
+  shape <- "Must be a positive number or a data.frame of capacities"
+  if (!inherits(capacity, "data.frame")) {
+    if (!is.numeric(capacity) || length(capacity) != 1L) {
+      fail_assert("capacity", shape)
+    }
+    if (!(is.finite(capacity) && capacity > 0)) {
+      fail_assert("capacity", "Must be a positive finite number")
+    }
+    out$capacity <- as.double(capacity)
+    return(out)
+  }
+  capacity <- as.data.frame(capacity)
+  cols <- names(capacity)
+  allowed <- c("route_id", "direction_id", "mode", "capacity")
+  extra <- setdiff(cols, allowed)
+  if (length(extra)) {
+    fail_assert("capacity", paste0(
+      "Names must be a subset of {'route_id','direction_id','mode','capacity'}, ",
+      "but has extra elements {", paste0("'", extra, "'", collapse = ","), "}"
+    ))
+  }
+  if (!("capacity" %in% cols) || !any(c("route_id", "mode") %in% cols)) {
+    fail_assert("capacity", "Names must include 'capacity' and one of {'route_id','mode'}")
+  }
+  n <- nrow(capacity)
+  if (n == 0L) {
+    fail_assert("capacity", "Must have at least 1 row")
+  }
+  if (!is.numeric(capacity$capacity)) {
+    fail_assert("capacity$capacity", "Must be of type 'numeric'")
+  }
+  value <- as.double(capacity$capacity)
+  bad <- !is.finite(value) | value <= 0
+  if (any(bad)) {
+    fail_assert("capacity$capacity", paste0(
+      "Must be positive finite numbers; row ", which(bad)[1L], " is not"
+    ))
+  }
+  texts <- function(name) {
+    if (!(name %in% cols)) {
+      return(rep(NA_character_, n))
+    }
+    v <- as.character(capacity[[name]])
+    empty <- which(!is.na(v) & v == "")
+    if (length(empty)) {
+      fail_assert(paste0("capacity$", name),
+                  paste0("Must not be empty strings; row ", empty[1L], " is"))
+    }
+    v
+  }
+  route_id <- texts("route_id")
+  mode <- toupper(texts("mode"))
+  modes <- c("TRAM", "SUBWAY", "RAIL", "BUS", "FERRY", "CABLE_CAR", "GONDOLA",
+             "FUNICULAR")
+  bad <- which(!is.na(mode) & !(mode %in% modes))
+  if (length(bad)) {
+    fail_assert("capacity$mode", paste0(
+      "Must be a public transport mode (", paste(modes, collapse = ", "),
+      "); row ", bad[1L], " is '", mode[bad[1L]], "'"
+    ))
+  }
+  direction_id <- rep(-1L, n)
+  if ("direction_id" %in% cols) {
+    d <- capacity$direction_id
+    if (!(is.numeric(d) || all(is.na(d))) || is.logical(d) && !all(is.na(d))) {
+      fail_assert("capacity$direction_id", "Must be of type 'numeric'")
+    }
+    d <- as.double(d)
+    bad <- which(!is.na(d) & !(d %in% c(0, 1)))
+    if (length(bad)) {
+      fail_assert("capacity$direction_id",
+                  paste0("Must be 0, 1 or missing; row ", bad[1L], " is not"))
+    }
+    direction_id[!is.na(d)] <- as.integer(d[!is.na(d)])
+  }
+  both <- !is.na(route_id) & !is.na(mode)
+  neither <- is.na(route_id) & is.na(mode)
+  if (any(both | neither)) {
+    k <- which(both | neither)[1L]
+    stop("Each row of 'capacity' must have a route_id or a mode, one of the two; row ",
+         k, " has ", if (both[k]) "both" else "neither", ".", call. = FALSE)
+  }
+  bad <- which(!is.na(mode) & direction_id >= 0L)
+  if (length(bad)) {
+    stop("A row of a mode in 'capacity' is for both directions: leave 'direction_id' ",
+         "missing in row ", bad[1L], ".", call. = FALSE)
+  }
+  key <- ifelse(is.na(route_id), paste0("mode\r", mode),
+                paste0("route\r", route_id, "\r", direction_id))
+  dup <- duplicated(key)
+  if (any(dup)) {
+    stop("'capacity' must have each route_id and direction_id once, and each mode ",
+         "once: row ", which(dup)[1L], " repeats an earlier row.", call. = FALSE)
+  }
+  out$route_id <- ifelse(is.na(route_id), "", route_id)
+  out$direction_id <- direction_id
+  out$mode <- ifelse(is.na(mode), "", mode)
+  out$value <- value
+  out
 }

@@ -3,7 +3,52 @@
 use super::{err, interruptible, network, points, street_mode, transit_modes, Outcome};
 use extendr_api::prelude::*;
 use extendr_api::Result;
-use peabiru_core::{assign_demand, AssignMethod, AssignParams};
+use peabiru_core::{
+    assign_demand, AssignMethod, AssignParams, CapacityRule, TransitMode, VehicleCapacity,
+};
+
+/// The capacity of the vehicles as the package hands it over: one number
+/// (`capacity`, NaN for none) or, when `value` is not empty, the rows of a
+/// table, each of a route (`route` not empty; `direction` -1 for both
+/// directions) or of a mode.
+fn capacity_rules(
+    capacity: f64,
+    route: Vec<String>,
+    direction: &[i32],
+    mode: &[String],
+    value: &[f64],
+) -> std::result::Result<Option<VehicleCapacity>, String> {
+    if value.is_empty() {
+        return Ok((!capacity.is_nan()).then_some(VehicleCapacity::Uniform(capacity)));
+    }
+    if route.len() != value.len() || direction.len() != value.len() || mode.len() != value.len()
+    {
+        return Err("the columns of the capacities differ in length".into());
+    }
+    let mut rules = Vec::with_capacity(value.len());
+    for (k, route_id) in route.into_iter().enumerate() {
+        let capacity = value[k];
+        rules.push(if route_id.is_empty() {
+            let Some(mode) = TransitMode::from_name(&mode[k]) else {
+                return Err(format!("capacity row {}: unknown mode '{}'", k + 1, mode[k]));
+            };
+            CapacityRule::Mode { mode, capacity }
+        } else {
+            let direction_id = match direction[k] {
+                d if d < 0 => None,
+                d => Some(u8::try_from(d).map_err(|_| {
+                    format!("capacity row {}: direction_id must be 0 or 1, got {d}", k + 1)
+                })?),
+            };
+            CapacityRule::Route {
+                route_id,
+                direction_id,
+                capacity,
+            }
+        });
+    }
+    Ok(Some(VehicleCapacity::Rules(rules)))
+}
 
 /// The demand (`from` and `to`, 1-based rows of the origins and of the
 /// destinations, and `trips`) loaded on the network, as
@@ -16,7 +61,10 @@ use peabiru_core::{assign_demand, AssignMethod, AssignParams};
 /// walk_time, ride_time))` and, with `by_trip`, `trips = list(pattern,
 /// route_id, direction_id, trip_id, frequency_start, stop_sequence,
 /// from_stop_id, to_stop_id, departure, load)`; `NA` where a value is
-/// missing, `from` and `to` of `pairs` 1-based.
+/// missing, `from` and `to` of `pairs` 1-based. With a capacity,
+/// `segments` and `trips` end with `capacity` and `load_factor`, and
+/// `routes` with `max_load_factor`, `max_load_factor_from_stop_id` and
+/// `max_load_factor_to_stop_id`.
 /// @noRd
 #[extendr]
 #[allow(clippy::too_many_arguments)]
@@ -47,6 +95,11 @@ fn rs_assign_demand(
     n_threads: i32,
     wait_factor: f64,
     by_trip: bool,
+    capacity: f64,
+    capacity_route: Vec<String>,
+    capacity_direction: &[i32],
+    capacity_mode: Vec<String>,
+    capacity_value: &[f64],
 ) -> Result<Robj> {
     let method = match method {
         "shortest" => AssignMethod::Shortest,
@@ -76,6 +129,14 @@ fn rs_assign_demand(
     p.method = method;
     p.wait_factor = wait_factor;
     p.by_trip = by_trip;
+    p.capacity = capacity_rules(
+        capacity,
+        capacity_route,
+        capacity_direction,
+        &capacity_mode,
+        capacity_value,
+    )
+    .map_err(err)?;
     p.mode = street_mode(mode)?;
     p.transit_modes = transit_modes(transit)?;
     p.egress_mode = street_mode(egress_mode)?;
@@ -99,16 +160,25 @@ fn rs_assign_demand(
     let one = |v: &[u32]| -> Vec<i32> { v.iter().map(|&i| i as i32 + 1).collect() };
     let direction =
         |v: &[Option<u8>]| -> Vec<Option<i32>> { v.iter().map(|d| d.map(i32::from)).collect() };
+    let table = |cols: Vec<(&str, Robj)>| -> Result<Robj> {
+        let (names, values): (Vec<&str>, Vec<Robj>) = cols.into_iter().unzip();
+        Ok(List::from_names_and_values(names, values)?.into())
+    };
     let s = &t.segments;
-    let segments = list!(
-        pattern = int(&s.pattern),
-        route_id = s.route_id.clone(),
-        direction_id = direction(&s.direction_id),
-        stop_sequence = int(&s.stop_sequence),
-        from_stop_id = s.from_stop_id.clone(),
-        to_stop_id = s.to_stop_id.clone(),
-        load = s.load.clone()
-    );
+    let mut cols: Vec<(&str, Robj)> = vec![
+        ("pattern", int(&s.pattern).into()),
+        ("route_id", s.route_id.clone().into()),
+        ("direction_id", direction(&s.direction_id).into()),
+        ("stop_sequence", int(&s.stop_sequence).into()),
+        ("from_stop_id", s.from_stop_id.clone().into()),
+        ("to_stop_id", s.to_stop_id.clone().into()),
+        ("load", s.load.clone().into()),
+    ];
+    if let (Some(c), Some(f)) = (&s.capacity, &s.load_factor) {
+        cols.push(("capacity", c.clone().into()));
+        cols.push(("load_factor", f.clone().into()));
+    }
+    let segments = table(cols)?;
     let s = &t.stops;
     let stops = list!(
         stop_id = s.stop_id.clone(),
@@ -118,16 +188,26 @@ fn rs_assign_demand(
         first_boardings = s.first_boardings.clone()
     );
     let r = &t.routes;
-    let routes = list!(
-        route_id = r.route_id.clone(),
-        direction_id = direction(&r.direction_id),
-        boardings = r.boardings.clone(),
-        passenger_km = r.passenger_km.clone(),
-        passenger_hours = r.passenger_hours.clone(),
-        max_load = r.max_load.clone(),
-        max_load_from_stop_id = r.max_load_from_stop_id.clone(),
-        max_load_to_stop_id = r.max_load_to_stop_id.clone()
-    );
+    let mut cols: Vec<(&str, Robj)> = vec![
+        ("route_id", r.route_id.clone().into()),
+        ("direction_id", direction(&r.direction_id).into()),
+        ("boardings", r.boardings.clone().into()),
+        ("passenger_km", r.passenger_km.clone().into()),
+        ("passenger_hours", r.passenger_hours.clone().into()),
+        ("max_load", r.max_load.clone().into()),
+        ("max_load_from_stop_id", r.max_load_from_stop_id.clone().into()),
+        ("max_load_to_stop_id", r.max_load_to_stop_id.clone().into()),
+    ];
+    if let (Some(f), Some(a), Some(b)) = (
+        &r.max_load_factor,
+        &r.max_load_factor_from_stop_id,
+        &r.max_load_factor_to_stop_id,
+    ) {
+        cols.push(("max_load_factor", f.clone().into()));
+        cols.push(("max_load_factor_from_stop_id", texts(a)));
+        cols.push(("max_load_factor_to_stop_id", texts(b)));
+    }
+    let routes = table(cols)?;
     let r = &t.pairs;
     let pairs = list!(
         from = one(&r.origin),
@@ -151,18 +231,23 @@ fn rs_assign_demand(
         )
         .into());
     };
-    let trips = list!(
-        pattern = int(&r.pattern),
-        route_id = r.route_id.clone(),
-        direction_id = direction(&r.direction_id),
-        trip_id = r.trip_id.clone(),
-        frequency_start = r.frequency_start.clone(),
-        stop_sequence = int(&r.stop_sequence),
-        from_stop_id = r.from_stop_id.clone(),
-        to_stop_id = r.to_stop_id.clone(),
-        departure = r.departure.clone(),
-        load = r.load.clone()
-    );
+    let mut cols: Vec<(&str, Robj)> = vec![
+        ("pattern", int(&r.pattern).into()),
+        ("route_id", r.route_id.clone().into()),
+        ("direction_id", direction(&r.direction_id).into()),
+        ("trip_id", r.trip_id.clone().into()),
+        ("frequency_start", r.frequency_start.clone().into()),
+        ("stop_sequence", int(&r.stop_sequence).into()),
+        ("from_stop_id", r.from_stop_id.clone().into()),
+        ("to_stop_id", r.to_stop_id.clone().into()),
+        ("departure", r.departure.clone().into()),
+        ("load", r.load.clone().into()),
+    ];
+    if let (Some(c), Some(f)) = (&r.capacity, &r.load_factor) {
+        cols.push(("capacity", c.clone().into()));
+        cols.push(("load_factor", f.clone().into()));
+    }
+    let trips = table(cols)?;
     Ok(list!(
         segments = segments,
         stops = stops,
@@ -171,6 +256,18 @@ fn rs_assign_demand(
         trips = trips
     )
     .into())
+}
+
+/// Texts with `NA` where missing.
+fn texts(v: &[Option<String>]) -> Robj {
+    let s: Strings = v
+        .iter()
+        .map(|x| match x {
+            Some(x) => Rstr::from(x.as_str()),
+            None => Rstr::na(),
+        })
+        .collect();
+    s.into()
 }
 
 extendr_module! {

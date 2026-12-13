@@ -1101,7 +1101,7 @@ const snakeCase = (s) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 function engineError(e) {
   if (!(e instanceof Error) || e.name === "AbortError") return e;
   const options = new Set([...Object.keys(DEFAULTS), "fareStructure", "maxFare", "fareCutoffs", "suboptimalMinutes",
-    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "byTrip", "waitFactor", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
+    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "byTrip", "waitFactor", "capacity", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
     "cutoffs", "breakdown", "arrivalDatetime", "zoom", "polygonOutput", "radius", "baseFare", "nFacilities", "minGain",
     "unreachableTime"].map(snakeCase));
   let message = e.message.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, (w) => {
@@ -3432,6 +3432,108 @@ function demandInput(demand, o, d) {
   return { from, to, trips };
 }
 
+const VEHICLE_MODES = ["TRAM", "SUBWAY", "RAIL", "BUS", "FERRY", "CABLE_CAR", "GONDOLA", "FUNICULAR"];
+const CAPACITY_COLUMNS = ["route_id", "direction_id", "mode", "capacity"];
+
+/**
+ * The capacity of the vehicles checked, as the engine takes it: one number
+ * (NaN for none) and the columns of a table (route_id, "" in the rows of a
+ * mode; direction_id, -1 for both directions; mode, "" in the rows of a
+ * route; capacity).
+ */
+function capacityInput(capacity) {
+  if (capacity === null || capacity === undefined) return [NaN, [], new Int32Array(0), [], new Float64Array(0)];
+  const shape = "Must be a positive number, or an object of columns {route_id, direction_id, mode, capacity} or an array of such objects";
+  if (typeof capacity === "number") {
+    if (!(Number.isFinite(capacity) && capacity > 0)) fail("capacity", "Must be a positive finite number");
+    return [capacity, [], new Int32Array(0), [], new Float64Array(0)];
+  }
+  if (capacity === null || typeof capacity !== "object") fail("capacity", shape, TypeError);
+  if (Array.isArray(capacity) && capacity.length === 0) fail("capacity", "Must have at least 1 row");
+  const keys = new Set();
+  if (Array.isArray(capacity)) {
+    for (const r of capacity) {
+      if (r === null || typeof r !== "object" || Array.isArray(r)) fail("capacity", shape, TypeError);
+      for (const k of Object.keys(r)) keys.add(k);
+    }
+  } else {
+    for (const k of Object.keys(capacity)) keys.add(k);
+  }
+  const extra = [...keys].filter((k) => !CAPACITY_COLUMNS.includes(k));
+  if (extra.length) {
+    fail("capacity", `Names must be a subset of {'route_id','direction_id','mode','capacity'}, but has extra elements {${extra.map((c) => `'${c}'`).join(",")}}`);
+  }
+  if (!keys.has("capacity") || !(keys.has("route_id") || keys.has("mode"))) {
+    fail("capacity", "Names must include 'capacity' and one of {'route_id','mode'}");
+  }
+  const col = (name) => {
+    if (!keys.has(name)) return null;
+    const c = column(capacity, name);
+    if (c === null || typeof c !== "object" || typeof c.length !== "number") fail(`capacity.${name}`, "Must be an array", TypeError);
+    return c;
+  };
+  const caps = col("capacity");
+  const n = caps.length;
+  for (const name of ["route_id", "direction_id", "mode"]) {
+    const c = col(name);
+    if (c !== null && c.length !== n) fail("capacity", `Column '${name}' must have as many values as 'capacity'`);
+  }
+  if (n === 0) fail("capacity", "Must have at least 1 row");
+  const missing = (v) => v === null || v === undefined || (typeof v === "number" && Number.isNaN(v));
+  const value = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = caps[i];
+    if (!missing(v) && typeof v !== "number") fail("capacity.capacity", "Must be of type 'numeric'", TypeError);
+    if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) fail("capacity.capacity", `Must be positive finite numbers; row ${i + 1} is not`);
+    value[i] = v;
+  }
+  const texts = (name) => {
+    const c = col(name);
+    const out = new Array(n).fill(null);
+    if (c === null) return out;
+    for (let i = 0; i < n; i++) {
+      if (missing(c[i])) continue;
+      const v = String(c[i]);
+      if (v === "") fail(`capacity.${name}`, `Must not be empty strings; row ${i + 1} is`);
+      out[i] = v;
+    }
+    return out;
+  };
+  const routes = texts("route_id");
+  const modes = texts("mode").map((m) => (m === null ? null : m.toUpperCase()));
+  modes.forEach((m, i) => {
+    if (m !== null && !VEHICLE_MODES.includes(m)) {
+      fail("capacity.mode", `Must be a public transport mode (${VEHICLE_MODES.join(", ")}); row ${i + 1} is '${m}'`);
+    }
+  });
+  const directions = new Int32Array(n).fill(-1);
+  const d = col("direction_id");
+  if (d !== null) {
+    for (let i = 0; i < n; i++) {
+      if (missing(d[i])) continue;
+      if (typeof d[i] !== "number") fail("capacity.direction_id", "Must be of type 'numeric'", TypeError);
+      if (d[i] !== 0 && d[i] !== 1) fail("capacity.direction_id", `Must be 0, 1 or missing; row ${i + 1} is not`);
+      directions[i] = d[i];
+    }
+  }
+  const seen = new Set();
+  for (let i = 0; i < n; i++) {
+    const [r, m] = [routes[i], modes[i]];
+    if ((r === null) === (m === null)) {
+      throw new RangeError(`Each row of 'capacity' must have a route_id or a mode, one of the two; row ${i + 1} has ${r !== null ? "both" : "neither"}.`);
+    }
+    if (m !== null && directions[i] >= 0) {
+      throw new RangeError(`A row of a mode in 'capacity' is for both directions: leave 'direction_id' missing in row ${i + 1}.`);
+    }
+    const key = r !== null ? `route\r${r}\r${directions[i]}` : `mode\r${m}`;
+    if (seen.has(key)) {
+      throw new RangeError(`'capacity' must have each route_id and direction_id once, and each mode once: row ${i + 1} repeats an earlier row.`);
+    }
+    seen.add(key);
+  }
+  return [NaN, routes.map((r) => r ?? ""), directions, modes.map((m) => m ?? ""), value];
+}
+
 /**
  * A table of demand loaded on the public transport network, as four
  * tables (arrays of rows): `segments`, `stops`, `routes` and `pairs`, and
@@ -3439,7 +3541,7 @@ function demandInput(demand, o, d) {
  * origins (or destinations) are shared out among them.
  */
 export async function assignDemand(network, demand, origins, destinations, options) {
-  const opt = withDefaults(options, { method: "shortest", mode: ["WALK", "TRANSIT"], timeWindow: 60, waitFactor: 0.5, byTrip: false }, [
+  const opt = withDefaults(options, { method: "shortest", mode: ["WALK", "TRANSIT"], timeWindow: 60, waitFactor: 0.5, byTrip: false, capacity: null }, [
     "modeEgress", "departureDatetime", "maxWalkTime", "maxBikeTime", "maxCarTime", "maxTripDuration", "walkSpeed",
     "bikeSpeed", "maxRides", "maxLts", "nThreads", "verbose", "progress",
   ]);
@@ -3464,6 +3566,7 @@ export async function assignDemand(network, demand, origins, destinations, optio
       `'byTrip' is an option of method "shortest": with method "frequency_share" the passengers of a stop are shared among lines by their frequencies, and no passenger is on a given trip.`,
     );
   }
+  const cap = capacityInput(opt.capacity);
   const dem = demandInput(demand, o, d);
   const modeList = assignMode(opt.mode, opt.modeEgress);
   if (!modeList.transit) {
@@ -3493,6 +3596,7 @@ export async function assignDemand(network, demand, origins, destinations, optio
     o.lat, o.lon, d.lat, d.lon, dem.from, dem.to, dem.trips, opt.method, modeList.accessMode, modeList.transitMode,
     modeList.egressMode, departure.yyyymmdd, departure.seconds, Math.round(opt.timeWindow), lim.walk, lim.bike, lim.car,
     lim.trip, opt.walkSpeed, opt.bikeSpeed, Math.round(opt.maxRides), Math.round(opt.maxLts), opt.waitFactor, opt.byTrip,
+    ...cap,
   ], units.size, opt.nThreads, opt.signal);
   const table = (cols, names, missing) => {
     const rows = new Array(cols[0].length);
@@ -3503,12 +3607,14 @@ export async function assignDemand(network, demand, origins, destinations, optio
     }
     return rows;
   };
-  const segments = table(s, ["pattern", "route_id", "direction_id", "stop_sequence", "from_stop_id", "to_stop_id", "load"], ["direction_id"]);
+  // with a capacity, two columns more in segments and trips, three in routes
+  const capacityCols = s.length > 7 ? ["capacity", "load_factor"] : [];
+  const segments = table(s, ["pattern", "route_id", "direction_id", "stop_sequence", "from_stop_id", "to_stop_id", "load", ...capacityCols], ["direction_id", ...capacityCols]);
   const stops = table(st, ["stop_id", "boardings", "alightings", "transfers_in", "first_boardings"], []);
   const routes = table(r, [
     "route_id", "direction_id", "boardings", "passenger_km", "passenger_hours", "max_load", "max_load_from_stop_id",
-    "max_load_to_stop_id",
-  ], ["direction_id", "passenger_km"]);
+    "max_load_to_stop_id", ...(capacityCols.length ? ["max_load_factor", "max_load_factor_from_stop_id", "max_load_factor_to_stop_id"] : []),
+  ], ["direction_id", "passenger_km", "max_load_factor"]);
   const means = ["travel_time", "rides", "wait_time", "walk_time", "ride_time"];
   const pairs = table(p, ["from_id", "to_id", "trips", "assigned", "direct", "unassigned", ...means], means);
   for (const row of pairs) {
@@ -3518,8 +3624,8 @@ export async function assignDemand(network, demand, origins, destinations, optio
   if (!tr) return { segments, stops, routes, pairs };
   const trips = table(tr, [
     "pattern", "route_id", "direction_id", "trip_id", "frequency_start", "stop_sequence", "from_stop_id", "to_stop_id",
-    "departure", "load",
-  ], ["direction_id", "frequency_start"]);
+    "departure", "load", ...capacityCols,
+  ], ["direction_id", "frequency_start", ...capacityCols]);
   return { segments, stops, routes, pairs, trips };
 }
 

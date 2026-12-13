@@ -2,7 +2,7 @@
 
 use crate::app::{AssignArgs, AssignTable};
 use crate::common::*;
-use peabiru_core::{AssignMethod, AssignParams};
+use peabiru_core::{AssignMethod, AssignParams, CapacityRule, TransitMode, VehicleCapacity};
 use std::collections::{HashMap, HashSet};
 
 /// The rows of the demand as indices of the origins and destinations.
@@ -50,6 +50,99 @@ fn read_demand(path: &std::path::Path, o: &Points, d: &Points) -> Res<Vec<(u32, 
     Ok(demand)
 }
 
+/// `--capacity`: passengers per vehicle on every route, or else a CSV
+/// with `capacity` and, per row, `route_id` (and optionally
+/// `direction_id`, blank for both directions) or `mode`.
+fn read_capacity(v: &str) -> Res<VehicleCapacity> {
+    if let Ok(x) = number("capacity", v) {
+        if !(x.is_finite() && x > 0.0) {
+            return Err(usage(format!(
+                "--capacity must be a positive number of passengers per vehicle, got '{v}'"
+            )));
+        }
+        return Ok(VehicleCapacity::Uniform(x));
+    }
+    let path = std::path::Path::new(v.trim());
+    if !path.is_file() {
+        return Err(usage(format!(
+            "--capacity must be a positive number of passengers per vehicle or a CSV file of              them, got '{v}'"
+        )));
+    }
+    let csv = Csv::read(path)?;
+    let col = |name: &str| csv.header.iter().position(|h| h == name);
+    let cap = csv.col("capacity")?;
+    let (route, direction, mode) = (col("route_id"), col("direction_id"), col("mode"));
+    if route.is_none() && mode.is_none() {
+        return Err(runtime(format!(
+            "{}: a table of capacities needs a 'route_id' or a 'mode' column",
+            csv.path.display()
+        )));
+    }
+    if csv.rows.is_empty() {
+        return Err(runtime(format!(
+            "{}: the table of capacities has no rows",
+            csv.path.display()
+        )));
+    }
+    let at = |r: usize| format!("{}:{}", csv.path.display(), r + 2);
+    let field = |r: usize, c: Option<usize>| c.map_or("", |c| csv.get(r, c).trim());
+    let mut rules = Vec::with_capacity(csv.rows.len());
+    for r in 0..csv.rows.len() {
+        let capacity = csv.num(r, cap)?.filter(|x| x.is_finite() && *x > 0.0);
+        let Some(capacity) = capacity else {
+            return Err(runtime(format!(
+                "{}: capacity must be a positive number of passengers per vehicle, got '{}'",
+                at(r),
+                csv.get(r, cap)
+            )));
+        };
+        let (id, m, d) = (field(r, route), field(r, mode), field(r, direction));
+        rules.push(match (id.is_empty(), m.is_empty()) {
+            (false, true) => {
+                let direction_id = match d {
+                    "" | "NA" => None,
+                    "0" => Some(0),
+                    "1" => Some(1),
+                    other => {
+                        return Err(runtime(format!(
+                            "{}: direction_id must be 0, 1 or blank, got '{other}'",
+                            at(r)
+                        )))
+                    }
+                };
+                CapacityRule::Route {
+                    route_id: id.to_string(),
+                    direction_id,
+                    capacity,
+                }
+            }
+            (true, false) => {
+                if !d.is_empty() && d != "NA" {
+                    return Err(runtime(format!(
+                        "{}: a row of a mode is for both directions: leave direction_id blank",
+                        at(r)
+                    )));
+                }
+                let Some(mode) = TransitMode::from_name(&m.to_ascii_uppercase()) else {
+                    return Err(runtime(format!(
+                        "{}: mode must be a public transport mode (BUS, SUBWAY, RAIL, TRAM, \
+                         FERRY, CABLE_CAR, GONDOLA or FUNICULAR), got '{m}'",
+                        at(r)
+                    )));
+                };
+                CapacityRule::Mode { mode, capacity }
+            }
+            _ => {
+                return Err(runtime(format!(
+                    "{}: a row has a route_id or a mode, one of the two",
+                    at(r)
+                )))
+            }
+        });
+    }
+    Ok(VehicleCapacity::Rules(rules))
+}
+
 /// `peabiru assign`: one of the tables of `assign_demand()`, as CSV.
 pub fn assign(a: AssignArgs) -> Res<()> {
     let ctx = Ctx::new("assign", a.net.quiet);
@@ -75,6 +168,7 @@ pub fn assign(a: AssignArgs) -> Res<()> {
              given trip",
         ));
     }
+    let capacity = a.capacity.as_deref().map(read_capacity).transpose()?;
     let (o, d) = read_od(
         &ctx,
         &a.points.origins,
@@ -99,6 +193,7 @@ pub fn assign(a: AssignArgs) -> Res<()> {
     let mut p = AssignParams::default();
     p.method = method;
     p.by_trip = by_trip;
+    p.capacity = capacity;
     if let Some(w) = a.wait_factor {
         p.wait_factor = w;
     }
@@ -125,7 +220,7 @@ pub fn assign(a: AssignArgs) -> Res<()> {
     let n = match a.table {
         AssignTable::Segments => {
             let s = &t.segments;
-            out.row(&[
+            let mut head = vec![
                 "pattern",
                 "route_id",
                 "direction_id",
@@ -133,9 +228,14 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                 "from_stop_id",
                 "to_stop_id",
                 "load",
-            ])?;
+            ];
+            let caps = s.capacity.as_ref().zip(s.load_factor.as_ref());
+            if caps.is_some() {
+                head.extend(["capacity", "load_factor"]);
+            }
+            out.row(&head)?;
             for k in 0..s.load.len() {
-                out.row(&[
+                let mut row = vec![
                     s.pattern[k].to_string(),
                     s.route_id[k].clone(),
                     int(s.direction_id[k]),
@@ -143,7 +243,11 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                     s.from_stop_id[k].clone(),
                     s.to_stop_id[k].clone(),
                     num(s.load[k]),
-                ])?;
+                ];
+                if let Some((c, f)) = caps {
+                    row.extend([real(c[k]), real(f[k])]);
+                }
+                out.row(&row)?;
             }
             s.load.len()
         }
@@ -169,7 +273,7 @@ pub fn assign(a: AssignArgs) -> Res<()> {
         }
         AssignTable::Routes => {
             let r = &t.routes;
-            out.row(&[
+            let mut head = vec![
                 "route_id",
                 "direction_id",
                 "boardings",
@@ -178,9 +282,25 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                 "max_load",
                 "max_load_from_stop_id",
                 "max_load_to_stop_id",
-            ])?;
+            ];
+            let factor = match (
+                &r.max_load_factor,
+                &r.max_load_factor_from_stop_id,
+                &r.max_load_factor_to_stop_id,
+            ) {
+                (Some(f), Some(a), Some(b)) => Some((f, a, b)),
+                _ => None,
+            };
+            if factor.is_some() {
+                head.extend([
+                    "max_load_factor",
+                    "max_load_factor_from_stop_id",
+                    "max_load_factor_to_stop_id",
+                ]);
+            }
+            out.row(&head)?;
             for k in 0..r.route_id.len() {
-                out.row(&[
+                let mut row = vec![
                     r.route_id[k].clone(),
                     int(r.direction_id[k]),
                     num(r.boardings[k]),
@@ -189,7 +309,15 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                     num(r.max_load[k]),
                     r.max_load_from_stop_id[k].clone(),
                     r.max_load_to_stop_id[k].clone(),
-                ])?;
+                ];
+                if let Some((f, a, b)) = factor {
+                    row.extend([
+                        real(f[k]),
+                        a[k].clone().unwrap_or_default(),
+                        b[k].clone().unwrap_or_default(),
+                    ]);
+                }
+                out.row(&row)?;
             }
             r.route_id.len()
         }
@@ -229,7 +357,7 @@ pub fn assign(a: AssignArgs) -> Res<()> {
             let Some(r) = &t.trips else {
                 return Err(runtime("the assignment has no table of trips"));
             };
-            out.row(&[
+            let mut head = vec![
                 "pattern",
                 "route_id",
                 "direction_id",
@@ -240,9 +368,14 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                 "to_stop_id",
                 "departure",
                 "load",
-            ])?;
+            ];
+            let caps = r.capacity.as_ref().zip(r.load_factor.as_ref());
+            if caps.is_some() {
+                head.extend(["capacity", "load_factor"]);
+            }
+            out.row(&head)?;
             for k in 0..r.load.len() {
-                out.row(&[
+                let mut row = vec![
                     r.pattern[k].to_string(),
                     r.route_id[k].clone(),
                     int(r.direction_id[k]),
@@ -253,7 +386,11 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                     r.to_stop_id[k].clone(),
                     r.departure[k].to_string(),
                     num(r.load[k]),
-                ])?;
+                ];
+                if let Some((c, f)) = caps {
+                    row.extend([real(c[k]), real(f[k])]);
+                }
+                out.row(&row)?;
             }
             r.load.len()
         }

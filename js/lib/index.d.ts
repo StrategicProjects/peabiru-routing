@@ -2085,6 +2085,28 @@ export type Demand =
   | { from_id: ArrayLike<string | number>; to_id: ArrayLike<string | number>; trips: Numbers }
   | Array<{ from_id: string | number; to_id: string | number; trips: number }>;
 
+/**
+ * A table of capacities of `assignDemand()`: an object of columns or an
+ * array of row objects with `capacity` (passengers per vehicle, positive
+ * and finite) and, per row, `route_id` (as in the feed; with
+ * `direction_id` 0 or 1 for one direction, missing for both) or `mode`
+ * (`"BUS"`, `"SUBWAY"`, `"RAIL"`, `"TRAM"`, `"FERRY"`, `"CABLE_CAR"`,
+ * `"GONDOLA"` or `"FUNICULAR"`; a row of a mode is for both directions),
+ * one of the two. Of the rows that fit a trip, the row of its route and
+ * direction wins over the row of its route, which wins over the row of
+ * its mode; a trip no row fits has no capacity, and its capacity columns
+ * are null. A `route_id` the network does not have and a route and
+ * direction (or a mode) given twice throw.
+ */
+export type Capacities =
+  | {
+      route_id?: ArrayLike<string | number | null>;
+      direction_id?: ArrayLike<number | null>;
+      mode?: ArrayLike<string | null>;
+      capacity: Numbers;
+    }
+  | Array<{ route_id?: string | number | null; direction_id?: number | null; mode?: string | null; capacity: number }>;
+
 /** Options of `assignDemand()`, with their defaults. */
 export interface AssignDemandOptions {
   /**
@@ -2112,6 +2134,14 @@ export interface AssignDemandOptions {
    * by their frequencies and puts none on a given trip.
    */
   byTrip?: boolean;
+  /**
+   * The capacity of the vehicles, for the load against it (default null,
+   * none): passengers per vehicle on every route, or a table of
+   * capacities (see `Capacities`). With it, `segments` and `trips` have
+   * `capacity` and `load_factor`, and `routes` has `max_load_factor` and
+   * its two stops (see `assignDemand()`). It changes no load.
+   */
+  capacity?: number | Capacities | null;
   /**
    * Public transport and the street mode that reaches it, as `mode` of
    * the routing functions (default `["WALK", "TRANSIT"]`). A street mode
@@ -2173,6 +2203,10 @@ export interface AssignedSegmentRow {
   to_stop_id: string;
   /** Passengers on board between the two stops, all the departures of the window together. */
   load: number;
+  /** With `capacity`: the passengers the vehicles that carry the load can carry, vehicle capacity times the vehicles (see `assignDemand()`); null where a vehicle has no capacity. */
+  capacity?: number | null;
+  /** With `capacity`: `load / capacity`. */
+  load_factor?: number | null;
 }
 
 /** The passengers at a stop. */
@@ -2205,6 +2239,11 @@ export interface AssignedRouteRow {
   /** The two stops of `max_load`, `"feed:stop_id"`. */
   max_load_from_stop_id: string;
   max_load_to_stop_id: string;
+  /** With `capacity`: the largest load factor between two consecutive stops, the loads and capacities of the patterns of the route and direction added up where they run between the same two stops; null without capacity. */
+  max_load_factor?: number | null;
+  /** The two stops of `max_load_factor`, `"feed:stop_id"`; null without capacity. */
+  max_load_factor_from_stop_id?: string | null;
+  max_load_factor_to_stop_id?: string | null;
 }
 
 /** What became of the demand of a pair. */
@@ -2255,6 +2294,10 @@ export interface AssignedTripRow {
   departure: number;
   /** Passengers on board between the two stops. */
   load: number;
+  /** With `capacity`: the capacity of the vehicle of a trip of the timetable or, for a period of a frequency-based trip, vehicle capacity times the vehicles of the period from the first to the last that carry passengers on the segment; null for a trip without capacity. */
+  capacity?: number | null;
+  /** With `capacity`: `load / capacity`. */
+  load_factor?: number | null;
 }
 
 /** The result of `assignDemand()`. */
