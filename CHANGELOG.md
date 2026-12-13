@@ -61,12 +61,17 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   the vehicles of a frequency period are counted one per headway from its
   start. Every boarding comes at least a minute after it is decided, so one
   pass is exact and the tables do not depend on the threads. `segments`,
-  `stops`, `routes` and `trips` gain `denied_boardings`, and `pairs` gains
-  `denied`, `not_served` (part of `assigned`) and `extra_time` (mean
-  minutes beyond the trip without the limit); the means of `pairs` are then
-  those of the trips served. When nobody is refused the tables are those
-  without the limit, the new columns at 0 (with the `capacity` of frequency
-  periods in whole vehicles). It needs `capacity`, and is an error with
+  `stops`, `routes` and `trips` gain `denied_boardings` (the boardings
+  refused; a traveller refused twice counts twice) and `denied_travellers`
+  (the travellers refused there, each counted once however many vehicles
+  refused it: at the boarding of the segment, at the stop, by the vehicles
+  of the route and direction, by the trip or period at `from_stop_id`; at
+  most `denied_boardings`; a traveller refused at two stops counts at both,
+  and once in `pairs`), and `pairs` gains `denied`, `not_served` (part of
+  `assigned`) and `extra_time` (mean minutes beyond the trip without the
+  limit); the means of `pairs` are then those of the trips served. When
+  nobody is refused the tables are those without the limit, the new
+  columns at 0. It needs `capacity`, and is an error with
   `frequency_share` and in the parts of the JavaScript workers: with the
   limit `assignDemand()` runs on one worker. Without it nothing changes
   (the command line gives the same bytes as before on the samples of São
@@ -118,6 +123,35 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   1,227 points by contraction hierarchy 0.80 to 0.85 s, by search 1.15 to
   1.20 s; the city with its turn restrictions, 1,600 x 1,600 points, 7.7
   to 7.9 s, 4 threads).
+
+### The capacity of frequency-based trips in whole vehicles (all packages)
+
+- **The `capacity` and `load_factor` of `assign_demand()` with method
+  `shortest` change on networks with frequency-based trips
+  (`frequencies.txt`)**, and so does the `max_load_factor` of `routes`
+  (and the two stops where it is, when another pair of stops now has the
+  largest). A period of a frequency-based trip counted `(last - first) /
+  headway + 1` vehicles on a segment, `first` and `last` the earliest and
+  latest expected boarding of its passengers there, a fractional number. It
+  now counts whole vehicles, as the capacity as a limit does: the vehicles
+  of a period are one per headway from its start, a passenger boarded at an
+  expected time is on the vehicle of the headway its start falls in
+  (boarding time less the time of the trip at the stop), and the period
+  counts its vehicles from the first to the last with passengers on the
+  segment, those in between included. A row of `trips` of a period changes
+  by less than one vehicle either way; a segment adds up its periods. On
+  the São Paulo sample (27 points, every pair, 14:00, 60 minutes, vehicles
+  of 80), the capacity of 52 of 57 rows of `trips` changes (from 13.5% less
+  to 20.4% more; the period of 14:00 of `2002-10` at `spo_gtfs:6714596`,
+  516.44 before, is 480 now, 6 vehicles), that of all 27 segments (10% less
+  to 7.1% more), load factors by up to 0.017, and the `max_load_factor` of
+  the 7 routes by up to 0.017 (`2002-10`: 0.211 to 0.227). With and without
+  `capacity_limit` the definition is now the same, so with the limit and
+  nobody refused the tables are exactly those without it.
+- What does not change: the loads, every column on networks of timetables
+  (byte for byte on the Porto Alegre sample, every table), method
+  `frequency_share` (whose capacity is the departures of the window, byte
+  for byte on both samples), and the tables without `capacity`.
 
 ## 0.1.9
 

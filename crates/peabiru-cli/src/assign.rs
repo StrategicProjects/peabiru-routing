@@ -251,6 +251,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
             if s.denied_boardings.is_some() {
                 head.push("denied_boardings");
             }
+            if s.denied_travellers.is_some() {
+                head.push("denied_travellers");
+            }
             out.row(&head)?;
             for k in 0..s.load.len() {
                 let mut row = vec![
@@ -266,6 +269,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                     row.extend([real(c[k]), real(f[k])]);
                 }
                 if let Some(v) = &s.denied_boardings {
+                    row.push(num(v[k]));
+                }
+                if let Some(v) = &s.denied_travellers {
                     row.push(num(v[k]));
                 }
                 out.row(&row)?;
@@ -284,6 +290,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
             if s.denied_boardings.is_some() {
                 head.push("denied_boardings");
             }
+            if s.denied_travellers.is_some() {
+                head.push("denied_travellers");
+            }
             out.row(&head)?;
             for k in 0..s.stop_id.len() {
                 let mut row = vec![
@@ -294,6 +303,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                     num(s.first_boardings[k]),
                 ];
                 if let Some(v) = &s.denied_boardings {
+                    row.push(num(v[k]));
+                }
+                if let Some(v) = &s.denied_travellers {
                     row.push(num(v[k]));
                 }
                 out.row(&row)?;
@@ -330,6 +342,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
             if r.denied_boardings.is_some() {
                 head.push("denied_boardings");
             }
+            if r.denied_travellers.is_some() {
+                head.push("denied_travellers");
+            }
             out.row(&head)?;
             for k in 0..r.route_id.len() {
                 let mut row = vec![
@@ -350,6 +365,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                     ]);
                 }
                 if let Some(v) = &r.denied_boardings {
+                    row.push(num(v[k]));
+                }
+                if let Some(v) = &r.denied_travellers {
                     row.push(num(v[k]));
                 }
                 out.row(&row)?;
@@ -423,6 +441,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
             if r.denied_boardings.is_some() {
                 head.push("denied_boardings");
             }
+            if r.denied_travellers.is_some() {
+                head.push("denied_travellers");
+            }
             out.row(&head)?;
             for k in 0..r.load.len() {
                 let mut row = vec![
@@ -441,6 +462,9 @@ pub fn assign(a: AssignArgs) -> Res<()> {
                     row.extend([real(c[k]), real(f[k])]);
                 }
                 if let Some(v) = &r.denied_boardings {
+                    row.push(num(v[k]));
+                }
+                if let Some(v) = &r.denied_travellers {
                     row.push(num(v[k]));
                 }
                 out.row(&row)?;

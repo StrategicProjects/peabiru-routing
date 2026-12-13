@@ -198,7 +198,10 @@ With \code{capacity_limit = TRUE} the loads are those that fit, and
 \code{segments}, \code{stops}, \code{routes} and \code{trips} end with \code{denied_boardings},
 the boardings refused for lack of room (at the first stop of the
 segment, at the stop, by the vehicles of the route, by the trip; a
-traveller refused twice counts twice), and \code{pairs} with \code{denied} (the
+traveller refused twice counts twice), and \code{denied_travellers}, the
+travellers refused there, each counted once however many vehicles
+refused it (at most \code{denied_boardings}; a traveller refused at two
+stops counts at both stops, and once in \code{pairs}), and \code{pairs} with \code{denied} (the
 trips refused at least once), \code{not_served} (those that then could not
 arrive within \code{max_trip_duration}, part of \code{assigned}) and
 \code{extra_time} (the mean minutes the trips served took beyond their trip
@@ -340,11 +343,13 @@ capacity times the vehicles the load is spread over:
 \item with \code{method = "shortest"}, on a segment, the vehicles of the pattern
 that leave its first stop between the first and the last vehicle with
 passengers there, those in between without passengers included. A row
-of \code{trips} of the timetable is one vehicle. A period of a
-frequency-based trip counts the vehicles between the first and the
-last it loads there, one per headway; since they are boarded at their
-expected time rather than on a given vehicle, the count can be
-fractional. With \code{capacity} the trips are followed as with
+of \code{trips} of the timetable is one vehicle. The vehicles of a period
+of a frequency-based trip are one per headway from the start of the
+period, and a passenger boarded at an expected time is on the vehicle
+of the headway its departure falls in: the period counts its vehicles
+from the first to the last with passengers there, those in between
+included, a whole number (the same with \code{capacity_limit = TRUE}). With
+\code{capacity} the trips are followed as with
 \code{by_trip = TRUE}, which takes a little more time and memory;
 \item with \code{method = "frequency_share"}, on every segment of a pattern, its
 departures in the window as its frequency counts them.
@@ -376,17 +381,15 @@ frequency-based trip are counted one per headway from the start of the
 period, and a passenger boarded at an expected time is on the vehicle
 of the headway its departure falls in; there a boarding is decided at
 its own time, when the vehicle has room on every segment of the ride,
-and the next vehicle of the line comes a headway later. The \code{capacity}
-of a period on a segment counts those vehicles, from the first to the
-last with passengers there;
+and the next vehicle of the line comes a headway later, the vehicles
+\code{capacity} counts;
 \item vehicles without a capacity take everyone.
 }
 
 Every boarding comes after the moment it is decided, so one pass in time
 order gives the result: it does not depend on \code{n_threads}. When nobody is
-refused, the tables are those without the limit with the new columns at 0
-(but for the \code{capacity} and \code{load_factor} of frequency-based trips, which
-count whole vehicles). Otherwise they are added up again one departure
+refused, the tables are those without the limit with the new columns at
+0. Otherwise they are added up again one departure
 minute at a time, so the loads of the pairs never refused can differ from
 those without the limit in the last digits. The time grows with the
 travellers refused, each of whom is routed again (those refused at the
@@ -477,7 +480,8 @@ limited <- assign_demand(
 )
 st <- limited$stops
 head(st[order(-st$denied_boardings, st$stop_id),
-        c("stop_id", "boardings", "denied_boardings")], 5)
+        c("stop_id", "boardings", "denied_boardings",
+          "denied_travellers")], 5)
 summary(limited$pairs$extra_time[limited$pairs$denied > 0])
 }
 \references{

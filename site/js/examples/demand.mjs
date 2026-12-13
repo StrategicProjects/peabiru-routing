@@ -127,7 +127,7 @@ const limited = await peabiru.assignDemand(network, demand, points, points, {
 });
 // where travellers were left behind
 show([...limited.stops].sort((a, b) => b.denied_boardings - a.denied_boardings || (a.stop_id < b.stop_id ? -1 : 1)).slice(0, 3),
-  ["stop_id", "boardings", "denied_boardings"]);
+  ["stop_id", "boardings", "denied_boardings", "denied_travellers"]);
 // what it cost them: the trips refused, those not served, the extra minutes
 const hit = limited.pairs.filter((p) => p.denied > 0);
 console.log(`${sum(hit, "denied").toFixed(1)} of ${sum(limited.pairs, "assigned").toFixed(1)} trips refused at least once, ` +

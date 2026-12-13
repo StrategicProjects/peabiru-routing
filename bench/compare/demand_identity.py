@@ -177,7 +177,9 @@ def python_tables(points, demand):
             refused = x["stops"]["denied_boardings"].sum()
             assert refused > 0, f"{name}: nobody refused"
             print(f"{name}: {refused:.1f} boardings refused, "
-                  f"{x['pairs']['not_served'].sum():.1f} trips not served")
+                  f"{x['stops']['denied_travellers'].sum():.1f} travellers refused over the "
+                  f"stops, {x['pairs']['denied'].sum():.1f} trips refused, "
+                  f"{x['pairs']['not_served'].sum():.1f} not served")
         for t, d in x.items():
             out[f"{name}_{t}"] = d
     return {

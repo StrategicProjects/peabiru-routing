@@ -358,13 +358,19 @@ test("assignDemand: the capacity as a limit", async () => {
   const plain = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, byTrip: true, capacity: 5 });
   const x = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, byTrip: true, capacity: 5, capacityLimit: true });
   for (const t of ["segments", "stops", "routes", "trips"]) {
-    assert.deepEqual(Object.keys(x[t][0]), [...Object.keys(plain[t][0]), "denied_boardings"]);
+    assert.deepEqual(Object.keys(x[t][0]), [...Object.keys(plain[t][0]), "denied_boardings", "denied_travellers"]);
+    // each traveller refused counted once: never more than the refusals
+    for (const r of x[t]) {
+      assert.ok(r.denied_travellers <= r.denied_boardings * (1 + 1e-12) + 1e-12);
+      assert.equal(r.denied_travellers === 0, r.denied_boardings === 0);
+    }
   }
   assert.deepEqual(Object.keys(x.pairs[0]), [...Object.keys(plain.pairs[0]), "denied", "not_served", "extra_time"]);
   const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
   const total = sum(x.stops, "denied_boardings");
   assert.ok(total > 0);
   for (const t of ["segments", "routes", "trips"]) assert.ok(Math.abs(sum(x[t], "denied_boardings") - total) <= 1e-9 * total);
+  assert.ok(sum(x.stops, "denied_travellers") >= sum(x.pairs, "denied") * (1 - 1e-12));
   for (const s of [...x.segments, ...x.trips]) assert.ok(s.load_factor <= 1 + 1e-9);
   for (const p of x.pairs) {
     assert.ok(p.not_served <= p.denied + 1e-9 && p.denied <= p.assigned + 1e-9);
@@ -374,12 +380,12 @@ test("assignDemand: the capacity as a limit", async () => {
   const big = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacity: 1e12, capacityLimit: true });
   const huge = await peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacity: 1e12 });
   const strip = (rows, cols) => rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !cols.includes(k))));
-  // (the capacity of a period counts whole vehicles there)
-  const whole = ["capacity", "load_factor", "max_load_factor"];
+  // (the capacity of a period counts whole vehicles in both)
   for (const t of ["segments", "stops", "routes"]) {
-    assert.ok(big[t].every((r) => r.denied_boardings === 0));
-    assert.deepEqual(strip(big[t], ["denied_boardings", ...whole]), strip(huge[t], whole));
+    assert.ok(big[t].every((r) => r.denied_boardings === 0 && r.denied_travellers === 0));
+    assert.deepEqual(strip(big[t], ["denied_boardings", "denied_travellers"]), huge[t]);
   }
+  for (const r of plain.trips) assert.ok(Math.abs(r.capacity / 5 - Math.round(r.capacity / 5)) <= 1e-9);
   assert.deepEqual(strip(big.pairs, ["denied", "not_served", "extra_time"]), huge.pairs);
   // the checks
   await assert.rejects(peabiru.assignDemand(net, demand, points, points, { ...OPTIONS, capacityLimit: true }), { name: "RangeError", message: /give 'capacity'/ });

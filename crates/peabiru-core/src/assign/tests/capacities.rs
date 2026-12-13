@@ -256,7 +256,10 @@ fn the_capacity_of_the_vehicles_of_the_hand_made_feed() {
 /// first minutes board vehicles of the first period at their expected
 /// times, 5 minutes after they are ready, the others vehicles of the
 /// second; the capacity of each period is that of its vehicles from the
-/// first to the last boarded, and the segment has both. By strategies, the
+/// first to the last boarded, a whole number of them counted one per
+/// headway from the start of the period (a passenger who boards at an
+/// expected time is on the vehicle of the headway it falls in), and the
+/// segment has both. By strategies, the
 /// window (08:00 to 08:20) has one departure of the first period and two
 /// of the second.
 #[test]
@@ -305,8 +308,29 @@ f1,06:00:00,08:10:00,600\nf1,08:10:00,12:00:00,300\n",
         .map(|r| r.max(8 * H + 10 * M) + 150)
         .collect();
     assert!(!first.is_empty() && !second.is_empty());
-    let vehicles = |b: &[i32], h: i32| f64::from(b[b.len() - 1] - b[0]) / f64::from(h) + 1.0;
-    let (v1, v2) = (vehicles(&first, 600), vehicles(&second, 300));
+    // the template leaves A at 0: a boarding at b is on vehicle
+    // (b - period start) / headway, rounded down
+    let vehicles = |b: &[i32], start: i32, h: i32| {
+        let slot = |x: i32| (x - start).div_euclid(h);
+        f64::from(slot(b[b.len() - 1]) - slot(b[0]) + 1)
+    };
+    let (v1, v2) = (
+        vehicles(&first, 6 * H, 600),
+        vehicles(&second, 8 * H + 10 * M, 300),
+    );
+    // as many as the boardings span, and no more than one more
+    let span = |b: &[i32], h: i32| f64::from(b[b.len() - 1] - b[0]) / f64::from(h) + 1.0;
+    for (v, s) in [(v1, span(&first, 600)), (v2, span(&second, 300))] {
+        assert!(
+            v.fract() == 0.0 && v >= s.floor() && v <= s.ceil() + 1.0,
+            "{v} {s}"
+        );
+    }
+    eprintln!(
+        "vehicles {v1} {v2} for boardings that span {} {}",
+        span(&first, 600),
+        span(&second, 300)
+    );
     assert_eq!(
         trip_capacity(&t, "f1"),
         [
@@ -405,6 +429,27 @@ f1,00:00:00,00:00:00,A,1\nf1,00:06:00,00:06:00,C,2\n",
         setup.trip_row(layer, (0, 0, 0), 0, Some(&spans)),
         Some(40.0)
     );
+    // starts from 08:01 to 08:14 (expected times): 08:01 is 361 minutes
+    // into the period, in the headway of the vehicle of 08:00 (361 / 5
+    // rounded down), 08:14 in that of 08:10: three vehicles, where the
+    // count by the span would be 13 / 5 + 1 = 3.6; 08:04 to 08:06 are on
+    // the vehicles of 08:00 and 08:05
+    for (span, want) in [
+        ((8 * H + M, 8 * H + 14 * M), 30.0),
+        ((8 * H + 4 * M, 8 * H + 6 * M), 20.0),
+        ((8 * H + 4 * M, 8 * H + 4 * M), 10.0),
+    ] {
+        spans.insert((0, 0, 0), vec![span]);
+        assert_eq!(
+            setup.segments(layer, 0, &[9.0], Some(&load), Some(&spans)),
+            [Some(want)],
+            "{span:?}"
+        );
+        assert_eq!(
+            setup.trip_row(layer, (0, 0, 0), 0, Some(&spans)),
+            Some(want)
+        );
+    }
 }
 
 /// A scenario network takes the capacities of its routes by `route_id`,

@@ -775,7 +775,7 @@ def test_the_load_against_capacity_on_timetables(poa):
 
 # --- the capacity as a limit -------------------------------------------------
 
-DENIED = ["denied_boardings"]
+DENIED = ["denied_boardings", "denied_travellers"]
 DENIED_PAIRS = ["denied", "not_served", "extra_time"]
 
 
@@ -795,6 +795,14 @@ def check_limit(res, plain, cap):
             assert close(res[t]["denied_boardings"].sum(), total)
     assert (seg["denied_boardings"] >= 0).all()
     assert ((seg["load"] > 0) | (seg["denied_boardings"] > 0)).all()
+    # each traveller refused counted once: never more than the refusals,
+    # zero where they are; over the stops at least the pairs refused
+    for t in ("segments", "stops", "routes", "trips"):
+        if t in res:
+            b, v = res[t]["denied_boardings"], res[t]["denied_travellers"]
+            assert (v <= b * (1 + 1e-12) + 1e-12).all()
+            assert ((v == 0) == (b == 0)).all()
+    assert stops["denied_travellers"].sum() >= pairs["denied"].sum() * (1 - 1e-12)
     if "trips" in res:
         tr = res["trips"]
         timed = tr["frequency_start"].isna()
@@ -830,20 +838,22 @@ def check_limit(res, plain, cap):
 def test_the_capacity_as_a_limit(network, points):
     """capacity_limit on the sample with frequencies: a limit that nobody
     reaches gives the tables without it, columns at 0 (the capacity of a
-    period counts whole vehicles); a small one leaves travellers behind,
-    the sums hold, and the threads change nothing."""
+    period counts whole vehicles in both); a small one leaves travellers
+    behind, the sums hold, and the threads change nothing."""
     demand = some_demand(points, share=0.4, seed=8)
     plain = assign(network, demand, points, by_trip=True, capacity=80)
     big = assign(network, demand, points, by_trip=True, capacity=1e12, capacity_limit=True)
     huge = assign(network, demand, points, by_trip=True, capacity=1e12)
-    whole = ["capacity", "load_factor", "max_load_factor"]
     for k in ("segments", "stops", "routes", "trips"):
-        assert (big[k]["denied_boardings"] == 0).all()
-        pd.testing.assert_frame_equal(big[k].drop(columns=DENIED + whole, errors="ignore"),
-                                      huge[k].drop(columns=whole, errors="ignore"))
-    # whole vehicles: a multiple of the capacity of one
+        assert (big[k][DENIED] == 0).all().all()
+        pd.testing.assert_frame_equal(big[k].drop(columns=DENIED), huge[k])
+    # whole vehicles, with and without the limit: a multiple of the
+    # capacity of one
     tr = big["trips"]
     np.testing.assert_allclose(tr["capacity"] / 1e12, np.round(tr["capacity"] / 1e12))
+    for t in ("segments", "trips"):
+        c = plain[t]["capacity"] / 80
+        np.testing.assert_allclose(c, np.round(c), rtol=0, atol=1e-9)
     assert (big["pairs"][["denied", "not_served"]] == 0).all().all()
     pd.testing.assert_frame_equal(big["pairs"].drop(columns=DENIED_PAIRS), huge["pairs"])
 
@@ -892,3 +902,4 @@ def test_capacity_limit_arguments(network, points):
         assign(network, demand, points, capacity=80, capacity_limit="yes")
     plain = assign(network, demand, points, capacity=80, capacity_limit=False)
     assert "denied_boardings" not in plain["stops"]
+    assert "denied_travellers" not in plain["stops"]

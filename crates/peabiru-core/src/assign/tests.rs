@@ -549,21 +549,6 @@ fn check_trips(net: &Network, t: &DemandAssignment) {
     }
 }
 
-/// The tables without the columns of the capacity.
-fn capacities_without(t: &DemandAssignment) -> DemandAssignment {
-    let mut t = t.clone();
-    t.segments.capacity = None;
-    t.segments.load_factor = None;
-    t.routes.max_load_factor = None;
-    t.routes.max_load_factor_from_stop_id = None;
-    t.routes.max_load_factor_to_stop_id = None;
-    if let Some(tr) = &mut t.trips {
-        tr.capacity = None;
-        tr.load_factor = None;
-    }
-    t
-}
-
 /// With the table of trips, the other four tables are those without it.
 fn without_trips(t: &DemandAssignment) -> DemandAssignment {
     let mut t = t.clone();

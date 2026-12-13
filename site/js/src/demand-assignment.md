@@ -263,10 +263,13 @@ capacity times the vehicles that the load is spread over:
 - With `"shortest"`, on a segment: the vehicles of the pattern that leave
   its first stop between the first and the last vehicle with passengers
   there, those in between without passengers included. A row of `trips`
-  of a timetable is one vehicle. A period of a frequency-based trip
-  counts the vehicles between the first and the last it loads there, one
-  per headway; since these are boarded at their expected time rather
-  than on a given vehicle, the count can be fractional, as above.
+  of a timetable is one vehicle. The vehicles of a period of a
+  frequency-based trip are one per headway from the start of the period,
+  and a passenger boarded at an expected time is on the vehicle of the
+  headway its departure falls in: the period counts its vehicles from the
+  first to the last with passengers there, those in between included, a
+  whole number of them (above, the 6 vehicles of 80 passengers, 480 in
+  all, of the period from 14:00 of `2002-10` at `spo_gtfs:6714596`).
 - With `"frequency_share"`, on every segment of a pattern: its departures
   in the window, as its frequency counts them.
 - `max_load_factor` is the largest, over the pairs of consecutive stops
@@ -302,9 +305,17 @@ moment, when the vehicle has room on every segment of the ride, and the
 next vehicle of the line comes a headway later. Vehicles without a
 capacity take everyone.
 
-The rows of `segments`, `stops`, `routes` and `trips` end with `denied_boardings`,
-the boardings refused for lack of room (a traveller refused twice counts
-twice), and those of `pairs` with `denied` (the trips refused at least once),
+The rows of `segments`, `stops`, `routes` and `trips` end with
+`denied_boardings`, the boardings refused for lack of room (a traveller
+refused twice counts twice), and `denied_travellers`, the travellers
+refused there, each counted once however many vehicles refused it: at the
+boarding of the segment, at the stop, by the vehicles of the route and
+direction, by the trip (the vehicles of the period) at `from_stop_id`. It
+is at most `denied_boardings`, and equal where nobody was refused twice. A
+traveller refused at two stops counts at both stops and once in `pairs`:
+over the stops, `denied_travellers` adds up to the `denied` of `pairs`
+plus, for each traveller, the stops after the first where it was refused.
+Those of `pairs` end with `denied` (the trips refused at least once),
 `not_served` (part of `assigned`) and `extra_time`, the mean minutes the
 trips served took beyond their trip without the limit. The five times of
 `pairs` are then means over the trips served, as travelled. Here with
@@ -319,8 +330,8 @@ smaller vehicles, so that some are full:
 ```
 
 When nobody is refused the tables are those without the limit, the new
-columns at 0 (but for the `capacity` and `load_factor` of frequency-based
-trips, which count whole vehicles). Otherwise they are added up again from
+columns at 0 (the vehicles of frequency periods are counted the same way
+with and without the limit). Otherwise they are added up again from
 the trips, so the loads of pairs never refused can differ from those
 without the limit in the last digits. Every boarding comes after the
 moment it is decided, so one pass in time order gives the result, whatever

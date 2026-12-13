@@ -3619,10 +3619,10 @@ export async function assignDemand(network, demand, origins, destinations, optio
     return rows;
   };
   // with a capacity, two columns more in segments and trips, three in
-  // routes; with the limit, denied_boardings at the end of the four tables
-  // of loads and three columns more in pairs
+  // routes; with the limit, denied_boardings and denied_travellers at the
+  // end of the four tables of loads and three columns more in pairs
   const capacityCols = s.length > 7 ? ["capacity", "load_factor"] : [];
-  const denied = opt.capacityLimit ? ["denied_boardings"] : [];
+  const denied = opt.capacityLimit ? ["denied_boardings", "denied_travellers"] : [];
   const segments = table(s, ["pattern", "route_id", "direction_id", "stop_sequence", "from_stop_id", "to_stop_id", "load", ...capacityCols, ...denied], ["direction_id", ...capacityCols]);
   const stops = table(st, ["stop_id", "boardings", "alightings", "transfers_in", "first_boardings", ...denied], []);
   const routes = table(r, [

@@ -26,10 +26,28 @@
   those left behind go on from that stop at that time by a later vehicle,
   another line or a walk, never on a vehicle that refused them; those who
   then cannot arrive within `max_trip_duration` are not served. `segments`,
-  `stops`, `routes` and `trips` gain `denied_boardings`, and `pairs` gains
+  `stops`, `routes` and `trips` gain `denied_boardings` (the boardings
+  refused; a traveller refused twice counts twice) and `denied_travellers`
+  (the travellers refused there, each counted once; a traveller refused at
+  two stops counts at both, and once in `pairs`), and `pairs` gains
   `denied`, `not_served` and `extra_time`; the means of `pairs` are then
   those of the trips served. The tables do not depend on `n_threads`.
   Without it nothing changes.
+
+* `assign_demand()` with `capacity` and method `"shortest"`: **the
+  `capacity` and `load_factor` of frequency-based trips change**, and so
+  does the `max_load_factor` of `routes`. A period of a frequency-based
+  trip counted a fractional number of vehicles on a segment, `(last -
+  first) / headway + 1` from the expected boardings of its passengers; it
+  now counts whole vehicles, one per headway from the start of the period,
+  from the first to the last with passengers there (a passenger boarded at
+  an expected time is on the vehicle of the headway it falls in), as
+  `capacity_limit = TRUE` counts them. A period changes by less than one
+  vehicle either way: on the Sao Paulo sample (vehicles of 80, 60 minutes
+  from 14:00) the period of 14:00 of `2002-10` at `spo_gtfs:6714596` had a
+  capacity of 516.44 and has 480 (6 vehicles), and the `max_load_factor`
+  of the routes moves by up to 0.017. Loads, networks of timetables and
+  method `"frequency_share"` do not change.
 
 * Travel times by car count the turn onto the destination's street
   segment. The time by car to a point was the earliest time at either end

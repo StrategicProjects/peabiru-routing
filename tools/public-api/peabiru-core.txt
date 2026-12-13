@@ -560,6 +560,7 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedPairs
 #[non_exhaustive] pub struct peabiru_core::AssignedRoutes
 pub peabiru_core::AssignedRoutes::boardings: alloc::vec::Vec<f64>
 pub peabiru_core::AssignedRoutes::denied_boardings: core::option::Option<alloc::vec::Vec<f64>>
+pub peabiru_core::AssignedRoutes::denied_travellers: core::option::Option<alloc::vec::Vec<f64>>
 pub peabiru_core::AssignedRoutes::direction_id: alloc::vec::Vec<core::option::Option<u8>>
 pub peabiru_core::AssignedRoutes::max_load: alloc::vec::Vec<f64>
 pub peabiru_core::AssignedRoutes::max_load_factor: core::option::Option<alloc::vec::Vec<core::option::Option<f64>>>
@@ -590,6 +591,7 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedRoutes
 #[non_exhaustive] pub struct peabiru_core::AssignedSegments
 pub peabiru_core::AssignedSegments::capacity: core::option::Option<alloc::vec::Vec<core::option::Option<f64>>>
 pub peabiru_core::AssignedSegments::denied_boardings: core::option::Option<alloc::vec::Vec<f64>>
+pub peabiru_core::AssignedSegments::denied_travellers: core::option::Option<alloc::vec::Vec<f64>>
 pub peabiru_core::AssignedSegments::direction_id: alloc::vec::Vec<core::option::Option<u8>>
 pub peabiru_core::AssignedSegments::from_stop_id: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::AssignedSegments::load: alloc::vec::Vec<f64>
@@ -619,6 +621,7 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedSegments
 pub peabiru_core::AssignedStops::alightings: alloc::vec::Vec<f64>
 pub peabiru_core::AssignedStops::boardings: alloc::vec::Vec<f64>
 pub peabiru_core::AssignedStops::denied_boardings: core::option::Option<alloc::vec::Vec<f64>>
+pub peabiru_core::AssignedStops::denied_travellers: core::option::Option<alloc::vec::Vec<f64>>
 pub peabiru_core::AssignedStops::first_boardings: alloc::vec::Vec<f64>
 pub peabiru_core::AssignedStops::stop_id: alloc::vec::Vec<alloc::string::String>
 pub peabiru_core::AssignedStops::transfers_in: alloc::vec::Vec<f64>
@@ -642,6 +645,7 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedStops
 #[non_exhaustive] pub struct peabiru_core::AssignedTrips
 pub peabiru_core::AssignedTrips::capacity: core::option::Option<alloc::vec::Vec<core::option::Option<f64>>>
 pub peabiru_core::AssignedTrips::denied_boardings: core::option::Option<alloc::vec::Vec<f64>>
+pub peabiru_core::AssignedTrips::denied_travellers: core::option::Option<alloc::vec::Vec<f64>>
 pub peabiru_core::AssignedTrips::departure: alloc::vec::Vec<i32>
 pub peabiru_core::AssignedTrips::direction_id: alloc::vec::Vec<core::option::Option<u8>>
 pub peabiru_core::AssignedTrips::frequency_start: alloc::vec::Vec<core::option::Option<i32>>

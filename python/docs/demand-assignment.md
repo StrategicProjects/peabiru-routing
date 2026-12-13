@@ -386,13 +386,13 @@ print(trips[["route_id", "frequency_start", "from_stop_id", "load", "capacity", 
 
 ```text
    route_id  direction_id  max_load  max_load_factor max_load_factor_from_stop_id max_load_factor_to_stop_id
-0   2002-10             0    408.73             0.43             spo_gtfs:6714596           spo_gtfs:8010197
+0   2002-10             0    408.73             0.46             spo_gtfs:6714596           spo_gtfs:8010197
 1   2161-10             0     60.80             0.13             spo_gtfs:8000224           spo_gtfs:8010212
 5  METRÔ L3             1    782.65             0.02               spo_gtfs:18869             spo_gtfs:18867
    route_id  frequency_start      from_stop_id    load  capacity  load_factor
-10  2002-10            50400  spo_gtfs:6714596  231.58    516.44         0.45
-1   2002-10            46800  spo_gtfs:6714596  177.15    433.56         0.41
-22  2161-10            46800  spo_gtfs:8000224   42.20    297.87         0.14
+10  2002-10            50400  spo_gtfs:6714596  231.58     480.0         0.48
+1   2002-10            46800  spo_gtfs:6714596  177.15     400.0         0.44
+22  2161-10            46800  spo_gtfs:8000224   42.20     320.0         0.13
 ```
 
 `load_factor` is `load / capacity`, and `capacity` is the vehicle's
@@ -401,10 +401,13 @@ capacity times the vehicles that the load is spread over:
 - With `"shortest"`, on a segment: the vehicles of the pattern that leave
   its first stop between the first and the last vehicle with passengers
   there, those in between without passengers included. A row of `trips`
-  of a timetable is one vehicle. A period of a frequency-based trip
-  counts the vehicles between the first and the last it loads there, one
-  per headway; since these are boarded at their expected time rather
-  than on a given vehicle, the count can be fractional, as above.
+  of a timetable is one vehicle. The vehicles of a period of a
+  frequency-based trip are one per headway from the start of the period,
+  and a passenger boarded at an expected time is on the vehicle of the
+  headway its departure falls in: the period counts its vehicles from the
+  first to the last with passengers there, those in between included, a
+  whole number of them (above, the 6 vehicles of 80 passengers, 480 in
+  all, of the period from 14:00 of `2002-10` at `spo_gtfs:6714596`).
 - With `"frequency_share"`, on every segment of a pattern: its departures
   in the window, as its frequency counts them.
 - `max_load_factor` is the largest, over the pairs of consecutive stops
@@ -442,7 +445,15 @@ capacity take everyone.
 
 `segments`, `stops`, `routes` and `trips` end with `denied_boardings`,
 the boardings refused for lack of room (a traveller refused twice counts
-twice), and `pairs` with `denied` (the trips refused at least once),
+twice), and `denied_travellers`, the travellers refused there, each
+counted once however many vehicles refused it: at the boarding of the
+segment, at the stop, by the vehicles of the route and direction, by the
+trip (the vehicles of the period) at `from_stop_id`. It is at most
+`denied_boardings`, and equal where nobody was refused twice. A traveller
+refused at two stops counts at both stops and once in `pairs`: over the
+stops, `denied_travellers` adds up to the `denied` of `pairs` plus, for
+each traveller, the stops after the first where it was refused. `pairs`
+end with `denied` (the trips refused at least once),
 `not_served` (part of `assigned`) and `extra_time`, the mean minutes the
 trips served took beyond their trip without the limit. The five times of
 `pairs` are then means over the trips served, as travelled. Here with
@@ -464,7 +475,8 @@ limited = peabiru.assign_demand(
 )
 stops = limited["stops"].sort_values(["denied_boardings", "stop_id"],
                                      ascending=[False, True], kind="stable")
-print(stops[["stop_id", "boardings", "denied_boardings"]].head(3).round(2).to_string())
+print(stops[["stop_id", "boardings", "denied_boardings", "denied_travellers"]]
+      .head(3).round(2).to_string())
 pairs = limited["pairs"]
 hit = pairs[pairs["denied"] > 0]
 print(f"{hit['denied'].sum():.1f} of {pairs['assigned'].sum():.1f} trips refused at least once, "
@@ -473,10 +485,10 @@ print(hit["extra_time"].describe().round(1).to_string())
 ```
 
 ```text
-               stop_id  boardings  denied_boardings
-16    spo_gtfs:6714596     162.74            614.65
-14  spo_gtfs:670016667      99.67             45.07
-0       spo_gtfs:18863     162.12              0.00
+               stop_id  boardings  denied_boardings  denied_travellers
+16    spo_gtfs:6714596     162.74            614.65             254.98
+14  spo_gtfs:670016667      99.67             45.07              34.67
+0       spo_gtfs:18863     162.12              0.00               0.00
 289.7 of 4143.2 trips refused at least once, 0.0 not served
 count    33.0
 mean      8.0
@@ -489,8 +501,8 @@ max      24.1
 ```
 
 When nobody is refused the tables are those without the limit, the new
-columns at 0 (but for the `capacity` and `load_factor` of frequency-based
-trips, which count whole vehicles). Otherwise they are added up again from
+columns at 0 (the vehicles of frequency periods are counted the same way
+with and without the limit). Otherwise they are added up again from
 the trips, so the loads of pairs never refused can differ from those
 without the limit in the last digits. Every boarding comes after the
 moment it is decided, so one pass in time order gives the result, whatever

@@ -96,9 +96,11 @@ The capacity of a row is the vehicle capacity times the vehicles the load
 is spread over. With `Shortest`, on a segment, the vehicles of the pattern
 that leave its first stop between the first and the last vehicle with
 passengers there, the empty ones in between included; a timetable trip
-is one vehicle, and a frequency period counts its vehicles between the
-first and the last it loads, one per headway (fractional, as they are
-boarded at their expected time). With `FrequencyShare`, on every segment
+is one vehicle. A frequency period has one vehicle per headway from its
+start, and a passenger boarded at an expected time is on the vehicle of
+the headway its departure falls in: the period counts its vehicles from
+the first to the last with passengers there, the empty ones in between
+included, a whole number (with and without the limit). With `FrequencyShare`, on every segment
 of a pattern, its departures in the window as its frequency counts them.
 A route without a capacity has `None` in the new columns, never zero; a
 `route_id` that is not a route of the network, a capacity that is not a
@@ -123,12 +125,16 @@ Every boarding comes at least a minute after the moment it is decided, so
 one pass in time order is exact and does not depend on `n_threads`.
 
 `segments`, `stops`, `routes` and `trips` gain `denied_boardings` (the
-boardings refused), and `pairs` gains `denied`, `not_served` (part of
+boardings refused; a traveller refused twice counts twice) and
+`denied_travellers` (the travellers refused there, each counted once: at
+the boarding of the segment, at the stop, by the vehicles of the route and
+direction, by the trip at `from_stop_id`; at most `denied_boardings`; a
+traveller refused at two stops counts at both, and once in `pairs`), and
+`pairs` gains `denied`, `not_served` (part of
 `assigned`) and `extra_time` (mean minutes beyond the trip without the
 limit); the five means of `pairs` are then those of the trips served.
 When nobody is refused the tables are those without the limit, the new
-columns at 0, but for the `capacity` of frequency periods, which then
-counts whole vehicles. The parts of `unstable::assign_demand_part` refuse the
+columns at 0. The parts of `unstable::assign_demand_part` refuse the
 limit: the vehicles are followed over all the demand at once.
 
 ## A saved network

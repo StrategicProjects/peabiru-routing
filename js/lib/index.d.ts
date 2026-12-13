@@ -2228,6 +2228,8 @@ export interface AssignedSegmentRow {
   load_factor?: number | null;
   /** With `capacityLimit`: the boardings refused for lack of room at `from_stop_id` (a traveller refused twice counts twice). */
   denied_boardings?: number;
+  /** With `capacityLimit`: the travellers refused at `from_stop_id` by vehicles of the pattern, each counted once however many refused it; at most `denied_boardings`. */
+  denied_travellers?: number;
 }
 
 /** The passengers at a stop. */
@@ -2244,6 +2246,8 @@ export interface AssignedStopRow {
   first_boardings: number;
   /** With `capacityLimit`: the boardings refused for lack of room at the stop. */
   denied_boardings?: number;
+  /** With `capacityLimit`: the travellers refused at the stop, each counted once however many vehicles refused it; a traveller refused at two stops counts at both, and once in the `denied` of `pairs`. */
+  denied_travellers?: number;
 }
 
 /** The passengers of a route and direction. */
@@ -2269,6 +2273,8 @@ export interface AssignedRouteRow {
   max_load_factor_to_stop_id?: string | null;
   /** With `capacityLimit`: the boardings the vehicles of the route and direction refused for lack of room. */
   denied_boardings?: number;
+  /** With `capacityLimit`: the travellers refused at least once by vehicles of the route and direction, each counted once. */
+  denied_travellers?: number;
 }
 
 /** What became of the demand of a pair. */
@@ -2331,6 +2337,8 @@ export interface AssignedTripRow {
   load_factor?: number | null;
   /** With `capacityLimit`: the boardings the trip refused for lack of room at `from_stop_id`. */
   denied_boardings?: number;
+  /** With `capacityLimit`: the travellers the trip (the vehicles of the period) refused at `from_stop_id`, each counted once. */
+  denied_travellers?: number;
 }
 
 /** The result of `assignDemand()`. */
@@ -2478,11 +2486,13 @@ export interface DemandAssignment {
  * - with `method: "shortest"`, on a segment, the vehicles of the pattern
  *   that leave its first stop between the first and the last vehicle with
  *   passengers there, those in between without passengers included. A row
- *   of `trips` of the timetable is one vehicle. A period of a
- *   frequency-based trip counts the vehicles between the first and the
- *   last it loads there, one per headway; since they are boarded at their
- *   expected time rather than on a given vehicle, the count can be
- *   fractional. With `capacity` the trips are followed as with
+ *   of `trips` of the timetable is one vehicle. The vehicles of a period
+ *   of a frequency-based trip are one per headway from the start of the
+ *   period, and a passenger boarded at an expected time is on the vehicle
+ *   of the headway its departure falls in: the period counts its vehicles
+ *   from the first to the last with passengers there, those in between
+ *   included, a whole number (the same with `capacityLimit`). With
+ *   `capacity` the trips are followed as with
  *   `byTrip: true`, which takes a little more time and memory;
  * - with `method: "frequency_share"`, on every segment of a pattern, its
  *   departures in the window as its frequency counts them.
@@ -2504,20 +2514,22 @@ export interface DemandAssignment {
  * timetable is one vehicle; the vehicles of a period of a frequency-based
  * trip are counted one per headway from the start of the period, a
  * passenger boarded at an expected time is on the vehicle of the headway
- * its departure falls in, and there a boarding is decided at its own time,
- * when the vehicle has room on every segment of the ride (the `capacity` of
- * a period on a segment counts those vehicles, from the first to the last
- * with passengers there). Vehicles without a capacity take everyone. The
- * rows of `segments`, `stops`, `routes` and `trips` gain
- * `denied_boardings`, the boardings refused for lack of room, and those of
- * `pairs` gain `denied` (the trips refused at least once), `not_served` and
+ * its departure falls in (as `capacity` counts them), and there a boarding
+ * is decided at its own time, when the vehicle has room on every segment of
+ * the ride. Vehicles without a capacity take everyone. The rows of
+ * `segments`, `stops`, `routes` and `trips` gain `denied_boardings`, the
+ * boardings refused for lack of room (a traveller refused twice counts
+ * twice), and `denied_travellers`, the travellers refused there, each
+ * counted once however many vehicles refused it (at the boarding of the
+ * segment, at the stop, by the vehicles of the route and direction, by the
+ * trip or period at `from_stop_id`); a traveller refused at two stops
+ * counts at both stops and once in `pairs`. Those of `pairs` gain `denied` (the trips refused at least once), `not_served` and
  * `extra_time` (the mean minutes the trips served took beyond their trip
  * without the limit); the five times of `pairs` are then means over the
  * trips served, as travelled. Every boarding comes after the moment it is
  * decided, so one pass in time order gives the result. When nobody is
- * refused, the tables are those without the limit with the new fields at 0
- * (but for the `capacity` and `load_factor` of frequency-based trips, which
- * count whole vehicles); otherwise they are added up again one departure
+ * refused, the tables are those without the limit with the new fields at
+ * 0; otherwise they are added up again one departure
  * minute at a time, so the loads of the pairs never refused can differ from
  * those without the limit in the last digits. The call runs on one worker
  * (or inline), whatever `nThreads`.
