@@ -416,7 +416,7 @@ hel_background <- function(pbf) {
   water <- st_simplify(water[as.numeric(st_area(water)) > 2e5], dTolerance = 40)
   list(lines = lines, water = water[!st_is_empty(water)], coast = coast)
 }
-tuesday_730 <- as.POSIXct("2026-11-17 07:30:00", tz = "Europe/Helsinki")
+tuesday_730 <- as.POSIXct("2026-12-15 07:30:00", tz = "Europe/Helsinki")
 hel_station <- data.frame(id = "Helsinki Central Station", lon = 24.94124, lat = 60.17128)
 hel_extent <- function() once("hel_extent", st_bbox(st_buffer(st_as_sfc(st_bbox(hel()$cells)), 500)))
 hel_map <- function(ext) {
@@ -433,8 +433,8 @@ hel_coords <- function(ext) {
            expand = FALSE, crs = 3857, datum = NA)
 }
 hel_credit <- paste0(
-  "Map data © OpenStreetMap contributors (ODbL), Geofabrik extract of 2026-11-11. Timetables © HSL 2026 (CC BY 4.0),\n",
-  "feed of 2026-11-12. Residents (2025) and jobs (2024, companies and non-profits): © HSY (CC BY 4.0).")
+  "Map data © OpenStreetMap contributors (ODbL), Geofabrik extract of 2026-12-13. Timetables © HSL 2026 (CC BY 4.0),\n",
+  "feed of 2026-12-12. Residents (2025) and jobs (2024, companies and non-profits): © HSY (CC BY 4.0).")
 
 hel_access <- function() once("hel_access", {
   h <- hel()
@@ -473,7 +473,7 @@ figures$hel_jobs <- function() {
     labs(title = "Jobs within 45 minutes by public transport, Helsinki capital region",
          subtitle = sprintf(paste0(
            "Walking and HSL's buses, trams, metro, trains and ferries, departures 07:30–08:30 on Tuesday\n",
-           "17 November 2026 (median), from %s cells of 250 m with %s residents to %s jobs in\n",
+           "15 December 2026 (median), from %s cells of 250 m with %s residents to %s jobs in\n",
            "companies and non-profits. The average resident reaches %s of them (%s); %s of\n",
            "residents reach at least half. Dot: Helsinki Central Station"),
            fmt(n_cells), fmt(sum(h$points$population)), fmt(total), fmt(avg), pct(avg / total, 0), pct(half, 0)),
@@ -524,7 +524,7 @@ figures$hel_iso <- function() {
     scale_fill_manual(values = ramp_time$light[c(1, 3, 4)], name = NULL) +
     hel_coords(ext) +
     labs(title = "Isochrones from Helsinki Central Station, by mode",
-         subtitle = "Areas reached within 15, 30 and 45 minutes; by public transport, the median of the departures\n07:30–08:30 on Tuesday 17 November 2026. Driving is free flow: no congestion",
+         subtitle = "Areas reached within 15, 30 and 45 minutes; by public transport, the median of the departures\n07:30–08:30 on Tuesday 15 December 2026. Driving is free flow: no congestion",
          caption = hel_credit) +
     theme_peabiru(map = TRUE) + legend_top
   save_svg(p, "helsinki-isochrones", width = 8, height = 7.4,

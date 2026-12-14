@@ -9,7 +9,7 @@ million residents on HSY's grid) from open data, and measures access to jobs by 
 transport at the morning peak.
 
 The code blocks make one script; the output under each is what it prints,
-computed on 2026-11-12, and the numbers are those of the
+computed on 2026-12-14, and the numbers are those of the
 <a href="../../r/articles/helsinki.html">R example</a>, which also explains why Helsinki
 was chosen among the candidate cities and why Lisbon was dropped. It
 downloads about 880 MB into `PEABIRU_EXAMPLE_DATA` and needs
@@ -25,8 +25,8 @@ downloads about 880 MB into `PEABIRU_EXAMPLE_DATA` and needs
 
 | Data | Source | Licence |
 |---|---|---|
-| Streets | [OpenStreetMap](https://www.openstreetmap.org/copyright), extract of Finland by [Geofabrik](https://download.geofabrik.de/europe/finland.html), dated 2026-11-11 (776 MB, MD5 `ff7c5c52ce53880611989d15378b13af`), cut with osmium to the box 24.45–25.30° E, 60.03–60.42° N | ODbL 1.0 |
-| Public transport | [HSL](https://www.hsl.fi/en/opendata) (Helsinki Region Transport), GTFS feed `https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip`, published 2026-11-12 05:42 (feed_version), valid 2026-11-11 to 2027-01-09, downloaded on 2026-11-12 (88 MB, SHA-256 `1cd6f532…7223c`); the feed is replaced every day | CC BY 4.0 (HSL's open data terms); © HSL 2026 |
+| Streets | [OpenStreetMap](https://www.openstreetmap.org/copyright), extract of Finland by [Geofabrik](https://download.geofabrik.de/europe/finland/index.html), dated 2026-12-13 (781 MB, MD5 `b8e835e13143c969c320cc2ffe0a6089`), cut with osmium to the box 24.45–25.30° E, 60.03–60.42° N | ODbL 1.0 |
+| Public transport | [HSL](https://www.hsl.fi/en/opendata) (Helsinki Region Transport), GTFS feed `https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip`, published 2026-12-12 07:31 (feed_version), valid 2026-12-11 to 2027-02-08, downloaded on 2026-12-14 (92 MB, SHA-256 `e725e943…14ac7`); the feed is replaced every day | CC BY 4.0 (HSL's open data terms); © HSL 2026 |
 | Residents | HSY (Helsinki Region Environmental Services), [*Väestötietoruudukko*](https://www.hsy.fi/en/environmental-information/open-data/avoin-data---sivut/population-grid-of-helsinki-metropolitan-area/) 2025, residents on a 250 m grid (HSY's page of the dataset: updated 2026-07-08), from HSY's open WFS `kartta.hsy.fi` | CC BY 4.0, © HSY |
 | Jobs | HSY, [*Työpaikkaruudukko*](https://www.hsy.fi/en/environmental-information/open-data/avoin-data---sivut/grid-data-on-enterprises-and-establishments-in-the-helsinki-region/) 2024, jobs (full-time equivalents) on a 250 m grid (updated 2026-08-26), same WFS | CC BY 4.0, © HSY; original source: Statistics Finland's Business Register |
 
@@ -75,12 +75,12 @@ def fetch(url, name=None):
     return dest
 
 
-finland = fetch("https://download.geofabrik.de/europe/finland-261111.osm.pbf")
+finland = fetch("https://download.geofabrik.de/europe/finland/finland-261213.osm.pbf")
 md5 = hashlib.md5()
 with open(finland, "rb") as f:
     for block in iter(lambda: f.read(1 << 20), b""):
         md5.update(block)
-assert md5.hexdigest() == "ff7c5c52ce53880611989d15378b13af"
+assert md5.hexdigest() == "b8e835e13143c969c320cc2ffe0a6089"
 hsl = fetch("https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip")
 hsy = ("https://kartta.hsy.fi/geoserver/wfs?service=WFS&version=2.0.0"
        "&request=GetFeature&outputFormat=application/json&srsName=EPSG:4326"
@@ -94,7 +94,7 @@ jobs_file = fetch(hsy + "Tyopaikkaruudukko_2024", "Tyopaikkaruudukko_2024.geojso
 The streets: the capital region and a margin, cut from the extract of
 Finland. The timetables: HSL's feed holds two months of service (its
 `stop_times.txt` is 1.1 GB uncompressed), so it is cut to the trips that
-run on Tuesday 17 November 2026 and the rows of the other tables they use,
+run on Tuesday 15 December 2026 and the rows of the other tables they use,
 copied unchanged; every stop is kept, and the tables peabiru does not read
 are left out (trips of Monday's service that run past midnight are
 not in the cut).
@@ -149,7 +149,7 @@ def gtfs_one_day(src, date, out):
     return {"services": len(active), "trips": len(trips)}
 
 
-print(gtfs_one_day(hsl, "20261117", data_dir / "network" / "hsl.zip"))
+print(gtfs_one_day(hsl, "20261215", data_dir / "network" / "hsl.zip"))
 print(len(peabiru.get_gtfs_errors(data_dir / "network")))
 threads = 4   # of this laptop's ten cores
 network = peabiru.build_network(data_dir / "network", n_threads=threads)
@@ -157,9 +157,9 @@ print(network.info())
 ```
 
 ```text
-{'services': 509, 'trips': 24083}
+{'services': 510, 'trips': 24089}
 0
-{'vertices': 641401, 'edges': 1662710, 'elevation': 'NONE', 'feeds': ['hsl'], 'stops': 8404, 'patterns': 911, 'services': 509, 'frequencies': False}
+{'vertices': 647065, 'edges': 1676306, 'elevation': 'NONE', 'feeds': ['hsl'], 'stops': 8381, 'patterns': 913, 'services': 510, 'frequencies': False}
 ```
 
 ## Residents and jobs
@@ -185,7 +185,8 @@ cells = cells.drop(sea)
 j = gpd.read_file(jobs_file)
 lon, lat = centres(j)
 jobs = pd.DataFrame({"id": j["id"], "lon": lon, "lat": lat,
-                     "jobs": j["tphklkm"].clip(lower=0), "suppressed": j["tphklkm"] < 0})
+                     # whole numbers, served as integers or as decimals
+                     "jobs": j["tphklkm"].clip(lower=0).astype(int), "suppressed": j["tphklkm"] < 0})
 print(jobs["jobs"].sum(), jobs.loc[jobs["lat"] < 60, "jobs"].sum())
 jobs = jobs[(jobs["lon"] > 24.45) & (jobs["lon"] < 25.30) &
             (jobs["lat"] > 60.03) & (jobs["lat"] < 60.42)]
@@ -202,10 +203,10 @@ print(len(cells), cells["population"].sum(), len(jobs), jobs["jobs"].sum(),
 ## Jobs within reach at the morning peak
 
 Walking and public transport, departures every minute from 07:30 to 08:30
-on Tuesday 17 November 2026, the median travel time of each pair:
+on Tuesday 15 December 2026, the median travel time of each pair:
 
 ```python
-peak = dt.datetime(2026, 11, 17, 7, 30)
+peak = dt.datetime(2026, 12, 15, 7, 30)
 access = peabiru.accessibility(network, cells, jobs, opportunities_colnames="jobs",
                                mode=["WALK", "TRANSIT"], departure_datetime=peak,
                                time_window=60, cutoffs=[30, 45], n_threads=threads)
@@ -218,8 +219,8 @@ for cutoff, a in access.groupby("cutoff"):
 ```
 
 ```text
-30 41169 0.085 0.0
-45 151537 0.311 0.223
+30 41140 0.084 0.0
+45 151370 0.311 0.222
 ```
 
 ## Isochrones from the Central Station
@@ -236,15 +237,15 @@ for mode in ["WALK", "BICYCLE", "CAR", ["WALK", "TRANSIT"]]:
 
 ```text
 WALK {45.0: 14.3, 30.0: 6.7, 15.0: 1.6}
-BICYCLE {45.0: 84.9, 30.0: 38.0, 15.0: 10.2}
-CAR {45.0: 1312.9, 30.0: 478.3, 15.0: 26.0}
-['WALK', 'TRANSIT'] {45.0: 238.5, 30.0: 54.0, 15.0: 3.7}
+BICYCLE {45.0: 85.3, 30.0: 38.3, 15.0: 10.3}
+CAR {45.0: 1306.3, 30.0: 470.9, 15.0: 25.5}
+['WALK', 'TRANSIT'] {45.0: 238.7, 30.0: 54.0, 15.0: 3.6}
 ```
 
 The polygons are repaired here with GEOS, which leaves their areas as
 contoured; the R package repairs them with `sf::st_make_valid()`,
 which with sf's spherical geometry on enlarges the 30-minute driving
-polygon to 523.8 km², so the R example switches it off for this call and
+polygon to 511.2 km², so the R example switches it off for this call and
 prints the same areas. Driving is free flow: no congestion.
 
 ## The options for one trip
