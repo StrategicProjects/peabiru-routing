@@ -20,7 +20,7 @@ long it takes to reach the nearest of each, walking, cycling and driving.
 
 The code blocks make one script, and every step works for any Brazilian
 municipality: change the IBGE code and the buffer. The output shown under
-each block is what it prints; it was computed on 2026-11-11. It needs
+each block is what it prints; it was computed on 2026-12-14. It needs
 [geopandas](https://geopandas.org) 1.0 or later and, to cut the extract,
 [osmium](https://osmcode.org/osmium-tool/) (`brew install osmium-tool`,
 `apt install osmium-tool`, or conda-forge).
@@ -50,7 +50,7 @@ each block is what it prints; it was computed on 2026-11-11. It needs
 | Municipal boundaries | [IBGE, malhas municipais](https://servicodados.ibge.gov.br/api/docs/malhas?versao=3) (API, version 3) | public data, IBGE |
 | Population | [IBGE, Censo Demográfico 2022, census tracts with their population](https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/malha_com_atributos/setores/gpkg/UF/PE/), variable `v0001` (44 MB for Pernambuco) | public data, IBGE |
 | Schools | INEP, Catálogo de Escolas 2023, with the coordinates of each school, as published by Ipea's [geobr](https://ipeagit.github.io/geobr/) (`schools_2023`, 101 MB for Brazil) | public data, INEP; geobr is MIT |
-| Health units | [CNES](https://cnes.datasus.gov.br/), Ministério da Saúde, through [OpenDataSUS](https://opendatasus.saude.gov.br/) (`cnes_estabelecimentos_csv.zip`, 57 MB for Brazil, updated daily; downloaded on 2026-11-11) | open data, Ministério da Saúde |
+| Health units | [CNES](https://cnes.datasus.gov.br/), Ministério da Saúde, through [OpenDataSUS](https://opendatasus.saude.gov.br/) (`cnes_estabelecimentos_csv.zip`, 57 MB for Brazil, updated daily; downloaded on 2026-11-14) | open data, Ministério da Saúde |
 
 The files are downloaded once into a directory of their own (set
 `PEABIRU_EXAMPLE_DATA` to keep it somewhere else):
@@ -137,8 +137,8 @@ for k, b in zip(cities["key"], cities["buffer"]):
 ```
 
 ```text
-recife 16.0 MB {'vertices': 104331, 'edges': 275968, 'feeds': [], 'stops': 0, 'patterns': 0, 'services': 0, 'frequencies': False}
-caruaru 1.9 MB {'vertices': 28445, 'edges': 78318, 'feeds': [], 'stops': 0, 'patterns': 0, 'services': 0, 'frequencies': False}
+recife 16.0 MB {'vertices': 104331, 'edges': 275968, 'elevation': 'NONE', 'feeds': [], 'stops': 0, 'patterns': 0, 'services': 0, 'frequencies': False}
+caruaru 1.9 MB {'vertices': 28445, 'edges': 78318, 'elevation': 'NONE', 'feeds': [], 'stops': 0, 'patterns': 0, 'services': 0, 'frequencies': False}
 ```
 
 ## Where people live: a hexagonal grid with the census
@@ -313,11 +313,11 @@ print(shares)
 ```text
       city     mode  school_15  health_15  school_30  health_30
 0   recife     WALK       95.6       75.8       99.6       97.5
-1   recife  BICYCLE       99.5       96.0       99.8       99.8
+1   recife  BICYCLE       99.5       95.5       99.8       99.8
 2   recife      CAR       99.2       99.2       99.2       99.2
 3  caruaru     WALK       72.5       68.0       92.7       85.7
-4  caruaru  BICYCLE       92.7       84.9       97.9       91.1
-5  caruaru      CAR       99.8       98.2      100.0       99.9
+4  caruaru  BICYCLE       91.7       84.3       97.3       90.8
+5  caruaru      CAR       99.7       98.2      100.0       99.9
 ```
 
 The table is the share of the population (in %) within 15 and 30 minutes
@@ -393,23 +393,24 @@ print(iso.pivot_table(index=["city", "mode"], columns="minutes", values="km2"))
 ```text
 minutes            10     20     30
 city    mode                       
-caruaru BICYCLE   1.2    8.9   23.4
-        CAR      22.1  248.9  696.4
+caruaru BICYCLE   1.2    8.7   23.0
+        CAR      20.5  243.0  688.8
         WALK      0.1    1.5    4.7
-recife  BICYCLE   0.8    3.0    8.2
-        CAR       5.7  112.5  367.6
+recife  BICYCLE   0.8    2.9    8.2
+        CAR       5.1  109.7  362.5
         WALK      0.4    1.3    3.0
 ```
 
-One number here depends on more than routing: the 20-minute driving polygon
-of Caruaru has dozens of holes (pockets of the grid not reached in time) that
-touch each other. `isochrone()` returns the polygons as traced, and
-`make_valid()` (GEOS, in metres) repairs them keeping those holes: 248.9 km².
-The R package returns its polygons made valid with
-`sf::st_make_valid()` on longitude and latitude (s2), which merges many of
-the holes into the polygon: 285.9 km² in the
-<a href="../../r/articles/recife-caruaru.html">R example</a>. The other polygons agree
-to 0.1 km².
+One number here depended on more than routing: the 20-minute driving
+polygon of Caruaru has dozens of holes (pockets of the grid not reached in
+time) that touch each other. `isochrone()` returns the polygons as traced,
+and `make_valid()` (GEOS, in metres) repairs them keeping those holes:
+243.0 km². The R package repairs its polygons with `sf::st_make_valid()` on
+longitude and latitude (s2), which would merge many of the holes into the
+polygon; where that changes the area, it repairs them on the plane instead,
+so the
+<a href="../../r/articles/recife-caruaru.html">R example</a> gives the same
+areas as this page.
 
 
 <figure markdown="span">
