@@ -24,8 +24,8 @@ network: it is one more row among the destinations.
 
 This example asks four such questions of Porto Alegre, on a small sample
 of the city, and times each one: a what-if is one routing call
-on the network as built, with nothing to edit and rebuild. It was computed on 2026-11-12 with
-peabiru 0.1.0; the output shown is what the code
+on the network as built, with nothing to edit and rebuild. It was computed on 2026-12-14 with
+peabiru 0.1.9; the output shown is what the code
 printed. The same steps in Python are in the [Python
 example](../../python/example-scenarios/).
 
@@ -74,7 +74,7 @@ network
 #>   transit:   2 feed(s) (poa_trensurb, poa_eptc), 4,010 stops, 226 patterns, 118 services
 #>   elevation: NONE
 build_time
-#> [1] 1.325
+#> [1] 0.782
 
 grid <- read.csv(file.path(data_dir, "poa_hexgrid.csv"))
 grid$jobs[is.na(grid$jobs)] <- 0               # 5 cells have no count
@@ -89,7 +89,7 @@ osm <- st_read(file.path(data_dir, "poa_osm.pbf"), "lines", quiet = TRUE)
 ways_named <- function(name) osm[!is.na(osm$name) & osm$name == name & !is.na(osm$highway), ]
 ```
 
-Building the network takes about 1.3 seconds; every
+Building the network takes about 0.8 seconds; every
 call below is timed the same way, by `system.time()`, on a laptop with ten
 cores, four of them used (`n_threads`), and other work running, so the
 timings are indications.
@@ -122,15 +122,15 @@ c(before = per_resident(gain$accessibility_before, gain$id),
   after = per_resident(gain$accessibility_after, gain$id),
   share_gaining = sum(grid$population[grid$id %in% gainers]) / sum(grid$population))
 #>        before         after share_gaining 
-#>  3.006942e+04  3.107525e+04  3.117592e-01
+#>  2.883449e+04  2.976020e+04  3.067158e-01
 c(call = t_before, with_scenario = t_after)
 #>          call with_scenario 
-#>         0.369         0.125
+#>         0.156         0.070
 ```
 
-The average resident reaches 30,069
+The average resident reaches 28,834
 jobs within 20 minutes on a low-stress bicycle ride today, and
-31,075
+29,760
 with the path; 31%
 of residents gain something, all of them along the avenue and the
 neighbourhoods on both sides. The gain on average is small because most
@@ -152,8 +152,8 @@ ride <- function(...) {
 rides <- rbind(cbind(when = "today", ride()), cbind(when = "with the path", ride(new_lts = path)))
 as.data.frame(st_drop_geometry(rides)[, c("when", "total_duration", "total_distance")])
 #>            when total_duration total_distance
-#> 1         today           86.4          11397
-#> 2 with the path           66.6           9476
+#> 1         today           87.9          11499
+#> 2 with the path           68.1           9578
 ```
 
 ```{r, echo = FALSE, fig.alt = "A map of the east of Porto Alegre with the hexagons that gain access to jobs within 20 minutes by bicycle on low-stress streets if Avenida Protasio Alves had a protected cycle path, and one ride from the east end of the avenue to the centre, today and with the path."}
@@ -192,7 +192,7 @@ t_slow <- system.time(slow <- drive(new_carspeeds = slow_centre))[["elapsed"]]
 t_shut <- system.time(shut <- drive(new_carspeeds = closed))[["elapsed"]]
 c(call = t_base, half_speed = t_slow, closed = t_shut)
 #>       call half_speed     closed 
-#>      0.647      1.797      1.803
+#>      0.386      0.645      0.677
 
 change <- function(scenario) {
   m <- merge(base, scenario, by = c("from_id", "to_id"), all.x = TRUE)
@@ -202,8 +202,8 @@ change <- function(scenario) {
 }
 rbind(half_speed = change(slow), closed = change(shut))
 #>            mean_minutes pairs_slower longest
-#> half_speed    0.3484876    0.1429747       9
-#> closed        0.7300184    0.1374294     119
+#> half_speed    0.3487303    0.1430118      10
+#> closed        0.7292986    0.1376889     119
 ```
 
 Over all 1,483,605 pairs of cells, the slower
@@ -228,7 +228,7 @@ health_by_car <- function(...) {
 c(today = health_by_car(), half_speed = health_by_car(new_carspeeds = slow_centre),
   closed = health_by_car(new_carspeeds = closed))
 #>      today half_speed     closed 
-#>   35.51350   32.34681   33.42986
+#>   33.58136   30.52952   31.55803
 ```
 
 And access to public transport by car: a car
@@ -294,7 +294,7 @@ c(today = share_15(today), with_one_more = share_15(with_one_more))
 #>         today with_one_more 
 #>     0.7901198     0.8116774
 t_walk
-#> [1] 0.237
+#> [1] 0.141
 ```
 
 ```{r, echo = FALSE, fig.alt = "Two maps of Porto Alegre: on the left, hexagons coloured by the walking time to the nearest health facility; on the right, the minutes saved around the cell where one more facility brings the most residents within 15 minutes."}
@@ -380,14 +380,14 @@ rbind(
   none_7.20 = timed(fare_structure = none, max_fare = 7.2)
 )
 #>                     jobs seconds
-#> no_fare_structure 196273     0.7
-#> any_budget        196456    57.4
-#> sample_4.80       159996    46.6
-#> free_4.80         196375   269.5
-#> none_4.80         159996    28.6
-#> sample_7.20       192062    62.0
-#> free_7.20         196375   218.7
-#> none_7.20         159996    42.5
+#> no_fare_structure 196273     0.3
+#> any_budget        196456     3.9
+#> sample_4.80       159996     1.7
+#> free_4.80         196375    12.4
+#> none_4.80         159996     1.6
+#> sample_7.20       192062     3.4
+#> free_7.20         196375    12.3
+#> none_7.20         159996     1.6
 ```
 
 ```{r, echo = FALSE, fig.alt = "Bars of the average number of jobs reachable within 45 minutes by public transport under the sample fare structure, free transfers and no transfer discount, for budgets of R$ 4.80 and R$ 7.20, against the access with any budget."}
@@ -455,7 +455,7 @@ transfers, the 49-minute trip costs one fare.
 ## What each what-if cost
 
 Every scenario above was one routing call on the network built once, at
-the start, in 1.3 seconds; none of them rebuilt it.
+the start, in 0.8 seconds; none of them rebuilt it.
 For the record, the timings of this run (seconds):
 
 
@@ -465,13 +465,13 @@ round(c(build_network = build_time,
         car_matrix = t_base, car_matrix_half_speed = t_slow, car_matrix_closed = t_shut,
         walk_matrix_every_facility_site = t_walk), 2)
 #>                   build_network                  bicycle_access 
-#>                            1.33                            0.37 
+#>                            0.78                            0.16 
 #>          bicycle_access_new_lts                      car_matrix 
-#>                            0.12                            0.65 
+#>                            0.07                            0.39 
 #>           car_matrix_half_speed               car_matrix_closed 
-#>                            1.80                            1.80 
+#>                            0.64                            0.68 
 #> walk_matrix_every_facility_site 
-#>                            0.24
+#>                            0.14
 ```
 
 A call with a street scenario searches the network directly, without the

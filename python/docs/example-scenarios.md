@@ -15,7 +15,7 @@ network: it is one more row among the destinations.
 This example asks four such questions of Porto Alegre, on a small sample
 of the city, and times each one: a what-if is one routing call
 on the network as built, with nothing to edit and rebuild. The code blocks make one script; the output under
-each is what it prints, computed on 2026-11-12, and the numbers are those
+each is what it prints, computed on 2026-12-14, and the numbers are those
 of the <a href="../../r/articles/scenarios-porto-alegre.html">R example</a>, whose
 figures are drawn from the same results by `site/figures/scenarios.R` in
 the repository. The fare routing takes a few minutes. It needs
@@ -143,7 +143,7 @@ print(round(per_resident(gain, "accessibility_before")),
 
 ```text
 94
-30069 31075 0.312
+28834 29760 0.307
 ```
 
 One ride across it, from the east end of the avenue to the Santa Casa
@@ -166,8 +166,8 @@ for when, r in [("today", ride()), ("with the path", ride(new_lts=path))]:
 ```
 
 ```text
-today 86.4 11397
-with the path 66.6 9476
+today 87.9 11499
+with the path 68.1 9578
 ```
 
 ## Congestion and a closed avenue
@@ -209,7 +209,7 @@ print(len(base), change(slow), change(shut))
 ```
 
 ```text
-1483605 (0.348, 0.143, 9.0) (0.73, 0.137, 119.0)
+1483605 (0.349, 0.143, 10.0) (0.729, 0.138, 119.0)
 ```
 
 Over all 1,483,605 pairs of cells, the slower centre adds 0.35 minutes on
@@ -232,7 +232,7 @@ print(health_by_car(), health_by_car(new_carspeeds=slow_centre),
 ```
 
 ```text
-35.51 32.35 33.43
+33.58 30.53 31.56
 ```
 
 And access to public transport by car: with `mode=["CAR", "TRANSIT"]` a
