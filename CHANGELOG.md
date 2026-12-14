@@ -47,7 +47,11 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   way, so a direct bicycle trip takes the matrix's seconds: itinerary
   minus matrix, in minutes, was up to 25.9 on the city of Porto Alegre (279
   of 1,049 pairs over a minute) and is now 0 to 1 (the matrix rounds down)
-  on every pair measured there and on both samples. A bicycle walked on a
+  on every pair measured there and on both samples. An itinerary can
+  therefore come out shorter than before where it used to take the slower
+  end of the destination's segment (with `max_lts = 4`, 144 of 6,508 pairs
+  of a grid on the city of Porto Alegre, by 0.1 to 2.3 minutes). A bicycle
+  walked on a
   part stays a single `BICYCLE` leg, as walking in the middle of a
   bicycle trip already was. The bicycle legs from public transport to the
   destination (`mode_egress = "BICYCLE"`) do not change: the matrices time

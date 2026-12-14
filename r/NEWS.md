@@ -17,7 +17,9 @@
   beyond 120 minutes; on its Sao Paulo sample, 40,302 of 104,329 (up to 7).
   `detailed_itineraries()` times those parts the same way, so a bicycle
   trip now takes the matrix's time (it was up to 25.9 minutes slower on
-  the city of Porto Alegre). The bicycle leg from public transport to the
+  the city of Porto Alegre), and can come out a little shorter than before
+  where it used to take the slower end of the destination's segment. The
+  bicycle leg from public transport to the
   destination (`mode_egress = "BICYCLE"`), walking and driving do not
   change. This is a difference from r5r (see the article "Compared with
   r5r").
