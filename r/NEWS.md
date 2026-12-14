@@ -1,4 +1,4 @@
-# peabiru (development version)
+# peabiru 0.1.10
 
 * `isochrone()` no longer stops with "Found polygons without undefined
   interior/exterior relationship" when every vertex of one ring of a polygon

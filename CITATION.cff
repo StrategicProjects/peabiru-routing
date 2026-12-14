@@ -39,7 +39,7 @@ authors:
     family-names: Nunes Braz de Oliveira
     email: hortensia.nunes@condepefidem.pe.gov.br
     orcid: "https://orcid.org/0009-0002-3638-7211"
-version: 0.1.9
+version: 0.1.10
 doi: 10.5281/zenodo.24125477
 license: MIT
 repository-code: "https://github.com/StrategicProjects/peabiru-routing"

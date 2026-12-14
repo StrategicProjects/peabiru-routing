@@ -3,7 +3,7 @@
 Changes of the Rust crate `peabiru-core`, the command-line tool, and the
 Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
-## Development version
+## 0.1.10
 
 ### Isochrones: a ring inscribed in another no longer stops the polygons (all packages)
 
@@ -114,6 +114,8 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   transport options it did not before (3 pairs of the sample).
 - This is a difference from r5r, whose itineraries take the detour (see
   the comparison pages).
+
+### Loads held to the capacity of the vehicles (all packages)
 
 - `assign_demand(capacity_limit = TRUE)` (`capacityLimit: true` in
   JavaScript, `peabiru assign --capacity-limit` on the command line,
