@@ -54,7 +54,7 @@ Bogotá, Mexico City and Montréal were not examined once Helsinki met
 every requirement. Helsinki's terrain is gentle, and this example models
 no elevation.
 
-The output shown is what the code printed; it was computed on 2026-11-12.
+The output shown is what the code printed; it was computed on 2026-12-14.
 The same steps in Python are in the [Python
 example](../../python/example-helsinki/).
 
@@ -62,8 +62,8 @@ example](../../python/example-helsinki/).
 
 | Data | Source | Licence |
 |---|---|---|
-| Streets | [OpenStreetMap](https://www.openstreetmap.org/copyright), extract of Finland by [Geofabrik](https://download.geofabrik.de/europe/finland.html), dated 2026-11-11 (776 MB, MD5 `ff7c5c52ce53880611989d15378b13af`), cut with osmium to the box 24.45–25.30° E, 60.03–60.42° N | ODbL 1.0 |
-| Public transport | [HSL](https://www.hsl.fi/en/opendata) (Helsinki Region Transport), GTFS feed `https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip`, published 2026-11-12 05:42 (feed_version), valid 2026-11-11 to 2027-01-09, downloaded on 2026-11-12 (88 MB, SHA-256 `1cd6f532…7223c`); the feed is replaced every day | CC BY 4.0 (HSL's open data terms); © HSL 2026 |
+| Streets | [OpenStreetMap](https://www.openstreetmap.org/copyright), extract of Finland by [Geofabrik](https://download.geofabrik.de/europe/finland/index.html), dated 2026-12-13 (781 MB, MD5 `b8e835e13143c969c320cc2ffe0a6089`), cut with osmium to the box 24.45–25.30° E, 60.03–60.42° N | ODbL 1.0 |
+| Public transport | [HSL](https://www.hsl.fi/en/opendata) (Helsinki Region Transport), GTFS feed `https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip`, published 2026-12-12 07:31 (feed_version), valid 2026-12-11 to 2027-02-08, downloaded on 2026-12-14 (92 MB, SHA-256 `e725e943…14ac7`); the feed is replaced every day | CC BY 4.0 (HSL's open data terms); © HSL 2026 |
 | Residents | HSY (Helsinki Region Environmental Services), [*Väestötietoruudukko*](https://www.hsy.fi/en/environmental-information/open-data/avoin-data---sivut/population-grid-of-helsinki-metropolitan-area/) 2025, residents on a 250 m grid (HSY's page of the dataset: updated 2026-07-08), from HSY's open WFS `kartta.hsy.fi` | CC BY 4.0, © HSY |
 | Jobs | HSY, [*Työpaikkaruudukko*](https://www.hsy.fi/en/environmental-information/open-data/avoin-data---sivut/grid-data-on-enterprises-and-establishments-in-the-helsinki-region/) 2024, jobs (full-time equivalents) on a 250 m grid (updated 2026-08-26), same WFS | CC BY 4.0, © HSY; original source: Statistics Finland's Business Register |
 
@@ -94,15 +94,15 @@ root <- Sys.getenv("PEABIRU_EXAMPLE_DATA", "example-data")
 raw <- file.path(root, "raw")
 data_dir <- file.path(root, "helsinki")
 dir.create(raw, recursive = TRUE, showWarnings = FALSE)
-options(timeout = 3600)   # the extract of Finland is 776 MB
+options(timeout = 3600)   # the extract of Finland is 781 MB
 
 fetch <- function(url, name = basename(url)) {
   dest <- file.path(raw, name)
   if (!file.exists(dest)) download.file(url, dest, mode = "wb", quiet = TRUE)
   dest
 }
-finland <- fetch("https://download.geofabrik.de/europe/finland-261111.osm.pbf")
-stopifnot(tools::md5sum(finland) == "ff7c5c52ce53880611989d15378b13af")
+finland <- fetch("https://download.geofabrik.de/europe/finland/finland-261213.osm.pbf")
+stopifnot(tools::md5sum(finland) == "b8e835e13143c969c320cc2ffe0a6089")
 hsl <- fetch("https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip")
 hsy <- paste0("https://kartta.hsy.fi/geoserver/wfs?service=WFS&version=2.0.0",
               "&request=GetFeature&outputFormat=application/json&srsName=EPSG:4326",
@@ -117,13 +117,13 @@ The streets: the capital region and a margin, cut from the extract of
 Finland. The timetables: HSL's feed holds two months of service, and its
 `stop_times.txt` alone is 1.1 GB uncompressed. Routing one weekday morning
 needs the trips of that day only, so the feed is cut to the trips that run
-on Tuesday 17 November 2026 and the rows of the other tables they use. The
+on Tuesday 15 December 2026 and the rows of the other tables they use. The
 cut copies those rows unchanged (it changes no value), keeps every stop,
 and leaves out the tables peabiru does not read (translations, areas):
 in the hours analysed the network routes that day as one built from the
 whole feed would (that equality was not run here: the whole feed was not
 loaded; trips of Monday's service still running after midnight are not in
-the cut), with 681,718 rows of `stop_times.txt` instead of two months of
+the cut), with 682,334 rows of `stop_times.txt` instead of two months of
 them.
 
 ```{r network}
@@ -185,7 +185,7 @@ gtfs_one_day <- function(src, date, out) {
   stopifnot(zip(out, tables, flags = "-q9X") == 0)
   c(services = length(active), trips = nrow(trips))
 }
-gtfs_one_day(hsl, "20261117", file.path(data_dir, "network", "hsl.zip"))
+gtfs_one_day(hsl, "20261215", file.path(data_dir, "network", "hsl.zip"))
 
 get_gtfs_errors(file.path(data_dir, "network"))
 threads <- 4   # of this laptop's ten cores
@@ -201,7 +201,7 @@ single error (the whole feed was not checked). Building the network took
 `r round(build_time)` seconds here, with four threads on a laptop with
 other work running (the timings on this page are indications); the R
 process that knitted this page, from the cut of the feed to the last
-table, peaked at 3.9 GB of memory.
+table, peaked at 3.7 GB of memory.
 
 ## Residents and jobs
 
@@ -235,10 +235,10 @@ c(cells = nrow(cells), residents = sum(cells$population),
 ## Jobs within reach at the morning peak
 
 Walking and public transport, departures every minute from 07:30 to 08:30
-on Tuesday 17 November 2026, the median travel time of each pair:
+on Tuesday 15 December 2026, the median travel time of each pair:
 
 ```{r accessibility}
-peak <- as.POSIXct("2026-11-17 07:30:00", tz = "Europe/Helsinki")
+peak <- as.POSIXct("2026-12-15 07:30:00", tz = "Europe/Helsinki")
 t <- system.time(
   access <- accessibility(network, cells, jobs, opportunities_colnames = "jobs",
                           mode = c("WALK", "TRANSIT"), departure_datetime = peak,
@@ -285,8 +285,8 @@ Why `sf_use_s2(FALSE)`: `isochrone()` passes each polygon through
 `sf::st_make_valid()`, and that repair depends on whether sf
 is using spherical geometry (s2, its default). For eleven of these twelve
 polygons the area is the same either way; the 30-minute driving polygon,
-which has 114 parts and 217 holes, comes out of the s2 repair at 523.8 km²
-instead of 478.3, more than its outer rings enclose. With s2 off, the
+which has 132 parts and 220 holes, comes out of the s2 repair at 511.2 km²
+instead of 470.9, more than its outer rings enclose. With s2 off, the
 areas are those of the bands as contoured, and those of the Python
 example. With s2 on, `isochrone()` notices that the repair changed the
 area, repairs that origin's polygons on the plane and warns (see

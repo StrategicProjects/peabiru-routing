@@ -17,7 +17,7 @@ It is the Python half of a larger example: the
 measures what the rail lines add, how much a trip varies with the minute one
 leaves, the options of one trip, and the speeds the timetable assumes. The
 numbers printed here are the ones of that article; they were computed on
-2026-11-13. It needs [geopandas](https://geopandas.org) 1.0 or later and, to
+2026-12-14. It needs [geopandas](https://geopandas.org) 1.0 or later and, to
 cut the street extract, [osmium](https://osmcode.org/osmium-tool/).
 
 <figure markdown="span">
@@ -29,7 +29,7 @@ cut the street extract, [osmium](https://osmcode.org/osmium-tool/).
 
 | Data | Source | Licence |
 |---|---|---|
-| Public transport | [Grande Recife Consórcio de Transporte Metropolitano](https://www.granderecife.pe.gov.br), GTFS feed at `https://www.granderecife.pe.gov.br/gtfs/gtfs.zip`, `feed_version` **v2026.10.26** (files of 2026-10-26; 38 MB): 395 bus routes of ten operators and, of CBTU's Metrorec, 3 metro and 2 VLT routes; timetables only | published by the consortium at that address; no licence is stated in the feed |
+| Public transport | [Grande Recife Consórcio de Transporte Metropolitano](https://www.granderecife.pe.gov.br), GTFS feed at `https://www.granderecife.pe.gov.br/gtfs/gtfs.zip`, `feed_version` **v2026.12.07** (files of 2026-12-07; 39 MB): 395 bus routes of ten operators and, of CBTU's Metrorec, 3 metro and 2 VLT routes; timetables only | published by the consortium at that address; no licence is stated in the feed |
 | Streets | [OpenStreetMap](https://www.openstreetmap.org/copyright), extract of the Nordeste region by [Geofabrik](https://download.geofabrik.de/south-america/brazil/nordeste.html), dated 2026-11-01 (445 MB, MD5 `93318fcddd85a53e8386eaa93588847c`) | ODbL 1.0 |
 | Municipal boundaries | [IBGE, malhas municipais](https://servicodados.ibge.gov.br/api/docs/malhas?versao=3) (API, version 3) | public data, IBGE |
 | Population | [IBGE, Censo Demográfico 2022, census tracts with their population](https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/malha_com_atributos/setores/gpkg/UF/PE/), variable `v0001` (44 MB for Pernambuco) | public data, IBGE |
@@ -108,7 +108,7 @@ with zipfile.ZipFile(feed) as z:
 ```
 
 ```text
-granderecife-v2026.10.26.zip 38.3 MB, sha256 1b0657fb8f6bcb70
+granderecife-v2026.12.07.zip 39.3 MB, sha256 2c26ad7cac61e7be
 {'bus': 395, 'metro': 3, 'VLT': 2} False
 ```
 
@@ -154,21 +154,23 @@ network = peabiru.build_network(folder, n_threads=threads)
 print(f"{region.area / 1e6:,.0f} km2, {pbf.stat().st_size / 1e6:.1f} MB")
 print(network.info())
 print(len(peabiru.get_gtfs_errors(network)), "GTFS errors")
-print(peabiru.check_transit_availability(network, dates=dt.date(2026, 11, 10)).to_string(index=False))
+print(peabiru.check_transit_availability(network, dates=dt.date(2026, 12, 15)).to_string(index=False))
 ```
 
 ```text
 2,763 km2, 21.2 MB
-{'vertices': 153798, 'edges': 395862, 'elevation': 'NONE', 'feeds': ['granderecife-v2026.10.26'], 'stops': 7238, 'patterns': 1215, 'services': 1143, 'frequencies': False}
+{'vertices': 153836, 'edges': 395938, 'elevation': 'NONE', 'feeds': ['granderecife-v2026.12.07'], 'stops': 7256, 'patterns': 1222, 'services': 1143, 'frequencies': False}
 0 GTFS errors
       date  total_services  active_services  pct_active
-2026-11-10            1143              395    0.345582
+2026-12-15            1143              393    0.343832
 ```
 
 The feed has no error. Few of its services run because it keeps one for each
 route and kind of day, and on a Tuesday the weekday ones are due. The
-analysis is of **Tuesday 10 November 2026, leaving at each minute from 07:00
-to 07:59**; a travel time is the median of those 60 departures.
+analysis is of **Tuesday 15 December 2026, leaving at each minute from 07:00
+to 07:59**; a travel time is the median of those 60 departures (the first
+ordinary Tuesday after the newest weekday timetables of the feed begin, on
+7 December).
 
 ## Residents and schools
 
@@ -230,7 +232,7 @@ within 30 and within 45 minutes, on foot and by public transport, and the
 average over the residents.
 
 ```python
-departure = dt.datetime(2026, 11, 10, 7, 0)
+departure = dt.datetime(2026, 12, 15, 7, 0)
 origins = cells[["id", "lon", "lat"]]
 people = cells.set_index("id")["population"]
 
@@ -248,12 +250,12 @@ print(pd.DataFrame(rows))
 
 ```text
         walk  transit
-30 min  12.8     24.4
-45 min  26.5     79.4
+30 min  12.8     25.1
+45 min  26.5     80.9
 ```
 
-The average resident has 13 public schools within half an hour's walk and 24
-within half an hour by public transport; with 45 minutes, 26 and 79.
+The average resident has 13 public schools within half an hour's walk and 25
+within half an hour by public transport; with 45 minutes, 26 and 81.
 
 <figure markdown="span">
   <img src="../../assets/figures/access-rmr.svg" width="640" alt="Two maps of the conurbation of Recife with the cells of a grid coloured by the number of public schools reached within 30 minutes at the morning peak, walking and with public transport: with public transport the cells along the corridors that lead to the centre of Recife reach 80 or more.">
@@ -263,7 +265,7 @@ within half an hour by public transport; with 45 minutes, 26 and 79.
 ## Isochrones from the centre
 
 From Praça do Derby, between the centre of Recife and its west and north:
-74 of the feed's 400 routes stop within 400 m of the square on a weekday.
+75 of the feed's 400 routes stop within 400 m of the square on a weekday.
 [`isochrone()`][peabiru.isochrone]
 traces the areas on a grid of points, and the points just off the coast are
 reached from the seafront, so the polygons are cut at the coast (the
@@ -288,13 +290,13 @@ print(pd.DataFrame(rows).T)
 ```text
          45 min  30 min  15 min
 walk       15.2     6.6     1.5
-bicycle    43.5    16.4     2.1
-car      1453.0   618.4   105.9
-transit   108.1    34.8     3.8
+bicycle    43.3    16.2     2.0
+car      1443.5   610.9   103.1
+transit   104.8    33.6     3.6
 ```
 
-In 45 minutes public transport reaches 108 km² of land, cycling 44 and
-walking 15; a car in free-flowing traffic reaches 1,453 km², which no car
+In 45 minutes public transport reaches 105 km² of land, cycling 43 and
+walking 15; a car in free-flowing traffic reaches 1,444 km², which no car
 does at 07:00.
 
 ## What is measured, and what is not
@@ -303,8 +305,8 @@ does at 07:00.
   published. Its buses are scheduled slower at the peaks (15 km/h at 07:00
   against 25 km/h at 04:00: the R article measures it), but delays, bunching,
   crowding and trips that do not run are not in it.
-- **One day, one hour**: departures from 07:00 to 07:59 on Tuesday 10
-  November 2026.
+- **One day, one hour**: departures from 07:00 to 07:59 on Tuesday 15
+  December 2026.
 - **No fares**: the feed has no rule for the integration at the terminals.
 - **Rail included**: the metro and the VLT are in the feed with their
   timetables. `mode=["WALK", "BUS"]` leaves them out.
@@ -318,7 +320,7 @@ does at 07:00.
 ## Sources
 
 Timetables: Grande Recife Consórcio de Transporte Metropolitano, GTFS feed
-v2026.10.26, as published at `https://www.granderecife.pe.gov.br/gtfs/gtfs.zip`.
+v2026.12.07, as published at `https://www.granderecife.pe.gov.br/gtfs/gtfs.zip`.
 Map data © OpenStreetMap contributors, under the ODbL. Boundaries and
 population © IBGE (Censo 2022). Schools: INEP, Catálogo de Escolas 2023,
 through geobr.

@@ -31,14 +31,14 @@ threads <- 4
 rmr <- prepare_rmr()
 results <- file.path(rmr$cache, "results")
 
-# The analysis: Tuesday 10 November 2026, departures every minute from 07:00
+# The analysis: Tuesday 15 December 2026, departures every minute from 07:00
 # to 07:59, the median travel time over that hour. The feed has timetables
 # only, so nothing is drawn at random.
-departure <- as.POSIXct("2026-11-10 07:00:00", tz = "America/Recife")
+departure <- as.POSIXct("2026-12-15 07:00:00", tz = "America/Recife")
 window <- 60
-when <- "Tuesday 10 November 2026"
+when <- "Tuesday 15 December 2026"
 # Praça do Derby (OpenStreetMap), between the centre of Recife and its west
-# and north: 74 of the feed's 400 routes stop within 400 m of it on a weekday
+# and north: 75 of the feed's 400 routes stop within 400 m of it on a weekday
 origin <- data.frame(id = "Praça do Derby", lon = -34.8990, lat = -8.0570)
 transit <- c("WALK", "TRANSIT")
 
@@ -226,7 +226,7 @@ origin_mark <- function(size = 2.4) {
 small_caption <- theme(plot.caption = element_text(size = 6.5, lineheight = 1.1))
 
 credit_osm <- "Streets © OpenStreetMap contributors (ODbL), Geofabrik extract of 2026-11-01."
-credit_gtfs <- "Timetables: Grande Recife Consórcio de Transporte Metropolitano, GTFS v2026.10.26."
+credit_gtfs <- "Timetables: Grande Recife Consórcio de Transporte Metropolitano, GTFS v2026.12.07."
 credit_ibge <- "Boundaries and population: IBGE, Censo 2022."
 rmr_credit <- function(...) paste(c(credit_osm, credit_gtfs, ...), collapse = " ")
 wrap_credit <- function(x, width = 150) paste(strwrap(x, width), collapse = "\n")
@@ -751,7 +751,14 @@ figures$rmr_breakdown <- function() {
 # walking: no fare (see the top of this file).
 options_trip <- list(
   from = data.frame(id = "Praça do Carmo, Olinda", lon = -34.8485, lat = -8.0170),
-  to = trip_to, departure = as.POSIXct("2026-11-10 07:20:00", tz = "America/Recife"))
+  to = trip_to, departure = as.POSIXct("2026-12-15 07:20:00", tz = "America/Recife"))
+
+number_word <- function(n) {
+  if (n <= 10) c("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")[n] else as.character(n)
+}
+transfers_text <- function(n) {
+  ifelse(n == 0, "no transfer", ifelse(n == 1, "one transfer", paste(number_word(n), "transfers")))
+}
 
 figures$rmr_trip_options <- function() {
   res <- timed("trip_options, Praça do Carmo to Praça de Boa Viagem",
@@ -762,17 +769,23 @@ figures$rmr_trip_options <- function() {
   opt <- as.data.frame(res$options)
   print(opt[, c("option", "total_time", "transfers", "walk_time", "arrival_time", "description")])
   write.csv(opt, file.path(results, "trip-options.csv"), row.names = FALSE)
-  stopifnot(nrow(opt) == 3)
+  # three of the options are drawn, one per criterion: the fastest (ties: fewer
+  # transfers, then less walking), of the others the one with least walking
+  # (ties: faster), and of the rest the fastest without a transfer
+  n_all <- nrow(opt)
+  fastest <- order(opt$total_time, opt$transfers, opt$walk_time)[1]
+  rest <- setdiff(seq_len(n_all), fastest)
+  least_walking <- rest[order(opt$walk_time[rest], opt$total_time[rest])[1]]
+  rest <- setdiff(rest, least_walking)
+  no_transfer <- rest[order(opt$transfers[rest], opt$total_time[rest])[1]]
+  stopifnot(n_all >= 3, opt$transfers[no_transfer] == 0)
+  chosen <- c(fastest, least_walking, no_transfer)
+  names_opt <- c("Fastest", "Least walking", "No transfer")
+  opt <- opt[chosen, ]
   legs <- st_transform(res$itineraries, 3857)
-  legs <- legs[!st_is_empty(legs), ]
-  names_opt <- character(3)
-  names_opt[which.min(opt$total_time)] <- "Fastest"
-  names_opt[which.min(opt$transfers)] <- "No transfer"
-  names_opt[names_opt == ""] <- "Least walking"
-  stopifnot(!anyDuplicated(names_opt))
-  cols <- setNames(c(light("route"), light("stop"), light("forest"))[match(names_opt, c("Fastest", "Least walking", "No transfer"))],
-                   names_opt)
-  legs$name <- factor(names_opt[legs$option], levels = names_opt)
+  legs <- legs[!st_is_empty(legs) & legs$option %in% opt$option, ]
+  cols <- setNames(c(light("route"), light("stop"), light("forest")), names_opt)
+  legs$name <- factor(names_opt[match(legs$option, opt$option)], levels = names_opt)
   legs$walk <- legs$mode == "WALK"
   legs <- st_simplify(legs, dTolerance = 10)
   ends <- st_transform(st_as_sf(rbind(options_trip$from, options_trip$to), coords = c("lon", "lat"),
@@ -820,11 +833,13 @@ figures$rmr_trip_options <- function() {
     theme_void() + theme(plot.margin = margin(0, 0, 0, 12))
   fig <- map + side + plot_layout(widths = c(0.9, 1)) +
     plot_annotation(
-      title = "Three ways from Olinda to Boa Viagem at 07:20",
+      title = if (n_all == 3) "Three ways from Olinda to Boa Viagem at 07:20" else
+        sprintf("Three of the %s ways from Olinda to Boa Viagem at 07:20", number_word(n_all)),
       subtitle = wrap(sprintf(paste(
         "From Praça do Carmo (A) to Praça de Boa Viagem (B): the trips that no other beats on time, transfers",
-        "and walking at once (trip_options), leaving at 07:20 on %s. Solid: on the bus; dotted:",
-        "on foot. Fares are not a criterion: the feed does not say which transfers are free"), when), 104),
+        "and walking at once (trip_options), leaving at 07:20 on %s%s. Solid: on the bus; dotted:",
+        "on foot. Fares are not a criterion: the feed does not say which transfers are free"), when,
+        if (n_all == 3) "" else sprintf("; %d trips qualify, and the fastest, the one with least walking and the fastest without a transfer are drawn", n_all)), 104),
       caption = wrap_credit(rmr_credit("Boundaries: IBGE."), 130),
       theme = theme_peabiru(base_size = 10) + small_caption)
   o <- function(n) opt[match(n, names_opt), ]
@@ -833,9 +848,10 @@ figures$rmr_trip_options <- function() {
            desc = sprintf(paste(
              "A map of Olinda and Recife with three trips by bus from Praça do Carmo, in Olinda, to Praça de",
              "Boa Viagem, in the south of Recife, and beside it their time, transfers and walking. The fastest",
-             "takes %.0f minutes with one transfer and %.0f minutes on foot; with %.0f minutes on foot and one",
-             "transfer, %.0f minutes; a single bus, without a transfer, takes %.0f minutes."),
-             o("Fastest")$total_time, o("Fastest")$walk_time, o("Least walking")$walk_time,
+             "takes %.0f minutes with %s and %.0f minutes on foot; with %.0f minutes on foot and %s,",
+             "%.0f minutes; a single bus, without a transfer, takes %.0f minutes."),
+             o("Fastest")$total_time, transfers_text(o("Fastest")$transfers), o("Fastest")$walk_time,
+             o("Least walking")$walk_time, transfers_text(o("Least walking")$transfers),
              o("Least walking")$total_time, o("No transfer")$total_time))
 }
 

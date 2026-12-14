@@ -10,7 +10,7 @@
 # The feed is published by the consortium at
 # https://www.granderecife.pe.gov.br/gtfs/gtfs.zip, an address that always
 # serves the current file; the figures were computed with feed_version
-# v2026.10.26 (sha256 below). It is kept, under the name of its version, in
+# v2026.12.07 (sha256 below). It is kept, under the name of its version, in
 # <cache>/raw/, and never copied into the repository. A file found there is
 # used as it is; otherwise it is downloaded, and its version read from
 # feed_info.txt: another version is another network, and gives other numbers.
@@ -34,8 +34,8 @@ if (!exists("prepare_city")) {
 
 rmr_feed <- list(
   url = "https://www.granderecife.pe.gov.br/gtfs/gtfs.zip",
-  version = "v2026.10.26",
-  sha256 = "1b0657fb8f6bcb709c4bfb17c4eeb0c4af6325c3f70c68c1e534c3046c6a941f"
+  version = "v2026.12.07",
+  sha256 = "2c26ad7cac61e7be9877eabe6d62cba72b11ef35e06341579397d42879f0dbbf"
 )
 
 rmr_cache <- function() {
@@ -121,7 +121,7 @@ rmr_feed_summary <- function(feed) {
 # between its first and last stop (shape_dist_traveled, metres) where the
 # feed gives it, over the time between the first departure and the last
 # arrival. One row per trip: route, mode, hour of departure, km, minutes.
-rmr_trip_speeds <- function(feed, date = as.Date("2026-11-10")) {
+rmr_trip_speeds <- function(feed, date = as.Date("2026-12-15")) {
   cal <- feed_table(feed, "calendar")
   day <- c("sunday", "monday", "tuesday", "wednesday", "thursday", "friday",
            "saturday")[as.POSIXlt(date)$wday + 1]

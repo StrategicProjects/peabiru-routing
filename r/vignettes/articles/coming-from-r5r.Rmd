@@ -494,7 +494,7 @@ feeds give different results on every run in both packages; with the same
   `options(peabiru.isochrone_repair = "spherical")` keeps the s2 repair,
   and so gives r5r's polygons, in every case. (In the [Helsinki
   example](helsinki.html), the 30-minute driving polygon is the one r5r
-  returns at 523.8 km² and peabiru, by default, at 478.3.)
+  returns at 511.2 km² and peabiru, by default, at 470.9.)
 
 (The elevation warning above, about points on a pixel boundary, is
 peabiru's too.)

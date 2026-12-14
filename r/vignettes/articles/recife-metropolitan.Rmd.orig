@@ -59,7 +59,7 @@ what the rail lines add, and how much a trip depends on the minute one
 leaves.
 
 Everything is computed by peabiru; the output shown is what the code
-prints, computed on 2026-11-13. The
+prints, computed on 2026-12-14. The
 [Python example](../../python/example-recife-metropolitan/) repeats the
 network, the schools and the isochrones, and prints the same numbers.
 
@@ -71,7 +71,7 @@ live('fig("isochrones-rmr.svg")', 'echo = FALSE, fig.alt = "Four maps of central
 
 | Data | Source | Licence |
 |---|---|---|
-| Public transport | [Grande Recife Consórcio de Transporte Metropolitano](https://www.granderecife.pe.gov.br), GTFS feed at `https://www.granderecife.pe.gov.br/gtfs/gtfs.zip`, `feed_version` **v2026.10.26** (files of 2026-10-26; `feed_info.txt`: 2020-05-01 to 2027-10-26; 38 MB): 395 bus routes of ten operators and, of CBTU's Metrorec, 3 metro and 2 VLT routes | published by the consortium at that address; no licence is stated in the feed |
+| Public transport | [Grande Recife Consórcio de Transporte Metropolitano](https://www.granderecife.pe.gov.br), GTFS feed at `https://www.granderecife.pe.gov.br/gtfs/gtfs.zip`, `feed_version` **v2026.12.07** (files of 2026-12-07; `feed_info.txt`: 2020-05-01 to 2027-12-07; 39 MB): 395 bus routes of ten operators and, of CBTU's Metrorec, 3 metro and 2 VLT routes | published by the consortium at that address; no licence is stated in the feed |
 | Streets | [OpenStreetMap](https://www.openstreetmap.org/copyright), extract of the Nordeste region by [Geofabrik](https://download.geofabrik.de/south-america/brazil/nordeste.html), dated 2026-11-01 (445 MB, MD5 `93318fcddd85a53e8386eaa93588847c`) | ODbL 1.0 |
 | Municipal boundaries | [IBGE, malhas municipais](https://servicodados.ibge.gov.br/api/docs/malhas?versao=3) (API, version 3) | public data, IBGE |
 | Population | [IBGE, Censo Demográfico 2022, census tracts with their population](https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/malha_com_atributos/setores/gpkg/UF/PE/), variable `v0001` (44 MB for Pernambuco) | public data, IBGE |
@@ -97,7 +97,7 @@ hexagonal cells 500 m apart, the public schools in operation and the
 primary health care units (CNES types 1 and 2).
 [`site/figures/rmr-data.R`](https://github.com/StrategicProjects/peabiru-routing/blob/main/site/figures/rmr-data.R)
 adds the feed: `prepare_rmr()` uses the file
-`rmr-data/raw/granderecife-v2026.10.26.zip` if it is there, or else
+`rmr-data/raw/granderecife-v2026.12.07.zip` if it is there, or else
 downloads the consortium's current file, and puts it next to the street
 extract in the directory `build_network()` reads.
 
@@ -139,7 +139,7 @@ threads <- 4   # of the 10 of the laptop; the default is all of them
 (seconds <- system.time(network <- build_network(rmr$network, n_threads = threads))[["elapsed"]])
 network
 nrow(get_gtfs_errors(network))
-check_transit_availability(network, dates = as.Date("2026-11-10"))
+check_transit_availability(network, dates = as.Date("2026-12-15"))
 ```
 
 One street extract of 21 MB and one feed, built in `r round(seconds)`
@@ -147,14 +147,16 @@ seconds on a laptop busy with other work; the feed has no error. `pct_active` is
 route and kind of day (weekday, Saturday, Sunday and holiday): on a Tuesday
 the weekday ones run.
 
-The analysis is of **Tuesday 10 November 2026, leaving at each minute from
+The analysis is of **Tuesday 15 December 2026, leaving at each minute from
 07:00 to 07:59**; a travel time is the median of those 60 departures unless
-said otherwise. Walking is at 3.6 km/h and cycling at 12 km/h on streets of
-low traffic stress, the defaults; driving is at the speed limits, with no
-congestion.
+said otherwise. It is the first ordinary Tuesday after the newest weekday
+timetables of the feed begin, on 7 December (on 8 December, a holiday in
+Recife, the feed runs the Saturday timetable). Walking is at 3.6 km/h and
+cycling at 12 km/h on streets of low traffic stress, the defaults; driving
+is at the speed limits, with no congestion.
 
 ```{r data}
-departure <- as.POSIXct("2026-11-10 07:00:00", tz = "America/Recife")
+departure <- as.POSIXct("2026-12-15 07:00:00", tz = "America/Recife")
 transit <- c("WALK", "TRANSIT")
 
 cells <- read.csv(file.path(rmr$streets, "cells.csv"), colClasses = c(id = "character"))
@@ -175,7 +177,7 @@ path (`shape_dist_traveled`) over the time between its first and its last
 stop, by hour of departure.
 
 ```{r speeds}
-speeds <- rmr_trip_speeds(rmr$feed, as.Date("2026-11-10"))
+speeds <- rmr_trip_speeds(rmr$feed, as.Date("2026-12-15"))
 speeds$kmh <- speeds$shape_km / (speeds$minutes / 60)
 table(speeds$mode)
 hours <- c(4, 7, 12, 17, 22)
@@ -212,7 +214,7 @@ live('fig("speeds-rmr.svg")', 'echo = FALSE, fig.alt = "Lines of the median sche
 ## Isochrones by mode
 
 From Praça do Derby, between the centre of Recife and its west and north:
-74 of the feed's 400 routes stop within 400 m of the square on a weekday.
+75 of the feed's 400 routes stop within 400 m of the square on a weekday.
 `isochrone()` traces the areas on a
 grid of points, and the points just off the coast are reached from the
 seafront, so the polygons are cut at the coast (the municipal boundaries)
@@ -472,7 +474,7 @@ departure catches and the 07:01 does not. Every departure from 07:01 to
 07:21 arrives on the same bus; the ride hardly changes, the wait does.
 
 ```{r, echo = FALSE, results = "asis"}
-live('fig("trip-breakdown-rmr.svg")', 'echo = FALSE, fig.alt = "Thirty stacked bars, one per departure minute from 07:00 to 07:29, from the terminal of Camaragibe to Praça de Boa Viagem, split into walking, waiting and riding, with the metro and bus lines taken; totals between 62 and 84 minutes, the wait making the difference."')
+live('fig("trip-breakdown-rmr.svg")', 'echo = FALSE, fig.alt = "Thirty stacked bars, one per departure minute from 07:00 to 07:29, from the terminal of Camaragibe to Praça de Boa Viagem, split into walking, waiting and riding, with the metro and bus lines taken; totals between 62 and 88 minutes, the wait making the difference."')
 ```
 
 ## The options of one trip
@@ -485,22 +487,26 @@ criteria (no `"FARE"`: see above):
 ```{r options}
 carmo <- data.frame(id = "Praça do Carmo, Olinda", lon = -34.8485, lat = -8.0170)
 res <- trip_options(network, carmo, boa_viagem,
-                    departure_datetime = as.POSIXct("2026-11-10 07:20:00", tz = "America/Recife"),
+                    departure_datetime = as.POSIXct("2026-12-15 07:20:00", tz = "America/Recife"),
                     time_window = 1, criteria = c("TIME", "TRANSFERS", "WALK"),
                     n_threads = threads, progress = FALSE)
 op <- as.data.frame(res$options)
 op[, c("option", "total_time", "transfers", "walk_time", "arrival_time", "description")]
 ```
 
-The fastest takes `r round(op$total_time[1])` minutes with one transfer;
-a second pair of buses takes `r round(op$total_time[2])` minutes with
-`r round(op$walk_time[2])` minutes on foot instead of
-`r round(op$walk_time[1])`; a single bus, with no transfer, takes
-`r round(op$total_time[3])`. `res$itineraries` has the legs of each option,
-as an `sf` of lines.
+Five trips qualify: no other trip beats any of them on all three
+criteria. The fastest two arrive within seconds of each other, after
+`r round(op$total_time[2])` minutes: one with a single transfer and
+`r round(op$walk_time[2])` minutes on foot, the other with a third bus and
+`r round(op$walk_time[1])` minutes on foot. Two more pairs of buses take
+`r round(op$total_time[3])` and `r round(op$total_time[4])` minutes, and a
+single bus, with no transfer, takes `r round(op$total_time[5])`. The figure
+draws three of them: the fastest, the one with least walking and the one
+without a transfer. `res$itineraries` has the legs of each option, as an
+`sf` of lines.
 
 ```{r, echo = FALSE, results = "asis"}
-live('fig("trip-options-rmr.svg")', 'echo = FALSE, fig.alt = "A map of Olinda and Recife with three trips by bus from Praça do Carmo, in Olinda, to Praça de Boa Viagem, and beside it the time, the transfers and the walking of each: the fastest, the one with least walking, and a single bus without a transfer."')
+live('fig("trip-options-rmr.svg")', 'echo = FALSE, fig.alt = "A map of Olinda and Recife with three of the five trips by bus from Praça do Carmo, in Olinda, to Praça de Boa Viagem, and beside it the time, the transfers and the walking of each: the fastest, the one with least walking, and a single bus without a transfer."')
 ```
 
 ## What is measured, and what is not
@@ -508,8 +514,8 @@ live('fig("trip-options-rmr.svg")', 'echo = FALSE, fig.alt = "A map of Olinda an
 - **Scheduled times, not observed ones.** The timetable of the feed, as
   published: its buses run slower at the peaks (see above), but delays,
   bunching, crowding and trips that do not run are not in it.
-- **One day, one hour.** Departures from 07:00 to 07:59 on Tuesday 10
-  November 2026. Trips from Praça do Derby leave the centre against the
+- **One day, one hour.** Departures from 07:00 to 07:59 on Tuesday 15
+  December 2026. Trips from Praça do Derby leave the centre against the
   morning flow; the access tables are from every home.
 - **No fares.** The feed has no rule for the integration at the terminals,
   so nothing here is limited by money or counts it.
@@ -546,7 +552,7 @@ live('fig("trip-options-rmr.svg")', 'echo = FALSE, fig.alt = "A map of Olinda an
 ## Sources
 
 Timetables: Grande Recife Consórcio de Transporte Metropolitano, GTFS feed
-v2026.10.26, as published at `https://www.granderecife.pe.gov.br/gtfs/gtfs.zip`.
+v2026.12.07, as published at `https://www.granderecife.pe.gov.br/gtfs/gtfs.zip`.
 Map data © OpenStreetMap contributors, under the ODbL. Boundaries and
 population © IBGE (Censo 2022). Schools: INEP, Catálogo de Escolas 2023,
 through geobr. Health units: CNES, Ministério da Saúde. The figures are

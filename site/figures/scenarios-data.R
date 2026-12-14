@@ -32,11 +32,11 @@ sc_sources <- list(
                 "poa_points_of_interest.csv", "poa_osm_congestion.csv",
                 "poa_poly_congestion.rds", "poa_osm_lts.csv", "poa_ls_lts.rds",
                 "fares/fares_poa.zip"),
-  # Geofabrik's extract of Finland, of 2026-11-11 (ODbL), and its MD5
-  osm = "https://download.geofabrik.de/europe/finland-261111.osm.pbf",
-  osm_md5 = "ff7c5c52ce53880611989d15378b13af",
+  # Geofabrik's extract of Finland, of 2026-12-13 (ODbL), and its MD5
+  osm = "https://download.geofabrik.de/europe/finland/finland-261213.osm.pbf",
+  osm_md5 = "b8e835e13143c969c320cc2ffe0a6089",
   # HSL's GTFS feed (CC BY 4.0): replaced every day; the copy used here was
-  # published on 2026-11-12 (feed_version 2026-11-12 05:42:11)
+  # published on 2026-12-12 (feed_version 2026-12-12 07:31:10)
   gtfs = "https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip",
   # HSY's open WFS: residents (2025) and jobs (2024) on a 250 m grid (CC BY 4.0)
   hsy = "https://kartta.hsy.fi/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=asuminen_ja_maankaytto:%s&outputFormat=application/json&srsName=EPSG:4326"
@@ -45,7 +45,7 @@ sc_sources <- list(
 # The day and the area of the Helsinki example: a Tuesday, and a box around
 # the capital region (Helsinki, Espoo, Vantaa, Kauniainen), which HSY's grid
 # of residents covers, with a margin.
-hel_date <- "20261117"
+hel_date <- "20261215"
 hel_box <- c(xmin = 24.45, ymin = 60.03, xmax = 25.30, ymax = 60.42)
 
 sc_cache <- function() {

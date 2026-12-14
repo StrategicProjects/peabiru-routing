@@ -185,7 +185,7 @@ Transporte Metropolitano. `site/figures/rmr-data.R` reuses the streets, the
 grid and the units of `pernambuco-data.R` (`prepare_city("rmr")`, in
 `PEABIRU_PE_CACHE`) and adds the feed in `PEABIRU_RMR_CACHE` (default
 `tools::R_user_dir("peabiru", "cache")/rmr`): the file
-`raw/granderecife-v2026.10.26.zip` if it is there (the version the figures
+`raw/granderecife-v2026.12.07.zip` if it is there (the version the figures
 were computed with; its SHA-256 is in the script), or else the current file
 of `https://www.granderecife.pe.gov.br/gtfs/gtfs.zip`, with a warning that
 another version gives other numbers. The feed states no licence: it is
