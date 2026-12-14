@@ -174,7 +174,7 @@
   metropolitan region with its public transport: the 14 municipalities of the Recife metropolitan
   region (3.7 million people) as one network, from OpenStreetMap and the GTFS feed of Grande Recife
   Consórcio de Transporte Metropolitano (395 bus routes, the metro and the VLT), at the morning
-  peak of Tuesday 10 November 2026, departures 07:00–07:59. Travel times are those of the
+  peak of Tuesday 15 December 2026, departures 07:00–07:59. Travel times are those of the
   timetable, scheduled and not observed; the feed has no rule for the free transfers at the
   terminals, so nothing here uses fares (the <a href="#gallery-samples">fare figures</a> are on a
   sample network).</p>
@@ -187,24 +187,24 @@
     </figure>
     <figure class="shot">
       <a href="r/articles/recife-metropolitan.html#isochrones-by-mode"><img src="assets/figures/isochrones-rmr.svg" width="576" height="734" loading="lazy" alt="Four maps of central Recife and its neighbours, one per mode, with the areas reached from Praça do Derby within 15, 30 and 45 minutes: a small area walking, more cycling, the whole map driving with free-flowing traffic, and arms along the bus corridors and the metro lines with public transport."></a>
-      <figcaption><strong>Isochrones by mode.</strong> From Praça do Derby, in 45 minutes: 108 km² with buses, metro and VLT at the morning peak, 44 by
+      <figcaption><strong>Isochrones by mode.</strong> From Praça do Derby, in 45 minutes: 105 km² with buses, metro and VLT at the morning peak, 43 by
       bicycle, 15 on foot.
       <span class="ex"><a href="r/articles/recife-metropolitan.html#isochrones-by-mode">R</a> · <a href="python/example-recife-metropolitan/#isochrones-from-the-centre">Python</a></span></figcaption>
     </figure>
     <figure class="shot">
       <a href="r/articles/recife-metropolitan.html#schools-health-units-and-people-within-reach"><img src="assets/figures/access-rmr.svg" width="576" height="598" loading="lazy" alt="Two maps of the conurbation of Recife with the cells of a grid coloured by the number of public schools reached within 30 minutes, walking and with public transport: with public transport the cells along the corridors that lead to the centre of Recife reach 80 or more."></a>
       <figcaption><strong>Schools within half an hour.</strong> Cumulative accessibility from 13,096 cells: the average resident reaches 13 public schools on
-      foot and 24 with public transport; in 45 minutes, 26 and 79.
+      foot and 25 with public transport; in 45 minutes, 26 and 81.
       <span class="ex"><a href="r/articles/recife-metropolitan.html#schools-health-units-and-people-within-reach">R</a> · <a href="python/example-recife-metropolitan/#schools-within-reach">Python</a></span></figcaption>
     </figure>
     <figure class="shot">
       <a href="r/articles/recife-metropolitan.html#from-one-point-to-every-cell"><img src="assets/figures/travel-time-rmr.svg" width="576" height="598" loading="lazy" alt="Two maps of the conurbation of Recife with the cells of a grid coloured by the travel time from Praça do Derby at the morning peak: walking, a patch of five kilometres around the square; with public transport, most of the built-up area within 90 minutes."></a>
-      <figcaption><strong>Travel time from one point.</strong> A matrix from Praça do Derby to every inhabited cell, mapped: 53% of the region's residents
+      <figcaption><strong>Travel time from one point.</strong> A matrix from Praça do Derby to every inhabited cell, mapped: 52% of the region's residents
       are within an hour by public transport, 8% on foot.
       <span class="ex"><a href="r/articles/recife-metropolitan.html#from-one-point-to-every-cell">R</a></span></figcaption>
     </figure>
     <figure class="shot">
-      <a href="r/articles/recife-metropolitan.html#from-one-point-to-every-cell"><img src="assets/figures/reach-rmr.svg" width="547" height="310" loading="lazy" alt="Step curves of the share of the population of the Recife metropolitan region reached from Praça do Derby within 0 to 120 minutes, by mode: driving in free flow reaches 99 percent, public transport 91, cycling 63 and walking 26 in two hours."></a>
+      <a href="r/articles/recife-metropolitan.html#from-one-point-to-every-cell"><img src="assets/figures/reach-rmr.svg" width="547" height="310" loading="lazy" alt="Step curves of the share of the population of the Recife metropolitan region reached from Praça do Derby within 0 to 120 minutes, by mode: driving in free flow reaches 99 percent, public transport 92, cycling 63 and walking 26 in two hours."></a>
       <figcaption><strong>People within reach, by mode.</strong> The share of the region's 3.7 million residents reached in each number of minutes: within 90,
       85% by public transport, 44% by bicycle, 17% on foot.
       <span class="ex"><a href="r/articles/recife-metropolitan.html#from-one-point-to-every-cell">R</a></span></figcaption>
@@ -212,7 +212,7 @@
     <figure class="shot">
       <a href="r/articles/recife-metropolitan.html#what-the-metro-and-the-vlt-add"><img src="assets/figures/rail-rmr.svg" width="576" height="547" loading="lazy" alt="A map of the west and south of the conurbation of Recife with the metro and VLT lines and the cells coloured by how many more residents they reach within an hour with the rail lines than with buses alone, and bars of the same gain by municipality: 22% in Camaragibe, 15% in Jaboatão dos Guararapes, 6% in Recife, none in the north."></a>
       <figcaption><strong>What the metro and the VLT add.</strong> The same call with <code>mode = c("WALK", "BUS")</code>: with the rail lines the average resident
-      reaches 5.9% more people within an hour, 22% more in Camaragibe, and no more in the north.
+      reaches 5.6% more people within an hour, 22% more in Camaragibe, and no more in the north.
       <span class="ex"><a href="r/articles/recife-metropolitan.html#what-the-metro-and-the-vlt-add">R</a></span></figcaption>
     </figure>
     <figure class="shot">
@@ -222,28 +222,29 @@
       <span class="ex"><a href="r/articles/recife-metropolitan.html#schools-health-units-and-people-within-reach">R</a></span></figcaption>
     </figure>
     <figure class="shot">
-      <a href="r/articles/recife-metropolitan.html#how-much-a-trip-varies"><img src="assets/figures/percentiles-rmr.svg" width="547" height="432" loading="lazy" alt="Range bars of the travel time by public transport from each of the 26 integrated terminals of Grande Recife to Praça do Derby over an hour of departures: 5th to 95th percentile, 25th to 75th, and the median, from 13 minutes to 97."></a>
+      <a href="r/articles/recife-metropolitan.html#how-much-a-trip-varies"><img src="assets/figures/percentiles-rmr.svg" width="547" height="432" loading="lazy" alt="Range bars of the travel time by public transport from each of the 26 integrated terminals of Grande Recife to Praça do Derby over an hour of departures: 5th to 95th percentile, 25th to 75th, and the median, from 13 minutes to 105."></a>
       <figcaption><strong>How much a trip varies.</strong> Percentiles over the departure window, from the 26 integrated terminals to Praça do Derby: the
-      5th and the 95th are 4 to 26 minutes apart.
+      5th and the 95th are 4 to 35 minutes apart.
       <span class="ex"><a href="r/articles/recife-metropolitan.html#how-much-a-trip-varies">R</a></span></figcaption>
     </figure>
     <figure class="shot">
-      <a href="r/articles/recife-metropolitan.html#how-much-a-trip-varies"><img src="assets/figures/trip-breakdown-rmr.svg" width="547" height="490" loading="lazy" alt="Thirty stacked bars, one per departure minute from 07:00 to 07:29, from the terminal of Camaragibe to Praça de Boa Viagem, split into walking, waiting and riding, with the metro and bus lines taken; totals between 62 and 84 minutes."></a>
+      <a href="r/articles/recife-metropolitan.html#how-much-a-trip-varies"><img src="assets/figures/trip-breakdown-rmr.svg" width="547" height="490" loading="lazy" alt="Thirty stacked bars, one per departure minute from 07:00 to 07:29, from the terminal of Camaragibe to Praça de Boa Viagem, split into walking, waiting and riding, with the metro and bus lines taken; totals between 62 and 88 minutes."></a>
       <figcaption><strong>Trip by trip.</strong> From Camaragibe to Boa Viagem, leaving at 07:00 takes 62 minutes and at 07:01 83: every
       departure until 07:21 arrives on the same bus.
       <span class="ex"><a href="r/articles/recife-metropolitan.html#how-much-a-trip-varies">R</a></span></figcaption>
     </figure>
     <figure class="shot">
-      <a href="r/articles/recife-metropolitan.html#the-options-of-one-trip"><img src="assets/figures/trip-options-rmr.svg" width="547" height="454" loading="lazy" alt="A map of Olinda and Recife with three trips by bus from Praça do Carmo, in Olinda, to Praça de Boa Viagem, and beside it the time, the transfers and the walking of each."></a>
-      <figcaption><strong>The choices of one trip.</strong> From Olinda to Boa Viagem at 07:20: 72 minutes with a transfer, 76 with less walking, or 84 on
-      a single bus: the trips no other beats on time, transfers and walking.
+      <a href="r/articles/recife-metropolitan.html#the-options-of-one-trip"><img src="assets/figures/trip-options-rmr.svg" width="547" height="454" loading="lazy" alt="A map of Olinda and Recife with three of the five trips by bus from Praça do Carmo, in Olinda, to Praça de Boa Viagem, and beside it the time, the transfers and the walking of each."></a>
+      <figcaption><strong>The choices of one trip.</strong> From Olinda to Boa Viagem at 07:20: 68 minutes with a transfer, 68 with
+      a third bus and less walking, or 84 on a single bus: three of the five trips no other beats on
+      time, transfers and walking.
       <span class="ex"><a href="r/articles/recife-metropolitan.html#the-options-of-one-trip">R</a></span></figcaption>
     </figure>
   </div>
   <p class="muted">Recife metropolitan region: drawn by <code>site/figures/rmr.R</code> from the
   results of the R package; the Python example prints the same numbers. Streets © OpenStreetMap
   contributors (ODbL), Geofabrik extract of 2026-11-01. Timetables: Grande Recife Consórcio de
-  Transporte Metropolitano, GTFS feed v2026.10.26, as published by the consortium. Boundaries and
+  Transporte Metropolitano, GTFS feed v2026.12.07, as published by the consortium. Boundaries and
   population © IBGE (Censo 2022); schools: INEP (Catálogo de Escolas 2023, via geobr). The demo
   runs on the Porto Alegre sample network credited below.</p>
   <h3 id="gallery-pe">Recife and Caruaru, from open data</h3>
