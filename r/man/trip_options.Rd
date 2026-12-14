@@ -87,7 +87,8 @@ default.}
 in a trip. Defaults to 3.}
 
 \item{max_lts}{An integer from 1 to 4, the highest level of traffic stress
-a cyclist rides on (see the section "Level of traffic stress").
+a cyclist rides on, the parts of the streets at the origin and the
+destination included (see the section "Level of traffic stress").
 Defaults to 2.}
 
 \item{fare_structure}{A fare structure (see \code{\link[=setup_fare_structure]{setup_fare_structure()}}) or
