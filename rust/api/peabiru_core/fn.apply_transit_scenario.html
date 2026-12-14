@@ -1,0 +1,68 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="A public transport scenario: a network derived from `network` by applying `modifications` to it, one after the other (see `TransitModification` and, for what each change does, `TransitChange`): changes to the timetable of the trips each one selects, new stops, new routes and trips sent another way. A later modification sees what the earlier ones did."><title>apply_transit_scenario in peabiru_core - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="peabiru_core" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"></head><body class="rustdoc fn"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">apply_transit_scenario</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../peabiru_core/index.html">peabiru_<wbr>core</a><span class="version">0.1.10</span></h2></div><div class="sidebar-elems"><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="index.html">peabiru_core</a></div><h1>Function <span class="fn">apply_<wbr>transit_<wbr>scenario</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/peabiru_core/network.rs.html#1053-1058">Source</a> </span></div><pre class="rust item-decl"><code>pub fn apply_transit_scenario(
+    network: &amp;<a class="struct" href="struct.Network.html" title="struct peabiru_core::Network">Network</a>,
+    modifications: &amp;[<a class="struct" href="struct.TransitModification.html" title="struct peabiru_core::TransitModification">TransitModification</a>],
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="struct.Network.html" title="struct peabiru_core::Network">Network</a>, <a class="enum" href="enum.RouteError.html" title="enum peabiru_core::RouteError">RouteError</a>&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>A public transport scenario: a network derived from <code>network</code> by
+applying <code>modifications</code> to it, one after the other (see
+<a href="struct.TransitModification.html" title="struct peabiru_core::TransitModification"><code>TransitModification</code></a> and, for what each change does,
+<a href="enum.TransitChange.html" title="enum peabiru_core::TransitChange"><code>TransitChange</code></a>): changes to the timetable of
+the trips each one selects, new stops, new routes and trips sent
+another way. A later modification sees what the earlier ones did.</p>
+<p>The result is a network like any other: every function takes it, it
+can be saved and read back, and a scenario can be applied to it in
+turn. <code>network</code> is not changed.</p>
+<p>What the two hold in common depends on what the scenario does:</p>
+<ul>
+<li>With changes to the timetable alone (more or fewer trips, trips
+removed, other speeds), they hold the same streets, stops and
+walking tables in memory, and every trip pattern the scenario
+leaves alone; only the patterns it changes are copied, so that a
+scenario costs little time and memory, whatever the size of the
+network.</li>
+<li>With new routes or trips sent another way, the scenario has, besides,
+its own transfers between stops, found again as a build finds them
+(the nearest stop of each pattern within 1 km on foot of each stop),
+over the patterns that have trips. The streets and the walking
+distances from the stops are still those of <code>network</code>.</li>
+<li>With new stops, the scenario has its own copy of the streets, to
+which the new stops are linked, and its own walking tables: those
+of the new stops, and those of the stops within 2 km on foot of a
+new link, computed again.</li>
+</ul>
+<p>Patterns keep their indices, stops and lines (one left without trips
+stays, with no trips and so no <code>direction_id</code>), and new stops and
+patterns come after the ones the network has: the tables of
+<a href="fn.transit_patterns.html" title="fn peabiru_core::transit_patterns"><code>transit_patterns</code></a> and <a href="fn.transit_supply.html" title="fn peabiru_core::transit_supply"><code>transit_supply</code></a> of the two networks show
+what changed, and <a href="fn.transit_scenario_summary.html" title="fn peabiru_core::transit_scenario_summary"><code>transit_scenario_summary</code></a> counts it per
+modification.</p>
+<p>The derived network gives the results of a network built from GTFS
+feeds with the same changes written into them (the stops of
+<code>stops.txt</code>, the trips of <code>trips.txt</code>, <code>stop_times.txt</code> and
+<code>frequencies.txt</code> removed, added or re-timed, new stops in a feed
+loaded last, after every other stop), except for what a build takes
+from the order of the trips: there the pattern numbers follow the
+<code>trip_id</code>s of the trips that are left, the routes are in the order of
+their first trips, and a pattern is drawn along the shape of its
+first trip. On a network with frequency-based trips, the departures
+that <a href="fn.transit_travel_time_matrix.html" title="fn peabiru_core::transit_travel_time_matrix"><code>transit_travel_time_matrix</code></a> and the other functions with
+random draws give each trip follow the order of the patterns, so that
+two networks with the same timetable and other pattern numbers give
+other draws of the same distribution.</p>
+<p><a href="enum.RouteError.html#variant.Invalid" title="variant peabiru_core::RouteError::Invalid"><code>RouteError::Invalid</code></a> when the network has no public transport, and
+when a modification cannot be applied, naming it by its position
+(from 1) and saying why: no <code>route_id</code> given, an id that names no
+route, pattern, trip or stop of the network, a selection that holds
+no trip (and at which step it became empty), a factor that is not
+positive and finite, a time of day that ends before it starts, a new
+stop that cannot be linked to the streets, a new route whose id the
+network has, a stretch without a way along the streets for a speed.
+With no modifications the result is <code>network</code> again.</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>peabiru_core::TransitModification;
+<span class="kw">let </span>network = peabiru_core::build_from_dir(<span class="string">"r/inst/extdata/spo"</span>, <span class="kw-2">&amp;</span>Default::default())<span class="question-mark">?</span>;
+<span class="comment">// twice the departures of a rail line in the morning peak
+</span><span class="kw">let </span><span class="kw-2">mut </span>peak = TransitModification::scale_frequency([<span class="string">"CPTM L07"</span>], <span class="number">2.0</span>);
+peak.start = <span class="prelude-val">Some</span>(<span class="number">6 </span>* <span class="number">3600</span>);
+peak.end = <span class="prelude-val">Some</span>(<span class="number">9 </span>* <span class="number">3600</span>);
+<span class="kw">let </span>scenario = peabiru_core::apply_transit_scenario(<span class="kw-2">&amp;</span>network, <span class="kw-2">&amp;</span>[peak])<span class="question-mark">?</span>;
+<span class="kw">let </span>summary = peabiru_core::transit_scenario_summary(<span class="kw-2">&amp;</span>scenario);
+<span class="macro">println!</span>(<span class="string">"{} -&gt; {} departures"</span>, summary.departures_before[<span class="number">0</span>], summary.departures_after[<span class="number">0</span>]);</code></pre></div></div></details></section></div></main></body></html>

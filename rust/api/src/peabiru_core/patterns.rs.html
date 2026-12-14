@@ -1,0 +1,277 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/peabiru-core/src/patterns.rs`."><title>patterns.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="peabiru_core" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">peabiru_core/</div>patterns.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! The trip patterns and timetables of a network as tables
+<a href=#2 id=2 data-nosnippet>2</a>//! ([`transit_patterns`](crate::transit_patterns)): what the routing
+<a href=#3 id=3 data-nosnippet>3</a>//! functions ride on, for loading demand on routes, headways, cycle times
+<a href=#4 id=4 data-nosnippet>4</a>//! and the stops between the two ends of a ride of an itinerary.
+<a href=#5 id=5 data-nosnippet>5</a>
+<a href=#6 id=6 data-nosnippet>6</a></span><span class="kw">use </span><span class="kw">crate</span>::street::StreetNetwork;
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span><span class="kw">crate</span>::transit::raptor::route_type_mode;
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use crate</span>::{RouteError, TransitLayer};
+<a href=#9 id=9 data-nosnippet>9</a>
+<a href=#10 id=10 data-nosnippet>10</a><span class="doccomment">/// The trip patterns of a network and their timetables, made by
+<a href=#11 id=11 data-nosnippet>11</a>/// [`transit_patterns`](crate::transit_patterns). A trip pattern is the
+<a href=#12 id=12 data-nosnippet>12</a>/// trips of one route that call at the same stops in the same order with
+<a href=#13 id=13 data-nosnippet>13</a>/// the same boarding and alighting rules; the routing functions ride
+<a href=#14 id=14 data-nosnippet>14</a>/// patterns, and a ride of an itinerary names its pattern
+<a href=#15 id=15 data-nosnippet>15</a>/// ([`ItineraryLeg::pattern`](crate::ItineraryLeg::pattern)).
+<a href=#16 id=16 data-nosnippet>16</a>///
+<a href=#17 id=17 data-nosnippet>17</a>/// The tables hold the timetable the network routes on: trips left out
+<a href=#18 id=18 data-nosnippet>18</a>/// when it was built (see [`DroppedTrips`](crate::DroppedTrips)) and
+<a href=#19 id=19 data-nosnippet>19</a>/// on-demand trips are not in them, and stop times without a time are
+<a href=#20 id=20 data-nosnippet>20</a>/// filled in as the routing functions fill them (interpolated between
+<a href=#21 id=21 data-nosnippet>21</a>/// the timed stops).
+<a href=#22 id=22 data-nosnippet>22</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq)]
+<a href=#23 id=23 data-nosnippet>23</a>#[non_exhaustive]
+<a href=#24 id=24 data-nosnippet>24</a></span><span class="kw">pub struct </span>TransitPatterns {
+<a href=#25 id=25 data-nosnippet>25</a>    <span class="doccomment">/// One row per pattern.
+<a href=#26 id=26 data-nosnippet>26</a>    </span><span class="kw">pub </span>patterns: PatternRows,
+<a href=#27 id=27 data-nosnippet>27</a>    <span class="doccomment">/// One row per stop of each pattern, in order.
+<a href=#28 id=28 data-nosnippet>28</a>    </span><span class="kw">pub </span>pattern_stops: PatternStops,
+<a href=#29 id=29 data-nosnippet>29</a>    <span class="doccomment">/// One row per trip, by pattern and, within it, by first departure.
+<a href=#30 id=30 data-nosnippet>30</a>    </span><span class="kw">pub </span>trips: PatternTrips,
+<a href=#31 id=31 data-nosnippet>31</a>    <span class="doccomment">/// One row per trip and stop, in the order of `trips` and then of the
+<a href=#32 id=32 data-nosnippet>32</a>    /// stops; `None` unless asked for.
+<a href=#33 id=33 data-nosnippet>33</a>    </span><span class="kw">pub </span>stop_times: <span class="prelude-ty">Option</span>&lt;PatternStopTimes&gt;,
+<a href=#34 id=34 data-nosnippet>34</a>    <span class="doccomment">/// One row per period of `frequencies.txt` of each frequency trip;
+<a href=#35 id=35 data-nosnippet>35</a>    /// empty when the feeds have none.
+<a href=#36 id=36 data-nosnippet>36</a>    </span><span class="kw">pub </span>frequencies: PatternFrequencies,
+<a href=#37 id=37 data-nosnippet>37</a>}
+<a href=#38 id=38 data-nosnippet>38</a>
+<a href=#39 id=39 data-nosnippet>39</a><span class="doccomment">/// The patterns of [`TransitPatterns`], one row each, in pattern order
+<a href=#40 id=40 data-nosnippet>40</a>/// (the order of the rows of [`TransitRoutes`](crate::TransitRoutes)).
+<a href=#41 id=41 data-nosnippet>41</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq)]
+<a href=#42 id=42 data-nosnippet>42</a>#[non_exhaustive]
+<a href=#43 id=43 data-nosnippet>43</a></span><span class="kw">pub struct </span>PatternRows {
+<a href=#44 id=44 data-nosnippet>44</a>    <span class="doccomment">/// The pattern's index, from 0 (the row number).
+<a href=#45 id=45 data-nosnippet>45</a>    </span><span class="kw">pub </span>pattern: Vec&lt;u32&gt;,
+<a href=#46 id=46 data-nosnippet>46</a>    <span class="doccomment">/// GTFS `route_id`, as in the feed (not prefixed): the `route` of a
+<a href=#47 id=47 data-nosnippet>47</a>    /// ride of an itinerary.
+<a href=#48 id=48 data-nosnippet>48</a>    </span><span class="kw">pub </span>route_id: Vec&lt;String&gt;,
+<a href=#49 id=49 data-nosnippet>49</a>    <span class="doccomment">/// GTFS `direction_id` (0 or 1) of the pattern's trips; `None` when
+<a href=#50 id=50 data-nosnippet>50</a>    /// they have none (or another number), when they do not all have the
+<a href=#51 id=51 data-nosnippet>51</a>    /// same one, and for a pattern without trips.
+<a href=#52 id=52 data-nosnippet>52</a>    </span><span class="kw">pub </span>direction_id: Vec&lt;<span class="prelude-ty">Option</span>&lt;u8&gt;&gt;,
+<a href=#53 id=53 data-nosnippet>53</a>    <span class="doccomment">/// The transit mode, named as the rides of itineraries are (`"BUS"`,
+<a href=#54 id=54 data-nosnippet>54</a>    /// `"RAIL"`, `"SUBWAY"`, `"TRAM"`, `"FERRY"`, `"CABLE_CAR"`,
+<a href=#55 id=55 data-nosnippet>55</a>    /// `"GONDOLA"`, `"FUNICULAR"` or `"AIR"`).
+<a href=#56 id=56 data-nosnippet>56</a>    </span><span class="kw">pub </span>mode: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#57 id=57 data-nosnippet>57</a>    <span class="doccomment">/// Number of stops (rows of [`PatternStops`]).
+<a href=#58 id=58 data-nosnippet>58</a>    </span><span class="kw">pub </span>n_stops: Vec&lt;u32&gt;,
+<a href=#59 id=59 data-nosnippet>59</a>    <span class="doccomment">/// Number of trips (rows of [`PatternTrips`]), whatever the days they
+<a href=#60 id=60 data-nosnippet>60</a>    /// run on.
+<a href=#61 id=61 data-nosnippet>61</a>    </span><span class="kw">pub </span>n_trips: Vec&lt;u32&gt;,
+<a href=#62 id=62 data-nosnippet>62</a>    <span class="doccomment">/// GTFS `shape_id` of the shape rides of the pattern are drawn along
+<a href=#63 id=63 data-nosnippet>63</a>    /// (that of the first trip of the pattern read from the feed), as in
+<a href=#64 id=64 data-nosnippet>64</a>    /// the feed; `None` for a pattern drawn straight from stop to stop.
+<a href=#65 id=65 data-nosnippet>65</a>    </span><span class="kw">pub </span>shape_id: Vec&lt;<span class="prelude-ty">Option</span>&lt;String&gt;&gt;,
+<a href=#66 id=66 data-nosnippet>66</a>}
+<a href=#67 id=67 data-nosnippet>67</a>
+<a href=#68 id=68 data-nosnippet>68</a><span class="doccomment">/// The stops of each pattern of [`TransitPatterns`], by pattern and
+<a href=#69 id=69 data-nosnippet>69</a>/// position.
+<a href=#70 id=70 data-nosnippet>70</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq)]
+<a href=#71 id=71 data-nosnippet>71</a>#[non_exhaustive]
+<a href=#72 id=72 data-nosnippet>72</a></span><span class="kw">pub struct </span>PatternStops {
+<a href=#73 id=73 data-nosnippet>73</a>    <span class="doccomment">/// The pattern's index, from 0.
+<a href=#74 id=74 data-nosnippet>74</a>    </span><span class="kw">pub </span>pattern: Vec&lt;u32&gt;,
+<a href=#75 id=75 data-nosnippet>75</a>    <span class="doccomment">/// The position of the stop in the pattern, from 1. It is **not**
+<a href=#76 id=76 data-nosnippet>76</a>    /// GTFS's `stop_sequence`, whose numbers need not start at 1 or be
+<a href=#77 id=77 data-nosnippet>77</a>    /// consecutive and can differ between the trips of one pattern.
+<a href=#78 id=78 data-nosnippet>78</a>    </span><span class="kw">pub </span>stop_sequence: Vec&lt;u32&gt;,
+<a href=#79 id=79 data-nosnippet>79</a>    <span class="doccomment">/// The stop, `feed_id:stop_id`: as
+<a href=#80 id=80 data-nosnippet>80</a>    /// [`TransitStops::stop_id`](crate::TransitStops::stop_id) and
+<a href=#81 id=81 data-nosnippet>81</a>    /// [`ItineraryLeg::board_stop_id`](crate::ItineraryLeg::board_stop_id)
+<a href=#82 id=82 data-nosnippet>82</a>    /// give it. A pattern can call at a stop more than once.
+<a href=#83 id=83 data-nosnippet>83</a>    </span><span class="kw">pub </span>stop_id: Vec&lt;String&gt;,
+<a href=#84 id=84 data-nosnippet>84</a>    <span class="doccomment">/// Whether the pattern's vehicles can be boarded at the stop (GTFS
+<a href=#85 id=85 data-nosnippet>85</a>    /// `pickup_type` other than 1).
+<a href=#86 id=86 data-nosnippet>86</a>    </span><span class="kw">pub </span>pickup: Vec&lt;bool&gt;,
+<a href=#87 id=87 data-nosnippet>87</a>    <span class="doccomment">/// Whether they can be left at the stop (`drop_off_type` other than 1).
+<a href=#88 id=88 data-nosnippet>88</a>    </span><span class="kw">pub </span>dropoff: Vec&lt;bool&gt;,
+<a href=#89 id=89 data-nosnippet>89</a>    <span class="doccomment">/// Metres from the first stop of the pattern to this one along the
+<a href=#90 id=90 data-nosnippet>90</a>    /// line itineraries draw for a ride of the pattern (its GTFS shape cut
+<a href=#91 id=91 data-nosnippet>91</a>    /// at the stops or, without a shape, straight lines between the stops'
+<a href=#92 id=92 data-nosnippet>92</a>    /// places on the streets), so that the difference between two stops is
+<a href=#93 id=93 data-nosnippet>93</a>    /// the `distance` of a ride between them, before rounding. `None` for
+<a href=#94 id=94 data-nosnippet>94</a>    /// every stop of a pattern whose line cannot be drawn, and of a
+<a href=#95 id=95 data-nosnippet>95</a>    /// pattern without a shape with a stop that is not linked to the
+<a href=#96 id=96 data-nosnippet>96</a>    /// streets.
+<a href=#97 id=97 data-nosnippet>97</a>    </span><span class="kw">pub </span>shape_dist: Vec&lt;<span class="prelude-ty">Option</span>&lt;f64&gt;&gt;,
+<a href=#98 id=98 data-nosnippet>98</a>}
+<a href=#99 id=99 data-nosnippet>99</a>
+<a href=#100 id=100 data-nosnippet>100</a><span class="doccomment">/// The trips of [`TransitPatterns`]: by pattern and, within a pattern, by
+<a href=#101 id=101 data-nosnippet>101</a>/// first departure (trips of equal departure in the order of their
+<a href=#102 id=102 data-nosnippet>102</a>/// `trip_id`).
+<a href=#103 id=103 data-nosnippet>103</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq)]
+<a href=#104 id=104 data-nosnippet>104</a>#[non_exhaustive]
+<a href=#105 id=105 data-nosnippet>105</a></span><span class="kw">pub struct </span>PatternTrips {
+<a href=#106 id=106 data-nosnippet>106</a>    <span class="doccomment">/// GTFS `trip_id`, as in the feed (not prefixed). With feeds that
+<a href=#107 id=107 data-nosnippet>107</a>    /// share trip ids, a row is named by `pattern` and `trip_id` together.
+<a href=#108 id=108 data-nosnippet>108</a>    </span><span class="kw">pub </span>trip_id: Vec&lt;String&gt;,
+<a href=#109 id=109 data-nosnippet>109</a>    <span class="doccomment">/// The trip's pattern, from 0.
+<a href=#110 id=110 data-nosnippet>110</a>    </span><span class="kw">pub </span>pattern: Vec&lt;u32&gt;,
+<a href=#111 id=111 data-nosnippet>111</a>    <span class="doccomment">/// GTFS `service_id`, as in the feed.
+<a href=#112 id=112 data-nosnippet>112</a>    </span><span class="kw">pub </span>service_id: Vec&lt;String&gt;,
+<a href=#113 id=113 data-nosnippet>113</a>    <span class="doccomment">/// GTFS `direction_id`, 0 or 1; `None` when blank or anything else.
+<a href=#114 id=114 data-nosnippet>114</a>    </span><span class="kw">pub </span>direction_id: Vec&lt;<span class="prelude-ty">Option</span>&lt;u8&gt;&gt;,
+<a href=#115 id=115 data-nosnippet>115</a>    <span class="doccomment">/// When the trip leaves its first stop and reaches its last, seconds
+<a href=#116 id=116 data-nosnippet>116</a>    /// after midnight of the service day (they pass 86400 for a trip that
+<a href=#117 id=117 data-nosnippet>117</a>    /// runs past midnight). For a `frequency` trip they count from the
+<a href=#118 id=118 data-nosnippet>118</a>    /// vehicle's start instead (the first is its dwell at the first stop,
+<a href=#119 id=119 data-nosnippet>119</a>    /// the last its running time).
+<a href=#120 id=120 data-nosnippet>120</a>    </span><span class="kw">pub </span>first_departure: Vec&lt;i32&gt;,
+<a href=#121 id=121 data-nosnippet>121</a>    <span class="attr">#[allow(missing_docs)]
+<a href=#122 id=122 data-nosnippet>122</a>    </span><span class="kw">pub </span>last_arrival: Vec&lt;i32&gt;,
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="doccomment">/// A trip of `frequencies.txt`: its times are a template that
+<a href=#124 id=124 data-nosnippet>124</a>    /// vehicles repeat during the periods of that table.
+<a href=#125 id=125 data-nosnippet>125</a>    </span><span class="kw">pub </span>frequency: Vec&lt;bool&gt;,
+<a href=#126 id=126 data-nosnippet>126</a>}
+<a href=#127 id=127 data-nosnippet>127</a>
+<a href=#128 id=128 data-nosnippet>128</a><span class="doccomment">/// The stop times of [`TransitPatterns`], one row per trip and stop of its
+<a href=#129 id=129 data-nosnippet>129</a>/// pattern.
+<a href=#130 id=130 data-nosnippet>130</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq)]
+<a href=#131 id=131 data-nosnippet>131</a>#[non_exhaustive]
+<a href=#132 id=132 data-nosnippet>132</a></span><span class="kw">pub struct </span>PatternStopTimes {
+<a href=#133 id=133 data-nosnippet>133</a>    <span class="doccomment">/// GTFS `trip_id`, as in [`PatternTrips`].
+<a href=#134 id=134 data-nosnippet>134</a>    </span><span class="kw">pub </span>trip_id: Vec&lt;String&gt;,
+<a href=#135 id=135 data-nosnippet>135</a>    <span class="doccomment">/// The trip's pattern, from 0.
+<a href=#136 id=136 data-nosnippet>136</a>    </span><span class="kw">pub </span>pattern: Vec&lt;u32&gt;,
+<a href=#137 id=137 data-nosnippet>137</a>    <span class="doccomment">/// The position of the stop in the pattern, from 1, as in
+<a href=#138 id=138 data-nosnippet>138</a>    /// [`PatternStops::stop_sequence`].
+<a href=#139 id=139 data-nosnippet>139</a>    </span><span class="kw">pub </span>stop_sequence: Vec&lt;u32&gt;,
+<a href=#140 id=140 data-nosnippet>140</a>    <span class="doccomment">/// When the trip reaches and leaves the stop, seconds after midnight
+<a href=#141 id=141 data-nosnippet>141</a>    /// of the service day; for a trip of `frequencies.txt`, seconds after
+<a href=#142 id=142 data-nosnippet>142</a>    /// the vehicle's start (see [`PatternTrips::frequency`]).
+<a href=#143 id=143 data-nosnippet>143</a>    </span><span class="kw">pub </span>arrival: Vec&lt;i32&gt;,
+<a href=#144 id=144 data-nosnippet>144</a>    <span class="attr">#[allow(missing_docs)]
+<a href=#145 id=145 data-nosnippet>145</a>    </span><span class="kw">pub </span>departure: Vec&lt;i32&gt;,
+<a href=#146 id=146 data-nosnippet>146</a>}
+<a href=#147 id=147 data-nosnippet>147</a>
+<a href=#148 id=148 data-nosnippet>148</a><span class="doccomment">/// The periods of the frequency trips of [`TransitPatterns`] (the rows of
+<a href=#149 id=149 data-nosnippet>149</a>/// GTFS `frequencies.txt` the network routes on): in the order of
+<a href=#150 id=150 data-nosnippet>150</a>/// [`PatternTrips`] and, within a trip, by start. During a period a vehicle
+<a href=#151 id=151 data-nosnippet>151</a>/// leaves the first stop of the trip every `headway` seconds, each with
+<a href=#152 id=152 data-nosnippet>152</a>/// the times of the trip's rows in [`PatternStopTimes`] counted from its
+<a href=#153 id=153 data-nosnippet>153</a>/// start.
+<a href=#154 id=154 data-nosnippet>154</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq)]
+<a href=#155 id=155 data-nosnippet>155</a>#[non_exhaustive]
+<a href=#156 id=156 data-nosnippet>156</a></span><span class="kw">pub struct </span>PatternFrequencies {
+<a href=#157 id=157 data-nosnippet>157</a>    <span class="doccomment">/// GTFS `trip_id`, as in [`PatternTrips`].
+<a href=#158 id=158 data-nosnippet>158</a>    </span><span class="kw">pub </span>trip_id: Vec&lt;String&gt;,
+<a href=#159 id=159 data-nosnippet>159</a>    <span class="doccomment">/// The trip's pattern, from 0.
+<a href=#160 id=160 data-nosnippet>160</a>    </span><span class="kw">pub </span>pattern: Vec&lt;u32&gt;,
+<a href=#161 id=161 data-nosnippet>161</a>    <span class="doccomment">/// When the period starts and ends, seconds after midnight of the
+<a href=#162 id=162 data-nosnippet>162</a>    /// service day: vehicles start at `start`, `start + headway`, ...
+<a href=#163 id=163 data-nosnippet>163</a>    /// before `end`.
+<a href=#164 id=164 data-nosnippet>164</a>    </span><span class="kw">pub </span>start: Vec&lt;i32&gt;,
+<a href=#165 id=165 data-nosnippet>165</a>    <span class="attr">#[allow(missing_docs)]
+<a href=#166 id=166 data-nosnippet>166</a>    </span><span class="kw">pub </span>end: Vec&lt;i32&gt;,
+<a href=#167 id=167 data-nosnippet>167</a>    <span class="doccomment">/// Seconds between vehicles (GTFS `headway_secs`).
+<a href=#168 id=168 data-nosnippet>168</a>    </span><span class="kw">pub </span>headway: Vec&lt;i32&gt;,
+<a href=#169 id=169 data-nosnippet>169</a>    <span class="doccomment">/// GTFS `exact_times = 1`: the vehicles leave exactly at `start`,
+<a href=#170 id=170 data-nosnippet>170</a>    /// `start + headway`, ...; otherwise the headway is kept but the
+<a href=#171 id=171 data-nosnippet>171</a>    /// times of the day are not fixed.
+<a href=#172 id=172 data-nosnippet>172</a>    </span><span class="kw">pub </span>exact_times: Vec&lt;bool&gt;,
+<a href=#173 id=173 data-nosnippet>173</a>}
+<a href=#174 id=174 data-nosnippet>174</a>
+<a href=#175 id=175 data-nosnippet>175</a><span class="doccomment">/// The name of the transit mode of a GTFS `route_type`, as the tables
+<a href=#176 id=176 data-nosnippet>176</a>/// give it.
+<a href=#177 id=177 data-nosnippet>177</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>mode_name(route_type: i32) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, RouteError&gt; {
+<a href=#178 id=178 data-nosnippet>178</a>    <span class="kw">match </span>route_type_mode(route_type) {
+<a href=#179 id=179 data-nosnippet>179</a>        <span class="prelude-val">Some</span>(<span class="prelude-val">Some</span>(m)) =&gt; <span class="prelude-val">Ok</span>(m.name()),
+<a href=#180 id=180 data-nosnippet>180</a>        <span class="prelude-val">Some</span>(<span class="prelude-val">None</span>) =&gt; <span class="prelude-val">Ok</span>(<span class="string">"AIR"</span>),
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="prelude-val">None </span>=&gt; <span class="prelude-val">Err</span>(RouteError::Invalid(<span class="macro">format!</span>(
+<a href=#182 id=182 data-nosnippet>182</a>            <span class="string">"Unknown GTFS route_type code: {route_type}"
+<a href=#183 id=183 data-nosnippet>183</a>        </span>))),
+<a href=#184 id=184 data-nosnippet>184</a>    }
+<a href=#185 id=185 data-nosnippet>185</a>}
+<a href=#186 id=186 data-nosnippet>186</a>
+<a href=#187 id=187 data-nosnippet>187</a><span class="doccomment">/// The work of [`crate::transit_patterns`].
+<a href=#188 id=188 data-nosnippet>188</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>transit_patterns(
+<a href=#189 id=189 data-nosnippet>189</a>    net: <span class="kw-2">&amp;</span>StreetNetwork,
+<a href=#190 id=190 data-nosnippet>190</a>    layer: <span class="kw-2">&amp;</span>TransitLayer,
+<a href=#191 id=191 data-nosnippet>191</a>    stop_times: bool,
+<a href=#192 id=192 data-nosnippet>192</a>) -&gt; <span class="prelude-ty">Result</span>&lt;TransitPatterns, RouteError&gt; {
+<a href=#193 id=193 data-nosnippet>193</a>    <span class="kw">let </span><span class="kw-2">mut </span>t = TransitPatterns {
+<a href=#194 id=194 data-nosnippet>194</a>        stop_times: stop_times.then(PatternStopTimes::default),
+<a href=#195 id=195 data-nosnippet>195</a>        ..TransitPatterns::default()
+<a href=#196 id=196 data-nosnippet>196</a>    };
+<a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">for </span>(p, pat) <span class="kw">in </span>layer.patterns.iter().enumerate() {
+<a href=#198 id=198 data-nosnippet>198</a>        <span class="kw">let </span>index = p <span class="kw">as </span>u32;
+<a href=#199 id=199 data-nosnippet>199</a>        <span class="kw">let </span>mode = mode_name(pat.route_type)<span class="question-mark">?</span>;
+<a href=#200 id=200 data-nosnippet>200</a>        <span class="kw">let </span><span class="kw-2">mut </span>directions = pat.trips.iter().map(|trip| trip.direction_id);
+<a href=#201 id=201 data-nosnippet>201</a>        <span class="kw">let </span>direction = directions
+<a href=#202 id=202 data-nosnippet>202</a>            .next()
+<a href=#203 id=203 data-nosnippet>203</a>            .flatten()
+<a href=#204 id=204 data-nosnippet>204</a>            .filter(|d| directions.all(|other| other == <span class="prelude-val">Some</span>(<span class="kw-2">*</span>d)));
+<a href=#205 id=205 data-nosnippet>205</a>        <span class="kw">let </span>rows = <span class="kw-2">&amp;mut </span>t.patterns;
+<a href=#206 id=206 data-nosnippet>206</a>        rows.pattern.push(index);
+<a href=#207 id=207 data-nosnippet>207</a>        rows.route_id.push(pat.route_id.clone());
+<a href=#208 id=208 data-nosnippet>208</a>        rows.direction_id.push(direction);
+<a href=#209 id=209 data-nosnippet>209</a>        rows.mode.push(mode);
+<a href=#210 id=210 data-nosnippet>210</a>        rows.n_stops.push(pat.stops.len() <span class="kw">as </span>u32);
+<a href=#211 id=211 data-nosnippet>211</a>        rows.n_trips.push(pat.trips.len() <span class="kw">as </span>u32);
+<a href=#212 id=212 data-nosnippet>212</a>        rows.shape_id.push(
+<a href=#213 id=213 data-nosnippet>213</a>            layer
+<a href=#214 id=214 data-nosnippet>214</a>                .pattern_shape
+<a href=#215 id=215 data-nosnippet>215</a>                .get(p)
+<a href=#216 id=216 data-nosnippet>216</a>                .copied()
+<a href=#217 id=217 data-nosnippet>217</a>                .flatten()
+<a href=#218 id=218 data-nosnippet>218</a>                .and_then(|s| layer.shape_ids.get(s <span class="kw">as </span>usize).cloned()),
+<a href=#219 id=219 data-nosnippet>219</a>        );
+<a href=#220 id=220 data-nosnippet>220</a>
+<a href=#221 id=221 data-nosnippet>221</a>        <span class="kw">let </span>dists = <span class="kw">crate</span>::itinerary::stop_distances(net, layer, p);
+<a href=#222 id=222 data-nosnippet>222</a>        <span class="kw">let </span>stops = <span class="kw-2">&amp;mut </span>t.pattern_stops;
+<a href=#223 id=223 data-nosnippet>223</a>        <span class="kw">for </span>(k, <span class="kw-2">&amp;</span>s) <span class="kw">in </span>pat.stops.iter().enumerate() {
+<a href=#224 id=224 data-nosnippet>224</a>            stops.pattern.push(index);
+<a href=#225 id=225 data-nosnippet>225</a>            stops.stop_sequence.push(k <span class="kw">as </span>u32 + <span class="number">1</span>);
+<a href=#226 id=226 data-nosnippet>226</a>            stops.stop_id.push(layer.stop_ids[s <span class="kw">as </span>usize].clone());
+<a href=#227 id=227 data-nosnippet>227</a>            stops
+<a href=#228 id=228 data-nosnippet>228</a>                .pickup
+<a href=#229 id=229 data-nosnippet>229</a>                .push(pat.pickups.get(k).copied().unwrap_or(<span class="bool-val">true</span>));
+<a href=#230 id=230 data-nosnippet>230</a>            stops
+<a href=#231 id=231 data-nosnippet>231</a>                .dropoff
+<a href=#232 id=232 data-nosnippet>232</a>                .push(pat.dropoffs.get(k).copied().unwrap_or(<span class="bool-val">true</span>));
+<a href=#233 id=233 data-nosnippet>233</a>            stops.shape_dist.push(dists.as_ref().map(|d| d[k]));
+<a href=#234 id=234 data-nosnippet>234</a>        }
+<a href=#235 id=235 data-nosnippet>235</a>
+<a href=#236 id=236 data-nosnippet>236</a>        <span class="kw">for </span>trip <span class="kw">in </span><span class="kw-2">&amp;</span>pat.trips {
+<a href=#237 id=237 data-nosnippet>237</a>            <span class="kw">let </span>trips = <span class="kw-2">&amp;mut </span>t.trips;
+<a href=#238 id=238 data-nosnippet>238</a>            trips.trip_id.push(trip.trip_id.clone());
+<a href=#239 id=239 data-nosnippet>239</a>            trips.pattern.push(index);
+<a href=#240 id=240 data-nosnippet>240</a>            trips.service_id.push(
+<a href=#241 id=241 data-nosnippet>241</a>                layer
+<a href=#242 id=242 data-nosnippet>242</a>                    .service_ids
+<a href=#243 id=243 data-nosnippet>243</a>                    .get(trip.service <span class="kw">as </span>usize)
+<a href=#244 id=244 data-nosnippet>244</a>                    .cloned()
+<a href=#245 id=245 data-nosnippet>245</a>                    .unwrap_or_default(),
+<a href=#246 id=246 data-nosnippet>246</a>            );
+<a href=#247 id=247 data-nosnippet>247</a>            trips.direction_id.push(trip.direction_id);
+<a href=#248 id=248 data-nosnippet>248</a>            trips
+<a href=#249 id=249 data-nosnippet>249</a>                .first_departure
+<a href=#250 id=250 data-nosnippet>250</a>                .push(trip.departures.first().copied().unwrap_or(<span class="number">0</span>));
+<a href=#251 id=251 data-nosnippet>251</a>            trips
+<a href=#252 id=252 data-nosnippet>252</a>                .last_arrival
+<a href=#253 id=253 data-nosnippet>253</a>                .push(trip.arrivals.last().copied().unwrap_or(<span class="number">0</span>));
+<a href=#254 id=254 data-nosnippet>254</a>            trips.frequency.push(trip.is_frequency());
+<a href=#255 id=255 data-nosnippet>255</a>            <span class="kw">for </span>entry <span class="kw">in </span><span class="kw-2">&amp;</span>trip.frequencies {
+<a href=#256 id=256 data-nosnippet>256</a>                <span class="kw">let </span>f = <span class="kw-2">&amp;mut </span>t.frequencies;
+<a href=#257 id=257 data-nosnippet>257</a>                f.trip_id.push(trip.trip_id.clone());
+<a href=#258 id=258 data-nosnippet>258</a>                f.pattern.push(index);
+<a href=#259 id=259 data-nosnippet>259</a>                f.start.push(entry.start);
+<a href=#260 id=260 data-nosnippet>260</a>                f.end.push(entry.end);
+<a href=#261 id=261 data-nosnippet>261</a>                f.headway.push(entry.headway);
+<a href=#262 id=262 data-nosnippet>262</a>                f.exact_times.push(entry.exact);
+<a href=#263 id=263 data-nosnippet>263</a>            }
+<a href=#264 id=264 data-nosnippet>264</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(st) = <span class="kw-2">&amp;mut </span>t.stop_times {
+<a href=#265 id=265 data-nosnippet>265</a>                <span class="kw">for </span>(k, (<span class="kw-2">&amp;</span>a, <span class="kw-2">&amp;</span>d)) <span class="kw">in </span>trip.arrivals.iter().zip(<span class="kw-2">&amp;</span>trip.departures).enumerate() {
+<a href=#266 id=266 data-nosnippet>266</a>                    st.trip_id.push(trip.trip_id.clone());
+<a href=#267 id=267 data-nosnippet>267</a>                    st.pattern.push(index);
+<a href=#268 id=268 data-nosnippet>268</a>                    st.stop_sequence.push(k <span class="kw">as </span>u32 + <span class="number">1</span>);
+<a href=#269 id=269 data-nosnippet>269</a>                    st.arrival.push(a);
+<a href=#270 id=270 data-nosnippet>270</a>                    st.departure.push(d);
+<a href=#271 id=271 data-nosnippet>271</a>                }
+<a href=#272 id=272 data-nosnippet>272</a>            }
+<a href=#273 id=273 data-nosnippet>273</a>        }
+<a href=#274 id=274 data-nosnippet>274</a>    }
+<a href=#275 id=275 data-nosnippet>275</a>    <span class="prelude-val">Ok</span>(t)
+<a href=#276 id=276 data-nosnippet>276</a>}
+</code></pre></div></section></main></body></html>

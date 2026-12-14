@@ -1,0 +1,2052 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Multimodal routing on OpenStreetMap and GTFS networks with a Rust engine, without Java: travel-time matrices and accessibility as pandas data frames">
+      
+      
+        <meta name="author" content="André Leite, Marcos Wasiliew, Hugo Vasconcelos, Carlos Amorim, Diogo Bezerra, Júlia Nascimento Barreto">
+      
+      
+      
+        <link rel="prev" href="../network-inspection/">
+      
+      
+        <link rel="next" href="../gtfs-errors/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Loading demand on public transport - peabiru for Python</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
+    
+      <link rel="stylesheet" href="../stylesheets/brand.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#loading-demand-on-public-transport" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="peabiru for Python" class="md-header__button md-logo" aria-label="peabiru for Python" data-md-component="logo">
+      
+  <img src="../assets/logo-mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            peabiru for Python
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Loading demand on public transport
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/StrategicProjects/peabiru-routing" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    StrategicProjects/peabiru-routing
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="peabiru for Python" class="md-nav__button md-logo" aria-label="peabiru for Python" data-md-component="logo">
+      
+  <img src="../assets/logo-mark.svg" alt="logo">
+
+    </a>
+    peabiru for Python
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/StrategicProjects/peabiru-routing" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    StrategicProjects/peabiru-routing
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../travel-time-matrices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Travel-time matrices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../accessibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Accessibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../expanded-arrival/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expanded and arrival matrices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../itineraries/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detailed itineraries
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fares/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fares
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../trip-options/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trip options
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../facility-location/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Facility location
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../elevation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Elevation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scenarios
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../network-inspection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inspecting a network
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Loading demand on public transport
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Loading demand on public transport
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-loaded" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is loaded
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#an-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An example
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#loads-along-a-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Loads along a line
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stops-and-routes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stops and routes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-load-of-each-trip" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The load of each trip
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#two-methods" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Two methods
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#which-method" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which method
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#load-against-capacity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Load against capacity
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Load against capacity">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#capacity-as-a-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Capacity as a limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#size-and-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Size and time
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gtfs-errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GTFS errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from-r5/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compared with r5r and r5py
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example-isochrones/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Isochrones by mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example-accessibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Access to jobs and schools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example-trips/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How much a trip varies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example-recife-metropolitan/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Recife metropolitan region by public transport
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example-recife-caruaru/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Schools and health care in Recife and Caruaru
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example-terrain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrain, in Salvador and Olinda
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example-capitals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Jobs by income in Belo Horizonte, and fares
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example-scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Before and after in Porto Alegre
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example-helsinki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Jobs by public transport in Helsinki
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Other languages
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Other languages
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../r/index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    R
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../rust/index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../js/index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    JavaScript
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    peabiru home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-loaded" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is loaded
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#an-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An example
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#loads-along-a-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Loads along a line
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stops-and-routes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stops and routes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-load-of-each-trip" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The load of each trip
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#two-methods" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Two methods
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#which-method" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which method
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#load-against-capacity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Load against capacity
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Load against capacity">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#capacity-as-a-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Capacity as a limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#size-and-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Size and time
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="loading-demand-on-public-transport">Loading demand on public transport<a class="headerlink" href="#loading-demand-on-public-transport" title="Permanent link">&para;</a></h1>
+<p><a class="autorefs autorefs-internal" title="assign_demand" href="../reference/#peabiru.assign_demand"><code>assign_demand()</code></a> takes a table of demand, trips
+between pairs of points in a period, and loads it on the public transport
+of a network: how many passengers each trip pattern carries between
+consecutive stops, how many board, alight and transfer at each stop, the
+totals of each route, and what became of the demand of each pair.</p>
+<h2 id="what-is-loaded">What is loaded<a class="headerlink" href="#what-is-loaded" title="Permanent link">&para;</a></h2>
+<p>There are two methods; this section and the next ones are about the
+default, <code>method="shortest"</code>, and <a href="#two-methods">the other</a> comes after.
+The trips of a pair are spread evenly over the departure minutes of the
+time window, and the trips of a minute all take the fastest trip that
+leaves at that minute: the trip
+<a class="autorefs autorefs-internal" title="expanded_travel_time_matrix" href="../reference/#peabiru.expanded_travel_time_matrix"><code>expanded_travel_time_matrix()</code></a>
+reports for it. It is an all-or-nothing assignment per departure minute,
+and three things it leaves out matter when reading its loads:</p>
+<ul>
+<li>Vehicles have no capacity in where the demand goes. A segment is
+  loaded with every passenger whose fastest trip rides it, however many;
+  with <code>capacity</code>, the tables also say where the loads exceed what the
+  vehicles carry (<a href="#load-against-capacity">below</a>), without moving anyone,
+  and with <code>capacity_limit=True</code> those who do not fit are left at the stop
+  (<a href="#capacity-as-a-limit">capacity as a limit</a>).</li>
+<li>Travel times do not change with the loads: no crowding (beyond the
+  waits of those left at a full vehicle with <code>capacity_limit=True</code>).</li>
+<li>The passengers of a pair are not divided among lines that would serve
+  them about as well. Two lines share the demand of a pair only as far as
+  each is the fastest at some departure minute, so of two lines along the
+  same street the loads can sit on one.</li>
+</ul>
+<p>Where the fastest trip of a minute rides no vehicle (walking all the way
+is as fast or faster), the trips of that minute are <code>direct</code> and load
+nothing; where there is no trip within the limits (<code>max_trip_duration</code>,
+<code>max_walk_time</code>, <code>max_rides</code>), they are <code>unassigned</code>.</p>
+<p>On a network with frequency-based trips (<code>frequencies.txt</code>), as the
+sample of São Paulo used here, nothing is drawn at random: a vehicle is
+boarded after its expected wait, half a headway, as in
+<a href="../trip-options/"><code>trip_options()</code></a>, so the result is the same every
+time.</p>
+<h2 id="an-example">An example<a class="headerlink" href="#an-example" title="Permanent link">&para;</a></h2>
+<p>The demand is a table with <code>from_id</code>, <code>to_id</code> and <code>trips</code>; the ids are
+those of the points. Here, from every sample point to every other, as
+many trips as a made-up rule gives:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dt</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">peabiru</span>
+
+<span class="n">network</span> <span class="o">=</span> <span class="n">peabiru</span><span class="o">.</span><span class="n">build_network</span><span class="p">(</span><span class="n">peabiru</span><span class="o">.</span><span class="n">sample_data_path</span><span class="p">(),</span> <span class="n">n_threads</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="n">points</span> <span class="o">=</span> <span class="n">peabiru</span><span class="o">.</span><span class="n">sample_points</span><span class="p">()</span>
+
+<span class="n">ids</span> <span class="o">=</span> <span class="n">points</span><span class="p">[</span><span class="s2">"id"</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
+<span class="n">f</span><span class="p">,</span> <span class="n">t</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">ids</span><span class="p">)),</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">ids</span><span class="p">)),</span> <span class="n">indexing</span><span class="o">=</span><span class="s2">"ij"</span><span class="p">)</span>
+<span class="n">keep</span> <span class="o">=</span> <span class="n">f</span> <span class="o">!=</span> <span class="n">t</span>
+<span class="n">demand</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
+    <span class="s2">"from_id"</span><span class="p">:</span> <span class="n">ids</span><span class="p">[</span><span class="n">f</span><span class="p">[</span><span class="n">keep</span><span class="p">]],</span>
+    <span class="s2">"to_id"</span><span class="p">:</span> <span class="n">ids</span><span class="p">[</span><span class="n">t</span><span class="p">[</span><span class="n">keep</span><span class="p">]],</span>
+    <span class="s2">"trips"</span><span class="p">:</span> <span class="mf">5.0</span> <span class="o">+</span> <span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span> <span class="o">*</span> <span class="mi">7</span> <span class="o">+</span> <span class="n">t</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span> <span class="o">*</span> <span class="mi">3</span><span class="p">)</span> <span class="o">%</span> <span class="mi">20</span><span class="p">,</span>
+<span class="p">})</span>
+
+<span class="n">result</span> <span class="o">=</span> <span class="n">peabiru</span><span class="o">.</span><span class="n">assign_demand</span><span class="p">(</span>
+    <span class="n">network</span><span class="p">,</span> <span class="n">demand</span><span class="p">,</span> <span class="n">points</span><span class="p">,</span> <span class="n">points</span><span class="p">,</span>
+    <span class="n">departure_datetime</span><span class="o">=</span><span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2019</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">13</span><span class="p">,</span> <span class="mi">14</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+    <span class="n">time_window</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span>
+    <span class="n">n_threads</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">result</span><span class="p">))</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>['segments', 'stops', 'routes', 'pairs']
+</code></pre></div>
+<p>The table of pairs has one row per row of the demand, and tells what
+became of it. <code>travel_time</code>, <code>rides</code>, <code>wait_time</code>, <code>walk_time</code> and
+<code>ride_time</code> are means over the assigned trips, in minutes:</p>
+<div class="highlight"><pre><span></span><code><span class="n">pairs</span> <span class="o">=</span> <span class="n">result</span><span class="p">[</span><span class="s2">"pairs"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pairs</span><span class="p">[[</span><span class="s2">"trips"</span><span class="p">,</span> <span class="s2">"assigned"</span><span class="p">,</span> <span class="s2">"direct"</span><span class="p">,</span> <span class="s2">"unassigned"</span><span class="p">]]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pairs</span><span class="p">[</span><span class="n">pairs</span><span class="p">[</span><span class="s2">"assigned"</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"from_id"</span><span class="p">,</span> <span class="s2">"to_id"</span><span class="p">])</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>trips         10290.0
+assigned       4143.2
+direct         6146.8
+unassigned        0.0
+    trips  assigned  direct  unassigned  travel_time  rides  wait_time  walk_time  ride_time
+12   24.0     23.20    0.80         0.0        21.95   1.00       2.00      18.08       1.87
+17   19.0     18.68    0.32         0.0        26.95   1.00       2.01      21.20       3.73
+18   22.0     21.63    0.37         0.0        27.69   1.95       4.41      18.35       4.94
+</code></pre></div>
+<h2 id="loads-along-a-line">Loads along a line<a class="headerlink" href="#loads-along-a-line" title="Permanent link">&para;</a></h2>
+<p>The table of segments has one row per trip pattern and pair of
+consecutive stops with passengers. <code>pattern</code> and <code>stop_sequence</code> are those
+of the table <code>"pattern_stops"</code> of
+<a href="../network-inspection/#trip-patterns-and-timetables"><code>transit_patterns()</code></a>,
+so joining the two gives the load along a pattern, stop by stop, with the
+segments nobody rides as well. For the pattern with the most
+passenger-segments:</p>
+<div class="highlight"><pre><span></span><code><span class="n">segments</span> <span class="o">=</span> <span class="n">result</span><span class="p">[</span><span class="s2">"segments"</span><span class="p">]</span>
+<span class="n">busiest</span> <span class="o">=</span> <span class="n">segments</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"pattern"</span><span class="p">)[</span><span class="s2">"load"</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="o">.</span><span class="n">idxmax</span><span class="p">()</span>
+
+<span class="n">stops</span> <span class="o">=</span> <span class="n">peabiru</span><span class="o">.</span><span class="n">transit_patterns</span><span class="p">(</span><span class="n">network</span><span class="p">)[</span><span class="s2">"pattern_stops"</span><span class="p">]</span>
+<span class="n">line</span> <span class="o">=</span> <span class="n">stops</span><span class="p">[</span><span class="n">stops</span><span class="p">[</span><span class="s2">"pattern"</span><span class="p">]</span> <span class="o">==</span> <span class="n">busiest</span><span class="p">]</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span>
+    <span class="n">segments</span><span class="p">[[</span><span class="s2">"pattern"</span><span class="p">,</span> <span class="s2">"stop_sequence"</span><span class="p">,</span> <span class="s2">"load"</span><span class="p">]],</span>
+    <span class="n">on</span><span class="o">=</span><span class="p">[</span><span class="s2">"pattern"</span><span class="p">,</span> <span class="s2">"stop_sequence"</span><span class="p">],</span> <span class="n">how</span><span class="o">=</span><span class="s2">"left"</span><span class="p">,</span>
+<span class="p">)</span><span class="o">.</span><span class="n">fillna</span><span class="p">({</span><span class="s2">"load"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">})</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">line</span><span class="p">[[</span><span class="s2">"pattern"</span><span class="p">,</span> <span class="s2">"stop_sequence"</span><span class="p">,</span> <span class="s2">"stop_id"</span><span class="p">,</span> <span class="s2">"load"</span><span class="p">]]</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">8</span><span class="p">:</span><span class="mi">14</span><span class="p">]</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>    pattern  stop_sequence         stop_id   load
+8        27              9  spo_gtfs:18872    5.6
+9        27             10  spo_gtfs:18870  788.6
+10       27             11  spo_gtfs:19000  818.9
+11       27             12  spo_gtfs:18868  166.1
+12       27             13  spo_gtfs:18863    0.0
+13       27             14  spo_gtfs:18862    0.0
+</code></pre></div>
+<p>The load of a row is that of the segment that starts at its stop and ends
+at the next one, so the last stop of a pattern has none. It is the
+passengers of the whole time window, all the vehicles of the pattern
+together: divide by the departures of the pattern in the window (from
+<a href="../network-inspection/#supply-by-route-and-time-band"><code>transit_supply()</code></a>)
+for a mean load per vehicle.</p>
+<h2 id="stops-and-routes">Stops and routes<a class="headerlink" href="#stops-and-routes" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><span class="n">stops</span> <span class="o">=</span> <span class="n">result</span><span class="p">[</span><span class="s2">"stops"</span><span class="p">]</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"boardings"</span><span class="p">,</span> <span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">stops</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+<span class="n">routes</span> <span class="o">=</span> <span class="n">result</span><span class="p">[</span><span class="s2">"routes"</span><span class="p">]</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"boardings"</span><span class="p">,</span> <span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">routes</span><span class="p">[[</span><span class="s2">"route_id"</span><span class="p">,</span> <span class="s2">"direction_id"</span><span class="p">,</span> <span class="s2">"boardings"</span><span class="p">,</span> <span class="s2">"passenger_hours"</span><span class="p">,</span> <span class="s2">"max_load"</span><span class="p">]]</span>
+      <span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>          stop_id  boardings  alightings  transfers_in  first_boardings
+5  spo_gtfs:18870      783.0       758.1           0.0            783.0
+4  spo_gtfs:18869      736.2       701.4         281.1            455.2
+8  spo_gtfs:19000      716.4       716.5         285.4            431.0
+   route_id  direction_id  boardings  passenger_hours  max_load
+3  METRÔ L1             1     1172.0             55.4     818.9
+2  METRÔ L1             0     1121.5             53.2     788.4
+5  METRÔ L3             1      999.3             71.3     782.6
+</code></pre></div>
+<p><code>transfers_in</code> are the boardings that follow another ride and
+<code>first_boardings</code> those that start a trip. <code>max_load</code> is the largest load
+of the route and direction between two consecutive stops, its patterns
+added up where they run between the same two stops, and
+<code>max_load_from_stop_id</code> and <code>max_load_to_stop_id</code> say where.
+<code>passenger_km</code> needs the length of the segments (<code>shape_dist</code> of
+<code>"pattern_stops"</code>), and is missing where a pattern with passengers has
+none.</p>
+<p>The tables add up, to the rounding of sums of floating-point numbers:</p>
+<div class="highlight"><pre><span></span><code><span class="n">total</span> <span class="o">=</span> <span class="n">pairs</span><span class="p">[</span><span class="s2">"assigned"</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">result</span><span class="p">[</span><span class="s2">"stops"</span><span class="p">][</span><span class="s2">"first_boardings"</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">-</span> <span class="n">total</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-6</span><span class="p">,</span>
+      <span class="nb">abs</span><span class="p">(</span><span class="n">result</span><span class="p">[</span><span class="s2">"stops"</span><span class="p">][</span><span class="s2">"boardings"</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">-</span> <span class="n">result</span><span class="p">[</span><span class="s2">"routes"</span><span class="p">][</span><span class="s2">"boardings"</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span> <span class="o">&lt;</span> <span class="mf">1e-6</span><span class="p">,</span>
+      <span class="p">(</span><span class="n">pairs</span><span class="p">[</span><span class="s2">"assigned"</span><span class="p">]</span> <span class="o">+</span> <span class="n">pairs</span><span class="p">[</span><span class="s2">"direct"</span><span class="p">]</span> <span class="o">+</span> <span class="n">pairs</span><span class="p">[</span><span class="s2">"unassigned"</span><span class="p">]</span> <span class="o">-</span> <span class="n">pairs</span><span class="p">[</span><span class="s2">"trips"</span><span class="p">])</span><span class="o">.</span><span class="n">abs</span><span class="p">()</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&lt;</span> <span class="mf">1e-6</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>True True True
+</code></pre></div>
+<h2 id="the-load-of-each-trip">The load of each trip<a class="headerlink" href="#the-load-of-each-trip" title="Permanent link">&para;</a></h2>
+<p>The segments add up all the vehicles of a pattern in the window. To see
+which vehicle runs full, ask for the table <code>"trips"</code> with <code>by_trip=True</code>
+(method <code>"shortest"</code> only): one row per trip and segment with passengers.</p>
+<div class="highlight"><pre><span></span><code><span class="n">by_trip</span> <span class="o">=</span> <span class="n">peabiru</span><span class="o">.</span><span class="n">assign_demand</span><span class="p">(</span>
+    <span class="n">network</span><span class="p">,</span> <span class="n">demand</span><span class="p">,</span> <span class="n">points</span><span class="p">,</span> <span class="n">points</span><span class="p">,</span>
+    <span class="n">departure_datetime</span><span class="o">=</span><span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2019</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">13</span><span class="p">,</span> <span class="mi">14</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+    <span class="n">time_window</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span>
+    <span class="n">by_trip</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">n_threads</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">trips</span> <span class="o">=</span> <span class="n">by_trip</span><span class="p">[</span><span class="s2">"trips"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">trips</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"load"</span><span class="p">,</span> <span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+      <span class="p">[[</span><span class="s2">"route_id"</span><span class="p">,</span> <span class="s2">"trip_id"</span><span class="p">,</span> <span class="s2">"frequency_start"</span><span class="p">,</span> <span class="s2">"from_stop_id"</span><span class="p">,</span> <span class="s2">"to_stop_id"</span><span class="p">,</span> <span class="s2">"load"</span><span class="p">]]</span>
+      <span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>    route_id     trip_id  frequency_start    from_stop_id      to_stop_id   load
+37  METRÔ L1  METRÔ L1-1            50400  spo_gtfs:19000  spo_gtfs:18868  726.6
+36  METRÔ L1  METRÔ L1-1            50400  spo_gtfs:18870  spo_gtfs:19000  684.1
+30  METRÔ L1  METRÔ L1-0            50400  spo_gtfs:18868  spo_gtfs:19000  680.1
+31  METRÔ L1  METRÔ L1-0            50400  spo_gtfs:19000  spo_gtfs:18870  643.0
+</code></pre></div>
+<p>On a timetable, each row is one vehicle: <code>departure</code> is its time at
+<code>from_stop_id</code> (as in the table <code>"stop_times"</code> of <code>transit_patterns()</code>,
+to which the rows join by <code>pattern</code>, <code>trip_id</code> and <code>stop_sequence</code>) and
+<code>load</code> the passengers it carries to the next stop. The trips of the São
+Paulo sample all run by frequency: such a trip is a template that
+vehicles repeat during each period of <code>frequencies.txt</code>, boarded at its
+expected time rather than on a given vehicle, so its rows are per period
+(<code>frequency_start</code>), all the vehicles of the period that the trips of the
+window ride together, and <code>departure</code> counts from the start of each
+vehicle. The load per vehicle of such a trip is not known.</p>
+<p>The other four tables are the same with and without <code>by_trip</code>, and the
+trips add up to the segments:</p>
+<div class="highlight"><pre><span></span><code><span class="n">per_segment</span> <span class="o">=</span> <span class="n">trips</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s2">"pattern"</span><span class="p">,</span> <span class="s2">"stop_sequence"</span><span class="p">])[</span><span class="s2">"load"</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">per_segment</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span> <span class="o">-</span> <span class="n">result</span><span class="p">[</span><span class="s2">"segments"</span><span class="p">][</span><span class="s2">"load"</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">())</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&lt;</span> <span class="mf">1e-6</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>True
+</code></pre></div>
+<h2 id="two-methods">Two methods<a class="headerlink" href="#two-methods" title="Permanent link">&para;</a></h2>
+<p>What was loaded above is <code>method="shortest"</code>, the default: the timetable
+decides. The other method, <code>method="frequency_share"</code>, reads the service
+of the time window as lines with frequencies, and a traveller follows a
+strategy instead of a trip (Spiess and Florian, 1989):</p>
+<ul>
+<li>Each trip pattern with departures in the window is a line. Its frequency
+  is the number of its trips that leave their first stop in the window
+  (as <a href="../network-inspection/#supply-by-route-and-time-band"><code>transit_supply()</code></a> counts them) over the length of the window; its
+  times between stops are the means of those of these trips. A trip of
+  <code>frequencies.txt</code> counts, for each of its periods, the part of the
+  period inside the window over its headway.</li>
+<li>At a stop, a traveller boards the first vehicle to come of a set of
+  attractive lines, the set that makes the expected time to the
+  destination least. The fastest line from the stop is always in it;
+  another is when riding it takes less than the expected time, wait
+  included, of the better ones together. The wait is 60 s, as at every
+  boarding of the other method, plus <code>wait_factor</code> times the headway of
+  the lines of the set together (0.5 by default: half of it, vehicles
+  evenly spaced; 1 for vehicles that come at random).</li>
+<li>The passengers at a stop are shared among its attractive lines in
+  proportion to their frequencies.</li>
+<li>The streets, the walks between stops and the limits (<code>max_walk_time</code>,
+  <code>max_rides</code>, at most 8 here) are those of the other method.
+  <code>max_trip_duration</code> limits the expected time of the pair.</li>
+</ul>
+<p>All the trips of a pair follow one strategy, so in the table of pairs a
+pair is whole in <code>assigned</code>, in <code>direct</code> (the access mode all the way
+takes no longer than the expected time of the best strategy) or in
+<code>unassigned</code>, and its times and rides are expected values: a pair whose
+strategy rides one vehicle half of the time and two the other half has
+1.5 <code>rides</code>.</p>
+<p>The same demand by both methods, route by route:</p>
+<div class="highlight"><pre><span></span><code><span class="n">shared</span> <span class="o">=</span> <span class="n">peabiru</span><span class="o">.</span><span class="n">assign_demand</span><span class="p">(</span>
+    <span class="n">network</span><span class="p">,</span> <span class="n">demand</span><span class="p">,</span> <span class="n">points</span><span class="p">,</span> <span class="n">points</span><span class="p">,</span>
+    <span class="n">method</span><span class="o">=</span><span class="s2">"frequency_share"</span><span class="p">,</span>
+    <span class="n">departure_datetime</span><span class="o">=</span><span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2019</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">13</span><span class="p">,</span> <span class="mi">14</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+    <span class="n">time_window</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span>
+    <span class="n">n_threads</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">outcome</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"assigned"</span><span class="p">,</span> <span class="s2">"direct"</span><span class="p">,</span> <span class="s2">"unassigned"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"shortest"</span><span class="p">:</span> <span class="n">pairs</span><span class="p">[</span><span class="n">outcome</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">(),</span>
+                    <span class="s2">"frequency_share"</span><span class="p">:</span> <span class="n">shared</span><span class="p">[</span><span class="s2">"pairs"</span><span class="p">][</span><span class="n">outcome</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()})</span><span class="o">.</span><span class="n">T</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+
+<span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"route_id"</span><span class="p">,</span> <span class="s2">"direction_id"</span><span class="p">,</span> <span class="s2">"boardings"</span><span class="p">,</span> <span class="s2">"max_load"</span><span class="p">]</span>
+<span class="n">both</span> <span class="o">=</span> <span class="n">result</span><span class="p">[</span><span class="s2">"routes"</span><span class="p">][</span><span class="n">columns</span><span class="p">]</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span>
+    <span class="n">shared</span><span class="p">[</span><span class="s2">"routes"</span><span class="p">][</span><span class="n">columns</span><span class="p">],</span> <span class="n">on</span><span class="o">=</span><span class="p">[</span><span class="s2">"route_id"</span><span class="p">,</span> <span class="s2">"direction_id"</span><span class="p">],</span> <span class="n">how</span><span class="o">=</span><span class="s2">"outer"</span><span class="p">,</span>
+    <span class="n">suffixes</span><span class="o">=</span><span class="p">(</span><span class="s2">"_shortest"</span><span class="p">,</span> <span class="s2">"_share"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">both</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"boardings_share"</span><span class="p">,</span> <span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>                 assigned  direct  unassigned
+shortest           4143.2  6146.8         0.0
+frequency_share    4184.0  6106.0         0.0
+route_id  direction_id  boardings_shortest  max_load_shortest  boardings_share  max_load_share
+METRÔ L1             1              1172.0              818.9           1178.0           822.0
+METRÔ L1             0              1121.5              788.4           1136.0           799.0
+METRÔ L3             1               999.3              782.6           1026.0           796.0
+METRÔ L3             0               848.6              681.1            856.0           685.0
+ 2002-10             0               513.2              408.7            518.6           421.0
+ 2161-10             0                60.8               60.8             56.0            56.0
+ 5290-10             0                 NaN                NaN              6.4             6.4
+METRÔ L4             0                 1.8                1.8              NaN             NaN
+</code></pre></div>
+<p>On this sample the two agree closely, as they should: its trips are
+frequency-based, which both methods board after the same expected wait,
+and almost every pair of stops is served by one line. They part where
+lines run in parallel, and for two reasons that pull apart:</p>
+<ul>
+<li>with <code>"shortest"</code>, a traveller knows the timetable and takes, at each
+  departure minute, the trip that arrives first, so every line that is
+  the fastest at some minute gets the demand of that minute, a slow line
+  included when it happens to leave next;</li>
+<li>with <code>"frequency_share"</code>, a traveller knows only how often each line
+  passes, takes the first vehicle of the attractive lines, and never a
+  line whose ride is longer than the expected time of the others; among
+  the attractive ones the demand follows the frequencies, whichever
+  would have arrived first.</li>
+</ul>
+<h2 id="which-method">Which method<a class="headerlink" href="#which-method" title="Permanent link">&para;</a></h2>
+<p><code>"shortest"</code> suits a service with few departures, which travellers look
+up before leaving, and transfers that are timed: it loads each departure
+minute on the trip the timetable gives, and its times are those of
+<a class="autorefs autorefs-internal" title="expanded_travel_time_matrix" href="../reference/#peabiru.expanded_travel_time_matrix"><code>expanded_travel_time_matrix()</code></a>. <code>"frequency_share"</code> suits frequent lines that run in
+parallel, where travellers go to the stop and take what comes first; it
+depends on the timetable only through the number of departures of each
+pattern in the window and their mean times. What it loses is the
+timetable itself: a line with
+two departures in an hour is a line every 30 minutes whenever they leave,
+a connection that the timetable holds is a wait of half a headway like
+any other, and a trip that left its first stop before the window does
+not count, even if it passes later.</p>
+<p>Neither method moves passengers for capacity on its own: vehicles are never
+full and travel times do not change with the loads. <code>capacity</code> reports the
+load against what the vehicles carry, for both methods
+(<a href="#load-against-capacity">next</a>); with <code>"shortest"</code>, <code>capacity_limit=True</code>
+also leaves at the stop those who do not fit.</p>
+<p>Reference: Spiess, H. and Florian, M. (1989). Optimal strategies: a new
+assignment model for transit networks. <em>Transportation Research Part B:
+Methodological</em>, 23(2), 83-102.
+<a href="https://doi.org/10.1016/0191-2615(89)90034-9">doi:10.1016/0191-2615(89)90034-9</a></p>
+<h2 id="load-against-capacity">Load against capacity<a class="headerlink" href="#load-against-capacity" title="Permanent link">&para;</a></h2>
+<p><code>capacity</code> gives the passengers a vehicle carries: one number for every
+route, or a table with <code>capacity</code> and either <code>route_id</code> (and maybe
+<code>direction_id</code>: 0 or 1, missing for both directions) or <code>mode</code> (<code>"BUS"</code>,
+<code>"SUBWAY"</code>, <code>"RAIL"</code>...). A row of a route and direction comes before one
+of the route, which comes before one of its mode. With it, <code>segments</code> and
+<code>trips</code> end with <code>capacity</code> and <code>load_factor</code>, and <code>routes</code> with
+<code>max_load_factor</code> and the two stops where it is; <code>stops</code> and <code>pairs</code> do
+not change, nor do the other columns.</p>
+<p>Where the demand goes does not change either: the loads are what
+travellers would choose with room for all, and a <code>load_factor</code> above 1
+says where they would not fit. Nobody is left at the stop, sent to
+another line or slowed down by a full vehicle, unless the capacity is a
+limit (<a href="#capacity-as-a-limit">below</a>).</p>
+<div class="highlight"><pre><span></span><code><span class="n">capacity</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
+    <span class="s2">"route_id"</span><span class="p">:</span> <span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">],</span>
+    <span class="s2">"mode"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"SUBWAY"</span><span class="p">,</span> <span class="s2">"BUS"</span><span class="p">],</span>
+    <span class="s2">"capacity"</span><span class="p">:</span> <span class="p">[</span><span class="mf">1200.0</span><span class="p">,</span> <span class="mf">80.0</span><span class="p">],</span>
+<span class="p">})</span>
+<span class="n">loaded</span> <span class="o">=</span> <span class="n">peabiru</span><span class="o">.</span><span class="n">assign_demand</span><span class="p">(</span>
+    <span class="n">network</span><span class="p">,</span> <span class="n">demand</span><span class="p">,</span> <span class="n">points</span><span class="p">,</span> <span class="n">points</span><span class="p">,</span>
+    <span class="n">departure_datetime</span><span class="o">=</span><span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2019</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">13</span><span class="p">,</span> <span class="mi">14</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+    <span class="n">time_window</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span>
+    <span class="n">by_trip</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">capacity</span><span class="o">=</span><span class="n">capacity</span><span class="p">,</span>
+    <span class="n">n_threads</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">routes</span> <span class="o">=</span> <span class="n">loaded</span><span class="p">[</span><span class="s2">"routes"</span><span class="p">]</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"max_load_factor"</span><span class="p">,</span> <span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"stable"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">routes</span><span class="p">[[</span><span class="s2">"route_id"</span><span class="p">,</span> <span class="s2">"direction_id"</span><span class="p">,</span> <span class="s2">"max_load"</span><span class="p">,</span> <span class="s2">"max_load_factor"</span><span class="p">,</span>
+              <span class="s2">"max_load_factor_from_stop_id"</span><span class="p">,</span> <span class="s2">"max_load_factor_to_stop_id"</span><span class="p">]]</span>
+      <span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+<span class="n">trips</span> <span class="o">=</span> <span class="n">loaded</span><span class="p">[</span><span class="s2">"trips"</span><span class="p">]</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"load_factor"</span><span class="p">,</span> <span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"stable"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">trips</span><span class="p">[[</span><span class="s2">"route_id"</span><span class="p">,</span> <span class="s2">"frequency_start"</span><span class="p">,</span> <span class="s2">"from_stop_id"</span><span class="p">,</span> <span class="s2">"load"</span><span class="p">,</span> <span class="s2">"capacity"</span><span class="p">,</span> <span class="s2">"load_factor"</span><span class="p">]]</span>
+      <span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>   route_id  direction_id  max_load  max_load_factor max_load_factor_from_stop_id max_load_factor_to_stop_id
+0   2002-10             0    408.73             0.46             spo_gtfs:6714596           spo_gtfs:8010197
+1   2161-10             0     60.80             0.13             spo_gtfs:8000224           spo_gtfs:8010212
+5  METRÔ L3             1    782.65             0.02               spo_gtfs:18869             spo_gtfs:18867
+   route_id  frequency_start      from_stop_id    load  capacity  load_factor
+10  2002-10            50400  spo_gtfs:6714596  231.58     480.0         0.48
+1   2002-10            46800  spo_gtfs:6714596  177.15     400.0         0.44
+22  2161-10            46800  spo_gtfs:8000224   42.20     320.0         0.13
+</code></pre></div>
+<p><code>load_factor</code> is <code>load / capacity</code>, and <code>capacity</code> is the vehicle's
+capacity times the vehicles that the load is spread over:</p>
+<ul>
+<li>With <code>"shortest"</code>, on a segment: the vehicles of the pattern that leave
+  its first stop between the first and the last vehicle with passengers
+  there, those in between without passengers included. A row of <code>trips</code>
+  of a timetable is one vehicle. The vehicles of a period of a
+  frequency-based trip are one per headway from the start of the period,
+  and a passenger boarded at an expected time is on the vehicle of the
+  headway its departure falls in: the period counts its vehicles from the
+  first to the last with passengers there, those in between included, a
+  whole number of them (above, the 6 vehicles of 80 passengers, 480 in
+  all, of the period from 14:00 of <code>2002-10</code> at <code>spo_gtfs:6714596</code>).</li>
+<li>With <code>"frequency_share"</code>, on every segment of a pattern: its departures
+  in the window, as its frequency counts them.</li>
+<li><code>max_load_factor</code> is the largest, over the pairs of consecutive stops
+  of the route and direction, of the load of its patterns there over
+  their capacity there.</li>
+</ul>
+<p>A route without a capacity (a table that leaves it out) has the new
+columns missing, never zero, and so does a segment whose vehicles include
+one without. The table's <code>route_id</code> must be routes of the network; a
+capacity must be a positive number.</p>
+<h3 id="capacity-as-a-limit">Capacity as a limit<a class="headerlink" href="#capacity-as-a-limit" title="Permanent link">&para;</a></h3>
+<p>With <code>capacity_limit=True</code> (method <code>"shortest"</code>), a vehicle takes no more
+than its capacity. The trips are first loaded as above; the vehicles are
+then followed in time order. At each departure from a stop, the
+passengers on board keep their places, and the room left goes to those
+who want to board in the order they reached the stop (those who reached
+it at the same moment share it in proportion to their number). Those left
+behind go on from that stop at that moment by the fastest trip the
+timetable then offers, never on a vehicle that refused them: a later
+vehicle of the same line, another line (with a walk to another stop if
+need be), or a walk to the destination, with at most <code>max_rides</code>
+vehicles in the whole trip. They do not foresee crowding and can be
+refused again. Those who cannot arrive within <code>max_trip_duration</code> of
+their departure are <code>not_served</code>; the rides they made stay in the loads.</p>
+<p>A trip of a timetable is one vehicle. The vehicles of a period of a
+frequency-based trip are counted one per headway from the start of the
+period: a passenger boarded at an expected time is on the vehicle of the
+headway the departure falls in, a boarding there is decided at its own
+moment, when the vehicle has room on every segment of the ride, and the
+next vehicle of the line comes a headway later. Vehicles without a
+capacity take everyone.</p>
+<p><code>segments</code>, <code>stops</code>, <code>routes</code> and <code>trips</code> end with <code>denied_boardings</code>,
+the boardings refused for lack of room (a traveller refused twice counts
+twice), and <code>denied_travellers</code>, the travellers refused there, each
+counted once however many vehicles refused it: at the boarding of the
+segment, at the stop, by the vehicles of the route and direction, by the
+trip (the vehicles of the period) at <code>from_stop_id</code>. It is at most
+<code>denied_boardings</code>, and equal where nobody was refused twice. A traveller
+refused at two stops counts at both stops and once in <code>pairs</code>: over the
+stops, <code>denied_travellers</code> adds up to the <code>denied</code> of <code>pairs</code> plus, for
+each traveller, the stops after the first where it was refused. <code>pairs</code>
+end with <code>denied</code> (the trips refused at least once),
+<code>not_served</code> (part of <code>assigned</code>) and <code>extra_time</code>, the mean minutes the
+trips served took beyond their trip without the limit. The five times of
+<code>pairs</code> are then means over the trips served, as travelled. Here with
+smaller vehicles, so that some are full:</p>
+<div class="highlight"><pre><span></span><code><span class="n">small</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
+    <span class="s2">"route_id"</span><span class="p">:</span> <span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">],</span>
+    <span class="s2">"mode"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"SUBWAY"</span><span class="p">,</span> <span class="s2">"BUS"</span><span class="p">],</span>
+    <span class="s2">"capacity"</span><span class="p">:</span> <span class="p">[</span><span class="mf">300.0</span><span class="p">,</span> <span class="mf">20.0</span><span class="p">],</span>
+<span class="p">})</span>
+<span class="n">limited</span> <span class="o">=</span> <span class="n">peabiru</span><span class="o">.</span><span class="n">assign_demand</span><span class="p">(</span>
+    <span class="n">network</span><span class="p">,</span> <span class="n">demand</span><span class="p">,</span> <span class="n">points</span><span class="p">,</span> <span class="n">points</span><span class="p">,</span>
+    <span class="n">departure_datetime</span><span class="o">=</span><span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2019</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">13</span><span class="p">,</span> <span class="mi">14</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+    <span class="n">time_window</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span>
+    <span class="n">capacity</span><span class="o">=</span><span class="n">small</span><span class="p">,</span>
+    <span class="n">capacity_limit</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">n_threads</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">stops</span> <span class="o">=</span> <span class="n">limited</span><span class="p">[</span><span class="s2">"stops"</span><span class="p">]</span><span class="o">.</span><span class="n">sort_values</span><span class="p">([</span><span class="s2">"denied_boardings"</span><span class="p">,</span> <span class="s2">"stop_id"</span><span class="p">],</span>
+                                     <span class="n">ascending</span><span class="o">=</span><span class="p">[</span><span class="kc">False</span><span class="p">,</span> <span class="kc">True</span><span class="p">],</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"stable"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">stops</span><span class="p">[[</span><span class="s2">"stop_id"</span><span class="p">,</span> <span class="s2">"boardings"</span><span class="p">,</span> <span class="s2">"denied_boardings"</span><span class="p">,</span> <span class="s2">"denied_travellers"</span><span class="p">]]</span>
+      <span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+<span class="n">pairs</span> <span class="o">=</span> <span class="n">limited</span><span class="p">[</span><span class="s2">"pairs"</span><span class="p">]</span>
+<span class="n">hit</span> <span class="o">=</span> <span class="n">pairs</span><span class="p">[</span><span class="n">pairs</span><span class="p">[</span><span class="s2">"denied"</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">hit</span><span class="p">[</span><span class="s1">'denied'</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">pairs</span><span class="p">[</span><span class="s1">'assigned'</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> trips refused at least once, "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">pairs</span><span class="p">[</span><span class="s1">'not_served'</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> not served"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">hit</span><span class="p">[</span><span class="s2">"extra_time"</span><span class="p">]</span><span class="o">.</span><span class="n">describe</span><span class="p">()</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">())</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>               stop_id  boardings  denied_boardings  denied_travellers
+16    spo_gtfs:6714596     162.74            614.65             254.98
+14  spo_gtfs:670016667      99.67             45.07              34.67
+0       spo_gtfs:18863     162.12              0.00               0.00
+289.7 of 4143.2 trips refused at least once, 0.0 not served
+count    33.0
+mean      8.0
+std       5.9
+min       0.0
+25%       1.8
+50%       8.1
+75%      10.6
+max      24.1
+</code></pre></div>
+<p>When nobody is refused the tables are those without the limit, the new
+columns at 0 (the vehicles of frequency periods are counted the same way
+with and without the limit). Otherwise they are added up again from
+the trips, so the loads of pairs never refused can differ from those
+without the limit in the last digits. Every boarding comes after the
+moment it is decided, so one pass in time order gives the result, whatever
+<code>n_threads</code>; the time grows with the travellers refused, each of whom is
+routed again.</p>
+<h2 id="size-and-time">Size and time<a class="headerlink" href="#size-and-time" title="Permanent link">&para;</a></h2>
+<p>Each origin is searched once for all its destinations, so the time grows
+with the number of origins that have demand, not with the number of
+pairs, and the tables are the same whatever <code>n_threads</code>. Origins and
+destinations can be the same table of zones; points without demand cost
+nothing. With <code>method="frequency_share"</code> each destination is worked out
+once for all its origins, so the time grows with the number of
+destinations that have demand.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; peabiru authors. Sample map data &copy; OpenStreetMap contributors (ODbL).
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.code.copy", "navigation.sections", "navigation.top", "search.highlight"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

@@ -1,0 +1,84 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Load a table of demand on the public transport network: the passengers each pattern carries between consecutive stops, the boardings, alightings and transfers at each stop, totals per route, and what became of the demand of each pair (see `DemandAssignment` for the tables). `demand` holds `(origin, destination, trips)`: indices into `origins` and `destinations` (points as `(lat, lon)` degrees) and a number of trips that is not negative and may be fractional. A pair may appear once; one with 0 trips is not routed."><title>assign_demand in peabiru_core - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="peabiru_core" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"></head><body class="rustdoc fn"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">assign_demand</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../peabiru_core/index.html">peabiru_<wbr>core</a><span class="version">0.1.10</span></h2></div><div class="sidebar-elems"><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="index.html">peabiru_core</a></div><h1>Function <span class="fn">assign_<wbr>demand</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/peabiru_core/network.rs.html#931-948">Source</a> </span></div><pre class="rust item-decl"><code>pub fn assign_demand(
+    network: &amp;<a class="struct" href="struct.Network.html" title="struct peabiru_core::Network">Network</a>,
+    origins: &amp;[(<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.f64.html">f64</a>, <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.f64.html">f64</a>)],
+    destinations: &amp;[(<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.f64.html">f64</a>, <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.f64.html">f64</a>)],
+    demand: &amp;[(<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.u32.html">u32</a>, <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.u32.html">u32</a>, <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.f64.html">f64</a>)],
+    params: &amp;<a class="struct" href="struct.AssignParams.html" title="struct peabiru_core::AssignParams">AssignParams</a>,
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="struct" href="struct.DemandAssignment.html" title="struct peabiru_core::DemandAssignment">DemandAssignment</a>, <a class="enum" href="enum.RouteError.html" title="enum peabiru_core::RouteError">RouteError</a>&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Load a table of demand on the public transport network: the
+passengers each pattern carries between consecutive stops, the
+boardings, alightings and transfers at each stop, totals per route, and
+what became of the demand of each pair (see <a href="struct.DemandAssignment.html" title="struct peabiru_core::DemandAssignment"><code>DemandAssignment</code></a> for
+the tables). <code>demand</code> holds <code>(origin, destination, trips)</code>: indices
+into <code>origins</code> and <code>destinations</code> (points as <code>(lat, lon)</code> degrees) and
+a number of trips that is not negative and may be fractional. A pair
+may appear once; one with 0 trips is not routed.</p>
+<p>With <a href="enum.AssignMethod.html#variant.Shortest" title="variant peabiru_core::AssignMethod::Shortest"><code>AssignMethod::Shortest</code></a>, the
+default, the trips of a pair are spread evenly over the departure minutes of the window
+(<a href="struct.AssignParams.html#structfield.time_window" title="field peabiru_core::AssignParams::time_window"><code>AssignParams::time_window</code></a>), and those of a minute all take the
+fastest trip of that minute: the trip
+<a href="fn.expanded_travel_time_matrix.html" title="fn peabiru_core::expanded_travel_time_matrix"><code>expanded_travel_time_matrix</code></a> reports for it on a network of
+scheduled trips (of trips of equal time, the one that search keeps).
+On a network with frequency-based trips there are no random draws: a
+vehicle of such a trip is boarded at its expected time, 60 s after the
+stop is reached and then half a headway (with <code>exact_times</code>, at its
+next scheduled departure), as <a href="fn.trip_options.html" title="fn peabiru_core::trip_options"><code>trip_options</code></a>
+boards it. The trips of a minute whose fastest trip rides no vehicle
+(the access mode all the way, which also wins when a trip by public
+transport takes as long) are counted as
+<a href="struct.AssignedPairs.html#structfield.direct" title="field peabiru_core::AssignedPairs::direct"><code>direct</code></a> and load nothing; those of a minute
+without a trip within the limits are
+<a href="struct.AssignedPairs.html#structfield.unassigned" title="field peabiru_core::AssignedPairs::unassigned"><code>unassigned</code></a>.</p>
+<p>It is not an equilibrium: vehicles have no capacity, travel times do
+not change with the loads, and two lines share the demand of a pair
+only as far as each is the fastest at some departure minute.</p>
+<p>With <a href="enum.AssignMethod.html#variant.FrequencyShare" title="variant peabiru_core::AssignMethod::FrequencyShare"><code>AssignMethod::FrequencyShare</code></a>
+the service of the window is read as lines with frequencies and a
+traveller follows the strategy of least expected time to the
+destination (Spiess and Florian, 1989,
+<a href="https://doi.org/10.1016/0191-2615(89)90034-9">https://doi.org/10.1016/0191-2615(89)90034-9</a>):</p>
+<ul>
+<li>each pattern of the <a href="struct.AssignParams.html#structfield.transit_modes" title="field peabiru_core::AssignParams::transit_modes"><code>AssignParams::transit_modes</code></a> with trips that
+leave their first stop in <code>[departure_time, departure_time + time_window)</code> is a line. Its frequency is the number of those trips
+over the seconds of the window, and its times between stops (rides
+and stands at stops) are their means. A trip of <code>frequencies.txt</code>
+counts, for each of its periods, the seconds of the period inside the
+window over its headway, and weighs as much in the means;</li>
+<li>a traveller who has to board at a stop takes the first vehicle of a
+set of attractive lines. With <code>f</code> the frequency of each line of the
+set, <code>F</code> their sum and <code>x</code> the expected time of each from its
+departure from the stop, the expected time from the stop is <code>60 s + wait_factor / F + sum(f x) / F</code>, and the set is the one that makes it
+least: the lines taken from the least <code>x</code> on while <code>x</code> (plus the
+60 s) is below the expected time of those before. The passengers at
+the stop board each line of the set in the proportion <code>f / F</code>;</li>
+<li>on board, a traveller stays or alights at each stop, whichever has
+the least expected time; after alighting, the egress mode to the
+destination, boarding again at the stop, or a walk to another stop to
+board there, never two walks in a row: the walks and their limits are
+those of the other method. From the origin, the access mode to the
+stop of least expected time (of equal ones, the first in the order of
+the network);</li>
+<li>at most <a href="struct.AssignParams.html#structfield.max_rides" title="field peabiru_core::AssignParams::max_rides"><code>AssignParams::max_rides</code></a> vehicles are boarded: the
+strategy is the best of those that never board more, and the
+attractive lines of a stop depend on the rides left;</li>
+<li>a pair is <a href="struct.AssignedPairs.html#structfield.direct" title="field peabiru_core::AssignedPairs::direct"><code>direct</code></a> when the access
+mode all the way takes no longer than the expected time of its
+strategy, and <a href="struct.AssignedPairs.html#structfield.unassigned" title="field peabiru_core::AssignedPairs::unassigned"><code>unassigned</code></a> when
+neither is within <a href="struct.AssignParams.html#structfield.max_trip_duration" title="field peabiru_core::AssignParams::max_trip_duration"><code>AssignParams::max_trip_duration</code></a>. All its trips
+have the same outcome, and the times and rides of
+<a href="struct.AssignedPairs.html" title="struct peabiru_core::AssignedPairs"><code>AssignedPairs</code></a> are expected values.</li>
+</ul>
+<p>There is no capacity and no crowding in this method either. The times
+of the departures within the window play no part in it, only their
+number: a single line with evenly spaced departures is loaded as by the
+other method, with a wait of 60 s plus half its headway.</p>
+<p>Each origin is searched once for all its destinations (with
+<code>FrequencyShare</code>, each destination is worked out once for all its
+origins), on <a href="struct.AssignParams.html#structfield.n_threads" title="field peabiru_core::AssignParams::n_threads"><code>AssignParams::n_threads</code></a> threads; the tables do not
+depend on the number of threads.</p>
+<p><a href="enum.RouteError.html#variant.Invalid" title="variant peabiru_core::RouteError::Invalid"><code>RouteError::Invalid</code></a> when the network has no public transport, the
+parameters are invalid (with <code>FrequencyShare</code>, a <code>wait_factor</code> that is
+not positive or more than 8 <code>max_rides</code>; with <code>Shortest</code>, a
+<code>wait_factor</code> other than 0.5), an index of <code>demand</code> is out of range, a number
+of trips is negative or not finite, or a pair appears twice;
+<a href="enum.RouteError.html#variant.Cancelled" title="variant peabiru_core::RouteError::Cancelled"><code>RouteError::Cancelled</code></a> when <code>params.cancel</code> is cancelled.</p>
+</div></details></section></div></main></body></html>
