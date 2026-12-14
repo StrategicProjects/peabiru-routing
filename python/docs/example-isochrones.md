@@ -153,7 +153,7 @@ fig.savefig("isochrones.png", dpi=110, bbox_inches="tight")
 - **Traffic stress.** Cycling uses the streets whose level of traffic stress
   is at most `max_lts` (2 by default) and walks the bike on the others. With
   `max_lts=4`, the 30-minute cycling isochrone from the park grows from
-  11.2 to 34.2 km².
+  11.0 to 34.2 km².
 - **Uncertainty.** With `percentiles=[25, 50, 75]`, public transport
   isochrones come in one set per percentile: the area reached on a lucky, a
   typical and an unlucky departure.
