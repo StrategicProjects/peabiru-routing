@@ -185,10 +185,15 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   (the matrix rounds down to whole minutes).
 - What does not change: walking and cycling times, everything by public
   transport without a car, the format of saved networks and the public
-  API. Car matrices take about 3% to 6% longer (Porto Alegre: 1,227 x
-  1,227 points by contraction hierarchy 0.80 to 0.85 s, by search 1.15 to
-  1.20 s; the city with its turn restrictions, 1,600 x 1,600 points, 7.7
-  to 7.9 s, 4 threads).
+  API. Car matrices take longer: with the network built too, about 3% to
+  6% (Porto Alegre: 1,227 x 1,227 points by contraction hierarchy 0.80 to
+  0.85 s, by search 1.15 to 1.20 s; the city with its turn restrictions,
+  1,600 x 1,600 points, 7.7 to 7.9 s, 4 threads); the matrix alone on a
+  network already built, by contraction hierarchy, about 1.5 to 2 times
+  as long (the same 1,227 x 1,227 points from Python: 0.16 to 0.31 s with
+  one thread, 0.08 to 0.11 s with four), because the last step now keeps a
+  time for each street segment of the destinations instead of each
+  corner.
 
 ### The capacity of frequency-based trips in whole vehicles (all packages)
 
