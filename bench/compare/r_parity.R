@@ -4,7 +4,10 @@
 # names, types or attributes) is reported and makes the script stop with an
 # error; nothing is coerced away. Calls that involve a car are compared by
 # bench/compare/car_relation.R instead (peabiru counts the turn onto the
-# destination's street segment; accessibility by its other columns).
+# destination's street segment; accessibility by its other columns), and
+# calls by bicycle (direct trip or access) below max_lts = 4 by
+# bench/compare/bicycle_relation.R (peabiru walks the parts of the end
+# segments a cyclist may not ride; accessibility at most r5r's).
 #
 # Usage (from the repository root; r5r needs a JDK 21):
 #   JAVA_HOME=/path/to/jdk21 Rscript bench/compare/r_parity.R [poa] [spo]
@@ -112,6 +115,30 @@ describe_difference <- function(a, b) {
 }
 
 source(file.path(script_dir, "car_relation.R"))
+source(file.path(script_dir, "bicycle_relation.R"))
+
+# Calls by bicycle below max_lts = 4 (the difference "bicycle-end-parts"):
+# compared by bicycle_relation() with the bicycle ends of the points on
+# peabiru's network `net`.
+compare_bicycle <- function(label, detail, pb, r5, a, net, t_pb, t_r5) {
+  limit <- bicycle_limit(a)
+  if ("accessibility" %in% names(r5)) {
+    why <- bicycle_accessibility_relation(pb, r5)
+  } else {
+    ends <- bicycle_ends_of(net, bicycle_points(a), a)
+    why <- bicycle_relation(pb, r5, ends, limit = limit, transit = has_transit(a$mode),
+                            arrival = !is.null(a$arrival_datetime))
+  }
+  same <- length(why) == 0
+  message(sprintf("%-32s %-44s rows %8d  peabiru %7.2f s  r5r %7.2f s  bicycle relation %s",
+                  label, detail, nrow(r5), t_pb, t_r5, same))
+  message("    ", bicycle_relation_counts(why))
+  if (!same) {
+    message(paste0("    ", why, collapse = "\n"))
+    failures <<- c(failures, paste0(label, ": ", paste(why, collapse = "; ")))
+  }
+  same
+}
 
 # Calls that involve a car: peabiru counts the turn onto the destination's
 # street segment (the difference "car-turn-at-destination"), so travel times
@@ -147,7 +174,7 @@ compare_car <- function(label, detail, pb, r5, a, t_pb, t_r5) {
   same
 }
 
-compare <- function(city, name, detail, call_pb, call_r5, args = list()) {
+compare <- function(city, name, detail, call_pb, call_r5, args = list(), net = NULL) {
   label <- sprintf("%s/%s", city, name)
   t0 <- proc.time()[["elapsed"]]
   pb <- call_pb()
@@ -155,8 +182,9 @@ compare <- function(city, name, detail, call_pb, call_r5, args = list()) {
   t0 <- proc.time()[["elapsed"]]
   r5 <- as.data.frame(call_r5())
   t_r5 <- proc.time()[["elapsed"]] - t0
-  if (car_call(args)) {
-    same <- compare_car(label, detail, pb, r5, args, t_pb, t_r5)
+  if (car_call(args) || bicycle_changes(args$mode, args)) {
+    same <- if (car_call(args)) compare_car(label, detail, pb, r5, args, t_pb, t_r5)
+            else compare_bicycle(label, detail, pb, r5, args, net, t_pb, t_r5)
     results[[length(results) + 1]] <<- data.frame(
       city = city, scenario = name, detail = detail, rows = nrow(r5),
       peabiru_s = round(t_pb, 3), r5r_s = round(t_r5, 3), identical = same
@@ -211,6 +239,7 @@ for (city in cities) {
     a <- list(...)
     list(
       args = a,
+      net = nets[[kind]]$pb,
       pb = function() do.call(getExportedValue("peabiru", fun),
                               c(list(nets[[kind]]$pb), a, n_threads = n_threads)),
       r5 = function() do.call(getExportedValue("r5r", fun),
@@ -219,7 +248,7 @@ for (city in cities) {
     )
   }
   run <- function(name, detail, calls) {
-    if (wanted(name)) compare(city, name, detail, calls$pb, calls$r5, calls$args)
+    if (wanted(name)) compare(city, name, detail, calls$pb, calls$r5, calls$args, calls$net)
   }
   pct5 <- c(5L, 25L, 50L, 75L, 95L)
   transit <- c("WALK", "TRANSIT")
@@ -412,6 +441,10 @@ for (city in cities) {
     "street", "travel_time_matrix", origins = points, destinations = points,
     mode = "BICYCLE", departure_datetime = departure, bike_speed = 15,
     max_lts = 3, max_bike_time = 20L))
+  # every part of a street a cyclist may ride: identical
+  run("ttm_street_BICYCLE_lts4", "bike 15, lts 4", both(
+    "street", "travel_time_matrix", origins = points, destinations = points,
+    mode = "BICYCLE", departure_datetime = departure, bike_speed = 15, max_lts = 4))
   run("walk_swap", "WALK, all x first 100 (r5r swaps O/D)", both(
     "street", "travel_time_matrix", origins = points,
     destinations = points[1:100, ], mode = "WALK", departure_datetime = departure))
@@ -421,7 +454,11 @@ for (city in cities) {
                transform(points[1, ], id = "na_point", lon = NA_real_),
                transform(points[1, ], id = "far_point", lon = 0, lat = 0))
   quiet <- function(calls) {
-    lapply(calls, function(f) function() suppressWarnings(f()))
+    for (f in c("pb", "r5")) local({
+      g <- calls[[f]]
+      calls[[f]] <<- function() suppressWarnings(g())
+    })
+    calls
   }
   run("edge_ttm_WALK", "NA and far points", quiet(both(
     "street", "travel_time_matrix", origins = odd, destinations = points[1:60, ],

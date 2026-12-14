@@ -2,7 +2,7 @@
 //! behaviour switched by environment variables. The repository's
 //! benchmark and comparison scripts (and its reference outputs) run these
 //! spellings, so they stay, undocumented: `peabiru ttm|transit|osm-stats|
-//! dump-edges|dump-elevation|sample-raster|crs-transform ...` and the old
+//! dump-edges|bicycle-ends|dump-elevation|sample-raster|crs-transform ...` and the old
 //! positional forms of `accessibility`, `expanded`, `isochrone`,
 //! `itineraries` and `options`, also as `peabiru dev <command> ...`.
 
@@ -18,11 +18,12 @@ use peabiru_core::unstable::{read_pbf_file, tag, ReadOptions};
 use std::time::Instant;
 
 /// The commands only the old tool has.
-const OLD_ONLY: [&str; 7] = [
+const OLD_ONLY: [&str; 8] = [
     "ttm",
     "transit",
     "osm-stats",
     "dump-edges",
+    "bicycle-ends",
     "dump-elevation",
     "sample-raster",
     "crs-transform",
@@ -54,6 +55,7 @@ fn usage_text() -> String {
          peabiru transit <dir> <points.csv> <out.csv> --date YYYY-MM-DD --time HH:MM:SS [--tw 10] [--percentiles 50] [--max-walk 120] [--max-trip 120] [--max-rides 3] [--draws 5] [--seed N] [--threads 0] [--repeats 1]\n       \
          peabiru accessibility <dir|file.osm.pbf> <points.csv> <out.csv> --opportunities a,b [options]\n       \
          peabiru dump-edges <file.osm.pbf | dir>   (CSV of the directed street edges;\n                                             a directory links its GTFS stops)\n       \
+         peabiru bicycle-ends <file.osm.pbf | dir> <points.csv> [max_lts] [walk km/h] [bike km/h]\n                                             (CSV: where each point meets the streets by bicycle\n                                             and how a bicycle travels that edge; for\n                                             bench/compare/parity.py --bicycle)\n       \
          peabiru dump-elevation <dir> <out prefix>   (elevation samples and slope factors)\n       \
          peabiru sample-raster <file.tif> <points> <out>   (the elevation read at points)\n       \
          peabiru crs-transform <epsg code> <points> <out>   (the transform of a raster CRS)\n       \
@@ -139,6 +141,28 @@ pub fn run(args: &[String]) {
                 usage_error(cmd, "expected <epsg code> <points> <out>");
             }
             crs_transform(&args[1], &args[2], &args[3]);
+        }
+        Some("bicycle-ends") => {
+            let cmd = "bicycle-ends";
+            if !(3..=6).contains(&args.len()) {
+                usage_error(
+                    cmd,
+                    "expected <file.osm.pbf or dir> <points.csv> [max_lts] [walk km/h] [bike km/h]",
+                );
+            }
+            let num = |i: usize, default: f64| {
+                args.get(i).map_or(default, |s| {
+                    s.parse::<f64>()
+                        .unwrap_or_else(|_| usage_error(cmd, format!("'{s}' is not a number")))
+                })
+            };
+            bicycle_ends(
+                &args[1],
+                &args[2],
+                num(3, 2.0) as i32,
+                num(4, 3.6),
+                num(5, 12.0),
+            );
         }
         Some("dump-edges") => {
             let path = args
@@ -443,6 +467,46 @@ fn dump_edges(pbf: &str) {
         writeln!(w).unwrap_or_else(|e| fail(e));
     }
     w.flush().unwrap_or_else(|e| fail(e));
+}
+
+/// Per point, where it meets the streets by bicycle and how a bicycle
+/// travels the two parts of that edge (`peabiru_core::unstable::
+/// bicycle_ends`), for comparing bicycle times with R5's
+/// (bench/compare/parity.py --bicycle); the scenario of
+/// `PEABIRU_SCENARIO` decides the levels of traffic stress.
+fn bicycle_ends(net: &str, points: &str, max_lts: i32, walk: f64, bike: f64) {
+    use peabiru_core::{build_network, BuildOptions};
+    let cmd = "bicycle-ends";
+    let (ids, pts) = read_points(cmd, points);
+    let net = if std::path::Path::new(net).is_dir() {
+        cli::build_from_dir(cmd, net, &BuildOptions::default())
+            .unwrap_or_else(|e| runtime_error(cmd, e))
+    } else {
+        build_network(net, &BuildOptions::default()).unwrap_or_else(|e| runtime_error(cmd, e))
+    };
+    let ends =
+        peabiru_core::unstable::bicycle_ends(&net, &pts, walk, bike, max_lts, &cli::scenario(cmd))
+            .unwrap_or_else(|e| usage_error(cmd, e));
+    let mut csv = String::from(
+        "id,pair,distance0_mm,distance1_mm,off_street_mm,forward,backward,origin_extra_s,destination_extra_s\n",
+    );
+    for (id, e) in ids.iter().zip(&ends) {
+        match e {
+            Some(e) => csv.push_str(&format!(
+                "{id},{},{},{},{},{},{},{},{}\n",
+                e.pair,
+                e.distance0_mm,
+                e.distance1_mm,
+                e.off_street_mm,
+                e.forward,
+                e.backward,
+                e.origin_extra_s,
+                e.destination_extra_s
+            )),
+            None => csv.push_str(&format!("{id},,,,,,,,\n")),
+        }
+    }
+    print!("{csv}");
 }
 
 /// Read `id,lon,lat,...` points (header required; columns found by name).

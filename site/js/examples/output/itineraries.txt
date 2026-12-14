@@ -18,11 +18,11 @@ option 7: 14:06:46, 13.5 min, WALK > BUS 525 > WALK
 with suboptimalMinutes: 3, 14 options
 from_id              to_id                mode     total_duration  total_distance
 public_market        santa_casa_hospital  BICYCLE  8.2             878
-public_market        townhall             BICYCLE  2               258
-public_market        piratini_palace      BICYCLE  8.1             1188
-bus_central_station  santa_casa_hospital  BICYCLE  18.4            1408
-bus_central_station  townhall             BICYCLE  23.7            1646
-bus_central_station  piratini_palace      BICYCLE  24.7            2734
+public_market        townhall             BICYCLE  1.9             231
+public_market        piratini_palace      BICYCLE  8.1             1141
+bus_central_station  santa_casa_hospital  BICYCLE  18.3            1360
+bus_central_station  townhall             BICYCLE  23.7            1618
+bus_central_station  piratini_palace      BICYCLE  24.6            2687
 OpenStreetMap ways: [237136949, 244633510, 362303079, 244757080, 244633514, 477174192, 326309693, 130584734, 287533432, 451653170, 451653568, 37779162, 412174594, 318074943, 208354790]
 street edges: [28012, 29003, 29001, 39926, 29188, 29008, 29010, 29012, 49702, 49704, 34557, 13363, 31964, 46208, 46944, 8715, 40935, 33846, 33848, 18324]
 option 1: 23.9 min, fare 0 (WALK; paid after each leg: 0)

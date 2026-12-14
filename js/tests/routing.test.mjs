@@ -13,7 +13,7 @@ const n = pts.id.length;
 // (bench/compare/js_parity.mjs compares the matrices cell by cell).
 const NATIVE = {
   WALK: { rows: 729, sum: 14359 },
-  BICYCLE: { rows: 729, sum: 8615 },
+  BICYCLE: { rows: 729, sum: 8833 },
   CAR: { rows: 729, sum: 5584 },
   // ["WALK", "TRANSIT"], 2019-05-13 14:00, seed 42, percentile 50
   TRANSIT_P50: { rows: 729, sum: 13146 },

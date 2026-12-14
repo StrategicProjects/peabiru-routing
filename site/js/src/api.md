@@ -1453,7 +1453,7 @@ Options of `assignDemand()`, with their defaults.
 - `walkSpeed?: number`: Walking speed, km/h (default 3.6).
 - `bikeSpeed?: number`: Cycling speed, km/h (default 12).
 - `maxRides?: number`: Most public transport vehicles boarded in a trip (default 3). At most 8 with `method: "frequency_share"`.
-- `maxLts?: number`: Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2).
+- `maxLts?: number`: Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2), the parts of the streets at the origin and the destination included (a part above it is walked).
 - `nThreads?: number | null`: On a network with workers, how many of them share out the origins (`method: "shortest"`) or the destinations (`"frequency_share"`) with demand: all of them by default (null or Infinity), else a whole number from 1. The tables do not depend on it: each worker works out the loads of its share, and one adds the shares up in the order a single worker would.
 - `signal?: AbortSignal | null`: Stops the call, as `signal` of the routing functions.
 - `verbose?: boolean`: Must be a boolean (default false); nothing is printed.
@@ -1738,7 +1738,7 @@ Options shared by the routing functions, with their defaults.
 - `walkSpeed?: number`: Walking speed, km/h (default 3.6).
 - `bikeSpeed?: number`: Cycling speed, km/h (default 12).
 - `maxRides?: number`: Most public transport vehicles boarded in a trip (default 3).
-- `maxLts?: number`: Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2).
+- `maxLts?: number`: Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2), the parts of the streets at the origin and the destination included (a part above it is walked).
 - `newCarspeeds?: ScenarioTable | GeoJsonFeatureCollection | null`: A scenario of car speeds (default null): a table (an object of columns or an array of rows) with `osm_id`, `max_speed` and `speed_type` (`"scale"`, a factor for the car speed of the way's edges, or `"km/h"`, a speed; 0 closes the way to cars), or a GeoJSON FeatureCollection of Polygons or MultiPolygons with properties `poly_id` (string), `scale` and `priority` (integer): each edge takes the factor of the polygon it meets with the highest priority (on a tie, the one it overlaps most). Speeds are kept as 16-bit cm/s: one that would come to 0 or less, or pass that range, is an error.
 - `carspeedScale?: number`: The factor for the car speeds of the edges `newCarspeeds` leaves out, at least 0 (default 1).
 - `newLts?: ScenarioTable | GeoJsonFeatureCollection | null`: A scenario of levels of traffic stress (default null): a table with `osm_id` and `lts` (integer, 1 to 4), or a GeoJSON FeatureCollection of LineStrings with properties `line_id`, `lts` (1 to 4) and `priority` (not used): each edge takes the level of the closest line among those whose bounding box meets its own. A scenario changes the street search from the origins but not the egress from the stops; on a network with elevation, a call with a scenario routes without slope costs, with a warning.

@@ -158,7 +158,9 @@ def isochrone(
     max_rides : int, default 3
         The maximum number of public transport rides.
     max_lts : int, default 2
-        The highest level of traffic stress (1 to 4) a cyclist will ride on.
+        The highest level of traffic stress (1 to 4) a cyclist will ride on,
+        the parts of the streets at the origin and the destination included
+        (a part above it is walked).
     draws_per_minute : int, default 5
         The Monte Carlo draws per departure minute for frequency-based GTFS.
     seed : int, optional

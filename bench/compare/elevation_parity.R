@@ -9,8 +9,13 @@
 # (bench/compare/car_relation.R: peabiru counts the turn onto the
 # destination's street segment, the difference "car-turn-at-destination";
 # on "poa-city", with its turn restrictions, also the fastest way through
-# them, "car-fastest-in-restrictions"). Any difference is reported and makes
-# the script stop with an error.
+# them, "car-fastest-in-restrictions"); and travel times by bicycle below
+# max_lts = 4 (as access too), compared in the relation of
+# bicycle_relation() (bench/compare/bicycle_relation.R: peabiru walks the
+# parts of the end segments a cyclist may not ride, the difference
+# "bicycle-end-parts"; those parts have no slope cost in either package),
+# accessibility by bicycle at most r5r's. Any difference is reported and
+# makes the script stop with an error.
 #
 # Usage (from the repository root; r5r needs a JDK 21):
 #   JAVA_HOME=/path/to/jdk21 Rscript bench/compare/elevation_parity.R [poa] [poa-city]
@@ -183,6 +188,27 @@ for (city in cities) {
                                             else a$max_trip_duration,
                               restricted = city == "poa-city")
           message("    car relation: ", car_relation_counts(rel),
+                  if (length(rel)) paste0("; ", paste(rel, collapse = "; ")) else "")
+          length(rel) == 0
+        }
+      } else if (bicycle_changes(a$mode, a)) {
+        function(x, y) {
+          x <- as.data.frame(x)
+          y <- as.data.frame(y)
+          limit <- bicycle_limit(a)
+          rel <- if ("accessibility" %in% names(y)) {
+            bicycle_accessibility_relation(x, y)
+          } else {
+            ends <- bicycle_ends_of(pb, bicycle_points(a), a)
+            if ("edge_index" %in% names(y)) {
+              # isochrone lines: to the centroids of the edges
+              bicycle_lines_relation(x, y, pb, a, limit = max(a$cutoffs))
+            } else {
+              bicycle_relation(x, y, ends, limit = limit, transit = has_transit(a$mode),
+                               arrival = !is.null(a$arrival_datetime))
+            }
+          }
+          message("    bicycle relation: ", bicycle_relation_counts(rel),
                   if (length(rel)) paste0("; ", paste(rel, collapse = "; ")) else "")
           length(rel) == 0
         }

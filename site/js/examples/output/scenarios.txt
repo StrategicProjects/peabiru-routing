@@ -4,6 +4,6 @@ car, half speed:   mean 10.3 min, 729 pairs reached
 car, primary closed: mean 7.7 min, 651 pairs reached
 car, primary at 40%: mean 8.1 min, 729 pairs reached
 car, slow zone:    mean 13.6 min, 729 pairs reached
-bicycle, maxLts 2: mean 11.8 min, 729 pairs reached
-bicycle, calm primary: mean 11.2 min, 729 pairs reached
-bicycle, new lane: mean 9.5 min, 729 pairs reached
+bicycle, maxLts 2: mean 12.1 min, 729 pairs reached
+bicycle, calm primary: mean 11.5 min, 729 pairs reached
+bicycle, new lane: mean 9.6 min, 729 pairs reached

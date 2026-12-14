@@ -92,7 +92,8 @@ pub struct ItineraryParams {
     /// Most vehicles boarded (default 3).
     pub max_rides: usize,
     /// Highest level of traffic stress a cyclist rides on, 1 to 4
-    /// (default 2).
+    /// (default 2), the parts of the streets at the two ends of a trip
+    /// included.
     pub max_lts: i32,
     /// The fastest itinerary only (default true);
     /// `false` gives the alternatives McRAPTOR finds (one per sequence of
@@ -573,8 +574,13 @@ fn direct_trip(
     // Both points on the same street segment: straight along it, when the
     // mode may go that way and it is faster than the search's route, which
     // reaches the destination only from an end of the segment (to a corner
-    // and back), as the travel-time matrices take it.
+    // and back), as the travel-time matrices take it. A bicycle that rides
+    // along the segment always goes straight along it, as the bicycle
+    // matrices take it (the search's route can then be faster only by the
+    // rounding of the origin's part to whole metres); one walked along it
+    // takes the faster of the two, as the matrices do too.
     let along = router.along_segment(&os, &ds).filter(|a| match last {
+        _ if mode == Mode::Bicycle && a.mode == Mode::Bicycle => true,
         Some(l) => a.dur < router.states[l as usize].dur,
         None => true,
     });

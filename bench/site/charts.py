@@ -400,8 +400,9 @@ def headline(meta, idx, engines, link=True):
     model = ""
     if any(FAMILY.get(e) == "other" for e in engines):
         model = (" Only r5r and r5py compute the same matrices as peabiru (by car, peabiru also "
-                 "counts the turn onto the destination's street segment, up to 90 seconds); the "
-                 "street packages use "
+                 "counts the turn onto the destination's street segment, up to 90 seconds; by "
+                 "bicycle, it walks the parts of the end street segments a cyclist may not ride); "
+                 "the street packages use "
                  "network models of their own, so their times answer a similar but not identical "
                  "question (the differences are measured on the benchmarks page).")
     rows = "".join(f'<div class="stats">{"".join(r)}</div>' for r in tiles)

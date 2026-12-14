@@ -101,8 +101,10 @@ for (t in c("ttm_transit", "ttm_walk")) {
 
 Only r5r and r5py compute the same matrices as peabiru (by car, peabiru
 also counts the turn onto the destination's street segment, up to 90
-seconds, which r5r leaves out); for the street packages the tables below
-also show how far their answers are from peabiru's.
+seconds, which r5r leaves out; by bicycle, it walks the parts of the
+street segments at the two ends of a trip that a cyclist may not ride at
+`max_lts`, which r5r rides); for the street packages the tables below also
+show how far their answers are from peabiru's.
 
 ## All tasks
 

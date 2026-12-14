@@ -30,11 +30,18 @@
 //! segment (to a corner and back); [`Router::along_segment`] gives the trip
 //! straight along the segment, which the direct trip of the itineraries
 //! takes when it is faster, as the travel-time matrices do.
+//!
+//! A third: a bicycle travels the parts of the street segments at the
+//! start and the end of a trip as those segments allow, as the travel-time
+//! matrices time them ([`bicycle_end_mode`]: ridden where a cyclist may
+//! ride the direction travelled at `max_lts`, walked where not); R5 rides
+//! the parts at the origin, and times the part at the destination by the
+//! mode of the state arriving at its vertex.
 
 use super::flags::*;
 use super::labels::cms_to_ms;
 use super::link::Split;
-use super::router::{car_turn_cost, Mode};
+use super::router::{bicycle_end_mode, bicycle_mode_on, car_turn_cost, Mode};
 use super::StreetNetwork;
 use std::collections::{HashMap, HashSet};
 
@@ -418,6 +425,16 @@ impl<'a> Router<'a> {
         self.dest = Some(split);
     }
 
+    /// The mode the search's mode travels the part of directed edge `e`
+    /// at the start or the end of a trip by: a bicycle by
+    /// [`bicycle_end_mode`], any other mode by itself.
+    fn end_mode(&self, e: usize) -> Mode {
+        match self.mode {
+            Mode::Bicycle => bicycle_end_mode(self.net.edge_flags[e], self.req.lts),
+            m => m,
+        }
+    }
+
     fn speed_on(&self, e: usize, mode: Mode) -> f32 {
         match mode {
             Mode::Car => cms_to_ms(self.net.edge_speed_cms[e]),
@@ -441,13 +458,20 @@ impl<'a> Router<'a> {
 
     /// `setOrigin(lat, lon)` once the split is found: the two start states,
     /// queued and recorded, without the limit check.
+    ///
+    /// A bicycle travels each part of the split edge as the travel-time
+    /// matrices time it ([`bicycle_end_mode`]): ridden where it may ride
+    /// that direction, walked where it may not (the start state's mode is
+    /// then `Walk`). R5 rides both parts.
     pub(crate) fn set_origin_split(&mut self, split: Split) {
         self.origin_split = Some(split);
         let fwd = split.edge as usize;
         let off = split.distance_to_edge_mm / ((self.req.walk * 1000.0f32) as i32);
-        let sp1 = self.speed_on(fwd, self.mode);
+        let m1 = self.end_mode(fwd);
+        let m0 = self.end_mode(fwd + 1);
+        let sp1 = self.speed_on(fwd, m1);
         let d1 = ((split.distance1_mm / 1000) as f32 / sp1) as i32 + off;
-        let sp0 = self.speed_on(fwd + 1, self.mode);
+        let sp0 = self.speed_on(fwd + 1, m0);
         let d0 = ((split.distance0_mm / 1000) as f32 / sp0) as i32 + off;
         let (mut v0, mut v1) = (split.vertex0, split.vertex1);
         if self.reverse {
@@ -470,6 +494,8 @@ impl<'a> Router<'a> {
             split.distance0_mm + split.distance_to_edge_mm,
         );
         let mut s1 = mk(v1, fwd, d1, split.distance1_mm + split.distance_to_edge_mm);
+        s0.mode = m0;
+        s1.mode = m1;
         self.start_turn_restriction(self.mode, &mut s0);
         self.start_turn_restriction(self.mode, &mut s1);
         let a = self.push_state(s0);
@@ -758,26 +784,7 @@ impl<'a> Router<'a> {
                     return None;
                 }
             }
-            Mode::Bicycle => {
-                let mut walk = flags & ALLOWS_BIKE == 0;
-                if req.lts > 0 && req.lts < 4 {
-                    if flags & BIKE_LTS_4 != 0 {
-                        walk = true;
-                    }
-                    if req.lts < 3 && flags & BIKE_LTS_3 != 0 {
-                        walk = true;
-                    }
-                    if req.lts < 2 && flags & BIKE_LTS_2 != 0 {
-                        walk = true;
-                    }
-                }
-                if walk {
-                    if flags & ALLOWS_PEDESTRIAN == 0 {
-                        return None;
-                    }
-                    mode = Mode::Walk;
-                }
-            }
+            Mode::Bicycle => mode = bicycle_mode_on(flags, req.lts)?,
             Mode::Car => {
                 if flags & ALLOWS_CAR == 0 {
                     return None;
@@ -1091,7 +1098,10 @@ impl<'a> Router<'a> {
 
     /// The candidate states of `getState(split)` (forward search), in R5's
     /// order: from the edges into `vertex0` onto the split edge, then from
-    /// the edges into `vertex1` onto its reverse.
+    /// the edges into `vertex1` onto its reverse. The part of the edge is
+    /// timed at the speed of the arriving state's mode, as R5 times it, but
+    /// for a bicycle, which travels it as the direction allows
+    /// ([`bicycle_end_mode`], as the travel-time matrices time it).
     fn split_candidates(&mut self, split: &Split) -> Vec<St> {
         let net = self.net;
         let mut out = Vec::new();
@@ -1116,14 +1126,21 @@ impl<'a> Router<'a> {
                     } else {
                         0
                     };
-                    let speed = self.speed_on(edge as usize, s.mode);
+                    // a bicycle travels the part as the edge allows (R5:
+                    // by the mode of the state arriving at the vertex)
+                    let mode = if self.mode == Mode::Bicycle {
+                        self.end_mode(edge as usize)
+                    } else {
+                        s.mode
+                    };
+                    let speed = self.speed_on(edge as usize, mode);
                     let trav = (f64::from(dist) / 1000.0 / f64::from(speed) + 0.5).floor() as i32;
                     out.push(St {
                         vertex: u32::MAX,
                         back_edge: edge as i32,
                         dur: s.dur.wrapping_add(turn + trav),
                         dist: s.dist.wrapping_add(dist),
-                        mode: s.mode,
+                        mode,
                         back: id,
                         tr: NONE,
                         heuristic: 0,
@@ -1165,14 +1182,16 @@ impl<'a> Router<'a> {
     /// then the length along the segment at the speed of the mode on the
     /// directed edge, each in whole seconds (`mm / (int)(speed * 1000)`);
     /// the walk off the street at `d` is not included (the caller adds it,
-    /// as for a state the search reaches). Unlike the matrices, which time
-    /// the length at the request's speed whatever the edge allows, the
-    /// directed edge's permissions decide as on any other edge
-    /// (`traverse_with`): a car needs `ALLOWS_CAR` on it (a one-way street
-    /// against its direction has no such trip), at the edge's speed in that
-    /// direction; a bicycle rides at the cycling speed where it may ride
-    /// (permission and level of traffic stress) and is walked at the
-    /// walking speed where it may not but walking is allowed; on foot the
+    /// as for a state the search reaches). The directed edge's permissions
+    /// decide as on any other edge (`traverse_with`): a car needs
+    /// `ALLOWS_CAR` on it (a one-way street against its direction has no
+    /// such trip), at the edge's speed in that direction (the car matrices
+    /// time the length at the forward direction's speed whatever the edge
+    /// allows); a bicycle travels it as the partial edges at the start and
+    /// end of a trip ([`bicycle_end_mode`], as the bicycle matrices do):
+    /// ridden at the cycling speed where it may ride (permission and level
+    /// of traffic stress), walked at the walking speed where it may not but
+    /// walking is allowed, ridden where neither is allowed; on foot the
     /// edge must allow walking. Like the partial edges of the search's
     /// start and end, the length has no slope cost.
     pub(crate) fn along_segment(&self, o: &Split, d: &Split) -> Option<AlongSegment> {
@@ -1190,22 +1209,7 @@ impl<'a> Router<'a> {
                 }
                 Mode::Walk
             }
-            Mode::Bicycle => {
-                let lts = self.req.lts;
-                let walk = flags & ALLOWS_BIKE == 0
-                    || (lts > 0
-                        && lts < 4
-                        && (flags & BIKE_LTS_4 != 0
-                            || (lts < 3 && flags & BIKE_LTS_3 != 0)
-                            || (lts < 2 && flags & BIKE_LTS_2 != 0)));
-                if !walk {
-                    Mode::Bicycle
-                } else if flags & ALLOWS_PEDESTRIAN != 0 {
-                    Mode::Walk
-                } else {
-                    return None;
-                }
-            }
+            Mode::Bicycle => bicycle_end_mode(flags, self.req.lts),
             Mode::Car => {
                 if flags & ALLOWS_CAR == 0 {
                     return None;

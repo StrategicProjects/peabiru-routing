@@ -227,7 +227,9 @@ def travel_time_matrix(
     max_rides : int, default 3
         The maximum number of public transport rides.
     max_lts : int, default 2
-        The highest level of traffic stress (1 to 4) a cyclist will ride on.
+        The highest level of traffic stress (1 to 4) a cyclist will ride on,
+        the parts of the streets at the origin and the destination included
+        (a part above it is walked).
     fare_structure : dict, optional
         A fare structure (see
         [`setup_fare_structure()`][peabiru.setup_fare_structure]). With one,
@@ -503,7 +505,9 @@ def accessibility(
     max_rides : int, default 3
         The maximum number of public transport rides.
     max_lts : int, default 2
-        The highest level of traffic stress (1 to 4) a cyclist will ride on.
+        The highest level of traffic stress (1 to 4) a cyclist will ride on,
+        the parts of the streets at the origin and the destination included
+        (a part above it is walked).
     fare_structure : dict, optional
         A fare structure (see
         [`setup_fare_structure()`][peabiru.setup_fare_structure]). With one,
@@ -761,7 +765,9 @@ def expanded_travel_time_matrix(
     max_rides : int, default 3
         The maximum number of public transport rides.
     max_lts : int, default 2
-        The highest level of traffic stress (1 to 4) a cyclist will ride on.
+        The highest level of traffic stress (1 to 4) a cyclist will ride on,
+        the parts of the streets at the origin and the destination included
+        (a part above it is walked).
     new_carspeeds : pandas.DataFrame or geopandas.GeoDataFrame, optional
         A scenario of car speeds (see [Scenarios](scenarios.md)): a
         DataFrame with columns
@@ -971,7 +977,9 @@ def arrival_travel_time_matrix(
     max_rides : int, default 3
         The maximum number of public transport rides.
     max_lts : int, default 2
-        The highest level of traffic stress (1 to 4) a cyclist will ride on.
+        The highest level of traffic stress (1 to 4) a cyclist will ride on,
+        the parts of the streets at the origin and the destination included
+        (a part above it is walked).
     new_carspeeds : pandas.DataFrame or geopandas.GeoDataFrame, optional
         A scenario of car speeds (see [Scenarios](scenarios.md)): a
         DataFrame with columns

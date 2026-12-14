@@ -428,6 +428,98 @@ pub mod unstable {
         Ok(s.apply(network.street())?
             .map(|net| crate::isochrone::street_edges(&net)))
     }
+    /// Where a point meets the streets by bicycle and how a bicycle travels
+    /// the two parts of that edge, for the comparison with R5's times in
+    /// the repository's tools (`bench/compare`). See [`bicycle_ends`].
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct BicycleEnd {
+        /// The street pair the point links to (its forward edge is twice
+        /// this number).
+        pub pair: u32,
+        /// Millimetres along the edge from its first vertex to the split,
+        /// and from the split to its second vertex.
+        pub distance0_mm: i32,
+        pub distance1_mm: i32,
+        /// Millimetres from the point to the split, walked.
+        pub off_street_mm: i32,
+        /// How a bicycle travels the forward edge (from the first vertex
+        /// toward the second) and the backward edge: `'B'` ridden, `'W'`
+        /// walked, `'N'` neither allowed (ridden at the ends of a trip).
+        pub forward: char,
+        pub backward: char,
+        /// Seconds a trip from this point can take beyond R5's time, which
+        /// rides both parts: the larger, over the two parts, of the walk of
+        /// that part less its ride, as the start of a search rounds them
+        /// (0 when no part is walked).
+        pub origin_extra_s: i32,
+        /// The same for a trip to this point, as the end of a search rounds
+        /// the parts (`mm / speed_mm_s`).
+        pub destination_extra_s: i32,
+    }
+
+    /// [`BicycleEnd`] of each point (`None` where it cannot be linked by
+    /// bicycle), with the request's speeds (km/h), highest level of
+    /// traffic stress and street scenario (whose levels of traffic stress
+    /// decide). Not for users: it serves the comparison tools of the
+    /// repository, and may change or go at any version.
+    pub fn bicycle_ends(
+        network: &crate::Network,
+        points: &[(f64, f64)],
+        walk_speed: f64,
+        bike_speed: f64,
+        max_lts: i32,
+        scenario: &crate::Scenario,
+    ) -> Result<Vec<Option<BicycleEnd>>, crate::RouteError> {
+        use crate::street::router::{bicycle_end_mode, bicycle_mode_on};
+        use crate::street::Mode;
+        crate::RouteParams {
+            walk_speed,
+            bike_speed,
+            max_lts,
+            ..crate::RouteParams::default()
+        }
+        .validate()?;
+        let base = network.street();
+        let scen = scenario.apply(base)?;
+        let net = scen.as_ref().unwrap_or(base);
+        let walk = (walk_speed * 5.0 / 18.0) as f32;
+        let bike = (bike_speed * 5.0 / 18.0) as f32;
+        let (walk_mms, bike_mms) = ((walk * 1000.0f32) as i32, (bike * 1000.0f32) as i32);
+        let walked = |e: usize| bicycle_end_mode(net.edge_flags[e], max_lts) == Mode::Walk;
+        let code = |e: usize| match bicycle_mode_on(net.edge_flags[e], max_lts) {
+            Some(Mode::Bicycle) => 'B',
+            Some(_) => 'W',
+            None => 'N',
+        };
+        let mut scratch = Vec::new();
+        Ok(points
+            .iter()
+            .map(|&(lat, lon)| {
+                let s =
+                    crate::street::link::find_split(net, lat, lon, Mode::Bicycle, &mut scratch)?;
+                let fwd = s.edge as usize;
+                let start =
+                    |d: i32| ((d / 1000) as f32 / walk) as i32 - ((d / 1000) as f32 / bike) as i32;
+                let end = |d: i32| d / walk_mms - d / bike_mms;
+                // the origin's part toward its first vertex is the backward
+                // edge's; a destination is reached from its first vertex by
+                // the forward edge
+                let part = |e: usize, extra: i32| if walked(e) { extra } else { 0 };
+                Some(BicycleEnd {
+                    pair: s.edge / 2,
+                    distance0_mm: s.distance0_mm,
+                    distance1_mm: s.distance1_mm,
+                    off_street_mm: s.distance_to_edge_mm,
+                    forward: code(fwd),
+                    backward: code(fwd + 1),
+                    origin_extra_s: part(fwd + 1, start(s.distance0_mm))
+                        .max(part(fwd, start(s.distance1_mm))),
+                    destination_extra_s: part(fwd, end(s.distance0_mm))
+                        .max(part(fwd + 1, end(s.distance1_mm))),
+                })
+            })
+            .collect())
+    }
     pub use crate::street::flags;
     pub use crate::street::labels::{cms_to_ms, lts_of};
     use crate::StreetNetwork;

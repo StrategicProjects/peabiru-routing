@@ -32,6 +32,55 @@ fn rs_find_snap(ptr: Robj, lat: &[f64], lon: &[f64], radius: f64, mode: &str) ->
     .into())
 }
 
+/// For the comparison with r5r in the repository's tools (bench/compare),
+/// not for users: per point, where it meets the streets by bicycle and how
+/// a bicycle travels the two parts of that edge with these settings
+/// (`pair`, `distance0_mm`, `distance1_mm`, `off_street_mm`, `forward`,
+/// `backward`, `origin_extra_s`, `destination_extra_s`; NA where the point
+/// cannot be linked). See `peabiru_core::unstable::bicycle_ends`.
+/// @noRd
+#[extendr]
+fn rs_bicycle_ends(
+    ptr: Robj,
+    lat: &[f64],
+    lon: &[f64],
+    walk_speed: f64,
+    bike_speed: f64,
+    max_lts: i32,
+    scenario: Robj,
+) -> Result<Robj> {
+    let n = network(&ptr)?;
+    let s = super::scenario::scenario_of(&scenario)?;
+    let ends = peabiru_core::unstable::bicycle_ends(
+        &n.net,
+        &points(lat, lon),
+        walk_speed,
+        bike_speed,
+        max_lts,
+        &s,
+    )
+    .map_err(err)?;
+    let int = |f: fn(&peabiru_core::unstable::BicycleEnd) -> i32| -> Vec<Option<i32>> {
+        ends.iter().map(|e| e.as_ref().map(f)).collect()
+    };
+    let chr = |f: fn(&peabiru_core::unstable::BicycleEnd) -> char| -> Vec<Option<String>> {
+        ends.iter()
+            .map(|e| e.as_ref().map(|e| f(e).to_string()))
+            .collect()
+    };
+    Ok(list!(
+        pair = int(|e| e.pair as i32),
+        distance0_mm = int(|e| e.distance0_mm),
+        distance1_mm = int(|e| e.distance1_mm),
+        off_street_mm = int(|e| e.off_street_mm),
+        forward = chr(|e| e.forward),
+        backward = chr(|e| e.backward),
+        origin_extra_s = int(|e| e.origin_extra_s),
+        destination_extra_s = int(|e| e.destination_extra_s)
+    )
+    .into())
+}
+
 /// `c(xmin, ymin, xmax, ymax)` of the street network (R5's envelope).
 /// @noRd
 #[extendr]
@@ -389,6 +438,7 @@ fn rs_gtfs_errors(paths: Vec<String>) -> Result<Robj> {
 extendr_module! {
     mod inspect;
     fn rs_find_snap;
+    fn rs_bicycle_ends;
     fn rs_street_bbox;
     fn rs_street_vertices;
     fn rs_transit_stops;

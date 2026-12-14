@@ -81,7 +81,8 @@ default.}
 in a trip. Defaults to 3.}
 
 \item{max_lts}{An integer from 1 to 4, the highest level of traffic stress
-a cyclist rides on (see the section "Level of traffic stress").
+a cyclist rides on, the parts of the streets at the origin and the
+destination included (see the section "Level of traffic stress").
 Defaults to 2.}
 
 \item{fare_structure}{A fare structure (see \code{\link[=setup_fare_structure]{setup_fare_structure()}}) or
@@ -198,8 +199,11 @@ its 'OpenStreetMap' tags: 1 is tolerable for
 children (quiet streets, separated cycle tracks), 2 for most adults, 3
 for confident cyclists, 4 only for the strong and fearless. A cyclist
 rides only on streets up to \code{max_lts} and walks the bicycle elsewhere
-(also where the street is not rideable, such as stairs). A way tagged
-\code{lts} in the \code{.pbf} file keeps that level.
+(also where the street is not rideable, such as stairs). This holds for
+the parts of the streets at the two ends of a trip too: the part of a
+street between a point and the corner is walked where that street, in
+the direction travelled, is above \code{max_lts} or does not allow cycling. A
+way tagged \code{lts} in the \code{.pbf} file keeps that level.
 }
 
 \section{Date and time}{

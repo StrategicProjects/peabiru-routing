@@ -44,7 +44,7 @@ p.date = 20190513;`):
 | `egress_mode` | `Mode::Walk` | street mode from public transport to the destination |
 | `transit_modes` | all | the public transport modes to ride (`TransitMode::Bus`, `Rail`, `Subway`, ...) |
 | `bike_speed` | 12 | for bicycle access and egress |
-| `max_lts` | 2 | highest level of traffic stress for bicycle access |
+| `max_lts` | 2 | highest level of traffic stress for bicycle access and the direct bicycle trip, the parts of the streets at the origin and the destination included |
 | `max_bike_time`, `max_car_time` | 120 | minutes, for bicycle and car access and egress |
 | `fare_structure`, `max_fare` | `None`, infinity | see [Fares](fares.md) |
 | `scenario` | no change | see [Scenarios](scenarios.md) |

@@ -110,7 +110,7 @@ print(isochrones.pivot(index="mode", columns="isochrone", values="area_km2")
 isochrone                   10.0   20.0   30.0
 mode                                          
 Walking                      0.6    2.7    6.4
-Cycling                      0.3    3.2   11.2
+Cycling                      0.2    3.1   11.0
 Driving                     14.0  101.8  142.4
 Walking + public transport   0.6    4.5   20.3
 ```

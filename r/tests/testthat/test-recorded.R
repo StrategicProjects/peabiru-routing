@@ -21,8 +21,8 @@ test_that("street travel times are the recorded ones", {
   expect_identical(sum(walk$travel_time_p50), 14359L)
   expect_identical(at(walk, 5), c(13L, 31L, 20L, 10L, 23L, 14L, 26L, 0L))
   bike <- routed(travel_time_matrix, pts, pts, mode = "BICYCLE")
-  expect_identical(c(nrow(bike), sum(bike$travel_time_p50)), c(729L, 8615L))
-  expect_identical(at(bike, 5), c(7L, 17L, 11L, 4L, 15L, 8L, 11L, 2L))
+  expect_identical(c(nrow(bike), sum(bike$travel_time_p50)), c(729L, 8833L))
+  expect_identical(at(bike, 5), c(7L, 17L, 11L, 4L, 17L, 8L, 11L, 2L))
   car <- routed(travel_time_matrix, pts, pts, mode = "CAR")
   expect_identical(c(nrow(car), sum(car$travel_time_p50)), c(729L, 5584L))
   expect_identical(at(car, 5), c(5L, 11L, 5L, 9L, 6L, 5L, 6L, 8L))
@@ -43,7 +43,7 @@ test_that("public transport travel times are the recorded ones", {
   # bicycle to and from the buses
   b <- routed(travel_time_matrix, pts, pts, mode = c("BICYCLE", "BUS"), mode_egress = "BICYCLE",
               departure_datetime = departure, time_window = 5, max_bike_time = 15, seed = 7)
-  expect_identical(c(nrow(b), sum(b$travel_time_p50)), c(729L, 8109L))
+  expect_identical(c(nrow(b), sum(b$travel_time_p50)), c(729L, 8323L))
   # a shorter walk to the stops
   w <- routed(travel_time_matrix, pts, pts, mode = c("WALK", "TRANSIT"),
               departure_datetime = departure, max_walk_time = 10, seed = 42)
@@ -69,8 +69,8 @@ test_that("accessibility is the recorded one, to the last bit", {
   a <- routed(accessibility, pts, pts, opportunities_colnames = "jobs", mode = "BICYCLE",
               decay_function = "fixed_exponential", decay_value = 0.002)
   expect_identical(digits17(a$accessibility[c(1, 2, 20, 27)]),
-                   c("24448.20227962112", "21875.710705600886", "52475.312164567928",
-                     "40661.829520363797"))
+                   c("23998.027995348653", "21466.19169002098", "51613.307339239749",
+                     "40257.667185596743"))
   a <- routed(accessibility, pts, pts, opportunities_colnames = "jobs", mode = "WALK",
               decay_function = "linear", decay_value = 10, cutoffs = 15)
   expect_identical(digits17(a$accessibility[c(1, 2, 20, 27)]),
@@ -235,7 +235,7 @@ test_that("scenarios give the recorded travel times", {
   ways <- unique(street_network_to_sf(fixture_network())$edges$osm_id)
   lts <- data.frame(osm_id = ways[seq(1, length(ways), by = 3)], lts = 4L)
   bike <- routed(travel_time_matrix, pts, pts, mode = "BICYCLE", new_lts = lts)
-  expect_identical(c(nrow(bike), sum(bike$travel_time_p50)), c(729L, 10085L))
+  expect_identical(c(nrow(bike), sum(bike$travel_time_p50)), c(729L, 10447L))
   kmh <- data.frame(osm_id = ways[seq(2, length(ways), by = 2)], max_speed = 12,
                     speed_type = "km/h")
   car <- routed(travel_time_matrix, pts, pts, mode = "CAR", new_carspeeds = kmh)
@@ -245,7 +245,7 @@ test_that("scenarios give the recorded travel times", {
 test_that("slope costs give the recorded travel times", {
   pts <- fixture_points()
   local_output("data.frame")
-  expected <- list(TOBLER = c(14875L, 8871L, 5584L), MINETTI = c(15356L, 9081L, 5584L))
+  expected <- list(TOBLER = c(14875L, 9107L, 5584L), MINETTI = c(15356L, 9294L, 5584L))
   for (model in names(expected)) {
     dir <- tempfile("recorded-elev")
     dir.create(dir)
@@ -291,8 +291,8 @@ test_that("itineraries are the recorded ones", {
   expected <- list(
     WALK = list(c(15, 15.3, 14.7, 19, 16.6, 37.9), c(985L, 1001L, 968L, 1361L, 1020L, 2706L),
                 c(37L, 33L, 33L, 54L, 45L, 90L)),
-    BICYCLE = list(c(9.7, 10.9, 7.6, 16, 15.8, 22.6), c(925L, 1223L, 1003L, 1424L, 1452L, 2607L),
-                   c(45L, 39L, 32L, 57L, 64L, 110L)),
+    BICYCLE = list(c(9.7, 10.5, 7.6, 16, 15.8, 22.6), c(925L, 1144L, 1003L, 1424L, 1452L, 2607L),
+                   c(45L, 35L, 32L, 57L, 64L, 110L)),
     CAR = list(c(8.1, 4, 4.7, 4, 8.1, 11.1), c(2008L, 1014L, 1702L, 1777L, 1897L, 2595L),
                c(61L, 29L, 60L, 46L, 66L, 78L))
   )

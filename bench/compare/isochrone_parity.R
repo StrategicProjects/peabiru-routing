@@ -29,6 +29,19 @@
 #   move a trip by more than the car's minutes, so they are not compared
 #   (the areas are printed against r5r's).
 #
+# Isochrones by bicycle (direct trip or access) below max_lts = 4 differ
+# from r5r's on purpose too: peabiru walks the parts of the street segments
+# at the ends of a trip that a cyclist may not ride (the difference
+# "bicycle-end-parts"), so its times are r5r's or later:
+# - lines: each edge's travel_time_p50 in the relation of bicycle_relation()
+#   (bench/compare/bicycle_relation.R, bicycle_lines_relation(): the
+#   destinations are the edges' centroids), and an edge in peabiru's only
+#   within its bound of 0 minutes (r5r leaves out the edges it reaches
+#   in 0);
+# - polygons: the same rows and columns but the geometry, and each polygon
+#   inside r5r's (the part of it outside r5r's below 1e-9 of r5r's area):
+#   the times of the grid behind the polygons are r5r's or later.
+#
 # Usage (from the repository root; r5r needs a JDK 21):
 #   JAVA_HOME=/path/to/jdk21 Rscript bench/compare/isochrone_parity.R [poa] [spo]
 #
@@ -75,6 +88,8 @@ results <- list()
 failures <- character(0)
 # car_relation(): car times against r5r's
 source(file.path("bench", "compare", "car_relation.R"))
+# bicycle_relation(): bicycle times against r5r's
+source(file.path("bench", "compare", "bicycle_relation.R"))
 
 as_plain <- function(x) {
   class(x) <- setdiff(class(x), "data.table")
@@ -185,7 +200,54 @@ compare_car <- function(pb, r5, a, call_r5_at) {
        why = if (all(ok)) "" else "an area outside r5r's at the cutoff -2 and +1 minutes")
 }
 
-compare <- function(city, name, detail, call_pb, call_r5, a = list(), call_r5_at = NULL) {
+# Bicycle isochrones (see the top of the file): per row "identical" (in the
+# relation) or "different", with why.
+compare_bicycle <- function(pb, r5, a, net) {
+  n <- nrow(r5)
+  cutoffs <- if (is.null(a$cutoffs)) c(0, 15, 30) else a$cutoffs
+  if (!identical(class(pb), class(r5)) || !identical(names(pb), names(r5))) {
+    return(list(status = rep("different", n), area = NA, symdiff = NA,
+                why = "class or columns differ"))
+  }
+  if ("edge_index" %in% names(r5)) {
+    rel <- bicycle_lines_relation(pb, r5, net, a, limit = max(cutoffs))
+    message("    bicycle relation: ", bicycle_relation_counts(rel))
+    ok <- length(rel) == 0
+    return(list(status = rep(if (ok) "identical" else "different", n), area = NA,
+                symdiff = NA, why = paste(rel, collapse = "; ")))
+  }
+  gcol <- attr(r5, "sf_column")
+  cols <- setdiff(names(r5), gcol)
+  same_cols <- nrow(pb) == n &&
+    all(vapply(cols, function(j) identical(pb[[j]], r5[[j]]), logical(1)))
+  if (!same_cols) {
+    return(list(status = rep("different", n), area = NA, symdiff = NA,
+                why = "rows or columns differ"))
+  }
+  # (planar repair and ellipsoidal area: s2 refuses some of these rings)
+  old <- suppressMessages(sf::sf_use_s2(FALSE))
+  on.exit(suppressMessages(sf::sf_use_s2(old)))
+  ga <- suppressMessages(sf::st_make_valid(sf::st_geometry(pb)))
+  gb <- suppressMessages(sf::st_make_valid(sf::st_geometry(r5)))
+  outside <- vapply(seq_len(n), function(i) {
+    b <- as.numeric(suppressMessages(sf::st_area(gb[i])))
+    d <- suppressMessages(sf::st_difference(ga[i], gb[i]))
+    o <- if (length(d)) sum(as.numeric(suppressMessages(sf::st_area(d)))) else 0
+    if (b > 0) o / b else o
+  }, 0)
+  ok <- outside <= 1e-9
+  ratio <- as.numeric(suppressMessages(sf::st_area(ga))) /
+    as.numeric(suppressMessages(sf::st_area(gb)))
+  fin <- ratio[is.finite(ratio)]
+  message(sprintf("    bicycle polygons: area %s of r5r's; inside r5r's: %d of %d",
+                  if (length(fin)) sprintf("%.4f to %.4f", min(fin), max(fin)) else "-",
+                  sum(ok), n))
+  list(status = ifelse(ok, "identical", "different"), area = NA, symdiff = NA,
+       why = if (all(ok)) "" else "a polygon reaches beyond r5r's")
+}
+
+compare <- function(city, name, detail, call_pb, call_r5, a = list(), call_r5_at = NULL,
+                    net = NULL) {
   label <- sprintf("%s/%s", city, name)
   t0 <- proc.time()[["elapsed"]]
   pb <- call_pb()
@@ -194,9 +256,12 @@ compare <- function(city, name, detail, call_pb, call_r5, a = list(), call_r5_at
   r5 <- as_plain(call_r5())
   t_r5 <- proc.time()[["elapsed"]] - t0
   car <- "CAR" %in% toupper(c(a$mode, a$mode_egress))
+  bike <- !car && bicycle_changes(a$mode, a)
   same <- !car && identical(pb, r5)
   if (car) {
     st <- compare_car(pb, r5, a, call_r5_at)
+  } else if (bike && !same) {
+    st <- compare_bicycle(pb, r5, a, net)
   } else if (same) {
     st <- list(status = rep("identical", nrow(r5)), area = 0, symdiff = 0, why = "")
   } else {
@@ -249,11 +314,12 @@ for (city in cities) {
       pb = function() do.call(peabiru::isochrone, c(list(net_pb), a, n_threads = n_threads)),
       r5 = function() do.call(r5r::isochrone, c(list(net_r5), a, n_threads = n_threads,
                                                 progress = FALSE)),
-      a = a, r5_at = r5_at
+      a = a, r5_at = r5_at, net = net_pb
     )
   }
   run <- function(name, detail, calls) {
-    if (wanted(name)) compare(city, name, detail, calls$pb, calls$r5, calls$a, calls$r5_at)
+    if (wanted(name)) compare(city, name, detail, calls$pb, calls$r5, calls$a, calls$r5_at,
+                              calls$net)
   }
   # origins spread over the city
   idx <- unique(round(seq(1, nrow(points), length.out = 6)))

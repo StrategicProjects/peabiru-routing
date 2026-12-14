@@ -127,6 +127,15 @@ rs_isochrone_lines <- function(n_origins, n_edges, minutes, cutoffs) .Call(wrap_
 #' @noRd
 rs_find_snap <- function(ptr, lat, lon, radius, mode) .Call(wrap__rs_find_snap, ptr, lat, lon, radius, mode)
 
+#' For the comparison with r5r in the repository's tools (bench/compare),
+#' not for users: per point, where it meets the streets by bicycle and how
+#' a bicycle travels the two parts of that edge with these settings
+#' (`pair`, `distance0_mm`, `distance1_mm`, `off_street_mm`, `forward`,
+#' `backward`, `origin_extra_s`, `destination_extra_s`; NA where the point
+#' cannot be linked). See `peabiru_core::unstable::bicycle_ends`.
+#' @noRd
+rs_bicycle_ends <- function(ptr, lat, lon, walk_speed, bike_speed, max_lts, scenario) .Call(wrap__rs_bicycle_ends, ptr, lat, lon, walk_speed, bike_speed, max_lts, scenario)
+
 #' `c(xmin, ymin, xmax, ymax)` of the street network (R5's envelope).
 #' @noRd
 rs_street_bbox <- function(ptr) .Call(wrap__rs_street_bbox, ptr)

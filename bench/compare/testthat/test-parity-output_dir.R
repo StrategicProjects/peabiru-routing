@@ -1,6 +1,7 @@
 # output_dir: the CSV files peabiru writes, one per origin, against the files
 # r5r writes on its own sample data (Sao Paulo), byte for byte (by car, the
-# times in the relation of expect_car_times_r5r()). The package's
+# times in the relation of expect_car_times_r5r(); by bicycle below
+# max_lts = 4, the accessibility in that of expect_bicycle_times_r5r()). The package's
 # tests (r/tests/testthat/test-output_dir.R) check the files against the
 # results in memory and against recorded bytes.
 
@@ -24,8 +25,10 @@ test_that("the files are byte-identical to r5r's", {
 
   # car = TRUE: the same files and header lines, and the times in the
   # relation of expect_car_times_r5r() (helper-r5r.R): peabiru counts the
-  # turn onto the destination's street segment
-  same_files <- function(fun, ..., car = FALSE) {
+  # turn onto the destination's street segment; bicycle = TRUE: the same,
+  # in the relation of expect_bicycle_times_r5r() (peabiru walks the parts
+  # of the end segments a cyclist may not ride)
+  same_files <- function(fun, ..., car = FALSE, bicycle = FALSE) {
     a <- new_dir()
     b <- new_dir()
     expect_identical(getExportedValue("peabiru", fun)(pb, ..., n_threads = 2,
@@ -35,11 +38,13 @@ test_that("the files are byte-identical to r5r's", {
     files <- sort(list.files(b))
     expect_gt(length(files), 0)
     expect_identical(sort(list.files(a)), files)
-    read <- function(p) utils::read.csv(p, colClasses = c(from_id = "character",
-                                                          to_id = "character"))
+    read <- function(p) {
+      ids <- intersect(c("from_id", "to_id", "id"), gsub("\"", "", strsplit(readLines(p, n = 1), ",")[[1]]))
+      utils::read.csv(p, colClasses = stats::setNames(rep("character", length(ids)), ids))
+    }
     rows <- list(a = NULL, b = NULL)
     for (f in files) {
-      if (car) {
+      if (car || bicycle) {
         expect_identical(readLines(file.path(a, f), n = 1), readLines(file.path(b, f), n = 1))
         rows$a <- rbind(rows$a, read(file.path(a, f)))
         rows$b <- rbind(rows$b, read(file.path(b, f)))
@@ -50,6 +55,7 @@ test_that("the files are byte-identical to r5r's", {
       expect_identical(x, y, label = paste(fun, f))
     }
     if (car) expect_car_times_r5r(rows$a, rows$b)
+    if (bicycle) expect_bicycle_times_r5r(rows$a, rows$b, pb, list(...))
   }
   tr <- c("WALK", "TRANSIT")
   same_files("travel_time_matrix", origins = pts, destinations = pts, mode = "WALK",
@@ -72,5 +78,8 @@ test_that("the files are byte-identical to r5r's", {
              cutoffs = c(20, 40), decay_value = 8, seed = 42)
   same_files("accessibility", origins = pts, destinations = pts,
              opportunities_colnames = "jobs", mode = "BICYCLE",
+             decay_function = "fixed_exponential", decay_value = 0.002, bicycle = TRUE)
+  same_files("accessibility", origins = pts, destinations = pts,
+             opportunities_colnames = "jobs", mode = "BICYCLE", max_lts = 4L,
              decay_function = "fixed_exponential", decay_value = 0.002)
 })

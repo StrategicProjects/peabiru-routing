@@ -83,8 +83,9 @@ pub struct TransitParams {
     /// Cycling speed, km/h (default 12), for bicycle access and egress.
     pub bike_speed: f64,
     /// Highest level of traffic stress a cyclist rides on, 1 to 4 (default
-    /// 2), for bicycle access (bicycle egress ignores it, see
-    /// `egress_mode`).
+    /// 2), for bicycle access and the direct bicycle trip, the parts of the
+    /// streets at the origin and the destination included (bicycle egress
+    /// ignores it, see `egress_mode`).
     pub max_lts: i32,
     /// Longest bicycle access in minutes, the walk after it included, and
     /// longest bicycle egress (default 120). The packages' `max_bike_time`,

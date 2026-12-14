@@ -5,6 +5,64 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
 ## Development version
 
+### Bicycles ride the parts of the end streets only where they may (all packages)
+
+- A trip by bicycle starts and ends on the part of a street segment
+  between the point and the segment's ends. Those parts were ridden at the
+  cycling speed at the origin whatever the street allows, and at the
+  destination timed by the mode the search arrived with at the end of the
+  segment, as in r5r. Each part is now timed as that direction of the
+  segment lets a cyclist travel it, by the rule of the rest of the trip:
+  ridden at `bike_speed` where cycling is allowed at `max_lts`, walked at
+  `walk_speed` where it is not (a street above `max_lts`, or one that
+  forbids cycling that way) and walking is allowed, ridden where neither
+  is. Between two points on the same segment, a direction ridden goes
+  straight along it as before; a direction walked is compared with the
+  route round the segment's ends, and the faster is taken. The parts keep
+  no slope cost. `max_lts` (`maxLts` in JavaScript, `--max-lts` on the
+  command line, `RouteParams::max_lts` in the core) now applies to them.
+- **Bicycle travel times change, and only become longer**: in
+  `travel_time_matrix()`, `expanded_travel_time_matrix()`,
+  `arrival_travel_time_matrix()`, `isochrone()` and `accessibility()`
+  (lower) by bicycle, the direct trip by bicycle and the bicycle access to
+  the stops with `mode = c("BICYCLE", "TRANSIT")`, in both street engines
+  (search and hierarchy, which stay identical to each other) and with the
+  levels of traffic stress of a `new_lts` scenario. A time is unchanged
+  where neither point meets a segment walked in either direction, and
+  always with `max_lts = 4`; otherwise it is longer by at most the walk of
+  the walked parts less their ride. On r5r's Porto Alegre sample (1,227
+  points, `max_lts = 2`), 504,259 of 1,452,296 pairs take longer (34.7%;
+  median 1 minute, 90th percentile 4, up to 16) and 3,158 go beyond 120
+  minutes; 8,898 leave 30 minutes and 12,284 leave 60. On its Sao Paulo
+  sample (323 points), 40,302 of 104,329 (38.6%, up to 7 minutes). On the
+  city of Porto Alegre (1,536 points of a 700 m grid), 171,847 of 417,988
+  (41.1%; median 2, up to 45) and 11,850 go beyond 120 minutes. With a
+  logistic decay at 30 minutes, bicycle accessibility falls by 3.1% in
+  total on the Porto Alegre sample (1,218 of 1,227 points lower) and 2.7%
+  on the Sao Paulo one. With public transport and a bicycle access
+  (`max_bike_time = 20`), 1,467 of 61,440 pairs change on the city and
+  15,146 of 60,800 on the Sao Paulo sample; both the direct bicycle trip
+  and the access to the stops move.
+- `detailed_itineraries()` and `trip_options()` time the parts the same
+  way, so a direct bicycle trip takes the matrix's seconds: itinerary
+  minus matrix, in minutes, was up to 25.9 on the city of Porto Alegre (279
+  of 1,049 pairs over a minute) and is now 0 to 1 (the matrix rounds down)
+  on every pair measured there and on both samples. A bicycle walked on a
+  part stays a single `BICYCLE` leg, as walking in the middle of a
+  bicycle trip already was. The bicycle legs from public transport to the
+  destination (`mode_egress = "BICYCLE"`) do not change: the matrices time
+  them from a table of distances that does not look at the level of
+  traffic stress.
+- What does not change: walking and driving (byte for byte), the
+  linking of points to the streets, public transport without a bicycle
+  access, the format of saved networks and the public API. Of the 26
+  reference outputs of the samples, only the four by bicycle (the two
+  matrices and the two accessibility tables) change. A deliberate
+  difference from r5r (`diff:bicycle-end-parts`), checked by a relation:
+  where neither point has a walked part, and with `max_lts = 4`, identical
+  to r5r 2.5.0; elsewhere r5r's or later, by at most the extra seconds of
+  the walked parts (`bench/compare/bicycle_relation.R`).
+
 ### Two points on the same street segment (all packages)
 
 - When the origin and the destination meet the same street segment (the
@@ -27,13 +85,10 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   ways; a one-way street is driven in its direction only (car points link
   only to streets they may drive both ways). A bicycle rides along the
   segment where it may ride it (its permissions and `max_lts`) and is
-  walked at the walking speed where it may not but walking is allowed:
-  the matrix times that stretch at the cycling speed whatever the segment
-  allows, so a walked bicycle is slower than the matrix (up to 2 minutes
-  on that sample); where walking along is slower than riding to a corner
-  and back (the partial streets at both ends of the search are timed at
-  the cycling speed whatever their level of traffic stress), the detour
-  stays. The same point as origin and destination is a trip of no length
+  walked at the walking speed where it may not but walking is allowed, as
+  the matrix now times it too (see the first section); where walking
+  along is slower than riding round the segment's ends, the trip goes
+  round, as the matrix does. The same point as origin and destination is a trip of no length
   along the street (only the walks off the street, there and back), where
   it went to a corner and back.
 - What does not change: every other pair (byte for byte, on the samples

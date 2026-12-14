@@ -53,12 +53,19 @@ elevation_networks <- local({
   }
 })
 
+# Identical, but for travel times by bicycle below max_lts = 4, which walk
+# the parts of the end segments a cyclist may not ride
+# (expect_bicycle_times_r5r() in helper-r5r.R; a part of a segment has no
+# slope cost in either package).
 expect_elevation_parity <- function(key, fun, ...) {
   n <- elevation_networks(key)
   local_output("data.table")
   pb <- getExportedValue("peabiru", fun)(n$pb, ..., n_threads = 2)
   r5 <- getExportedValue("r5r", fun)(n$r5, ..., n_threads = 2, progress = FALSE)
-  expect_identical_r5r(pb, r5)
+  a <- list(...)
+  expect_r5r_by_mode(pb, r5, a$mode, a$mode_egress,
+                     limit = if (is.null(a$max_trip_duration)) 120 else a$max_trip_duration,
+                     network = n$pb, args = a)
 }
 
 test_that("walking and cycling with elevation equal r5r's", {
@@ -72,6 +79,8 @@ test_that("walking and cycling with elevation equal r5r's", {
                             destinations = pts[1:20, ], mode = "WALK", walk_speed = 4.4)
     expect_elevation_parity(key, "travel_time_matrix", origins = pts, destinations = pts,
                             mode = "BICYCLE", bike_speed = 15, max_lts = 3)
+    expect_elevation_parity(key, "travel_time_matrix", origins = pts, destinations = pts,
+                            mode = "BICYCLE", bike_speed = 15, max_lts = 4)
   }
 })
 

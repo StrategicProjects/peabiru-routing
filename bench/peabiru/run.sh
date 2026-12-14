@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Street-only benchmark of peabiru on r5r's sample data, mirroring bench/r5r:
 # all-to-all matrices for CAR, WALK and BICYCLE, 1 and 10 threads, median of
-# 3 runs, peak RSS, then parity against bench/results/r5r.
+# 3 runs, peak RSS, then parity against bench/results/r5r (by car and by
+# bicycle in the relations bench/compare/parity.py checks).
 #
 # Usage: bench/peabiru/run.sh [city ...]   (default: poa spo)
 #   poa, spo   r5r's sample networks and hexgrids
@@ -61,6 +62,14 @@ for c in "${cities[@]}"; do
     # detours round a forbidden turn at the destination)
     car=(); [ "$m" = CAR ] && car=(--car 120)
     [ "$m" = CAR ] && [ "$c" = poa-city ] && car+=(--restricted)
+    # by bicycle, peabiru walks the parts of the end segments a cyclist may
+    # not ride at max_lts 2 (the difference bicycle-end-parts): a relation
+    # bounded by the extra seconds of those parts, which `peabiru
+    # bicycle-ends` gives per point
+    if [ "$m" = BICYCLE ]; then
+      "$PEABIRU_BIN" bicycle-ends "$pbf" "$pts" > "$OUT/${c}_bicycle_ends.csv"
+      car=(--bicycle "$OUT/${c}_bicycle_ends.csv")
+    fi
     python3 -I "$repo/bench/compare/parity.py" ${car[@]+"${car[@]}"} "$root/bench/results/r5r/${c}_$m.csv" "$f" || status=1
   done
 done
