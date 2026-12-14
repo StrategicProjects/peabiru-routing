@@ -31,10 +31,11 @@
 #
 # bicycle_relation(pb, r5, from_ends, to_ends, limit, transit) compares two
 # travel-time matrices (from_id, to_id, travel_time_p*) or two isochrones
-# by lines (id, edge_index, travel_time_p50: there the destinations are
-# street edges, reached at the end of an edge, so only the origin's extra
-# counts and `to_ends` is NULL). It returns the problems found (none: the
-# relation holds) with the counts as the attribute "counts":
+# by lines (id, edge_index, travel_time_p50: there the destinations are the
+# centroids of the street edges, and `to_ends` has their ends with the
+# edge_index as id; see bicycle_lines_relation()). It returns the problems
+# found (none: the relation holds) with the counts as the attribute
+# "counts":
 #
 # - the same columns, of the same types;
 # - every time in both tables within the bound above (`transit = TRUE`,
@@ -50,8 +51,8 @@
 #   vehicle moves time from the wait to the access, and the two roundings
 #   can take up to two tenths off the sum; the sum can also be a tenth
 #   below the time the search compared with the direct trip, which shows
-#   where peabiru's direct trip is now slower), and a pair may be in r5r's
-#   table only;
+#   where peabiru's direct trip is now slower; a same-segment pair as
+#   above, a minute), and a pair may be in r5r's table only;
 #   arrival matrices (`arrival = TRUE`): the latest departure of each pair
 #   that arrives in time is r5r's or earlier (its total_time may then be
 #   shorter or longer; a same-segment pair as above, a minute later), and
@@ -101,8 +102,9 @@ bicycle_relation <- function(pb, r5, from_ends, to_ends = from_ends, limit = 120
   extra <- fo$origin_extra_s
   ridden <- !walked(fo)
   same <- rep(FALSE, nrow(m))
-  if (!lines) {
-    to <- ifelse(is.na(m$to_id.pb), m$to_id.r5, m$to_id.pb)
+  if (!is.null(to_ends)) {
+    to <- ifelse(is.na(m[[paste0(keys[2], ".pb")]]), m[[paste0(keys[2], ".r5")]],
+                 m[[paste0(keys[2], ".pb")]])
     de <- to_ends[match(as.character(to), to_ends$id), ]
     if (anyNA(de$id)) {
       return(structure(sprintf("%d destinations without bicycle ends", sum(is.na(de$id))),
@@ -183,6 +185,26 @@ bicycle_ends <- function(network, points, walk_speed = 3.6, bike_speed = 12, max
   data.frame(id = as.character(points$id), as.data.frame(x), stringsAsFactors = FALSE)
 }
 
+# bicycle_relation() for two isochrones by lines from the origins of the
+# arguments `args`: the destinations are the centroids of the street edges
+# (as isochrone() routes to them); edges reached in 0 minutes are left out
+# of both tables, so an edge only in peabiru's within its bound of 0 minutes
+# is dropped first.
+bicycle_lines_relation <- function(pb, r5, network, args, limit) {
+  ends <- bicycle_ends_of(network, bicycle_points(args), args)
+  e <- peabiru:::rs_street_edges(network$ptr)
+  ok <- is.finite(e$lat) & is.finite(e$lon)
+  cen <- data.frame(id = as.character(e$edge_index[ok]), lon = e$lon[ok], lat = e$lat[ok])
+  to <- bicycle_ends_of(network, cen, args)
+  pb <- as.data.frame(pb)
+  k <- function(z) paste(z$id, z$edge_index)
+  oe <- ends$origin_extra_s[match(as.character(pb$id), ends$id)]
+  de <- to$destination_extra_s[match(as.character(pb$edge_index), to$id)]
+  up <- ceiling((ifelse(is.na(oe), 0, oe) + ifelse(is.na(de), 0, de) + 1) / 60)
+  low <- !k(pb) %in% k(as.data.frame(r5)) & pb$travel_time_p50 <= up
+  bicycle_relation(pb[!low, ], r5, ends, to, limit = limit, transit = has_transit(args$mode))
+}
+
 # bicycle_ends() for the arguments `args` of a routing call (its
 # walk_speed, bike_speed, max_lts and new_lts, with the defaults).
 bicycle_ends_of <- function(network, points, args) {
@@ -215,8 +237,8 @@ bicycle_limit <- function(args) {
   limit
 }
 
-# The origins and destinations of a call's arguments, as id, lon, lat
-# (each id once).
+# The origins and destinations of a call's arguments (named, or the first
+# two unnamed ones), as id, lon, lat (each id once).
 bicycle_points <- function(args) {
   pick <- function(x) {
     if (is.null(x)) return(NULL)
@@ -227,7 +249,11 @@ bicycle_points <- function(args) {
     x <- as.data.frame(x)
     data.frame(id = as.character(x$id), lon = x$lon, lat = x$lat)
   }
-  p <- rbind(pick(args$origins), pick(args$destinations))
+  # (the origins and destinations may be the first two unnamed arguments)
+  pos <- if (is.null(names(args))) args else args[!nzchar(names(args))]
+  o <- if (is.null(args$origins) && length(pos) >= 1) pos[[1]] else args$origins
+  d <- if (is.null(args$destinations) && length(pos) >= 2) pos[[2]] else args$destinations
+  p <- rbind(pick(o), pick(d))
   p[!duplicated(p$id), ]
 }
 
@@ -268,23 +294,29 @@ bicycle_expanded_relation <- function(pb, r5, problems, arrival, from_ends, to_e
   if (length(only_pb)) {
     problems <- c(problems, sprintf("%s: %d pairs only in peabiru", col, length(only_pb)))
   }
+  # a same-segment pair whose direction along it is walked: a minute
+  # earlier (a departure a minute later)
+  ids <- matrix(unlist(strsplit(both, "\r", fixed = TRUE)), ncol = 2, byrow = TRUE)
+  fo <- from_ends[match(ids[, 1], from_ends$id), ]
+  de <- to_ends[match(ids[, 2], to_ends$id), ]
+  walked <- function(e) e$forward %in% "W" | e$backward %in% "W"
+  same <- !is.na(fo$pair) & !is.na(de$pair) & fo$pair == de$pair & (walked(fo) | walked(de))
   if (arrival) {
-    # a same-segment pair whose direction along it is walked: a minute later
-    ids <- matrix(unlist(strsplit(both, "\r", fixed = TRUE)), ncol = 2, byrow = TRUE)
-    fo <- from_ends[match(ids[, 1], from_ends$id), ]
-    de <- to_ends[match(ids[, 2], to_ends$id), ]
-    walked <- function(e) e$forward %in% "W" | e$backward %in% "W"
-    same <- !is.na(fo$pair) & !is.na(de$pair) & fo$pair == de$pair & (walked(fo) | walked(de))
     sec <- function(t) vapply(strsplit(t, ":", fixed = TRUE),
                               function(v) sum(as.numeric(v) * c(3600, 60, 1)), 0)
     late <- sec(a[both]) - sec(b[both])
     bad <- late > ifelse(same, 60, 0)
     what <- "departures later than r5r's"
   } else {
-    bad <- a[both] < b[both] - 0.2 - 1e-9
+    bad <- a[both] < b[both] - ifelse(same, 1, 0.2) - 1e-9
     what <- "least times earlier than r5r's by more than two tenths"
   }
-  if (any(bad)) problems <- c(problems, sprintf("%s: %d %s", col, sum(bad), what))
+  if (any(bad)) {
+    i <- utils::head(which(bad), 4)
+    problems <- c(problems, sprintf("%s: %d %s (%s)", col, sum(bad), what, gsub(
+      "\r", "->", paste0(both[i], ": ", b[both][i], " -> ", a[both][i], collapse = "; "),
+      fixed = TRUE)))
+  }
   counts <- list()
   counts[[col]] <- c(pairs = length(both), equal = sum(a[both] == b[both]),
                      changed = sum(a[both] != b[both]),

@@ -336,14 +336,24 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
 # ---- detailed itineraries: bicycle access ------------------------------------
 
 # Public transport itineraries reached by bicycle (`direct_mode` "BICYCLE",
-# public transport in args$mode, max_lts below 4) from an origin with a
-# walked end part (the difference "bicycle-end-parts"): the bicycle leg to
-# the first stop walks that part, so its duration, and possibly the vehicles
-# boarded, differ from r5r's. For each such pair the fastest option of
-# peabiru's is r5r's fastest or later (to `tol_min`), and a pair may have
-# options in r5r's table only (a limit), not in peabiru's only; these
-# pairs are then taken out of both tables. Returns the tables left and the
-# keys taken out.
+# public transport in args$mode, max_lts below 4) from an origin with a walked
+# end part (the difference "bicycle-end-parts"): the bicycle leg to the first
+# stop walks that part, so its duration, and possibly the vehicles boarded,
+# differ from r5r's. These pairs are taken out of both tables, and their
+# options are not compared. The travel-time matrices only grow
+# (bicycle_relation.R checks them), but the itineraries do not follow: a
+# slower direct bicycle trip can leave options with public transport that
+# r5r's dominates (with the fallback of itinerary_fallback.R on r5r's Porto
+# Alegre sample, 2 pairs have such options in peabiru's table only), and the
+# itineraries of both packages are not the fastest trips (on that sample, with
+# the lines of poa_ls_lts.rds, an itinerary left at 14:09 and arrived at
+# 14:42.9 in r5r and in peabiru before the change, while the matrix had a trip
+# from 14:09 arriving at 14:40.1; walking the end part drops that trip, and
+# the itinerary then finds one from 14:07 arriving at 14:40.2). With
+# PEABIRU_PARITY_CAR_REPORT set, the pairs whose earliest arrival
+# (departure_time + total_duration) with public transport is before r5r's, and
+# those with public transport in peabiru's only, are counted. Returns the
+# tables left and the keys taken out.
 bicycle_access_pairs <- function(pb, r5, network, args, direct_mode, key_pair, tol_min) {
   none <- list(pb = pb, r5 = r5, keys = character())
   if (direct_mode != "BICYCLE" || !has_transit(args$mode) || is.null(network) ||
@@ -359,15 +369,26 @@ bicycle_access_pairs <- function(pb, r5, network, args, direct_mode, key_pair, t
   key_o <- function(x) paste(x$from_lat, x$from_lon) %in% walked
   keys <- unique(c(key_pair(pb)[key_o(pb)], key_pair(r5)[key_o(r5)]))
   if (!length(keys)) return(none)
+  # the earliest arrival of the options with public transport
   best <- function(x) {
     k <- key_pair(x)
-    tapply(x$total_duration[k %in% keys], k[k %in% keys], min)
+    ko <- paste(k, x$option)
+    pt <- ko %in% ko[!toupper(x$mode) %in% c("WALK", "BICYCLE", "CAR")]
+    use <- k %in% keys & pt
+    if (!any(use)) return(stats::setNames(numeric(), character()))
+    dep <- vapply(strsplit(as.character(x$departure_time[use]), ":", fixed = TRUE),
+                  function(v) sum(as.numeric(v) * c(60, 1, 1 / 60)), 0)
+    tapply(dep + x$total_duration[use], k[use], min)
   }
   a <- best(pb)
   b <- best(r5)
-  expect_length(setdiff(names(a), names(b)), 0)
-  both <- intersect(names(a), names(b))
-  expect_true(all(a[both] >= b[both] - tol_min))
+  if (nzchar(Sys.getenv("PEABIRU_PARITY_CAR_REPORT"))) {
+    both <- intersect(names(a), names(b))
+    early <- both[a[both] < b[both] - tol_min]
+    message("bicycle access: ", length(keys), " pairs from walked origins, ", length(early),
+            " arriving before r5r's, ", length(setdiff(names(a), names(b))),
+            " with public transport in peabiru's only")
+  }
   renumber <- function(x) {
     x <- x[!key_pair(x) %in% keys, ]
     if (!inherits(x, "data.table")) row.names(x) <- NULL

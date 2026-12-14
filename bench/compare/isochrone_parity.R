@@ -34,10 +34,10 @@
 # at the ends of a trip that a cyclist may not ride (the difference
 # "bicycle-end-parts"), so its times are r5r's or later:
 # - lines: each edge's travel_time_p50 in the relation of bicycle_relation()
-#   (bench/compare/bicycle_relation.R; an edge is reached at its end, so
-#   only the origin's walked parts count), and an edge in peabiru's only
-#   within the origin's bound of 1 minute (r5r leaves out the edges it
-#   reaches in 0);
+#   (bench/compare/bicycle_relation.R, bicycle_lines_relation(): the
+#   destinations are the edges' centroids), and an edge in peabiru's only
+#   within its bound of 0 minutes (r5r leaves out the edges it reaches
+#   in 0);
 # - polygons: the same rows and columns but the geometry, and each polygon
 #   inside r5r's (the part of it outside r5r's below 1e-9 of r5r's area):
 #   the times of the grid behind the polygons are r5r's or later.
@@ -210,12 +210,7 @@ compare_bicycle <- function(pb, r5, a, net) {
                 why = "class or columns differ"))
   }
   if ("edge_index" %in% names(r5)) {
-    ends <- bicycle_ends_of(net, bicycle_points(a), a)
-    k <- function(x) paste(x$id, x$edge_index)
-    up <- ceiling(ends$origin_extra_s[match(pb$id, ends$id)] / 60)
-    low <- !k(pb) %in% k(r5) & pb$travel_time_p50 <= 1 + up
-    rel <- bicycle_relation(pb[!low, ], r5, ends, NULL, limit = max(cutoffs),
-                            transit = has_transit(a$mode))
+    rel <- bicycle_lines_relation(pb, r5, net, a, limit = max(cutoffs))
     message("    bicycle relation: ", bicycle_relation_counts(rel))
     ok <- length(rel) == 0
     return(list(status = rep(if (ok) "identical" else "different", n), area = NA,

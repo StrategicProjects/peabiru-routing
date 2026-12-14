@@ -201,13 +201,8 @@ for (city in cities) {
           } else {
             ends <- bicycle_ends_of(pb, bicycle_points(a), a)
             if ("edge_index" %in% names(y)) {
-              # isochrone lines: an edge is reached at its end (the origin's
-              # parts only); r5r leaves out the edges it reaches in 0 minutes
-              k <- function(z) paste(z$id, z$edge_index)
-              up <- ceiling(ends$origin_extra_s[match(x$id, ends$id)] / 60)
-              x <- x[!(!k(x) %in% k(y) & x$travel_time_p50 <= 1 + up), ]
-              bicycle_relation(x, y, ends, NULL, limit = max(a$cutoffs),
-                               transit = has_transit(a$mode))
+              # isochrone lines: to the centroids of the edges
+              bicycle_lines_relation(x, y, pb, a, limit = max(a$cutoffs))
             } else {
               bicycle_relation(x, y, ends, limit = limit, transit = has_transit(a$mode),
                                arrival = !is.null(a$arrival_datetime))

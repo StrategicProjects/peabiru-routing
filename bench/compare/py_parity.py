@@ -529,9 +529,9 @@ def bicycle_relation(py: pd.DataFrame, ref: pd.DataFrame, ends: pd.DataFrame,
             return w and fo["pair"] >= 0 and fo["pair"] == de["pair"]
 
         # (see bicycle_relation.R: two tenths of rounding in expanded matrices,
-        # a minute for a same-segment pair walked along in arrival ones)
+        # and a minute for a same-segment pair walked along)
         bad = [k for k in both if (sec(a[k]) - sec(b[k]) > (60 if same(k) else 0) if arrival
-                                   else a[k] < b[k] - 0.2 - 1e-9)]
+                                   else a[k] < b[k] - (1 if same(k) else 0.2) - 1e-9)]
         if bad:
             out.append(f"{col}: {len(bad)} pairs beyond r5r's ({'later' if arrival else 'earlier'})")
         print(f"    bicycle relation {col}: {sum(a[k] == b[k] for k in both)} equal, "
