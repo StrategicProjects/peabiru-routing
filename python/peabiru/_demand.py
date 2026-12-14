@@ -331,7 +331,9 @@ def assign_demand(
         The maximum number of public transport rides. At most 8 with
         ``method="frequency_share"``.
     max_lts : int, default 2
-        The highest level of traffic stress (1 to 4) a cyclist will ride on.
+        The highest level of traffic stress (1 to 4) a cyclist will ride on,
+        the parts of the streets at the origin and the destination included
+        (a part above it is walked).
     n_threads : int or math.inf, default math.inf
         The number of threads; ``math.inf`` (or ``None``) uses all cores.
         The tables do not depend on it.

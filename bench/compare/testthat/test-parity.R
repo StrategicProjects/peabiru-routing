@@ -22,7 +22,8 @@ r5r_network <- local({
 
 # Identical, but for travel times that involve a car, which count the turn
 # onto the destination's street segment in peabiru (expect_car_times_r5r()
-# in helper-r5r.R).
+# in helper-r5r.R), and those by bicycle below max_lts = 4, which walk the
+# parts of the end segments a cyclist may not ride (expect_bicycle_times_r5r()).
 expect_same_as_r5r <- function(fun, ...) {
   n <- r5r_network()
   local_output("data.table")
@@ -32,15 +33,18 @@ expect_same_as_r5r <- function(fun, ...) {
   limit <- if (is.null(a$max_trip_duration)) 120 else a$max_trip_duration
   car_limit <- if (any(c("TRANSIT", "BUS", "RAIL", "SUBWAY") %in% toupper(a$mode))) a$max_car_time
   if (is.null(car_limit) && !is.null(a$max_car_time)) limit <- min(limit, a$max_car_time)
-  expect_r5r_by_mode(pb, r5, a$mode, a$mode_egress, limit, car_limit)
+  expect_r5r_by_mode(pb, r5, a$mode, a$mode_egress, limit, car_limit, network = n$pb, args = a)
 }
 
-test_that("street travel time matrices equal r5r's (by car, but for the last turn)", {
+test_that("street travel time matrices equal r5r's (by car and bicycle, in their relations)", {
   pts <- r5r_network()$points[1:80, ]
   for (m in c("WALK", "BICYCLE", "CAR")) {
     expect_same_as_r5r("travel_time_matrix", origins = pts, destinations = pts,
                        mode = m, departure_datetime = departure)
   }
+  # every part of a street a cyclist may ride: identical
+  expect_same_as_r5r("travel_time_matrix", origins = pts, destinations = pts,
+                     mode = "BICYCLE", max_lts = 4L, departure_datetime = departure)
   # r5r swaps origins and destinations for WALK
   expect_same_as_r5r("travel_time_matrix", origins = pts, destinations = pts[1:10, ],
                      mode = "WALK", departure_datetime = departure)
@@ -56,7 +60,7 @@ test_that("transit travel time matrices equal r5r's", {
                      time_window = 1, max_walk_time = 15, seed = 42)
 })
 
-test_that("accessibility equals r5r's, bit for bit", {
+test_that("accessibility equals r5r's, bit for bit (by bicycle, at most r5r's)", {
   pts <- r5r_network()$points
   o <- pts[1:40, ]
   expect_same_as_r5r("accessibility", origins = o, destinations = pts,
@@ -70,6 +74,9 @@ test_that("accessibility equals r5r's, bit for bit", {
                      cutoffs = c(20, 40), max_trip_duration = 60, seed = 42)
   expect_same_as_r5r("accessibility", origins = o, destinations = pts,
                      opportunities_colnames = "jobs", mode = "BICYCLE",
+                     decay_function = "fixed_exponential", decay_value = 0.002)
+  expect_same_as_r5r("accessibility", origins = o, destinations = pts,
+                     opportunities_colnames = "jobs", mode = "BICYCLE", max_lts = 4L,
                      decay_function = "fixed_exponential", decay_value = 0.002)
 })
 

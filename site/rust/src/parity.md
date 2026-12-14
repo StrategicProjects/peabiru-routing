@@ -76,6 +76,25 @@ reproducing R5's random number stream, and using Apache Commons Math's
   up to 90 seconds longer (in whole minutes, r5r's minute less one to plus
   two); car access to stops is r5r's. The comparisons check that relation
   (`bench/compare/car_relation.R`).
+<!-- diff:bicycle-end-parts -->
+- By bicycle, the parts of the street segments at the two ends of a trip
+  (between each point's place on its segment and the segment's ends) are
+  timed as each direction of the segment lets a cyclist travel it: ridden
+  at `bike_speed` where cycling is allowed at `RouteParams::max_lts`, walked
+  at `walk_speed` where it is not and walking is allowed, ridden where
+  neither is. R5 rides the parts at the origin and times the part at the
+  destination by the mode its search arrives with. The bicycle matrices
+  (both street engines), accessibility, isochrones, the direct bicycle trip
+  and the bicycle access to public transport follow that rule, and so do
+  the bicycle trips of `detailed_itineraries`, which take the matrix's
+  seconds; the bicycle egress from public transport, timed from a table of
+  distances, does not change. Bicycle times are r5r's where neither point
+  meets a segment walked in either direction, and always with `max_lts =
+  4`; otherwise they are longer, by at most the walk of the walked parts
+  less their ride (`bench/compare/bicycle_relation.R` checks that
+  relation). On r5r's Porto Alegre sample (1,227 points, `max_lts = 2`)
+  504,259 of 1,452,296 pairs take longer (up to 16 minutes); on the São
+  Paulo sample, 40,302 of 104,329 (up to 7).
 
 ### Where results depend on the machine
 
@@ -121,10 +140,11 @@ and run on every push to the main branch (the workflow
   the command-line tool on the Porto Alegre and São Paulo samples and
   compare its CSV output with r5r's (`bench/compare/parity.py`,
   `accessibility.py`, `expanded.py`), failing on any difference (by car,
-  `parity.py --car` checks the relation above);
+  `parity.py --car` checks the relation above; by bicycle,
+  `parity.py --bicycle` and `accessibility.py --bicycle`);
 - `bench/compare/r_parity.R` calls the same functions in the R packages
-  peabiru and r5r and compares the results with `identical()` (by car, with
-  the relation above);
+  peabiru and r5r and compares the results with `identical()` (by car and
+  by bicycle, with the relations above);
   `bench/compare/cli_parity.R` does the same for the command-line tool;
 - `bench/compare/edges.py` compares the street networks edge by edge
   (`peabiru dump-edges` against `bench/r5r/edges_r5r.R`), which is where to

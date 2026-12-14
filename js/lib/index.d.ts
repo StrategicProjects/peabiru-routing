@@ -361,7 +361,11 @@ export interface RoutingOptions {
   bikeSpeed?: number;
   /** Most public transport vehicles boarded in a trip (default 3). */
   maxRides?: number;
-  /** Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2). */
+  /**
+   * Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2),
+   * the parts of the streets at the origin and the destination included (a
+   * part above it is walked).
+   */
   maxLts?: number;
   /**
    * A scenario of car speeds (default null): a table (an object of columns
@@ -2187,7 +2191,11 @@ export interface AssignDemandOptions {
   bikeSpeed?: number;
   /** Most public transport vehicles boarded in a trip (default 3). At most 8 with `method: "frequency_share"`. */
   maxRides?: number;
-  /** Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2). */
+  /**
+   * Highest level of traffic stress a cyclist rides on, 1 to 4 (default 2),
+   * the parts of the streets at the origin and the destination included (a
+   * part above it is walked).
+   */
   maxLts?: number;
   /**
    * On a network with workers, how many of them share out the origins

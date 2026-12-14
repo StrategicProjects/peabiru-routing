@@ -9,6 +9,10 @@ each language:
 - Python:     python/docs/coming-from-r5.md
 - JavaScript: site/js/src/differences.md
 
+The guide of the Rust crate has a page comparing it with r5r too
+(site/rust/src/parity.md), in prose; only the differences marked for "Rust"
+below must be marked there (and no others).
+
 Each item is preceded by a marker, ``<!-- diff:<id> -->``. This script checks
 that every page has the markers of every difference that applies to its
 language (ITEMS below), and no others, so that a difference added to or
@@ -29,6 +33,7 @@ PAGES = {
 }
 
 ALL = frozenset(PAGES)
+PAGES["Rust"] = Path("site/rust/src/parity.md")
 
 # id -> the languages whose page must list it
 ITEMS: dict[str, frozenset[str]] = {
@@ -65,6 +70,10 @@ ITEMS: dict[str, frozenset[str]] = {
     # r5r keeps the first way through a turn restriction to reach a street;
     # peabiru the fastest
     "car-fastest-in-restrictions": ALL,
+    # r5r rides the parts of the street segments at the two ends of a
+    # bicycle trip whatever they allow; peabiru walks those a cyclist may
+    # not ride
+    "bicycle-end-parts": ALL | {"Rust"},
     # warnings peabiru adds
     "elevation-wrapped": ALL,
     "isochrone-repair": frozenset({"R"}),

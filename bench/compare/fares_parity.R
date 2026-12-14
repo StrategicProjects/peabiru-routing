@@ -10,7 +10,10 @@
 # (bench/compare/car_relation.R: peabiru counts the turn onto the
 # destination's street segment, "car-turn-at-destination"; on `city`, with
 # its turn restrictions, also the fastest way through them,
-# "car-fastest-in-restrictions").
+# "car-fastest-in-restrictions"), and one with a bicycle access below
+# max_lts = 4 in that of bicycle_relation() (bench/compare/bicycle_relation.R:
+# peabiru walks the parts of the end segments a cyclist may not ride,
+# "bicycle-end-parts", so its times are r5r's or later).
 #
 #   PEABIRU_R_LIB=<lib with peabiru> Rscript bench/compare/fares_parity.R [poa] [spo] [city] [n_origins]
 #
@@ -91,6 +94,15 @@ both <- function(name, fun, ...) {
                                         else args$max_trip_duration,
                           car_limit = args$max_car_time, restricted = city == "city")
       cat("  car relation:", car_relation_counts(rel),
+          if (length(rel)) paste0("; ", paste(rel, collapse = "; ")) else "", "\n")
+      length(rel) == 0
+    }
+  } else if (fun == "travel_time_matrix" && bicycle_changes(args$mode, args)) {
+    function(x, y) {
+      ends <- bicycle_ends_of(pn, bicycle_points(args), args)
+      rel <- bicycle_relation(x, y, ends, limit = bicycle_limit(args),
+                              transit = has_transit(args$mode))
+      cat("  bicycle relation:", bicycle_relation_counts(rel),
           if (length(rel)) paste0("; ", paste(rel, collapse = "; ")) else "", "\n")
       length(rel) == 0
     }

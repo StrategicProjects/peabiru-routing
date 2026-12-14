@@ -2,7 +2,9 @@
 
 The same calls through ``peabiru`` (Python) and ``r5r`` (R), compared value
 for value: column names and order, row count and order, the type of every
-column, and every value. Doubles are compared exactly: r5r's results are
+column, and every value (calls that involve a car, and calls by bicycle
+below max_lts = 4, in the relations of bench/compare/car_relation.R and
+bench/compare/bicycle_relation.R). Doubles are compared exactly: r5r's results are
 written with 17 significant digits, which identify a double uniquely, and
 parsed back with Python's correctly rounded ``float()``; integer and string
 columns are compared as values, missing values by position. Any difference
@@ -119,6 +121,8 @@ def scenarios(n: int) -> List[Dict[str, Any]]:
         percentiles=[75, 25], max_trip_duration=30, walk_speed=4.2)
     add("ttm_street_BICYCLE_v2", ttm, "street", mode="BICYCLE", departure_datetime=dep,
         bike_speed=15, max_lts=3, max_bike_time=20)
+    add("ttm_street_BICYCLE_lts4", ttm, "street", mode="BICYCLE", departure_datetime=dep,
+        bike_speed=15, max_lts=4)
     add("walk_swap", ttm, "street", destinations=[rows(1, 100)], mode="WALK",
         departure_datetime=dep)
 
@@ -424,6 +428,166 @@ def car_relation(py: pd.DataFrame, ref: pd.DataFrame, args: Dict[str, Any]) -> L
     return out[:20]
 
 
+def bicycle_changes(args: Dict[str, Any]) -> bool:
+    """Whether the bicycle is the mode of the direct trip or of the access
+    (not the egress) below max_lts = 4: the times then follow
+    bicycle_relation() instead of being identical."""
+    modes = args.get("mode", [])
+    modes = [modes] if isinstance(modes, str) else list(modes)
+    return "BICYCLE" in [m.upper() for m in modes] and int(args.get("max_lts", 2)) != 4
+
+
+def bicycle_ends(net: Any, points: pd.DataFrame, args: Dict[str, Any]) -> pd.DataFrame:
+    """The bicycle ends of the points on peabiru's network (the internal
+    binding bench/compare/bicycle_relation.R also uses), by id: pair,
+    forward, backward, origin_extra_s, destination_extra_s."""
+    from peabiru import _peabiru
+    from peabiru._scenario import scenario_spec
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        scen = scenario_spec(None, 1.0, args.get("new_lts"), net)
+    lat = np.ascontiguousarray(points["lat"], dtype=np.float64).tobytes()
+    lon = np.ascontiguousarray(points["lon"], dtype=np.float64).tobytes()
+    r = _peabiru.bicycle_ends(net._core, lat, lon, float(args.get("walk_speed", 3.6)),
+                              float(args.get("bike_speed", 12.0)), int(args.get("max_lts", 2)),
+                              scen)
+    out = pd.DataFrame(r)
+    # (a point that links to no street has no ends, and no times either)
+    for c in ("origin_extra_s", "destination_extra_s"):
+        out[c] = out[c].fillna(0).astype(int)
+    out["pair"] = out["pair"].fillna(-1).astype(int)
+    out.index = [str(i) for i in points["id"]]
+    return out[~out.index.duplicated()]
+
+
+def bicycle_relation(py: pd.DataFrame, ref: pd.DataFrame, ends: pd.DataFrame,
+                     args: Dict[str, Any]) -> List[str]:
+    """Travel times by bicycle (the difference "bicycle-end-parts", as
+    bench/compare/bicycle_relation.R checks it in R; see there): where
+    neither point has a walked end part a time is r5r's; otherwise r5r's or
+    later by at most ceil((origin_extra_s + destination_extra_s) / 60)
+    minutes (a second more, and a minute earlier, between two points on the
+    same segment whose direction along it is walked); with public transport
+    r5r's or later; a pair in r5r's table only within its bound of the
+    limit (any with public transport), none in peabiru's only. Accessibility
+    is r5r's or lower; expanded matrices: the least total_time of each pair
+    r5r's or later; arrival matrices: the latest departure of each pair
+    r5r's or earlier."""
+    out: List[str] = []
+    if list(py.columns) != list(ref.columns):
+        return [f"columns: peabiru {list(py.columns)}, r5r {list(ref.columns)}"]
+    modes = args.get("mode", [])
+    modes = [modes] if isinstance(modes, str) else list(modes)
+    transit = not all(m.upper() in ("WALK", "BICYCLE", "CAR") for m in modes)
+    if "accessibility" in ref.columns:
+        rest = [c for c in ref.columns if c != "accessibility"]
+        a = py[rest].astype(str).reset_index(drop=True)
+        b = ref[rest].astype(str).reset_index(drop=True)
+        if len(a) != len(b) or not (a.values == b.values).all():
+            return ["accessibility: the rows differ"]
+        x = py["accessibility"].to_numpy(dtype=np.float64)
+        y = np.array([float(v) for v in ref["accessibility"]])
+        over = x > y + 1e-12 * np.maximum(1, np.abs(y))
+        if over.any():
+            out.append(f"accessibility: {int(over.sum())} rows above r5r's")
+        print(f"    bicycle relation accessibility: {int((x == y).sum())} equal, "
+              f"{int((x < y).sum())} lower of {len(x)}", flush=True)
+        return out
+    keys = ["from_id", "to_id"]
+
+    def num(v: Any) -> Optional[float]:
+        return None if str(v) in ("NA", "<NA>", "nan", "None") else float(v)
+
+    if "total_time" in ref.columns:
+        arrival = "arrival_datetime" in args
+        col = "departure_time" if arrival else "total_time"
+
+        def least(x: pd.DataFrame) -> Dict[Any, Any]:
+            t: Dict[Any, Any] = {}
+            for f, d, v, tt in x[keys + [col, "total_time"]].astype(str).itertuples(index=False):
+                if num(tt) is None:
+                    continue
+                val = v if arrival else float(v)
+                old = t.get((f, d))
+                t[(f, d)] = val if old is None else (max(old, val) if arrival else min(old, val))
+            return t
+
+        a, b = least(py), least(ref)
+        only = a.keys() - b.keys()
+        if only:
+            out.append(f"{col}: {len(only)} pairs only in peabiru")
+        both = a.keys() & b.keys()
+
+        def sec(t: str) -> int:
+            h, m, x = (int(v) for v in t.split(":"))
+            return 3600 * h + 60 * m + x
+
+        def same(k: Any) -> bool:
+            fo, de = ends.loc[k[0]], ends.loc[k[1]]
+            w = "W" in (fo["forward"], fo["backward"], de["forward"], de["backward"])
+            return w and fo["pair"] >= 0 and fo["pair"] == de["pair"]
+
+        # (see bicycle_relation.R: a tenth of rounding in expanded matrices,
+        # a minute for a same-segment pair walked along in arrival ones)
+        bad = [k for k in both if (sec(a[k]) - sec(b[k]) > (60 if same(k) else 0) if arrival
+                                   else a[k] < b[k] - 0.1 - 1e-9)]
+        if bad:
+            out.append(f"{col}: {len(bad)} pairs beyond r5r's ({'later' if arrival else 'earlier'})")
+        print(f"    bicycle relation {col}: {sum(a[k] == b[k] for k in both)} equal, "
+              f"{sum(a[k] != b[k] for k in both)} changed, {len(b.keys() - a.keys())} only in r5r",
+              flush=True)
+        return out
+    cols = [c for c in ref.columns if c.startswith("travel_time_p")]
+    if not cols:
+        return ["no travel time columns to compare"]
+    limit = int(args.get("max_trip_duration", 120))
+    if not transit and "max_bike_time" in args:
+        limit = min(limit, int(args["max_bike_time"]))
+    pt = py[keys + cols].astype(str)
+    rt = ref[keys + cols].astype(str)
+    a = {(r[0], r[1]): r[2:] for r in pt.itertuples(index=False)}
+    b = {(r[0], r[1]): r[2:] for r in rt.itertuples(index=False)}
+
+    def walked(e: Any) -> bool:
+        return e["forward"] == "W" or e["backward"] == "W"
+
+    for i, c in enumerate(cols):
+        hist: Dict[int, int] = {}
+        n_both = n_equal = 0
+        for k in a.keys() | b.keys():
+            x = num(a[k][i]) if k in a else None
+            y = num(b[k][i]) if k in b else None
+            if x is None and y is None:
+                continue
+            fo, de = ends.loc[k[0]], ends.loc[k[1]]
+            ridden = not walked(fo) and not walked(de)
+            same = (not ridden) and fo["pair"] >= 0 and fo["pair"] == de["pair"]
+            extra = int(fo["origin_extra_s"]) + int(de["destination_extra_s"]) + int(same)
+            bound = -(-extra // 60)
+            low = -1 if same else 0
+            if x is None:
+                if not transit and y + bound < limit:
+                    out.append(f"{c}: {k} only in r5r ({y}), away from the limit")
+                continue
+            if y is None:
+                if not (same and x >= limit - 1):
+                    out.append(f"{c}: {k} only in peabiru ({x})")
+                continue
+            dd = int(x - y)
+            n_both += 1
+            n_equal += dd == 0
+            hist[dd] = hist.get(dd, 0) + 1
+            high = float("inf") if transit else bound
+            if (ridden and not same and dd != 0) or dd < low or dd > high:
+                out.append(f"{c}: {k} peabiru {x} against r5r's {y} (bound {low}..+{bound})")
+        if n_both and n_equal < 0.25 * n_both:
+            out.append(f"{c}: only {n_equal} of {n_both} times are r5r's")
+        print(f"    bicycle relation {c}: " + ", ".join(
+            f"{v:+d}: {hist[v]}" for v in sorted(hist)[:12]), flush=True)
+    return out[:20]
+
+
 # per city, the scenario tables (see scenario_files())
 SCENARIO_FILES: Dict[str, str] = {}
 
@@ -543,7 +707,13 @@ def main() -> int:
             modes = args.get("mode", [])
             modes = [modes] if isinstance(modes, str) else list(modes)
             car = "CAR" in [m.upper() for m in modes + [args.get("mode_egress") or ""]]
-            why = car_relation(py, ref, args) if car else compare(py, ref, types)
+            if car:
+                why = car_relation(py, ref, args)
+            elif bicycle_changes(args):
+                pts = pd.concat([o[["id", "lon", "lat"]], d[["id", "lon", "lat"]]])
+                why = bicycle_relation(py, ref, bicycle_ends(nets[s["network"]], pts, args), args)
+            else:
+                why = compare(py, ref, types)
             same = not why
             print(f"{label:40s} rows {len(ref):9d}  peabiru {secs:7.2f} s  identical {same}",
                   flush=True)

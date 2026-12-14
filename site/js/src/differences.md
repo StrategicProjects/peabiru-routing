@@ -228,8 +228,7 @@ three packages; they are listed here as they apply to JavaScript.
   compared by their time, where r5r keeps the first to arrive (and so does
   its matrix); peabiru's matrix compares them by time too (see the item
   after the next), so the itinerary is never faster than the matrix. The
-  trips on foot and by bicycle are r5r's (but for the last item of this
-  section); the legs by car to and from public transport (`modeEgress:
+  trips on foot and by bicycle are r5r's (but for the last two items of this section); the legs by car to and from public transport (`modeEgress:
   "CAR"`, car access) take r5r's routes, timed to the destination as in the
   next item.
 
@@ -253,8 +252,8 @@ three packages; they are listed here as they apply to JavaScript.
   see the next item). On r5r's Porto Alegre sample (1,227 points, 1,483,605
   pairs, 120 minutes at most), 270,072 pairs take one minute more than in
   r5r, 2 take two more and 5 one less; on the Sao Paulo sample (323 points),
-  19,893 of 104,329 pairs take one minute more and 135 two more. Walking and
-  cycling times are r5r's.
+  19,893 of 104,329 pairs take one minute more and 135 two more. Walking times are r5r's (for cycling
+  times see the item on the parts of the end street segments below).
 
 <!-- diff:car-fastest-in-restrictions -->
 - A turn restriction forbids (or requires) a turn at the end of a street, or
@@ -280,37 +279,69 @@ three packages; they are listed here as they apply to JavaScript.
   (where a turn restriction forbids the turn onto the destination's street
   segment, and the car goes round).
 
+<!-- diff:bicycle-end-parts -->
+- A point meets the streets on a street segment (the street between two
+  intersections), and a trip by bicycle starts and ends on the part of that
+  segment between the point and the segment's ends. r5r rides the parts at
+  the origin at `bikeSpeed` whatever the segment allows, and times the part
+  at the destination by the mode its search arrives with at the end of the
+  segment. peabiru times each part as that direction of the segment lets a
+  cyclist travel it: ridden at `bikeSpeed` where cycling is allowed at
+  `maxLts`; walked at `walkSpeed` where it is not (a street above `maxLts`,
+  or one that forbids cycling that way) and walking is allowed; ridden where
+  neither is. Between two points on the same segment, a direction ridden
+  goes straight along it, as before; a direction walked is compared with the
+  trip round the segment's ends, and the faster is taken. The bicycle trip
+  of `detailedItineraries()` (and the direct option of `tripOptions()`)
+  times those parts alike, so it takes the matrix's seconds, where r5r's
+  itineraries were up to 25.9 minutes slower than its matrix on the city of
+  Porto Alegre. Bicycle times are therefore r5r's where neither point meets
+  a segment walked in either direction, and always with `maxLts: 4` (a point
+  links by bicycle only to a segment cyclists may ride both ways); otherwise
+  they are longer, by at most the walk of the walked parts less their ride.
+  This holds for `travelTimeMatrix()`, `expandedTravelTimeMatrix()`,
+  `arrivalTravelTimeMatrix()`, `isochrone()` and `detailedItineraries()` by
+  bicycle (and `accessibility()`, which is r5r's or lower), for the direct
+  trip by bicycle with `mode: ["BICYCLE", "TRANSIT"]` and for the bicycle
+  access to the stops; the bicycle leg from public transport to the
+  destination (`modeEgress: "BICYCLE"`) does not change (it is timed from a
+  table of distances, which does not look at the level of traffic stress).
+  The parts have no slope cost, as before. On r5r's Porto Alegre sample
+  (1,227 points, `maxLts: 2`, 120 minutes at most), 504,259 of 1,452,296
+  pairs take longer (275,505 by one minute, 124,999 by two, 103,755 by three
+  or more, up to 16) and 3,158 go beyond 120 minutes; on the Sao Paulo
+  sample (323 points), 40,302 of 104,329 pairs take longer (25,028 by one
+  minute, up to 7). With a logistic decay at 30 minutes, accessibility by
+  bicycle falls by 3.1% (Porto Alegre) and 2.7% (Sao Paulo) in total.
+  Walking and driving do not change.
+
 <!-- diff:itineraries-same-segment -->
-- When the origin and the destination
-  meet the same street segment (the street between two intersections),
-  r5r's travel-time matrices go straight along the segment, but its
-  detailed itineraries reach the destination only from one of the
-  segment's two ends: the trip goes to a corner and comes back. On r5r's
-  Porto Alegre sample, of 2,454 pairs of points 10 to 250 m apart, 414
-  walking itineraries, 358 by bicycle and 729 by car take that detour,
-  2.0, 1.0 and 2.1 minutes slower than the matrix at the median (up to
-  16.6, 4.7 and 6.2). peabiru's direct trip (in `detailedItineraries()`, alone
-  or as the direct trip among public transport itineraries, and the
-  direct option of `tripOptions()`) goes straight along the segment when
-  the mode may travel it in that direction and that is faster than the
-  detour. On foot it then takes the time of `travelTimeMatrix()` (the
-  same seconds; its minutes are the matrix's to one minute up, since the
-  matrix rounds down), and so does a car where the segment has the same
-  speed both ways; a one-way street is driven in its direction only (as
-  in r5r, a car point links only to a street it may drive both ways). A
-  bicycle rides along the segment where it may ride it (its permissions
-  and `maxLts`) and is walked at `walkSpeed` where it may not but
-  walking is allowed; the matrix times that stretch at `bikeSpeed`
-  whatever the segment allows, so a walked bicycle is slower than the
-  matrix (on that sample by up to 2 minutes); where walking along is
-  slower than riding to a corner and back (the stretches at both ends of
-  r5r's search are timed at `bikeSpeed` whatever their level of traffic
-  stress), the detour stays. The line of such a trip is the piece of the
-  segment between where the two points meet it, `osm_id_list` and `edge_id_list`
-  the segment's way and edge, and `distance` that piece plus the walks off
-  the street. The same point as origin and destination is a trip of no
-  length along the street (the walks off the street there and back), where
-  r5r's goes to a corner and back. Every other pair is r5r's.
+- When the origin and the destination meet the same street segment (the
+  street between two intersections), r5r's travel-time matrices go straight
+  along the segment, but its detailed itineraries reach the destination only
+  from one of the segment's two ends: the trip goes to a corner and comes
+  back. On r5r's Porto Alegre sample, of 2,454 pairs of points 10 to 250 m
+  apart, 414 walking itineraries, 358 by bicycle and 729 by car take that
+  detour, 2.0, 1.0 and 2.1 minutes slower than the matrix at the median (up
+  to 16.6, 4.7 and 6.2). peabiru's direct trip (in `detailedItineraries()`,
+  alone or as the direct trip among public transport itineraries, and the
+  direct option of `tripOptions()`) goes straight along the segment when the
+  mode may travel it in that direction and that is faster than the detour.
+  On foot it then takes the time of `travelTimeMatrix()` (the same seconds;
+  its minutes are the matrix's to one minute up, since the matrix rounds
+  down), and so does a car where the segment has the same speed both ways; a
+  one-way street is driven in its direction only (as in r5r, a car point
+  links only to a street it may drive both ways). A bicycle rides along the
+  segment where it may ride it (its permissions and `maxLts`) and is walked
+  at `walkSpeed` where it may not but walking is allowed, and takes the
+  matrix's time, which times that stretch the same way (see the previous
+  item); where walking along is slower than riding round the segment's ends,
+  the trip goes round, as the matrix does. The line of such a trip is the
+  piece of the segment between where the two points meet it, `osm_id_list`
+  and `edge_id_list` the segment's way and edge, and `distance` that piece
+  plus the walks off the street. The same point as origin and destination is
+  a trip of no length along the street (the walks off the street there and
+  back), where r5r's goes to a corner and back. Every other pair is r5r's.
 
 ### Warnings peabiru adds
 

@@ -51,6 +51,61 @@ fn find_snap<'py>(
     Ok(d)
 }
 
+/// For the comparison with r5r in the repository's tools (bench/compare),
+/// not for users: per point, where it meets the streets by bicycle and how
+/// a bicycle travels the two parts of that edge with these settings, as
+/// lists (`None` where the point cannot be linked). See
+/// `peabiru_core::unstable::bicycle_ends`.
+#[pyfunction]
+#[pyo3(signature = (network, lat, lon, walk_speed, bike_speed, max_lts, scenario = None))]
+#[allow(clippy::too_many_arguments)]
+fn bicycle_ends<'py>(
+    py: Python<'py>,
+    network: &Network,
+    lat: &[u8],
+    lon: &[u8],
+    walk_speed: f64,
+    bike_speed: f64,
+    max_lts: i32,
+    scenario: Option<Bound<'py, PyDict>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let pts = points(lat, lon)?;
+    let s = super::scenario::scenario_of(scenario.as_ref())?;
+    let ends = py
+        .detach(|| {
+            peabiru_core::unstable::bicycle_ends(
+                &network.net,
+                &pts,
+                walk_speed,
+                bike_speed,
+                max_lts,
+                &s,
+            )
+        })
+        .map_err(value_err)?;
+    let int = |f: fn(&peabiru_core::unstable::BicycleEnd) -> i64| -> Vec<Option<i64>> {
+        ends.iter().map(|e| e.as_ref().map(f)).collect()
+    };
+    let chr = |f: fn(&peabiru_core::unstable::BicycleEnd) -> char| -> Vec<Option<String>> {
+        ends.iter()
+            .map(|e| e.as_ref().map(|e| f(e).to_string()))
+            .collect()
+    };
+    let d = PyDict::new(py);
+    d.set_item("pair", int(|e| i64::from(e.pair)))?;
+    d.set_item("distance0_mm", int(|e| i64::from(e.distance0_mm)))?;
+    d.set_item("distance1_mm", int(|e| i64::from(e.distance1_mm)))?;
+    d.set_item("off_street_mm", int(|e| i64::from(e.off_street_mm)))?;
+    d.set_item("forward", chr(|e| e.forward))?;
+    d.set_item("backward", chr(|e| e.backward))?;
+    d.set_item("origin_extra_s", int(|e| i64::from(e.origin_extra_s)))?;
+    d.set_item(
+        "destination_extra_s",
+        int(|e| i64::from(e.destination_extra_s)),
+    )?;
+    Ok(d)
+}
+
 /// `[xmin, ymin, xmax, ymax]` of the street network (R5's envelope).
 #[pyfunction]
 fn street_bbox(network: &Network) -> [f64; 4] {
@@ -380,6 +435,7 @@ fn gtfs_errors<'py>(py: Python<'py>, paths: Vec<String>) -> PyResult<Bound<'py, 
 /// Add the functions of this module to the extension.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(find_snap, m)?)?;
+    m.add_function(wrap_pyfunction!(bicycle_ends, m)?)?;
     m.add_function(wrap_pyfunction!(street_bbox, m)?)?;
     m.add_function(wrap_pyfunction!(street_vertices, m)?)?;
     m.add_function(wrap_pyfunction!(transit_stops, m)?)?;

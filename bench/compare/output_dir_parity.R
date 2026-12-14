@@ -2,7 +2,8 @@
 # r5r 2.5.0: the same calls through peabiru:: and r5r::, each writing into an
 # empty directory of its own; the two directories must list the same file
 # names and every file must be byte-identical (by car, the travel times are
-# compared by bench/compare/car_relation.R instead). Any difference (a file only
+# compared by bench/compare/car_relation.R instead; by bicycle below
+# max_lts = 4, by bench/compare/bicycle_relation.R). Any difference (a file only
 # on one side, or the first differing line of a file) is reported and makes
 # the script stop with an error. Each scenario also checks that the files
 # hold the rows of peabiru's in-memory result (before the NA rules of the R
@@ -77,13 +78,14 @@ script_dir <- local({
   if (length(f)) dirname(normalizePath(f[1])) else file.path("bench", "compare")
 })
 source(file.path(script_dir, "car_relation.R"))
+source(file.path(script_dir, "bicycle_relation.R"))
 
 # Files of calls that involve a car (the difference "car-turn-at-destination":
 # peabiru counts the turn onto the destination's street segment): the same
 # file names and header lines; the times in the relation of car_relation(),
 # all origins together; accessibility files by their other columns. NULL or
 # the problems found.
-compare_car_dirs <- function(a, b, args) {
+compare_car_dirs <- function(a, b, args, net = NULL) {
   fa <- sort(list.files(a))
   fb <- sort(list.files(b))
   if (!identical(fa, fb)) return("the file names differ")
@@ -92,11 +94,28 @@ compare_car_dirs <- function(a, b, args) {
       return(paste(f, "header line differs"))
     }
   }
-  rd <- function(d) do.call(rbind, lapply(file.path(d, fa), utils::read.csv,
-                                          colClasses = c(from_id = "character", to_id = "character"),
-                                          check.names = FALSE))
+  rd1 <- function(p) {
+    ids <- intersect(c("from_id", "to_id", "id"),
+                     gsub("\"", "", strsplit(readLines(p, n = 1), ",")[[1]]))
+    utils::read.csv(p, colClasses = stats::setNames(rep("character", length(ids)), ids),
+                    check.names = FALSE)
+  }
+  rd <- function(d) do.call(rbind, lapply(file.path(d, fa), rd1))
   pb <- rd(a)
   r5 <- rd(b)
+  if (!"CAR" %in% toupper(c(args$mode, args$mode_egress))) {
+    # by bicycle (bicycle_relation.R): peabiru walks the parts of the end
+    # segments a cyclist may not ride
+    limit <- bicycle_limit(args)
+    rel <- if ("accessibility" %in% names(r5)) {
+      bicycle_accessibility_relation(pb, r5)
+    } else {
+      bicycle_relation(pb, r5, bicycle_ends_of(net, bicycle_points(args), args), limit = limit,
+                       transit = has_transit(args$mode), arrival = !is.null(args$arrival_datetime))
+    }
+    message("    ", bicycle_relation_counts(rel))
+    return(if (length(rel)) paste(rel, collapse = "; ") else NULL)
+  }
   if ("accessibility" %in% names(r5)) {
     rest <- setdiff(names(r5), "accessibility")
     if (!identical(pb[rest], r5[rest])) return("accessibility files: other columns differ")
@@ -143,8 +162,9 @@ check <- function(city, name, fun_name, net, args, mem_check = TRUE) {
     why <- "the return value is not output_dir"
   }
   if (is.null(why)) {
-    why <- if ("CAR" %in% toupper(c(args$mode, args$mode_egress))) {
-      compare_car_dirs(d_pb, d_r5, args)
+    why <- if ("CAR" %in% toupper(c(args$mode, args$mode_egress)) ||
+               bicycle_changes(args$mode, args)) {
+      compare_car_dirs(d_pb, d_r5, args, net$pb)
     } else {
       compare_dirs(d_pb, d_r5)
     }
@@ -209,6 +229,9 @@ for (city in cities) {
     check(city, paste0("ttm_", m), "travel_time_matrix", net,
           list(origins = points, destinations = points, mode = m))
   }
+  # every part of a street a cyclist may ride: byte-identical
+  check(city, "ttm_BICYCLE_lts4", "travel_time_matrix", net,
+        list(origins = points, destinations = points, mode = "BICYCLE", max_lts = 4L))
   # more origins than destinations: in memory both packages route WALK
   # from the destinations (and the two directions can differ), the files are
   # routed from the origins, so the rows are not those of the in-memory

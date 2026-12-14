@@ -121,9 +121,9 @@ print("cycle lanes along them:     ", summary("BICYCLE", new_lts=lanes))
 ```
 
 ```text
-by bicycle:                  (729, 11.82)
-primary roads at LTS 1:      (729, 11.21)
-cycle lanes along them:      (729, 10.87)
+by bicycle:                  (729, 12.12)
+primary roads at LTS 1:      (729, 11.52)
+cycle lanes along them:      (729, 11.17)
 ```
 
 The lines lower the stress of more streets than the way ids do: an edge

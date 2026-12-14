@@ -2,7 +2,8 @@
 # peabiru accessibility on r5r's sample data, one run per row of
 # bench/r5r/accessibility_settings.csv (the settings bench_accessibility.R
 # gave r5r), then parity against bench/results/r5r/<city>_ACCESS_<setting>.csv
-# (by car, the rows only: see bench/compare/accessibility.py --car).
+# (by car, the rows only: see bench/compare/accessibility.py --car; by
+# bicycle, the rows and every value at most r5r's: --bicycle).
 #
 # Usage: bench/peabiru/run_accessibility.sh [city ...]   (default: poa spo)
 # Env:   PEABIRU_ROOT  repository with bench/data and bench/results
@@ -45,6 +46,10 @@ for c in "${cities[@]}"; do
     # (the difference car-turn-at-destination): the rows are compared, the
     # values reported
     car=(); [[ "$mode" == *CAR* ]] && car=(--car)
+    # by bicycle (max_lts 2), peabiru walks the parts of the end segments a
+    # cyclist may not ride (the difference bicycle-end-parts): every value
+    # r5r's or lower
+    [[ "$mode" == *BICYCLE* ]] && car=(--bicycle)
     python3 -I "$repo/bench/compare/accessibility.py" ${car[@]+"${car[@]}"} "$root/bench/results/r5r/$f" "$out/$f" || status=1
   done < <(tail -n +2 "$repo/bench/r5r/accessibility_settings.csv")
 done

@@ -84,12 +84,51 @@ expect_car_times_r5r <- function(pb, r5, limit = 120, car_limit = NULL, min_equa
   invisible(attr(rel, "counts"))
 }
 
+# Travel times by bicycle, against r5r's: the relation of
+# bicycle_relation() (bench/compare/bicycle_relation.R; the difference
+# "bicycle-end-parts"): peabiru walks the parts of the street segments at
+# the two ends of a trip that a cyclist may not ride at `max_lts`, so a
+# bicycle time is r5r's where neither point has such a part (and always
+# with max_lts = 4), and otherwise r5r's or later by at most the extra
+# seconds of those parts (with public transport: r5r's or later). `network`
+# is peabiru's network and `args` the call's arguments (origins,
+# destinations, mode, walk_speed, bike_speed, max_lts, new_lts).
+# Accessibility is r5r's or lower. Returns the counts, invisibly (printed
+# with PEABIRU_PARITY_CAR_REPORT set).
+bicycle_relation_file <- c(file.path("..", "bicycle_relation.R"),
+                           file.path("bench", "compare", "bicycle_relation.R"),
+                           "bicycle_relation.R")
+source(bicycle_relation_file[file.exists(bicycle_relation_file)][1], local = TRUE)
+rm(bicycle_relation_file)
+expect_bicycle_times_r5r <- function(pb, r5, network, args, limit = 120, min_equal = 0.25) {
+  pb <- no_selfref(pb)
+  r5 <- no_selfref(r5)
+  if ("accessibility" %in% names(r5)) {
+    rel <- bicycle_accessibility_relation(pb, r5)
+  } else {
+    pts <- bicycle_points(args)
+    ends <- bicycle_ends_of(network, pts, args)
+    limit <- min(limit, bicycle_limit(args))
+    rel <- bicycle_relation(pb, r5, ends, limit = limit, transit = has_transit(args$mode),
+                            min_equal = min_equal)
+  }
+  expect(length(rel) == 0, paste(c("bicycle times against r5r's:", rel), collapse = "\n  "))
+  if (nzchar(Sys.getenv("PEABIRU_PARITY_CAR_REPORT"))) {
+    message("bicycle times: ", bicycle_relation_counts(rel))
+  }
+  invisible(attr(rel, "counts"))
+}
+
 # expect_car_times_r5r() for the street modes in `mode` and `mode_egress`
-# that include a car, expect_identical_r5r() otherwise.
+# that include a car, expect_bicycle_times_r5r() where the bicycle is the
+# mode of the direct trip or of the access below max_lts = 4 (`network` and
+# `args` given), expect_identical_r5r() otherwise.
 expect_r5r_by_mode <- function(pb, r5, mode, mode_egress = NULL, limit = 120,
-                               car_limit = NULL) {
+                               car_limit = NULL, network = NULL, args = NULL) {
   if ("CAR" %in% toupper(c(mode, mode_egress))) {
     expect_car_times_r5r(pb, r5, limit, car_limit)
+  } else if (!is.null(args) && bicycle_changes(mode, args)) {
+    expect_bicycle_times_r5r(pb, r5, network, args, limit)
   } else {
     expect_identical_r5r(pb, r5)
   }
@@ -203,6 +242,11 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
   car <- NULL
   direct_mode <- intersect(toupper(street_mode), street)
   direct_mode <- if (length(direct_mode)) direct_mode[1] else "WALK"
+  bike_access <- bicycle_access_pairs(pb, r5, network, args, direct_mode, key_pair, tol_min)
+  if (length(bike_access$keys)) {
+    pb <- bike_access$pb
+    r5 <- bike_access$r5
+  }
   checked <- expect_direct_faster(pb, r5, network, direct_mode, walk_speed, limit, args,
                                   r5r_network, off, key_pair, is_direct, tol_min)
   pb <- checked$pb
@@ -228,14 +272,24 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
     other <- which(key_pair(pb) == k)
     if (r5$option[d] == 1L && length(rows) == 1L && length(other) > 0) {
       # the direct trip was r5r's fastest; public transport is faster now
+      # (by bicycle, than peabiru's direct trip, which may be slower than
+      # r5r's: see expect_direct_faster())
       expect_false(any(is_direct(pb)[other]))
-      expect_lte(pb$total_duration[other[1]], late + tol_min)
+      if (direct_mode != "BICYCLE") expect_lte(pb$total_duration[other[1]], late + tol_min)
       expect_gte(pb$total_duration[other[1]] + tol_min, r5$total_duration[d])
       drop_r5[rows] <- TRUE
       drop_pb[other] <- TRUE
     } else {
-      # beyond the limit: the other options are r5r's, one place up
-      expect_gte(late + tol_min, limit)
+      # beyond the limit: the other options are r5r's, one place up (by
+      # bicycle, a walked part of an end segment can take the trip beyond:
+      # peabiru's matrix, which the trip takes to the minute, is then
+      # within a minute of the limit)
+      if (direct_mode == "BICYCLE") {
+        m <- street_matrix_minutes(r5[d, ], "BICYCLE", network, r5r_network, args, walk_speed)
+        expect_true(isTRUE(m + 1 >= limit) || late + tol_min >= limit)
+      } else {
+        expect_gte(late + tol_min, limit)
+      }
       drop_r5[d] <- TRUE
       later <- rows[r5$option[rows] > r5$option[d]]
       r5$option[later] <- r5$option[later] - 1L
@@ -279,6 +333,49 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
   invisible(structure(n, car = car))
 }
 
+# ---- detailed itineraries: bicycle access ------------------------------------
+
+# Public transport itineraries reached by bicycle (`direct_mode` "BICYCLE",
+# public transport in args$mode, max_lts below 4) from an origin with a
+# walked end part (the difference "bicycle-end-parts"): the bicycle leg to
+# the first stop walks that part, so its duration, and possibly the vehicles
+# boarded, differ from r5r's. For each such pair the fastest option of
+# peabiru's is r5r's fastest or later (to `tol_min`), and a pair may have
+# options in r5r's table only (a limit), not in peabiru's only; these
+# pairs are then taken out of both tables. Returns the tables left and the
+# keys taken out.
+bicycle_access_pairs <- function(pb, r5, network, args, direct_mode, key_pair, tol_min) {
+  none <- list(pb = pb, r5 = r5, keys = character())
+  if (direct_mode != "BICYCLE" || !has_transit(args$mode) || is.null(network) ||
+      !bicycle_changes(args$mode, args)) {
+    return(none)
+  }
+  o <- unique(rbind(data.frame(lat = pb$from_lat, lon = pb$from_lon),
+                    data.frame(lat = r5$from_lat, lon = r5$from_lon)))
+  if (nrow(o) == 0) return(none)
+  o$id <- paste(o$lat, o$lon)
+  ends <- bicycle_ends_of(network, o, args)
+  walked <- ends$id[ends$forward %in% "W" | ends$backward %in% "W"]
+  key_o <- function(x) paste(x$from_lat, x$from_lon) %in% walked
+  keys <- unique(c(key_pair(pb)[key_o(pb)], key_pair(r5)[key_o(r5)]))
+  if (!length(keys)) return(none)
+  best <- function(x) {
+    k <- key_pair(x)
+    tapply(x$total_duration[k %in% keys], k[k %in% keys], min)
+  }
+  a <- best(pb)
+  b <- best(r5)
+  expect_length(setdiff(names(a), names(b)), 0)
+  both <- intersect(names(a), names(b))
+  expect_true(all(a[both] >= b[both] - tol_min))
+  renumber <- function(x) {
+    x <- x[!key_pair(x) %in% keys, ]
+    if (!inherits(x, "data.table")) row.names(x) <- NULL
+    x
+  }
+  list(pb = renumber(pb), r5 = renumber(r5), keys = keys)
+}
+
 # ---- detailed itineraries: faster direct trips ------------------------------
 
 # The direct trips of peabiru against r5r's where peabiru's may be faster:
@@ -286,12 +383,14 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
 # where r5r's search is not exact and often returns a slower, longer one;
 # by every street mode, between two points on the same street segment, the
 # trip straight along the segment (the difference "itineraries-same-segment"),
-# where r5r's goes to an end of the segment and back. Per pair with a direct
-# trip by `mode`, `late` being r5r's duration plus the walk from the street
-# to the destination (as expect_itineraries_r5r() adds it):
+# where r5r's goes to an end of the segment and back; by bicycle, the parts
+# of the end segments a cyclist may not ride are walked (the difference
+# "bicycle-end-parts"), where r5r's rides those at the origin. Per pair with
+# a direct trip by `mode`, `late` being r5r's duration plus the walk from
+# the street to the destination (as expect_itineraries_r5r() adds it):
 #
-# - peabiru's is never slower: its duration is at most `late` (to the
-#   tolerance `tol_min` of expect_itineraries_r5r());
+# - peabiru's is never slower, but by bicycle: its duration is at most
+#   `late` (to the tolerance `tol_min` of expect_itineraries_r5r());
 # - where peabiru's takes r5r's route (its duration is `late` to the
 #   tolerance, its distance r5r's plus the walks off the street, and its
 #   line and ways, where the result has them, r5r's), the trip is left to
@@ -302,19 +401,21 @@ expect_itineraries_r5r <- function(pb, r5, network, street_mode, walk_speed = 3.
 #   r5r's detour), or where only peabiru has one (r5r's slower trip was
 #   beyond the limit, or slower than public transport with
 #   `shortest_path`), it must agree with peabiru's travel-time matrix by
-#   that mode for the pair (itself checked against r5r's: identical on foot
-#   and by bicycle; by car in the relation of expect_car_times_r5r(), since
-#   peabiru's counts the turn onto the destination's street segment):
+#   that mode for the pair (itself checked against r5r's: identical on
+#   foot; by bicycle in the relation of expect_bicycle_times_r5r(), since
+#   peabiru walks the parts of the end segments a cyclist may not ride; by
+#   car in the relation of expect_car_times_r5r(), since peabiru's counts
+#   the turn onto the destination's street segment):
 #   - on foot, the trip must run along one street segment
 #     (along_one_segment(): its line runs on one street edge from where the
 #     origin meets the street, as find_snap() gives it, to where the
 #     destination does) and takes the matrix's seconds, which go along the
 #     segment too: its minutes are the matrix's to one minute up (the
 #     matrix rounds its seconds down to the minute);
-#   - by bicycle, the trip must run along one segment and take at least the
-#     matrix's minutes (a bicycle is walked along a segment of a higher
-#     level of traffic stress than `max_lts`, which the matrix times at the
-#     cycling speed);
+#   - by bicycle, any route: it takes the matrix's seconds (the parts of
+#     the segments at the two ends timed alike, ridden or walked as the
+#     segment lets a cyclist travel them, and straight along one segment
+#     too), so its minutes are the matrix's to one minute up;
 #   - by car, any route: at most the matrix's minutes plus a minute and
 #     the rounding of total_duration; away from the origin's segment at
 #     least the matrix's minutes less that rounding, along one segment at
@@ -355,8 +456,10 @@ expect_direct_faster <- function(pb, r5, network, mode, walk_speed, limit, args,
       next
     }
     late <- r5$total_duration[j] + off(r5$to_lat[j], r5$to_lon[j]) / (walk_speed / 3.6) / 60
-    expect_lte(pb$total_duration[i], late + tol_min)
-    as_fast <- pb$total_duration[i] >= late - tol_min
+    # by bicycle, a part of an end segment walked may make peabiru's slower
+    # (checked against the matrix below)
+    if (mode != "BICYCLE") expect_lte(pb$total_duration[i], late + tol_min)
+    as_fast <- abs(pb$total_duration[i] - late) <= tol_min
     # the same route: the same time and length, and the same line and
     # ways where the result has them
     extra <- off(r5$from_lat[j], r5$from_lon[j]) + off(r5$to_lat[j], r5$to_lon[j])
@@ -398,7 +501,7 @@ expect_direct_faster <- function(pb, r5, network, mode, walk_speed, limit, args,
     ok <- !is.na(m) & switch(mode,
       CAR = car_bound,
       WALK = along & up_to_minute,
-      BICYCLE = along & t >= m - 1e-9
+      BICYCLE = up_to_minute
     )
     if (!all(ok)) {
       bad <- which(!ok)
@@ -454,8 +557,9 @@ street_args <- function(args) {
 
 # The travel-time matrix by `mode` (minutes) of peabiru and of r5r for the
 # pairs of the rows `x`, with the street arguments of the call `args`; r5r's
-# (when `r5r_network` is given) identical on foot and by bicycle, and by car
-# in the relation of expect_car_times_r5r() to peabiru's.
+# (when `r5r_network` is given) identical on foot, by bicycle in the
+# relation of expect_bicycle_times_r5r() and by car in that of
+# expect_car_times_r5r() to peabiru's.
 street_matrix_minutes <- function(x, mode, network, r5r_network, args, walk_speed) {
   pts <- unique(data.frame(lat = c(x$from_lat, x$to_lat), lon = c(x$from_lon, x$to_lon)))
   pts$id <- paste(pts$lat, pts$lon)
@@ -471,6 +575,9 @@ street_matrix_minutes <- function(x, mode, network, r5r_network, args, walk_spee
     if (mode == "CAR") {
       # peabiru's counts the turn onto the destination's street segment
       expect_car_times_r5r(m, r, limit = a$max_trip_duration, min_equal = 0)
+    } else if (bicycle_changes(mode, a)) {
+      # peabiru's walks the parts of the end segments a cyclist may not ride
+      expect_bicycle_times_r5r(m, r, network, a, limit = a$max_trip_duration, min_equal = 0)
     } else {
       key <- function(y) paste(y$from_id, y$to_id, sep = "\r")
       both <- merge(data.frame(k = key(m), a = m$travel_time_p50),

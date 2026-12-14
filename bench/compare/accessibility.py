@@ -1,6 +1,6 @@
 """Compare two accessibility tables in r5r's format.
 
-Usage: python accessibility.py [--car] reference.csv candidate.csv
+Usage: python accessibility.py [--car | --bicycle] reference.csv candidate.csv
 
 Files have id, opportunity, percentile, [cutoff,] accessibility, one row per
 key. Values are parsed as doubles (r5r's baseline is written with %.17g and
@@ -15,6 +15,12 @@ the turn onto the destination's street segment (the difference
 minutes and the values differ; as bench/compare/py_parity.py does, the rows
 (every column but accessibility, in order) must be r5r's, and the values
 are reported, not compared.
+
+With --bicycle (accessibility by bicycle below max_lts = 4, peabiru's
+against r5r's): peabiru walks the parts of the end street segments a
+cyclist may not ride (the difference "bicycle-end-parts"), so its times are
+r5r's or later; the rows must be r5r's and every value r5r's or lower (to a
+relative 1e-12).
 """
 import csv
 import sys
@@ -30,7 +36,7 @@ def load(path):
         return keys, rows
 
 
-def main(ref_path, cand_path, car=False):
+def main(ref_path, cand_path, car=False, bicycle=False):
     rk, ref = load(ref_path)
     ck, cand = load(cand_path)
     if rk != ck:
@@ -67,6 +73,16 @@ def main(ref_path, cand_path, car=False):
         if max_abs > total[2]:
             total[2], total[4] = max_abs, worst
         total[3] = max(total[3], max_rel)
+    if bicycle:
+        rows_ok = total[0] == len(ref) == len(cand) and same_order
+        above = [k for k in rd if k in cd and cd[k] > rd[k] + 1e-12 * max(1.0, abs(rd[k]))]
+        lower = sum(1 for k in rd if k in cd and cd[k] < rd[k])
+        status = "OK" if rows_ok and not above else "DIFF"
+        print(f"{status} (bicycle: at most r5r's) rows r5r {len(ref)} peabiru {len(cand)} "
+              f"compared {total[0]} exact {total[1]} lower {lower} above {len(above)} "
+              f"sum r5r {sum(rd.values()):.6g} peabiru {sum(cd.values()):.6g} same order {same_order}")
+        print("\n".join(lines))
+        return 0 if status == "OK" else 1
     if car:
         status = "OK" if (total[0] == len(ref) == len(cand) and same_order) else "DIFF"
         print(f"{status} (car: rows compared, values reported) rows r5r {len(ref)} peabiru "
@@ -86,8 +102,9 @@ def main(ref_path, cand_path, car=False):
 if __name__ == "__main__":
     args = sys.argv[1:]
     car = args[:1] == ["--car"]
-    if car:
+    bicycle = args[:1] == ["--bicycle"]
+    if car or bicycle:
         args = args[1:]
     if len(args) < 2:
         sys.exit(__doc__)
-    sys.exit(main(args[0], args[1], car))
+    sys.exit(main(args[0], args[1], car, bicycle))

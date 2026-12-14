@@ -54,7 +54,7 @@ print(len(bike), "pairs within 10 minutes;", bike["travel_time_p50"].max(), "at 
 ```
 
 ```text
-406 pairs within 10 minutes; 10 at most
+398 pairs within 10 minutes; 10 at most
 ```
 
 A street trip has one travel time, so every requested percentile gets the
@@ -131,7 +131,7 @@ print([round(float(m["travel_time_p50"].mean()), 2) for m in (every, bus, bike_c
 ```
 
 ```text
-[18.03, 19.35, 12.14]
+[18.03, 19.35, 12.47]
 ```
 
 ### Departure times

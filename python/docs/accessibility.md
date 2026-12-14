@@ -111,9 +111,9 @@ print(a.head(3))
 
 ```text
                 id opportunity  percentile  accessibility
-0  89a8100c00fffff        jobs          50   24448.202280
-1  89a8100c007ffff        jobs          50   21875.710706
-2  89a8100c077ffff        jobs          50   24385.802656
+0  89a8100c00fffff        jobs          50   23998.027995
+1  89a8100c007ffff        jobs          50   21466.191690
+2  89a8100c077ffff        jobs          50   23930.707264
 ```
 
 Accessibility values are doubles (`float64`). The travel time given to the

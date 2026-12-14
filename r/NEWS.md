@@ -1,5 +1,27 @@
 # peabiru (development version)
 
+* By bicycle, the parts of the streets at the two ends of a trip (between
+  each point and the corners of its street segment) are ridden only where
+  the street lets a cyclist ride that way at `max_lts`, and walked at
+  `walk_speed` where it does not (a street above `max_lts`, or one that
+  forbids cycling that way); they were ridden at the origin whatever the
+  street allows, and timed at the destination by the mode the search
+  arrived with, as in r5r. **Bicycle travel times change, and only become
+  longer**: in `travel_time_matrix()`, `expanded_travel_time_matrix()`,
+  `arrival_travel_time_matrix()`, `isochrone()` and `accessibility()`
+  (lower) by bicycle, and in the direct trip and the bicycle access with
+  `mode = c("BICYCLE", "TRANSIT")`. A time is unchanged where neither point
+  meets a street walked in either direction, and always with `max_lts =
+  4`. On r5r's Porto Alegre sample (1,227 points, `max_lts = 2`), 504,259
+  of 1,452,296 pairs take longer (median 1 minute, up to 16) and 3,158 go
+  beyond 120 minutes; on its Sao Paulo sample, 40,302 of 104,329 (up to 7).
+  `detailed_itineraries()` times those parts the same way, so a bicycle
+  trip now takes the matrix's time (it was up to 25.9 minutes slower on
+  the city of Porto Alegre). The bicycle leg from public transport to the
+  destination (`mode_egress = "BICYCLE"`), walking and driving do not
+  change. This is a difference from r5r (see the article "Compared with
+  r5r").
+
 * `detailed_itineraries()`: between two points on the same street segment
   (the street between two intersections), the direct trip now goes
   straight along the segment when the mode may travel it in that direction
@@ -12,8 +34,9 @@
   cycling and 729 car itineraries change; on foot they now take the
   matrix's time (they were 2.0 minutes slower at the median, up to 16.6).
   A one-way street is driven in its direction only. A bicycle is walked
-  along a segment it may not ride (`max_lts`), at `walk_speed`, where the
-  matrix rides it; the detour stays where it is faster than walking along.
+  along a segment it may not ride (`max_lts`), at `walk_speed`, as the
+  matrix now times it (see the first item); the trip goes round where that
+  is faster than walking along.
   The same point as origin and destination is a trip of no length along
   the street. Other pairs, the legs to and from public transport and the
   matrices do not change. This is a difference from r5r (see the article
