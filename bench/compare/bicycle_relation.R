@@ -44,11 +44,14 @@
 #   (with public transport: any, the bicycle access has a limit of its
 #   own); a pair in peabiru's only is a same-segment pair at the limit;
 # - expanded matrices (total_time, by departure minute; `arrival = FALSE`):
-#   the least total_time of each pair is r5r's or later, to a tenth of a
-#   minute (the total_time of a public transport trip is the sum of its
-#   legs, each rounded to a tenth, which can be a tenth below the time the
-#   search compared with the direct trip: where peabiru's direct trip is
-#   now slower, such a trip shows), and a pair may be in r5r's table only;
+#   the least total_time of each pair is r5r's or later, to two tenths of
+#   a minute (the total_time of a public transport trip is the sum of its
+#   legs, each rounded to a tenth: a longer bicycle access to the same
+#   vehicle moves time from the wait to the access, and the two roundings
+#   can take up to two tenths off the sum; the sum can also be a tenth
+#   below the time the search compared with the direct trip, which shows
+#   where peabiru's direct trip is now slower), and a pair may be in r5r's
+#   table only;
 #   arrival matrices (`arrival = TRUE`): the latest departure of each pair
 #   that arrives in time is r5r's or earlier (its total_time may then be
 #   shorter or longer; a same-segment pair as above, a minute later), and
@@ -278,8 +281,8 @@ bicycle_expanded_relation <- function(pb, r5, problems, arrival, from_ends, to_e
     bad <- late > ifelse(same, 60, 0)
     what <- "departures later than r5r's"
   } else {
-    bad <- a[both] < b[both] - 0.1 - 1e-9
-    what <- "least times earlier than r5r's by more than a tenth"
+    bad <- a[both] < b[both] - 0.2 - 1e-9
+    what <- "least times earlier than r5r's by more than two tenths"
   }
   if (any(bad)) problems <- c(problems, sprintf("%s: %d %s", col, sum(bad), what))
   counts <- list()
