@@ -125,6 +125,11 @@ fn point_in_polygon(p: [f64; 2], poly: &[[f64; 2]]) -> In {
 
 /// isoband `polygon_in_polygon` with `fast = true`: the first vertex of
 /// `query` that is clearly inside or outside `reference` decides.
+///
+/// Beyond isoband: when every vertex of `query` lies on `reference` (a ring
+/// inscribed in another, which a surface of whole minutes makes when grid
+/// values equal the cutoff), the middle of the first side of `query` that is
+/// clearly inside or outside decides. isoband stops with an error there.
 fn polygon_in_polygon(query: &[[f64; 2]], reference: &[[f64; 2]]) -> In {
     let (mut ins, mut out) = (0, 0);
     for &q in &query[..query.len() - 1] {
@@ -135,6 +140,19 @@ fn polygon_in_polygon(query: &[[f64; 2]], reference: &[[f64; 2]]) -> In {
         }
         if ins > 0 || out > 0 {
             break;
+        }
+    }
+    if ins == 0 && out == 0 {
+        for w in query.windows(2) {
+            if w[0] == w[1] {
+                continue;
+            }
+            let mid = [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0];
+            match point_in_polygon(mid, reference) {
+                In::Inside => return In::Inside,
+                In::Outside => return In::Outside,
+                In::Undetermined => {}
+            }
         }
     }
     if ins > 0 && out == 0 {
@@ -154,8 +172,8 @@ fn is_valid_ring(poly: &[[f64; 2]]) -> bool {
 /// isoband `separate_polygons`: close every ring, find which rings enclose
 /// which, and make polygons of the outermost rings with the rings directly
 /// inside them as holes (reversed), in ring order. `Err` when two rings
-/// touch so that neither can be said to be inside or outside the other
-/// (isoband stops there too).
+/// coincide so that neither can be said to be inside or outside the other
+/// (isoband stops earlier: whenever every vertex of a ring lies on another).
 pub(crate) fn separate_polygons(rings: Vec<Ring>) -> Result<Vec<Polygon>, String> {
     let mut polys = rings;
     for p in &mut polys {
@@ -254,5 +272,28 @@ mod tests {
             vec![[1.0, 0.0], [2.0, 1.0], [1.0, 2.0], [0.0, 1.0], [1.0, 0.0]];
         assert_eq!(point_in_polygon([0.5, 1.0], &diamond), In::Inside);
         assert_eq!(point_in_polygon([-1.0, 1.0], &diamond), In::Outside);
+    }
+
+    /// A ring with every vertex on the ring around it: the middles of its
+    /// sides say it is inside (isoband stops with an error here). Found on a
+    /// car isochrone of the Recife metropolitan region, where grid values
+    /// equal to the cutoff inscribe a diamond in a square.
+    #[test]
+    fn a_ring_inscribed_in_another() {
+        let outer = square(0.0, 0.0, 2.0);
+        let diamond: Ring = vec![[1.0, 0.0], [2.0, 1.0], [1.0, 2.0], [0.0, 1.0]];
+        let polys = separate_polygons(vec![diamond.clone(), outer.clone()]).unwrap();
+        assert_eq!(polys.len(), 1);
+        assert_eq!(polys[0].len(), 2, "the diamond is a hole of the square");
+        assert_eq!(polys[0][0][0], [0.0, 0.0]);
+        // the same answer in the other order of the rings
+        let polys = separate_polygons(vec![outer.clone(), diamond]).unwrap();
+        assert_eq!((polys.len(), polys[0].len()), (1, 2));
+        // a ring touching from outside, every vertex on the square
+        let beside: Ring = vec![[2.0, 0.0], [3.0, 1.0], [2.0, 2.0]];
+        let polys = separate_polygons(vec![outer.clone(), beside]).unwrap();
+        assert_eq!(polys.len(), 2);
+        // the same ring twice cannot be decided
+        assert!(separate_polygons(vec![outer.clone(), outer]).is_err());
     }
 }

@@ -1,5 +1,11 @@
 # peabiru (development version)
 
+* `isochrone()` no longer stops with "Found polygons without undefined
+  interior/exterior relationship" when every vertex of one ring of a polygon
+  lies on the ring around it (seen by car on the Recife metropolitan
+  region, at `zoom = 11` and 45 minutes). Isochrones that were returned
+  before are unchanged.
+
 * By bicycle, the parts of the streets at the two ends of a trip (between
   each point and the corners of its street segment) are ridden only where
   the street lets a cyclist ride that way at `max_lts`, and walked at

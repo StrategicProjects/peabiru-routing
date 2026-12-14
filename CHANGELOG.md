@@ -5,6 +5,16 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
 ## Development version
 
+### Isochrones: a ring inscribed in another no longer stops the polygons (all packages)
+
+- `isochrone()` stopped with "Found polygons without undefined
+  interior/exterior relationship" when every vertex of one ring of a
+  polygon lay on the ring around it, which travel times in whole minutes
+  can produce where grid values equal a cutoff (seen by car from the centre
+  of the Recife metropolitan region, at `zoom = 11` and 45 minutes). The
+  middles of the ring's sides now say whether it is inside or outside.
+  Isochrones that were returned before are unchanged.
+
 ### Bicycles ride the parts of the end streets only where they may (all packages)
 
 - A trip by bicycle starts and ends on the part of a street segment
