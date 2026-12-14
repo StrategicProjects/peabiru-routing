@@ -75,9 +75,9 @@ With `spo_hills.tif`, synthetic hills between 743 and 834 m made for the
 tests (not measured data):
 
 ```text
-NONE      Walk  648 min  Bicycle  354 min  Car  179 min   (sum of the times from the first point)
-TOBLER    Walk  669 min  Bicycle  365 min  Car  179 min   (sum of the times from the first point)
-MINETTI   Walk  651 min  Bicycle  359 min  Car  179 min   (sum of the times from the first point)
+NONE      Walk  648 min  Bicycle  358 min  Car  184 min   (sum of the times from the first point)
+TOBLER    Walk  669 min  Bicycle  368 min  Car  184 min   (sum of the times from the first point)
+MINETTI   Walk  651 min  Bicycle  363 min  Car  184 min   (sum of the times from the first point)
 ```
 
 The same hills in SIRGAS 2000 / UTM zone 23S
@@ -85,20 +85,20 @@ The same hills in SIRGAS 2000 / UTM zone 23S
 argument) give nearly the same times:
 
 ```text
-NONE      Walk  648 min  Bicycle  354 min  Car  179 min   (sum of the times from the first point)
-TOBLER    Walk  668 min  Bicycle  364 min  Car  179 min   (sum of the times from the first point)
-MINETTI   Walk  652 min  Bicycle  359 min  Car  179 min   (sum of the times from the first point)
+NONE      Walk  648 min  Bicycle  358 min  Car  184 min   (sum of the times from the first point)
+TOBLER    Walk  668 min  Bicycle  367 min  Car  184 min   (sum of the times from the first point)
+MINETTI   Walk  652 min  Bicycle  365 min  Car  184 min   (sum of the times from the first point)
 ```
 
 And a raster with SRTM voids (`python/tests/data/spo_voids.tif`) gives the
 warning:
 
 ```text
-NONE      Walk  648 min  Bicycle  354 min  Car  179 min   (sum of the times from the first point)
+NONE      Walk  648 min  Bicycle  358 min  Car  184 min   (sum of the times from the first point)
 warning: of the 21899 elevation samples on the network, 6298 with a value beyond +/-3276.7 m, which is stored wrapped around as 16-bit decimetres (an SRTM void of -32768 becomes 0 m, -9999 becomes 3108.2 m, 3500 m becomes -3053.6 m); the slope costs follow from these values, and are probably not what you want there: fill the voids or crop the raster
-TOBLER    Walk  664 min  Bicycle  361 min  Car  179 min   (sum of the times from the first point)
+TOBLER    Walk  664 min  Bicycle  366 min  Car  184 min   (sum of the times from the first point)
 warning: of the 21899 elevation samples on the network, 6298 with a value beyond +/-3276.7 m, which is stored wrapped around as 16-bit decimetres (an SRTM void of -32768 becomes 0 m, -9999 becomes 3108.2 m, 3500 m becomes -3053.6 m); the slope costs follow from these values, and are probably not what you want there: fill the voids or crop the raster
-MINETTI   Walk  656 min  Bicycle  364 min  Car  179 min   (sum of the times from the first point)
+MINETTI   Walk  656 min  Bicycle  368 min  Car  184 min   (sum of the times from the first point)
 ```
 
 With `Elevation::None` the raster is not read, so there is no warning.

@@ -65,8 +65,8 @@ by each mode, with their areas:
 
 ```text
 Walk     5 min 0.09 · 10 min 0.60 · 15 min 1.28 km²
-Bicycle  5 min 0.36 · 10 min 1.40 · 15 min 3.25 km²
-Car      5 min 0.79 · 10 min 5.20 · 15 min 8.52 km²
+Bicycle  5 min 0.35 · 10 min 1.30 · 15 min 3.03 km²
+Car      5 min 0.70 · 10 min 5.10 · 15 min 8.44 km²
 Transit  5 min 0.09 · 10 min 0.60 · 15 min 1.28 km²
 ```
 

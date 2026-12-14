@@ -167,6 +167,6 @@ Shortest: 2843 trips on public transport, 4177 direct, 0 unassigned; 3280 boardi
 FrequencyShare: 2870 trips on public transport, 4150 direct, 0 unassigned; 3320 boardings on 7 routes
   the busiest segment: route METRÔ L1, spo_gtfs:19000 to spo_gtfs:18868, 560 passengers
 the fullest trip: METRÔ L1-1 (period from 14:00), spo_gtfs:19000 to spo_gtfs:18868, 495 passengers
-the route fullest for its vehicles: 2002-10, spo_gtfs:6714596 to spo_gtfs:8010197, load factor 0.31
+the route fullest for its vehicles: 2002-10, spo_gtfs:6714596 to spo_gtfs:8010197, load factor 0.33
 saved in 1.4 MB; the network read back has the same trips: true
 ```
