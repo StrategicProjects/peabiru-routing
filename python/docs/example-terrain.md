@@ -13,7 +13,11 @@ and the time from every resident to the nearest public school and primary
 health care unit.
 
 The code blocks make one script; the output shown under each block is what
-it prints, computed on 2026-11-12. It repeats, step by step, the cities of
+it prints, computed on 2026-11-12. The bicycle results were
+computed before bicycles came to walk the parts of the end streets they may
+not ride (see the news of the version after 0.1.9): with the current
+version bicycle times are a little longer and the shares by bicycle a little
+lower; the results on foot are unchanged. It repeats, step by step, the cities of
 hills of the <a href="../../r/articles/terrain.html">R example</a>, and prints the same
 numbers; the R example also covers the Recife metropolitan region and five
 more municipalities of Pernambuco, and compares GLO-90 with GLO-30 (see

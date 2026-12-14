@@ -38,7 +38,11 @@ The data steps are those of the Recife and Caruaru example, kept as
 functions in
 [`site/figures/pernambuco-data.R`](https://github.com/StrategicProjects/peabiru-routing/blob/main/site/figures/pernambuco-data.R),
 which this page sources. The output shown is what the code prints; it was
-computed on 2026-11-12.
+computed on 2026-11-12. The bicycle results were
+computed before bicycles came to walk the parts of the end streets they may
+not ride (see the news of the version after 0.1.9): with the current
+version bicycle times are a little longer and the shares by bicycle a little
+lower; the results on foot are unchanged.
 
 **Streets only.** No open GTFS feed was found for Recife or for Salvador:
 neither Pernambuco nor Bahia has a feed in the Mobility Database catalogue
