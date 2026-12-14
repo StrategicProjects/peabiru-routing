@@ -31,7 +31,7 @@ it takes to reach the nearest of each, walking, cycling and driving.
 
 Everything below is one script, and every step works for any Brazilian
 municipality: change the IBGE code and the buffer. The output shown is what
-it prints; it was computed on 2026-11-11.
+it prints; it was computed on 2026-12-14.
 
 **Streets only.** No public, openly licensed GTFS feed was found for the
 buses of the Grande Recife Consórcio de Transporte or the metro (CBTU): it is
@@ -51,7 +51,7 @@ after this page was written; it states no licence).
 | Municipal boundaries | [IBGE, malhas municipais](https://servicodados.ibge.gov.br/api/docs/malhas?versao=3) (API, version 3) | public data, IBGE |
 | Population | [IBGE, Censo Demográfico 2022, census tracts with their population](https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/malha_com_atributos/setores/gpkg/UF/PE/), variable `v0001` (44 MB for Pernambuco) | public data, IBGE |
 | Schools | INEP, Catálogo de Escolas 2023, with the coordinates of each school, as published by Ipea's [geobr](https://ipeagit.github.io/geobr/) (`schools_2023`, 101 MB for Brazil) | public data, INEP; geobr is MIT |
-| Health units | [CNES](https://cnes.datasus.gov.br/), Ministério da Saúde, through [OpenDataSUS](https://opendatasus.saude.gov.br/) (`cnes_estabelecimentos_csv.zip`, 57 MB for Brazil, updated daily; downloaded on 2026-11-11) | open data, Ministério da Saúde |
+| Health units | [CNES](https://cnes.datasus.gov.br/), Ministério da Saúde, through [OpenDataSUS](https://opendatasus.saude.gov.br/) (`cnes_estabelecimentos_csv.zip`, 57 MB for Brazil, updated daily; downloaded on 2026-11-14) | open data, Ministério da Saúde |
 
 The files are downloaded once into a directory of their own (set
 `PEABIRU_EXAMPLE_DATA` to keep it somewhere else). Cutting the extract needs
@@ -306,11 +306,11 @@ names(shares)[3:6] <- c("school_15", "health_15", "school_30", "health_30")
 shares
 #>      city    mode school_15 health_15 school_30 health_30
 #> 1  recife    WALK      95.6      75.8      99.6      97.5
-#> 2  recife BICYCLE      99.5      96.0      99.8      99.8
+#> 2  recife BICYCLE      99.5      95.5      99.8      99.8
 #> 3  recife     CAR      99.2      99.2      99.2      99.2
 #> 4 caruaru    WALK      72.5      68.0      92.7      85.7
-#> 5 caruaru BICYCLE      92.7      84.9      97.9      91.1
-#> 6 caruaru     CAR      99.8      98.2     100.0      99.9
+#> 5 caruaru BICYCLE      91.7      84.3      97.3      90.8
+#> 6 caruaru     CAR      99.7      98.2     100.0      99.9
 ```
 
 The table is the share of the population (in %) within 15 and 30 minutes of
@@ -398,31 +398,47 @@ iso <- do.call(rbind, lapply(cities$key, function(k) {
                km2 = round(as.numeric(st_area(st_transform(i, utm))) / 1e6, 1))
   }))
 }))
+#> Warning: sf::st_make_valid() with spherical geometry (s2) changed the area of 1
+#> isochrone, of Marco Zero (30 min). The polygons of that origin were repaired on
+#> the plane instead, which leaves the area as traced;
+#> options(peabiru.isochrone_repair = "spherical") keeps the s2 result.
+#> Warning: sf::st_make_valid() with spherical geometry (s2) changed the area of 1
+#> isochrone, of Feira de Caruaru (10 min). The polygons of that origin were
+#> repaired on the plane instead, which leaves the area as traced;
+#> options(peabiru.isochrone_repair = "spherical") keeps the s2 result.
+#> Warning: sf::st_make_valid() with spherical geometry (s2) changed the area of 2
+#> isochrones, of Feira de Caruaru (30 min), Feira de Caruaru (20 min). The
+#> polygons of their origins were repaired on the plane instead, which leaves the
+#> area as traced; options(peabiru.isochrone_repair = "spherical") keeps the s2
+#> result.
 xtabs(km2 ~ mode + minutes + city, data = iso)
 #> , , city = caruaru
 #> 
 #>          minutes
 #> mode         10    20    30
-#>   BICYCLE   1.3   8.9  23.4
-#>   CAR      22.1 285.9 696.4
+#>   BICYCLE   1.2   8.7  23.0
+#>   CAR      20.5 243.0 688.8
 #>   WALK      0.1   1.5   4.7
 #> 
 #> , , city = recife
 #> 
 #>          minutes
 #> mode         10    20    30
-#>   BICYCLE   0.8   3.0   8.2
-#>   CAR       5.7 112.5 367.6
+#>   BICYCLE   0.8   2.9   8.2
+#>   CAR       5.1 109.7 362.5
 #>   WALK      0.4   1.3   3.0
 ```
 
-One number here depends on more than routing: the 20-minute driving polygon
-of Caruaru has dozens of holes (pockets of the grid not reached in time) that
-touch each other. `isochrone()` returns its polygons made valid
-with `sf::st_make_valid()` on longitude and latitude (s2), which merges many
-of those holes into the polygon: 285.9 km². Repaired with GEOS in metres
-instead, as the [Python example](../../python/example-recife-caruaru/) does,
-the same polygon measures 248.9 km². The other polygons agree to 0.1 km².
+One number here depended on more than routing: the 20-minute driving
+polygon of Caruaru has dozens of holes (pockets of the grid not reached in
+time) that touch each other. `sf::st_make_valid()` on longitude and latitude
+(s2) merges many of those holes into the polygon and returns a larger area;
+when the spherical repair changes an area like this, `isochrone()` repairs
+the polygons of that origin on the plane instead, which leaves the area as
+traced, and says so (the warnings above): 243.0 km², the same as in the
+[Python example](../../python/example-recife-caruaru/), which repairs them
+with GEOS in metres. `options(peabiru.isochrone_repair = "spherical")` keeps
+the s2 result.
 
 ```{r, echo = FALSE, fig.alt = "Three maps around Marco Zero, Recife, one per mode, with the areas reached within 10, 20 and 30 minutes: walking reaches the old centre and the islands next to it; cycling reaches the centre and the neighbourhoods across the rivers; driving reaches most of the map."}
 fig("isochrones-recife.svg")

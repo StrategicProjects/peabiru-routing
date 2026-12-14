@@ -46,11 +46,11 @@ stops and the walking transfers use the network as built. Detailed itineraries r
 ```
 
 ```text
-car, as built:           179 min
-car, all speeds x 0.7:   207 min
-car, primary 20 km/h:    182 min (88 ways)
-car, x 0.5 near origin:  210 min
-bicycle, as built:       354 min
+car, as built:           184 min
+car, all speeds x 0.7:   210 min
+car, primary 20 km/h:    186 min (88 ways)
+car, x 0.5 near origin:  217 min
+bicycle, as built:       358 min
 bicycle, LTS 3-4 to 2:   268 min (914 ways)
 ```
 

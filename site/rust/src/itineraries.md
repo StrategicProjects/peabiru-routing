@@ -59,23 +59,23 @@ one CSV file per pair with itineraries.
 On the São Paulo sample, whose feed is frequency-based:
 
 ```text
-pair 0 WALK    22.4 min  1485 m, 63 points in the line
-pair 1 WALK    20.8 min  1310 m, 45 points in the line
-pair 0 BICYCLE  9.9 min  1290 m, 51 points in the line
-pair 1 BICYCLE 13.3 min  1646 m, 64 points in the line
-pair 0 CAR      5.1 min  1143 m, 40 points in the line
-pair 1 CAR      4.5 min  1588 m, 52 points in the line
+pair 0 WALK    22.4 min  1500 m, 63 points in the line
+pair 1 WALK    21.1 min  1341 m, 45 points in the line
+pair 0 BICYCLE 10.8 min  1371 m, 51 points in the line
+pair 1 BICYCLE 14.2 min  1750 m, 64 points in the line
+pair 0 CAR      6.0 min  1316 m, 41 points in the line
+pair 1 CAR      5.3 min  1692 m, 52 points in the line
 pair 0 option 1 at 14:00:00: 22.0 min
-  WALK    14.7 min (wait 0.0)   947 m
+  WALK    14.7 min (wait 0.0)   961 m
   SUBWAY   1.9 min (wait 2.0, expected)   553 m METRÔ L1
   WALK     3.4 min (wait 0.0)   201 m
-pair 1 option 1 at 14:00:00: 20.8 min
-  WALK    20.8 min (wait 0.0)  1310 m
+pair 1 option 1 at 14:00:00: 21.1 min
+  WALK    21.1 min (wait 0.0)  1341 m
 pair 0: 2 alternatives
   option 1 at 14:00:00: 22.4 min, routes []
   option 2 at 14:00:00: 22.0 min, routes ["METRÔ L1"]
 pair 1: 1 alternatives
-  option 1 at 14:00:00: 20.8 min, routes []
+  option 1 at 14:00:00: 21.1 min, routes []
 ```
 
 The first pair rides the metro, boarded at its expected time: two minutes
@@ -88,11 +88,11 @@ transport part prints:
 
 ```text
 pair 0 option 1 at 14:00:00: 15.2 min
-  WALK     3.4 min (wait 0.0)   212 m
+  WALK     3.4 min (wait 0.0)   213 m
   BUS      3.2 min (wait 1.6)  2178 m R41
   WALK     6.9 min (wait 0.0)   411 m
 pair 1 option 1 at 14:04:00: 36.6 min
-  WALK     3.6 min (wait 0.0)   206 m
+  WALK     3.6 min (wait 0.0)   213 m
   BUS      4.1 min (wait 1.4)  1656 m 255
   WALK     0.4 min (wait 0.0)    21 m
   BUS     14.8 min (wait 1.6)  5684 m 188
@@ -102,7 +102,7 @@ pair 0: 127 alternatives
   option 2 at 14:09:26: 15.7 min, routes ["R41"]
   option 3 at 14:02:38: 16.6 min, routes ["165"]
 pair 1: 183 alternatives
-  option 1 at 14:00:00: 92.4 min, routes []
+  option 1 at 14:00:00: 95.1 min, routes []
   option 2 at 14:05:51: 49.0 min, routes ["165"]
   option 3 at 14:05:51: 49.7 min, routes ["188"]
 ```
