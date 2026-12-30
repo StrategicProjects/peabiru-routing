@@ -339,12 +339,17 @@ trace_from_file <- function(path, name) {
     stop("Package 'sf' is needed to read a GeoJSON file; install it, or give ",
          "the points as a 'data.frame' with 'lon' and 'lat'.", call. = FALSE)
   }
-  # an id that looks like a date stays the text it is
-  trace_from_lines(
-    sf::st_read(file, quiet = TRUE, stringsAsFactors = FALSE,
+  # GeoJSON alone: left to guess the format by the content, GDAL also opens
+  # those that point to other files or addresses. An id that looks like a
+  # date stays the text it is
+  x <- tryCatch(
+    sf::st_read(file, drivers = "GeoJSON", quiet = TRUE, stringsAsFactors = FALSE,
                 options = "DATE_AS_STRING=YES"),
-    path
+    error = function(e) {
+      stop(path, ": not GeoJSON: ", conditionMessage(e), call. = FALSE)
+    }
   )
+  trace_from_lines(x, path)
 }
 
 # The points of a table, by `trace_id` in the order these first appear.

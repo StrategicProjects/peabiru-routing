@@ -256,6 +256,8 @@ def test_a_geojson_file_gives_the_ids_of_the_command_line(tmp_path):
     ("f.csv", "", "'lon'"),
     ("a.json", "{", "not GeoJSON"),
     ("b.json", "{}", "has no lines"),
+    ("vrt.geojson", "<OGRVRTDataSource><OGRVRTLayer name='a'><SrcDataSource>b.gpkg</SrcDataSource>"
+     "</OGRVRTLayer></OGRVRTDataSource>", "vrt.geojson: not GeoJSON"),
     ("c.json", '{"type":"Topology"}', "a geometry of no known type"),
     ("d.json", '{"type":"LineString","coordinates":[[1,2],[3]]}', "bad coordinates"),
     ("e.json", '{"type":"LineString","coordinates":[["1",2],[3,4]]}', "bad coordinates"),

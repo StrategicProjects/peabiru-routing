@@ -186,6 +186,24 @@ test_that("a GeoJSON file gives the ids of the command line", {
   expect_identical(x, data.frame(trace_id = "1", point = 1:2, lon = c(1, 3), lat = c(2, 4)))
 })
 
+test_that("a file named .geojson is read as GeoJSON alone", {
+  skip_if_not_installed("sf")
+  dir <- new_dir()
+  other <- file.path(dir, "other.gpkg")
+  sf::st_write(sf::st_sf(id = "other", geometry = sf::st_sfc(line(), crs = 4326)),
+               other, quiet = TRUE)
+  # a GDAL virtual dataset, which names another file to read
+  file <- file.path(dir, "lines.geojson")
+  writeLines(paste0("<OGRVRTDataSource><OGRVRTLayer name=\"other\"><SrcDataSource>", other,
+                    "</SrcDataSource></OGRVRTLayer></OGRVRTDataSource>"), file)
+  expect_identical(sf::st_read(file, quiet = TRUE)$id, "other")
+  expect_error(read_trace(file), "lines.geojson: not GeoJSON", fixed = TRUE)
+  expect_error(match_trace(fixture_network(), file), "lines.geojson: not GeoJSON", fixed = TRUE)
+  # nor another format under that name
+  file.copy(other, file, overwrite = TRUE)
+  expect_error(read_trace(file), "lines.geojson: not GeoJSON", fixed = TRUE)
+})
+
 test_that("files that are no traces are errors", {
   dir <- new_dir()
   fails <- function(name, text, message) {
