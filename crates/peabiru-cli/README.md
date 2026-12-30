@@ -173,8 +173,11 @@ is the name of the track, placemark or feature (of GeoJSON, the first it has
 of `trace_id` and `id` in its properties, its own `id`, and `name`) when no
 other has it, and else its number; the second line of the same one has `/2`
 after it. Times and heights are not read, and a KMZ has to be unzipped first.
-GeoJSON is read in WGS 84: a `crs` that is not, or that is a link, is an
-error; geometries other than lines are left out, with a warning.
+GeoJSON is in WGS 84 or in the system that its `crs` names, which is
+converted: SIRGAS 2000, SAD69, Corrego Alegre 1970-72, the UTM zones of these
+and of WGS 84, Brazil Polyconic and Pseudo-Mercator (x first, then y). Any
+other `crs`, or one that is a link, is an error; geometries other than lines
+are left out, with a warning.
 `--gps-accuracy` is the standard deviation of the points: 5 or less for a line
 drawn along the streets, which then gives back even loops of a few tens of
 metres; with noisier points raise `--radius` too, to four times it or more, or

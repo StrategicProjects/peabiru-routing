@@ -3,33 +3,58 @@
 use super::files::Group;
 use super::json::{Kind, Reader};
 use super::xml::{bad, shown, Bad};
+use crate::elevation::crs::{lookup, Crs, SUPPORTED};
 
 /// The lines of the features of a document, and how many geometries of
 /// other types there are.
 pub(super) fn geojson(text: &str) -> Result<(Vec<Group>, usize), Bad> {
+    let document = Document {
+        text,
+        crs: crs_of(text)?,
+    };
     let mut reader = Reader::new(text, 0);
     let (kind, at) = reader.peek()?;
     let mut out = Features::default();
     if kind == Kind::Object {
-        let mut whole = members(&mut reader, text, true)?;
-        reader.end()?;
-        // before what is wrong with the lines, which may come of it
-        if let Some(wrong) = whole.crs.take() {
-            return Err(wrong);
-        }
+        let mut whole = document.members(&mut reader, true)?;
         match whole.features.take() {
             Some(features) => out = features,
-            None => out.add(whole.feature(text, at)),
+            None => out.add(document.of_feature(whole, at)),
         }
     } else {
-        let whole = feature(&mut reader, text)?;
-        reader.end()?;
-        out.add(whole);
+        out.add(document.feature(&mut reader)?);
     }
     match out.wrong {
         Some(wrong) => Err(wrong),
         None => Ok((out.groups, out.others)),
     }
+}
+
+/// The system of the coordinates of a document, which has to be known before
+/// them and may be written after: that of its `crs`, and WGS 84 without one.
+/// It reads all of the text, so what is no JSON is told first.
+fn crs_of(text: &str) -> Result<Crs, Bad> {
+    let mut reader = Reader::new(text, 0);
+    let mut found = Ok(None);
+    if reader.peek()?.0 == Kind::Object {
+        reader.object(|r, name, _| {
+            if name == "crs" {
+                found = crs(r)?;
+                return Ok(());
+            }
+            r.skip()
+        })?;
+    } else {
+        reader.skip()?;
+    }
+    reader.end()?;
+    Ok(found?.unwrap_or_else(|| lookup(4326).expect("a system that is known")))
+}
+
+/// A text and the system of its coordinates.
+struct Document<'a> {
+    text: &'a str,
+    crs: Crs,
 }
 
 type Lines = Vec<Vec<(f64, f64)>>;
@@ -100,7 +125,7 @@ struct Members {
     coordinates: Option<usize>,
     geometry: Option<Found>,
     geometries: Found,
-    /// What is wrong with the `crs`.
+    /// What is wrong with the `crs`, if there is one.
     crs: Option<Bad>,
     id: Option<String>,
     /// The `trace_id`, the `id` and the `name` of the properties.
@@ -131,112 +156,117 @@ const READ: [&str; 8] = [
     "features",
 ];
 
-/// Read an object, which is the next value; its `features` only if it is
-/// the document (`top`).
-fn members(reader: &mut Reader, text: &str, top: bool) -> Result<Members, Bad> {
-    let mut out = Members::default();
-    let mut seen = 0;
-    reader.object(|r, name, at| {
-        once(&READ, &mut seen, name, at)?;
-        let (kind, start) = r.peek()?;
-        match (name, kind) {
-            ("type", Kind::String) => out.kind = Some(r.string()?.into_owned()),
-            ("coordinates", _) => {
-                out.coordinates = Some(start);
-                r.skip()?;
-            }
-            ("geometry", _) => out.geometry = Some(geometry(r, text)?),
-            ("geometries", Kind::Array) => r.array(|r| {
-                out.geometries.add(geometry(r, text)?);
-                Ok(())
-            })?,
-            ("crs", Kind::Object) => out.crs = crs(r, start)?,
-            ("crs", Kind::Null) => r.skip()?,
-            ("crs", _) => {
-                out.crs = Some(refused(start, "is not one"));
-                r.skip()?;
-            }
-            ("id", _) => out.id = id(r)?,
-            ("properties", Kind::Object) => {
-                let names = ["trace_id", "id", "name"];
-                let mut seen = 0;
-                r.object(|r, name, at| {
-                    once(&names, &mut seen, name, at)?;
-                    match names.iter().position(|n| *n == name) {
-                        Some(i) => out.properties[i] = id(r)?,
-                        None => r.skip()?,
-                    }
+impl Document<'_> {
+    /// Read an object, which is the next value; its `features` only if it is
+    /// the document (`top`).
+    fn members(&self, reader: &mut Reader, top: bool) -> Result<Members, Bad> {
+        let mut out = Members::default();
+        let mut seen = 0;
+        reader.object(|r, name, at| {
+            once(&READ, &mut seen, name, at)?;
+            let (kind, start) = r.peek()?;
+            match (name, kind) {
+                ("type", Kind::String) => out.kind = Some(r.string()?.into_owned()),
+                ("coordinates", _) => {
+                    out.coordinates = Some(start);
+                    r.skip()?;
+                }
+                ("geometry", _) => out.geometry = Some(self.geometry(r)?),
+                ("geometries", Kind::Array) => r.array(|r| {
+                    out.geometries.add(self.geometry(r)?);
                     Ok(())
-                })?;
+                })?,
+                // the document's own, or one inside that has to be the same
+                ("crs", _) => out.crs = self.other_crs(crs(r)?, start),
+                ("id", _) => out.id = id(r)?,
+                ("properties", Kind::Object) => {
+                    let names = ["trace_id", "id", "name"];
+                    let mut seen = 0;
+                    r.object(|r, name, at| {
+                        once(&names, &mut seen, name, at)?;
+                        match names.iter().position(|n| *n == name) {
+                            Some(i) => out.properties[i] = id(r)?,
+                            None => r.skip()?,
+                        }
+                        Ok(())
+                    })?;
+                }
+                ("features", Kind::Array) if top => {
+                    let mut features = Features::default();
+                    r.array(|r| {
+                        features.add(self.feature(r)?);
+                        Ok(())
+                    })?;
+                    out.features = Some(features);
+                }
+                _ => r.skip()?,
             }
-            ("features", Kind::Array) if top => {
-                let mut features = Features::default();
-                r.array(|r| {
-                    features.add(feature(r, text)?);
-                    Ok(())
-                })?;
-                out.features = Some(features);
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// What is wrong with a `crs` at a byte: that of the document is for all
+    /// of it.
+    fn other_crs(&self, crs: Result<Option<Crs>, Bad>, at: usize) -> Option<Bad> {
+        match crs {
+            Ok(Some(crs)) if crs.code != self.crs.code => {
+                let why = format!(
+                    "a crs inside the document, {}, is not that of the document, {}",
+                    crs.label(),
+                    self.crs.label()
+                );
+                Some(Bad { at, why })
             }
-            _ => r.skip()?,
+            Ok(_) => None,
+            Err(wrong) => Some(wrong),
         }
-        Ok(())
-    })?;
-    Ok(out)
-}
-
-/// Read the next value as a feature, or as a geometry alone.
-fn feature(reader: &mut Reader, text: &str) -> Result<(Option<String>, Found), Bad> {
-    let (kind, at) = reader.peek()?;
-    if kind == Kind::Object {
-        return Ok(members(reader, text, false)?.feature(text, at));
     }
-    Ok((None, geometry(reader, text)?))
-}
 
-/// Read the next value as a geometry; `null` is one of no lines.
-fn geometry(reader: &mut Reader, text: &str) -> Result<Found, Bad> {
-    let (kind, at) = reader.peek()?;
-    if kind == Kind::Object {
-        return Ok(members(reader, text, false)?.geometry(text, at));
+    /// Read the next value as a feature, or as a geometry alone.
+    fn feature(&self, reader: &mut Reader) -> Result<(Option<String>, Found), Bad> {
+        let (kind, at) = reader.peek()?;
+        if kind == Kind::Object {
+            return Ok(self.of_feature(self.members(reader, false)?, at));
+        }
+        Ok((None, self.geometry(reader)?))
     }
-    reader.skip()?;
-    Ok(match kind {
-        Kind::Null => Found::no_line(),
-        _ => Found::wrong(unknown(at, None)),
-    })
-}
 
-fn unknown(at: usize, kind: Option<&str>) -> Bad {
-    let kind = kind.map_or(String::new(), |k| format!(", '{}'", shown(k)));
-    Bad {
-        at,
-        why: format!("not GeoJSON: a geometry of no known type{kind}"),
+    /// Read the next value as a geometry; `null` is one of no lines.
+    fn geometry(&self, reader: &mut Reader) -> Result<Found, Bad> {
+        let (kind, at) = reader.peek()?;
+        if kind == Kind::Object {
+            return Ok(self.of_geometry(self.members(reader, false)?, at));
+        }
+        reader.skip()?;
+        Ok(match kind {
+            Kind::Null => Found::no_line(),
+            _ => Found::wrong(unknown(at, None)),
+        })
     }
-}
 
-impl Members {
     /// The id and the lines of a feature, or of a geometry alone, that
     /// starts at the byte `at`.
-    fn feature(mut self, text: &str, at: usize) -> (Option<String>, Found) {
-        let [trace_id, own, name] = std::mem::take(&mut self.properties);
-        let id = trace_id.or(own).or(self.id.take()).or(name);
-        if self.kind.as_deref() != Some("Feature") {
-            return (id, self.geometry(text, at));
+    fn of_feature(&self, mut m: Members, at: usize) -> (Option<String>, Found) {
+        let [trace_id, own, name] = std::mem::take(&mut m.properties);
+        let id = trace_id.or(own).or(m.id.take()).or(name);
+        if m.kind.as_deref() != Some("Feature") {
+            return (id, self.of_geometry(m, at));
         }
-        let mut found = self.geometry.unwrap_or_else(Found::no_line);
-        found.wrong = self.crs.or(found.wrong);
+        let mut found = m.geometry.unwrap_or_else(Found::no_line);
+        found.wrong = m.crs.or(found.wrong);
         (id, found)
     }
 
     /// The lines of a geometry that starts at the byte `at`.
-    fn geometry(self, text: &str, at: usize) -> Found {
-        if let Some(wrong) = self.crs {
+    fn of_geometry(&self, m: Members, at: usize) -> Found {
+        if let Some(wrong) = m.crs {
             return Found::wrong(wrong);
         }
-        let lines = match self.kind.as_deref() {
-            Some("LineString") => line(text, self.coordinates, at).map(|l| vec![l]),
-            Some("MultiLineString") => lines(text, self.coordinates, at),
-            Some("GeometryCollection") => return self.geometries,
+        let lines = match m.kind.as_deref() {
+            Some("LineString") => self.line(m.coordinates, at).map(|l| vec![l]),
+            Some("MultiLineString") => self.lines(m.coordinates, at),
+            Some("GeometryCollection") => return m.geometries,
             Some("Point" | "MultiPoint" | "Polygon" | "MultiPolygon") => return Found::no_line(),
             kind => Err(unknown(at, kind)),
         };
@@ -247,6 +277,74 @@ impl Members {
             },
             Err(wrong) => Found::wrong(wrong),
         }
+    }
+
+    /// The lines whose coordinates start at a byte, those of the geometry at
+    /// the byte `at`.
+    fn lines(&self, start: Option<usize>, at: usize) -> Result<Lines, Bad> {
+        let Some(start) = start else {
+            return no_coordinates(at);
+        };
+        let mut reader = Reader::new(self.text, start);
+        expect(&mut reader, Kind::Array)?;
+        let mut out = Vec::new();
+        reader.array(|r| {
+            out.push(self.points(r)?);
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// [`Document::lines`] of a geometry of a single one.
+    fn line(&self, start: Option<usize>, at: usize) -> Result<Vec<(f64, f64)>, Bad> {
+        match start {
+            Some(start) => self.points(&mut Reader::new(self.text, start)),
+            None => no_coordinates(at),
+        }
+    }
+
+    /// Read the points of a line: longitude and latitude, or easting and
+    /// northing, and what comes after them (a height), which is left.
+    fn points(&self, reader: &mut Reader) -> Result<Vec<(f64, f64)>, Bad> {
+        let mut out = Vec::new();
+        expect(reader, Kind::Array)?;
+        reader.array(|r| {
+            let at = expect(r, Kind::Array)?;
+            let mut place = [""; 2];
+            let mut n = 0;
+            r.array(|r| {
+                if n < 2 {
+                    expect(r, Kind::Number)?;
+                    place[n] = r.number()?;
+                    n += 1;
+                    return Ok(());
+                }
+                r.skip()
+            })?;
+            if n < 2 {
+                return no_coordinates(at);
+            }
+            let xy = place.map(|text| text.parse::<f64>().unwrap_or(f64::NAN));
+            let Some((lon, lat)) = self.crs.invert(xy[0], xy[1]) else {
+                let what = match self.crs.code {
+                    4326 => "degrees (longitude, latitude)".to_string(),
+                    _ => self.crs.label(),
+                };
+                let [x, y] = place.map(shown);
+                return bad(at, format!("[{x},{y}] is not a place in {what}"));
+            };
+            out.push((lat, lon));
+            Ok(())
+        })?;
+        Ok(out)
+    }
+}
+
+fn unknown(at: usize, kind: Option<&str>) -> Bad {
+    let kind = kind.map_or(String::new(), |k| format!(", '{}'", shown(k)));
+    Bad {
+        at,
+        why: format!("not GeoJSON: a geometry of no known type{kind}"),
     }
 }
 
@@ -260,69 +358,6 @@ fn expect(reader: &mut Reader, kind: Kind) -> Result<usize, Bad> {
 
 fn no_coordinates<T>(at: usize) -> Result<T, Bad> {
     bad(at, "bad coordinates in a geometry")
-}
-
-/// The lines whose coordinates start at a byte, those of the geometry at
-/// the byte `at`.
-fn lines(text: &str, start: Option<usize>, at: usize) -> Result<Lines, Bad> {
-    let Some(start) = start else {
-        return no_coordinates(at);
-    };
-    let mut reader = Reader::new(text, start);
-    expect(&mut reader, Kind::Array)?;
-    let mut out = Vec::new();
-    reader.array(|r| {
-        out.push(points(r)?);
-        Ok(())
-    })?;
-    Ok(out)
-}
-
-/// [`lines`] of a geometry of a single one.
-fn line(text: &str, start: Option<usize>, at: usize) -> Result<Vec<(f64, f64)>, Bad> {
-    match start {
-        Some(start) => points(&mut Reader::new(text, start)),
-        None => no_coordinates(at),
-    }
-}
-
-/// Read the points of a line: longitude, latitude and what comes after them
-/// (a height), which is left.
-fn points(reader: &mut Reader) -> Result<Vec<(f64, f64)>, Bad> {
-    let mut out = Vec::new();
-    expect(reader, Kind::Array)?;
-    reader.array(|r| {
-        let at = expect(r, Kind::Array)?;
-        let mut place = [""; 2];
-        let mut n = 0;
-        r.array(|r| {
-            if n < 2 {
-                expect(r, Kind::Number)?;
-                place[n] = r.number()?;
-                n += 1;
-                return Ok(());
-            }
-            r.skip()
-        })?;
-        if n < 2 {
-            return no_coordinates(at);
-        }
-        let [lon, lat] = place;
-        let degrees = |text: &str, most: f64| {
-            let value = text.parse::<f64>().ok();
-            value.filter(|v| v.abs() <= most)
-        };
-        let (Some(x), Some(y)) = (degrees(lon, 180.0), degrees(lat, 90.0)) else {
-            let place = format!("[{},{}]", shown(lon), shown(lat));
-            return bad(
-                at,
-                format!("{place} is not a place in degrees (longitude, latitude)"),
-            );
-        };
-        out.push((y, x));
-        Ok(())
-    })?;
-    Ok(out)
 }
 
 /// Read a value as an id: a text that is not blank or a number, a whole one
@@ -362,19 +397,22 @@ fn number_text(token: &str) -> String {
     }
 }
 
-fn refused(at: usize, why: &str) -> Bad {
-    Bad {
-        at,
-        why: format!(
-            "the crs {why}: only longitude and latitude in WGS 84 (EPSG:4326) are read; give the \
-             lines in it"
-        ),
+/// Read a `crs`: the system, or why the coordinates cannot be read in it.
+/// One that is a link is never followed, and `null` stands for none.
+fn crs(reader: &mut Reader) -> Result<Result<Option<Crs>, Bad>, Bad> {
+    let (value, start) = reader.peek()?;
+    let refused = |what: &str| {
+        let why = format!("the crs {what}: give the lines in one of {SUPPORTED}");
+        Ok(Err(Bad { at: start, why }))
+    };
+    match value {
+        Kind::Object => {}
+        Kind::Null => return reader.skip().map(|()| Ok(None)),
+        _ => {
+            reader.skip()?;
+            return refused("is not an object with a name");
+        }
     }
-}
-
-/// Read a `crs`, an object that starts at the byte `at`, and say what is
-/// wrong with it, if anything. One that is a link is never followed.
-fn crs(reader: &mut Reader, at: usize) -> Result<Option<Bad>, Bad> {
     let mut kind = None;
     let mut name = None;
     let mut seen = 0;
@@ -397,16 +435,19 @@ fn crs(reader: &mut Reader, at: usize) -> Result<Option<Bad>, Bad> {
         }
         Ok(())
     })?;
-    Ok(match (kind.as_deref(), name) {
-        (Some("name"), Some(name)) if is_wgs84(&name) => None,
-        (Some("name"), Some(name)) => Some(refused(at, &format!("is '{}'", shown(&name)))),
-        (Some("link"), _) => Some(refused(at, "is a link, which is not followed")),
-        _ => Some(refused(at, "has no name")),
-    })
+    match (kind.as_deref(), name) {
+        (Some("name"), Some(name)) => match named(&name) {
+            Some(crs) => Ok(Ok(Some(crs))),
+            None => refused(&format!("is '{}', which is not supported", shown(&name))),
+        },
+        (Some("link"), _) => refused("is a link, which is not followed"),
+        _ => refused("has no name"),
+    }
 }
 
-/// Whether a name is one of those of WGS 84 in degrees.
-fn is_wgs84(name: &str) -> bool {
+/// The system of a name: `EPSG:` and a code or `CRS84`, short, as a URN or as
+/// an address of opengis.net.
+fn named(name: &str) -> Option<Crs> {
     let name = name.trim().to_ascii_lowercase();
     let long = [
         ("urn:ogc:def:crs:", ':'),
@@ -421,12 +462,19 @@ fn is_wgs84(name: &str) -> bool {
         // an authority, a version and a code
         Some((rest, apart)) => match rest.split(apart).collect::<Vec<_>>()[..] {
             [authority, _, code] => vec![authority, code],
-            _ => return false,
+            _ => return None,
         },
         None => name.split(':').collect(),
     };
-    matches!(
-        parts[..],
-        ["crs84"] | ["crs", "84"] | ["ogc", "crs84" | "crs84h"] | ["epsg", "4326"]
-    )
+    let code = match parts[..] {
+        ["crs84"] | ["crs", "84"] | ["ogc", "crs84" | "crs84h"] => 4326,
+        ["epsg", code] if code.bytes().all(|b| b.is_ascii_digit()) => code.parse().ok()?,
+        _ => return None,
+    };
+    lookup(match code {
+        // with a height, which is not read
+        4979 => 4326,
+        4989 => 4674,
+        code => code,
+    })
 }

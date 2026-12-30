@@ -249,8 +249,11 @@ match_trace <- function(network,
 #'   not, and what is inside `extensions` is not read;
 #' * `.kml`: each line, those of a `MultiGeometry` one each, and each
 #'   `gx:Track`. A `.kmz` is a zipped `.kml` and has to be unzipped first;
-#' * `.geojson`, `.json`: each line, in WGS 84. A `crs` that is not, or that is
-#'   a link, is an error. Other geometries are left out, with a warning;
+#' * `.geojson`, `.json`: each line, in WGS 84 or in the system that the `crs`
+#'   of the file names, which is converted: SIRGAS 2000, SAD69, Corrego Alegre
+#'   1970-72, the UTM zones of these and of WGS 84, Brazil Polyconic and
+#'   Pseudo-Mercator (x first, then y). Any other `crs`, or one that is a link,
+#'   is an error. Other geometries are left out, with a warning;
 #' * `.csv`: the rows with columns `lon` and `lat`, by `trace_id` when there
 #'   is such a column.
 #'

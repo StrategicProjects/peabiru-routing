@@ -1,5 +1,6 @@
 //! The readers of GPX, KML and GeoJSON files, good and bad.
 
+use crate::elevation::crs::lookup;
 use crate::matching::xml::DEEPEST;
 use crate::unstable::traces_from_bytes_with_note;
 use crate::{traces_from_bytes, RouteError, Trace};
@@ -496,16 +497,25 @@ fn the_crs_of_geojson() {
     assert_eq!(read("a.json", &null).len(), 1);
 
     // what is wrong is the crs, and not the places in it
-    let give = "only longitude and latitude in WGS 84 (EPSG:4326) are read";
     for name in [
-        "EPSG:31985",
-        "urn:ogc:def:crs:EPSG::3857",
+        "EPSG:2193",
         "urn:ogc:def:crs:EPSG:4326",
+        "urn:ogc:def:crs,crs:EPSG::31985,crs:EPSG::5773",
+        "SIRGAS 2000",
+        "EPSG:+4674",
+        "EPSG:99999999999",
+        "ESRI:102033",
         "4326",
         "",
     ] {
-        let why = format!("the crs is '{name}': {give}");
+        let shown = if name.len() > 40 { &name[..40] } else { name };
+        let why = format!("the crs is '{shown}");
         error_at("a.json", &with(&named(name)), r#"{"type":"name""#, &why);
+        let m = error("a.json", with(&named(name)).as_bytes());
+        assert!(
+            m.contains("not supported: give the lines in one of EPSG:4326 (WGS 84), 4674"),
+            "{m}"
+        );
     }
     let link = r#"{"type":"link","properties":{"href":"http://127.0.0.1:9/crs","type":"proj4"}}"#;
     let why = "the crs is a link, which is not followed";
@@ -515,18 +525,84 @@ fn the_crs_of_geojson() {
     for (crs, why) in [
         ("{ }", "the crs has no name"),
         (r#"{ "type":"name"}"#, "the crs has no name"),
-        (r#" "EPSG:4326""#, "the crs is not one"),
+        (r#" "EPSG:4326""#, "the crs is not an object"),
     ] {
         error_at("a.json", &with(crs), crs.trim_start(), why);
     }
     // that of a feature, and after the lines
+    let plain = with("null").replace(r#","crs":null"#, "");
     let text = format!(r#"{{"features":[{}],"crs":null}}"#, with(link));
     error_at("a.json", &text, r#"{"type":"link""#, why);
-    let text = format!(
-        r#"{{"features":[{}],"crs":{link}}}"#,
-        with("null").replace(r#","crs":null"#, "")
-    );
+    let text = format!(r#"{{"features":[{plain}],"crs":{link}}}"#);
     error_at("a.json", &text, r#"{"type":"link""#, why);
+
+    // inside the document only that of all of it
+    let utm = named("EPSG:31985");
+    for inside in [&*utm, "null"] {
+        let text = format!(r#"{{"features":[{}],"crs":{utm}}}"#, with(inside));
+        assert_eq!(read("a.json", &text).len(), 1);
+    }
+    for (inside, whole) in [(&*utm, "null"), (&*named("EPSG:31984"), &*utm)] {
+        let text = format!(r#"{{"features":[{}],"crs":{whole}}}"#, with(inside));
+        error_at(
+            "a.json",
+            &text,
+            inside,
+            "is not that of the document, EPSG:",
+        );
+    }
+}
+
+/// The lines of a file in another system are those of the same in WGS 84.
+#[test]
+fn geojson_of_other_systems() {
+    let want: Vec<(f64, f64)> = (0..50)
+        .map(|i| (-8.05 - 0.01 * f64::from(i), -34.9 - 0.02 * f64::from(i)))
+        .collect();
+    let text = |code: u32, name: &str| {
+        let crs = lookup(code).unwrap();
+        let point = |&(lat, lon): &(f64, f64)| {
+            let (x, y) = crs.apply(lon, lat);
+            format!("[{x},{y},12]")
+        };
+        let points: Vec<String> = want.iter().map(point).collect();
+        format!(
+            r#"{{"type":"FeatureCollection","features":[{{"type":"Feature","properties":{{"id":"a"}},
+            "geometry":{{"type":"LineString","coordinates":[{}]}}}}],
+            "crs":{{"type":"name","properties":{{"name":"{name}"}}}}}}"#,
+            points.join(",")
+        )
+    };
+    for (code, name) in [
+        (4326, "urn:ogc:def:crs:EPSG::4979"),
+        (4674, "urn:ogc:def:crs:EPSG::4674"),
+        (4674, "EPSG:4989"),
+        (4618, "EPSG:4618"),
+        (4225, "http://www.opengis.net/def/crs/EPSG/0/4225"),
+        (31985, "urn:ogc:def:crs:EPSG::31985"),
+        (31984, "EPSG:31984"),
+        (32725, "EPSG:32725"),
+        (29195, "EPSG:29195"),
+        (22525, "EPSG:22525"),
+        (5880, "EPSG:5880"),
+        (3857, "epsg:3857"),
+    ] {
+        let traces = read("a.json", &text(code, name));
+        assert_eq!((traces.len(), &*traces[0].id), (1, "a"));
+        assert_eq!(traces[0].points.len(), want.len());
+        for (a, b) in traces[0].points.iter().zip(&want) {
+            let missed = (a.0 - b.0).abs().max((a.1 - b.1).abs());
+            assert!(missed < 1e-9, "{name}: {a:?}, not {b:?}");
+        }
+    }
+    // coordinates of another system than the one named
+    let text = text(4674, "EPSG:31985");
+    error_at(
+        "a.json",
+        &text,
+        "[-34",
+        "is not a place in EPSG:31985 (SIRGAS 2000 / UTM zone 25S)",
+    );
 }
 
 #[test]

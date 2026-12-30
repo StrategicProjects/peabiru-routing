@@ -43,6 +43,8 @@
 
 use crate::fdlibm;
 
+mod inverse;
+
 /// `Math.toRadians` (JDK 9 and later: one multiplication).
 #[inline]
 fn to_radians(deg: f64) -> f64 {

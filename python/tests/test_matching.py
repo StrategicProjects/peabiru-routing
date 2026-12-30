@@ -243,6 +243,17 @@ def test_a_geojson_file_gives_the_ids_of_the_command_line(tmp_path):
     assert w[0].filename == __file__
 
 
+def test_a_geojson_file_in_another_system_is_converted(tmp_path):
+    # TWO in SIRGAS 2000 / UTM zone 23S, by PROJ 9.8.1
+    path = tmp_path / "utm.geojson"
+    path.write_text(json.dumps({
+        "type": "LineString",
+        "coordinates": [[333667.479043, 7393982.391736], [333319.317597, 7393982.859061]],
+        "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::31983"}}}))
+    x = peabiru.read_trace(path)
+    assert abs(x[["lon", "lat"]] - TWO).to_numpy().max() < 1e-7
+
+
 @pytest.mark.parametrize("name, text, message", [
     ("bad.gpx", "<gpx><trk></gpx>", "bad.gpx: byte 11: </gpx> closes <trk>"),
     ("bad.kml", "<kml/>", "there are no lines"),
@@ -260,8 +271,8 @@ def test_a_geojson_file_gives_the_ids_of_the_command_line(tmp_path):
      "</OGRVRTLayer></OGRVRTDataSource>", "vrt.geojson: byte 1: not JSON"),
     ("link.geojson", '{"type":"LineString","coordinates":[[1,2],[3,4]],"crs":{"type":"link",'
      '"properties":{"href":"http://127.0.0.1:9/crs"}}}', "the crs is a link, which is not followed"),
-    ("utm.geojson", '{"type":"LineString","coordinates":[[1,2],[3,4]],"crs":{"type":"name",'
-     '"properties":{"name":"EPSG:31985"}}}', "the crs is 'EPSG:31985': only longitude and latitude"),
+    ("nz.geojson", '{"type":"LineString","coordinates":[[1,2],[3,4]],"crs":{"type":"name",'
+     '"properties":{"name":"EPSG:2193"}}}', "the crs is 'EPSG:2193', which is not supported"),
     ("c.json", '{"type":"Topology"}', "a geometry of no known type"),
     ("d.json", '{"type":"LineString","coordinates":[[1,2],[3]]}', "bad coordinates"),
     ("e.json", '{"type":"LineString","coordinates":[["1",2],[3,4]]}', "bad coordinates"),

@@ -1,7 +1,7 @@
 //! The functions of `java.lang.StrictMath` that the coordinate transforms
 //! of GeoTools call through `java.lang.Math` (sine, cosine, tangent,
-//! arc tangent, natural logarithm), ported from fdlibm 5.3, which
-//! `StrictMath` specifies. They are pure IEEE double arithmetic, so they
+//! arc tangent, natural logarithm), and the exponential for the way back
+//! from them, ported from fdlibm 5.3, which `StrictMath` specifies. They are pure IEEE double arithmetic, so they
 //! give the same bits on every platform (the system's `sin` and `cos`
 //! differ between platforms in the last bit).
 //!
@@ -524,6 +524,55 @@ pub(crate) fn log(x: f64) -> f64 {
     }
 }
 
+/// `StrictMath.exp` (`__ieee754_exp`) for |x| up to 700; a larger argument
+/// gives NaN.
+pub(crate) fn exp(x: f64) -> f64 {
+    const LN2_HI: f64 = 6.93147180369123816490e-01;
+    const LN2_LO: f64 = 1.90821492927058770002e-10;
+    const INV_LN2: f64 = 1.44269504088896338700e+00;
+    const P1: f64 = 1.66666666666666019037e-01;
+    const P2: f64 = -2.77777777770155933842e-03;
+    const P3: f64 = 6.61375632143793436117e-05;
+    const P4: f64 = -1.65339022054652515390e-06;
+    const P5: f64 = 4.13813679705723846039e-08;
+    let ix = hi(x) & 0x7fff_ffff;
+    if ix >= 0x4085_e000 {
+        // |x| >= 700
+        return f64::NAN;
+    }
+    let sign = if x < 0.0 { -1.0 } else { 1.0 };
+    let k: i32;
+    let (mut high, mut low) = (0.0, 0.0);
+    let mut x = x;
+    if ix > 0x3fd6_2e42 {
+        // |x| > 0.5 ln2
+        if ix < 0x3ff0_a2b2 {
+            // |x| < 1.5 ln2
+            high = x - sign * LN2_HI;
+            low = sign * LN2_LO;
+            k = sign as i32;
+        } else {
+            k = (INV_LN2 * x + sign * 0.5) as i32;
+            let t = f64::from(k);
+            high = x - t * LN2_HI;
+            low = t * LN2_LO;
+        }
+        x = high - low;
+    } else if ix < 0x3e30_0000 {
+        // |x| < 2^-28
+        return 1.0 + x;
+    } else {
+        k = 0;
+    }
+    let t = x * x;
+    let c = x - t * (P1 + t * (P2 + t * (P3 + t * (P4 + t * P5))));
+    if k == 0 {
+        return 1.0 - ((x * c) / (c - 2.0) - x);
+    }
+    let y = 1.0 - ((low - (x * c) / (2.0 - c)) - high);
+    with_hi_lo(hi(y) + (k << 20), lo(y))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,5 +600,19 @@ mod tests {
         assert_eq!(sin(-0.0).to_bits(), (-0.0f64).to_bits());
         assert_eq!(log(0.0), f64::NEG_INFINITY);
         assert!(log(-1.0).is_nan());
+    }
+
+    /// Within a unit in the last place of the standard library's.
+    #[test]
+    fn exponentials() {
+        assert_eq!(exp(0.0), 1.0);
+        assert_eq!(exp(1e-10), 1.0000000001);
+        for i in -140_000..=140_000 {
+            let x = f64::from(i) * 0.004_999_7;
+            let (got, want) = (exp(x), x.exp());
+            let apart = got.to_bits().abs_diff(want.to_bits());
+            assert!(apart <= 1, "exp({x}) = {got}, not {want}");
+        }
+        assert!(exp(700.0).is_nan() && exp(f64::NEG_INFINITY).is_nan() && exp(f64::NAN).is_nan());
     }
 }

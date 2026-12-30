@@ -18,8 +18,11 @@ use std::path::Path;
 ///   and so is each `gx:Track`. Points and polygons are not.
 /// - GeoJSON: each `LineString` is a trace, and so is each line of a
 ///   `MultiLineString`, of a feature, of a `GeometryCollection` or alone.
-///   Points and polygons are not. The places are longitude and latitude in
-///   WGS 84.
+///   Points and polygons are not. The coordinates are longitude and
+///   latitude in WGS 84, or those of the system that the `crs` of the
+///   document names, which are converted to it: x and then y (longitude and
+///   latitude, or easting and northing), whatever the order of its axes in
+///   the EPSG registry.
 ///
 /// The id of a trace ([`Trace::id`]) is the `name` of its track, route or
 /// `Placemark`, or the first that its GeoJSON feature has of `trace_id` and
@@ -36,10 +39,17 @@ use std::path::Path;
 /// [`RouteError::Invalid`], with the file and the byte (from 1), for a text
 /// that is not well-formed XML or JSON in UTF-8, one with a document type
 /// declaration, or a point without a latitude and a longitude in degrees;
-/// for GeoJSON with a `crs` other than WGS 84 (`EPSG:4326` or `CRS84`), one
+/// for GeoJSON with a `crs` other than `CRS84` and those listed below, one
 /// given by a link included, which is not followed, or with a member that is
 /// read twice in an object; for a file with no trace; and for any other kind
 /// of file, a KMZ among them, which has to be unzipped first.
+///
+/// The systems of a `crs`, by their EPSG codes: 4326 (WGS 84), 4674 (SIRGAS
+/// 2000), 4618 (SAD69), 4225 (Corrego Alegre 1970-72), the UTM zones
+/// 32601-32660 and 32701-32760 (WGS 84), 31965-31985, 6210, 6211 and 5396
+/// (SIRGAS 2000), 29168-29172 and 29187-29195 (SAD69) and 22521-22525
+/// (Corrego Alegre), 5880 (SIRGAS 2000 / Brazil Polyconic) and 3857 (WGS 84 /
+/// Pseudo-Mercator).
 ///
 /// ```no_run
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {

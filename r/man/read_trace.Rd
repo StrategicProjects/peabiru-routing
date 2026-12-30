@@ -29,8 +29,11 @@ The traces of a file are:
 not, and what is inside \code{extensions} is not read;
 \item \code{.kml}: each line, those of a \code{MultiGeometry} one each, and each
 \code{gx:Track}. A \code{.kmz} is a zipped \code{.kml} and has to be unzipped first;
-\item \code{.geojson}, \code{.json}: each line, in WGS 84. A \code{crs} that is not, or that is
-a link, is an error. Other geometries are left out, with a warning;
+\item \code{.geojson}, \code{.json}: each line, in WGS 84 or in the system that the \code{crs}
+of the file names, which is converted: SIRGAS 2000, SAD69, Corrego Alegre
+1970-72, the UTM zones of these and of WGS 84, Brazil Polyconic and
+Pseudo-Mercator (x first, then y). Any other \code{crs}, or one that is a link,
+is an error. Other geometries are left out, with a warning;
 \item \code{.csv}: the rows with columns \code{lon} and \code{lat}, by \code{trace_id} when there
 is such a column.
 }

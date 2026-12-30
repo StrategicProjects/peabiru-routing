@@ -195,6 +195,17 @@ test_that("the geometries of a file that are no lines are left out", {
                                  lon = c(1, 3, 5), lat = c(2, 4, 6)))
 })
 
+test_that("a GeoJSON file in another system is converted", {
+  local_output("data.frame")
+  # 'two' in SIRGAS 2000 / UTM zone 23S, by PROJ 9.8.1
+  file <- file.path(new_dir(), "utm.geojson")
+  writeLines(paste0("{\"type\":\"LineString\",\"coordinates\":[[333667.479043,7393982.391736],",
+                    "[333319.317597,7393982.859061]],\"crs\":{\"type\":\"name\",\"properties\":",
+                    "{\"name\":\"urn:ogc:def:crs:EPSG::31983\"}}}"), file)
+  x <- read_trace(file)
+  expect_lt(max(abs(x[c("lon", "lat")] - two)), 1e-7)
+})
+
 test_that("files that are no traces are errors", {
   dir <- new_dir()
   fails <- function(name, text, message) {
@@ -216,8 +227,8 @@ test_that("files that are no traces are errors", {
   }
   fails("link.geojson", with_crs("{\"type\":\"link\",\"properties\":{\"href\":\"http://127.0.0.1:9/crs\"}}"),
         "the crs is a link, which is not followed")
-  fails("utm.geojson", with_crs("{\"type\":\"name\",\"properties\":{\"name\":\"EPSG:31985\"}}"),
-        "the crs is 'EPSG:31985': only longitude and latitude in WGS 84")
+  fails("nz.geojson", with_crs("{\"type\":\"name\",\"properties\":{\"name\":\"EPSG:2193\"}}"),
+        "the crs is 'EPSG:2193', which is not supported")
   fails("ride.fit", "x", "must be a .gpx, .kml, .geojson, .json or .csv file")
   fails("a.csv", c("lon,lat", "1,2", "1,"), "A coordinate is missing in row 2")
   fails("b.csv", c("lon,lat", "1,x"), "lat \"x\" of row 1 is not a number")

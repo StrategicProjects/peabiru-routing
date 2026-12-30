@@ -1084,7 +1084,7 @@ export declare function drivingDirections(
  *   order they first appear. Without `trace_id` all are one trace, `"1"`;
  * - a GeoJSON object with lines (a `FeatureCollection`, a `Feature`, a
  *   `LineString`, a `MultiLineString` or a `GeometryCollection`), each line a
- *   trace. The id of a feature is the first it has of `trace_id` and `id` in
+ *   trace, in WGS 84 (a `crs` is not read: give the file for that). The id of a feature is the first it has of `trace_id` and `id` in
  *   its properties, its own `id`, and `name`, when no other feature has it,
  *   and else its number, from 1; the second line of the same feature has
  *   `/2` after it;
@@ -1321,8 +1321,11 @@ export interface TracePoint {
  * (waypoints alone are not, and what is inside `extensions` is not read);
  * of a `.kml`, each line, those of a `MultiGeometry` one each, and each
  * `gx:Track` (a `.kmz` is a zipped `.kml` and has to be unzipped first); of a
- * `.geojson` or `.json`, each line, in WGS 84: a `crs` that is not, or that is
- * a link, is an error, and other geometries are left out, with a warning (to
+ * `.geojson` or `.json`, each line, in WGS 84 or in the system that the `crs`
+ * of the file names, which is converted: SIRGAS 2000, SAD69, Corrego Alegre
+ * 1970-72, the UTM zones of these and of WGS 84, Brazil Polyconic and
+ * Pseudo-Mercator (x first, then y). Any other `crs`, or one that is a link,
+ * is an error, and other geometries are left out, with a warning (to
  * `onWarning` in `matchTrace()`, else to the console). The id of a trace is
  * the name of its track, route or placemark, or the first that a GeoJSON
  * feature has of `trace_id` and `id` in its properties, its own `id`, and

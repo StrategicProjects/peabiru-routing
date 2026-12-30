@@ -183,6 +183,15 @@ test("a GeoJSON file gives the same as its object", async () => {
   assert.deepEqual(told, ["1 geometry(ies) of A.GEOJSON other than lines are left out."]);
 });
 
+test("a GeoJSON file in another system is converted", async () => {
+  // TWO in SIRGAS 2000 / UTM zone 23S, by PROJ 9.8.1
+  const coordinates = [[333667.479043, 7393982.391736], [333319.317597, 7393982.859061]];
+  const crs = { type: "name", properties: { name: "urn:ogc:def:crs:EPSG::31983" } };
+  const x = peabiru.readTrace("utm.geojson", JSON.stringify({ type: "LineString", coordinates, crs }));
+  assert.equal(x.length, 2);
+  x.forEach((p, i) => assert.ok(Math.abs(p.lon - TWO[i].lon) < 1e-7 && Math.abs(p.lat - TWO[i].lat) < 1e-7));
+});
+
 test("radius, gpsAccuracy and the scenario are used", async () => {
   const net = await sampleNetwork();
   const match = (trace, options) => peabiru.matchTrace(net, trace, { dropGeometry: true, onWarning() {}, ...options });
@@ -209,7 +218,7 @@ test("files and traces that are none are errors", async () => {
     ["b.json", "{}", /b\.json: byte 1: not GeoJSON: a geometry of no known type/],
     ["vrt.geojson", "<OGRVRTDataSource/>", /vrt\.geojson: byte 1: not JSON/],
     ["link.geojson", JSON.stringify({ ...LINE, crs: { type: "link", properties: { href: "http://127.0.0.1:9/crs" } } }), /the crs is a link, which is not followed/],
-    ["utm.geojson", JSON.stringify({ ...LINE, crs: { type: "name", properties: { name: "EPSG:31985" } } }), /the crs is 'EPSG:31985': only longitude and latitude in WGS 84/],
+    ["nz.geojson", JSON.stringify({ ...LINE, crs: { type: "name", properties: { name: "EPSG:2193" } } }), /the crs is 'EPSG:2193', which is not supported: give the lines in one of/],
     ["a.csv", "lon,lat", /give matchTrace\(\) its points as rows/],
     [1, "x", /name' failed/],
     ["a.gpx", 1, /data' failed: Must be a Uint8Array/],

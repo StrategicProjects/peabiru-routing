@@ -1,7 +1,8 @@
 """match_trace() gives the same tables and the same OSRM answers in the R,
 Python and JavaScript packages as `peabiru match` on the command line: every
 value of every column, the lines, and the texts byte for byte; and the traces
-of a GPX, a KML, a GeoJSON and a CSV file are the same, ids included.
+of a GPX, a KML, a CSV and a GeoJSON file, in WGS 84 and in UTM, are the same,
+ids included.
 
 The traces are made of car trips between points of the network: their lines
 as they are, points along them with errors of a few metres to 20 m and 30 m
@@ -28,6 +29,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 import pandas as pd
+import pyproj
 
 import peabiru
 from directions_identity import compare, rows_of
@@ -35,7 +37,7 @@ from directions_identity import compare, rows_of
 ROOT = Path(__file__).resolve().parents[2]
 CLI = os.environ.get("PEABIRU_CLI", str(ROOT / "target/release/peabiru"))
 TABLES = ["route", "points", "directions"]
-FILES = ["traces.gpx", "traces.kml", "traces.geojson", "traces.csv"]
+FILES = ["traces.gpx", "traces.kml", "traces.geojson", "traces_utm.geojson", "traces.csv"]
 # (radius, accuracy, factor of the car speeds)
 OPTIONS = [(50, 10, 1), (100, 20, 0.8), (20, 5, 1)]
 # the OSRM answers compared: (geometry, driving side)
@@ -106,7 +108,7 @@ for (const file of plan.files) {
     for (const output of plan.tables) {
       const x = await peabiru.matchTrace(network, trace, { ...options, output });
       writeFileSync(`${dir}/js-${file}-${k}-${output}`, JSON.stringify(x));
-      if (file.endsWith("json")) {
+      if (file === "traces.geojson") {
         assert.deepEqual(await peabiru.matchTrace(network, JSON.parse(trace.data.toString()), { ...options, output }), x);
       }
       if (output === "points" && trace.name) {
@@ -181,6 +183,15 @@ def write_files(tmp, traces):
     (tmp / "traces.kml").write_text(f"<kml><Document>{kml}</Document></kml>", encoding="utf-8")
     (tmp / "traces.geojson").write_text(
         json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
+    # and in the UTM zone of the first point
+    lon, lat = traces[0][1][0]
+    code = (32600 if lat >= 0 else 32700) + int((lon + 180) // 6) + 1
+    utm = pyproj.Transformer.from_crs(4326, code, always_xy=True)
+    for f in features:
+        f["geometry"]["coordinates"] = [utm.transform(*p) for p in f["geometry"]["coordinates"]]
+    crs = {"type": "name", "properties": {"name": f"urn:ogc:def:crs:EPSG::{code}"}}
+    (tmp / "traces_utm.geojson").write_text(
+        json.dumps({"type": "FeatureCollection", "crs": crs, "features": features}), encoding="utf-8")
     (tmp / "traces.csv").write_text("trace_id,lon,lat\n" + "".join(
         f"0{k},{n(round(x, 10))},{n(round(y, 10))}\n" for k, (_, p) in enumerate(traces) for x, y in p))
 
