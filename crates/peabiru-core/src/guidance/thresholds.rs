@@ -1,0 +1,40 @@
+//! The angles and lengths that decide what is a maneuver, all in one place.
+//! Angles are whole degrees away from straight on, lengths millimetres;
+//! every limit is inclusive unless it says otherwise.
+
+/// Up to this angle a turn is `straight`; up to the next ones `slight`,
+/// plain (`left`, `right`) and `sharp`; beyond the last a `uturn`.
+pub(super) const STRAIGHT_MAX: i32 = 20;
+pub(super) const SLIGHT_MAX: i32 = 50;
+pub(super) const PLAIN_MAX: i32 = 130;
+pub(super) const SHARP_MAX: i32 = 170;
+
+/// A street goes straight on, as the obvious way, up to this angle.
+pub(super) const OBVIOUS_MAX: i32 = 25;
+/// Another street of the same priority less than this away from the
+/// obvious way makes it not obvious.
+pub(super) const OBVIOUS_GAP: i32 = 35;
+
+/// The ways of a fork, and what counts as a way on at the end of a road,
+/// are up to this angle.
+pub(super) const AHEAD_MAX: i32 = 45;
+
+/// A ramp joins a road it runs into up to this angle; beyond it the end of
+/// the ramp is a turn.
+pub(super) const MERGE_MAX: i32 = SLIGHT_MAX;
+
+/// A new name is told when its street is followed at least this far.
+pub(super) const NEW_NAME_MIN_MM: i64 = 200_000;
+
+/// A slip lane is shorter than this.
+pub(super) const SLIP_LANE_MM: i64 = 60_000;
+
+/// Two turns less than this apart are one junction.
+pub(super) const ONE_JUNCTION_MM: i64 = 30_000;
+/// Two turns to opposite sides that add up to no more than this go
+/// straight on.
+pub(super) const STAGGERED_MAX: i32 = OBVIOUS_MAX;
+/// Two turns to the same side that add up to an angle in this range are
+/// one turn (a divided road crossed, or entered by its far side).
+pub(super) const DIVIDED_MIN: i32 = 60;
+pub(super) const DIVIDED_MAX: i32 = 120;

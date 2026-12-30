@@ -39,6 +39,30 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - Without the option no result, array or file changes; with it, no result of
   any other function does.
 
+### Driving directions (core and command line)
+
+- `driving_directions()` in the core and `peabiru directions` on the command
+  line give what a driver is told along the car itinerary of each pair, one
+  row per maneuver: `type` (`depart`, `turn`, `continue`, `new name`, `merge`,
+  `on ramp`, `off ramp`, `fork`, `end of road`, `roundabout`, `exit
+  roundabout`, `arrive`) and `modifier` (`slight left`, `right`, `uturn`, ...),
+  in the words of OSRM's route steps; the exit of a roundabout; the name,
+  number and destinations of the street after the maneuver; the metres,
+  seconds and line to the next one; the bearings before and after it, and
+  where it happens. The core also gives the streets that meet there and
+  which of them a car may take (`ManeuverJunction`).
+- A bend with no other way to go is not told, nor is going straight on;
+  slip lanes, divided roads and staggered crossings are one maneuver or
+  none; a new street name is told when the street is followed for 200 m or
+  more and does not keep its number.
+- The durations of a pair add up to that of its car itinerary. The distances
+  and lines are of what is driven, from where the origin meets the street to
+  where the destination does; the itinerary, which does not change, has the
+  whole of its first and last street segments.
+- The network must have street names (`BuildOptions::street_names`,
+  `--street-names`); it is an error otherwise. The scenarios of car speeds
+  apply. The other packages do not have the function yet.
+
 ## 0.1.10
 
 ### Isochrones: a ring inscribed in another no longer stops the polygons (all packages)

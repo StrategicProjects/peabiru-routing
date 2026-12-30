@@ -249,6 +249,72 @@ impl core::marker::Unpin for peabiru_core::LtsChange
 impl core::marker::UnsafeUnpin for peabiru_core::LtsChange
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::LtsChange
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::LtsChange
+pub enum peabiru_core::ManeuverModifier
+pub peabiru_core::ManeuverModifier::Left
+pub peabiru_core::ManeuverModifier::Right
+pub peabiru_core::ManeuverModifier::SharpLeft
+pub peabiru_core::ManeuverModifier::SharpRight
+pub peabiru_core::ManeuverModifier::SlightLeft
+pub peabiru_core::ManeuverModifier::SlightRight
+pub peabiru_core::ManeuverModifier::Straight
+pub peabiru_core::ManeuverModifier::Uturn
+impl peabiru_core::ManeuverModifier
+pub const peabiru_core::ManeuverModifier::ALL: &'static [peabiru_core::ManeuverModifier]
+pub fn peabiru_core::ManeuverModifier::name(self) -> &'static str
+impl core::clone::Clone for peabiru_core::ManeuverModifier
+pub fn peabiru_core::ManeuverModifier::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::ManeuverModifier
+impl core::cmp::PartialEq for peabiru_core::ManeuverModifier
+pub fn peabiru_core::ManeuverModifier::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::ManeuverModifier
+pub fn peabiru_core::ManeuverModifier::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for peabiru_core::ManeuverModifier
+pub fn peabiru_core::ManeuverModifier::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for peabiru_core::ManeuverModifier
+impl core::marker::StructuralPartialEq for peabiru_core::ManeuverModifier
+impl core::marker::Forget for peabiru_core::ManeuverModifier
+impl core::marker::Freeze for peabiru_core::ManeuverModifier
+impl core::marker::Send for peabiru_core::ManeuverModifier
+impl core::marker::Sync for peabiru_core::ManeuverModifier
+impl core::marker::Unpin for peabiru_core::ManeuverModifier
+impl core::marker::UnsafeUnpin for peabiru_core::ManeuverModifier
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::ManeuverModifier
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::ManeuverModifier
+#[non_exhaustive] pub enum peabiru_core::ManeuverType
+pub peabiru_core::ManeuverType::Arrive
+pub peabiru_core::ManeuverType::Continue
+pub peabiru_core::ManeuverType::Depart
+pub peabiru_core::ManeuverType::EndOfRoad
+pub peabiru_core::ManeuverType::ExitRoundabout
+pub peabiru_core::ManeuverType::Fork
+pub peabiru_core::ManeuverType::Merge
+pub peabiru_core::ManeuverType::NewName
+pub peabiru_core::ManeuverType::OffRamp
+pub peabiru_core::ManeuverType::OnRamp
+pub peabiru_core::ManeuverType::Roundabout
+pub peabiru_core::ManeuverType::Turn
+impl peabiru_core::ManeuverType
+pub const peabiru_core::ManeuverType::ALL: &'static [peabiru_core::ManeuverType]
+pub fn peabiru_core::ManeuverType::name(self) -> &'static str
+impl core::clone::Clone for peabiru_core::ManeuverType
+pub fn peabiru_core::ManeuverType::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::ManeuverType
+impl core::cmp::PartialEq for peabiru_core::ManeuverType
+pub fn peabiru_core::ManeuverType::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::ManeuverType
+pub fn peabiru_core::ManeuverType::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for peabiru_core::ManeuverType
+pub fn peabiru_core::ManeuverType::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for peabiru_core::ManeuverType
+impl core::marker::StructuralPartialEq for peabiru_core::ManeuverType
+impl core::marker::Forget for peabiru_core::ManeuverType
+impl core::marker::Freeze for peabiru_core::ManeuverType
+impl core::marker::Send for peabiru_core::ManeuverType
+impl core::marker::Sync for peabiru_core::ManeuverType
+impl core::marker::Unpin for peabiru_core::ManeuverType
+impl core::marker::UnsafeUnpin for peabiru_core::ManeuverType
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::ManeuverType
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::ManeuverType
 #[non_exhaustive] pub enum peabiru_core::Mode
 pub peabiru_core::Mode::Bicycle
 pub peabiru_core::Mode::Car
@@ -944,6 +1010,29 @@ impl core::marker::Unpin for peabiru_core::DistancePairs
 impl core::marker::UnsafeUnpin for peabiru_core::DistancePairs
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::DistancePairs
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::DistancePairs
+#[non_exhaustive] pub struct peabiru_core::DrivingParams
+pub peabiru_core::DrivingParams::cancel: peabiru_core::CancelToken
+pub peabiru_core::DrivingParams::departure_time: i32
+pub peabiru_core::DrivingParams::drop_geometry: bool
+pub peabiru_core::DrivingParams::max_car_time: i32
+pub peabiru_core::DrivingParams::max_trip_duration: i32
+pub peabiru_core::DrivingParams::n_threads: usize
+pub peabiru_core::DrivingParams::scenario: peabiru_core::Scenario
+pub peabiru_core::DrivingParams::walk_speed: f64
+impl core::clone::Clone for peabiru_core::DrivingParams
+pub fn peabiru_core::DrivingParams::clone(&self) -> Self
+impl core::default::Default for peabiru_core::DrivingParams
+pub fn peabiru_core::DrivingParams::default() -> Self
+impl core::fmt::Debug for peabiru_core::DrivingParams
+pub fn peabiru_core::DrivingParams::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for peabiru_core::DrivingParams
+impl core::marker::Freeze for peabiru_core::DrivingParams
+impl core::marker::Send for peabiru_core::DrivingParams
+impl core::marker::Sync for peabiru_core::DrivingParams
+impl core::marker::Unpin for peabiru_core::DrivingParams
+impl core::marker::UnsafeUnpin for peabiru_core::DrivingParams
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::DrivingParams
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::DrivingParams
 #[non_exhaustive] pub struct peabiru_core::DroppedTrips
 pub peabiru_core::DroppedTrips::invalid_frequencies: usize
 pub peabiru_core::DroppedTrips::missing_end_time: usize
@@ -1499,6 +1588,63 @@ impl core::marker::Unpin for peabiru_core::LtsLine
 impl core::marker::UnsafeUnpin for peabiru_core::LtsLine
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::LtsLine
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::LtsLine
+#[non_exhaustive] pub struct peabiru_core::Maneuver
+pub peabiru_core::Maneuver::bearing_after: core::option::Option<i32>
+pub peabiru_core::Maneuver::bearing_before: core::option::Option<i32>
+pub peabiru_core::Maneuver::destination: core::option::Option<alloc::string::String>
+pub peabiru_core::Maneuver::destination_ref: core::option::Option<alloc::string::String>
+pub peabiru_core::Maneuver::distance: i32
+pub peabiru_core::Maneuver::duration: i32
+pub peabiru_core::Maneuver::exit: core::option::Option<u32>
+pub peabiru_core::Maneuver::geometry: alloc::vec::Vec<[f64; 2]>
+pub peabiru_core::Maneuver::junction: peabiru_core::ManeuverJunction
+pub peabiru_core::Maneuver::junction_ref: core::option::Option<alloc::string::String>
+pub peabiru_core::Maneuver::lat: f64
+pub peabiru_core::Maneuver::lon: f64
+pub peabiru_core::Maneuver::modifier: core::option::Option<peabiru_core::ManeuverModifier>
+pub peabiru_core::Maneuver::name: core::option::Option<alloc::string::String>
+pub peabiru_core::Maneuver::pair: usize
+pub peabiru_core::Maneuver::ref: core::option::Option<alloc::string::String>
+pub peabiru_core::Maneuver::step: u32
+pub peabiru_core::Maneuver::type: peabiru_core::ManeuverType
+impl core::clone::Clone for peabiru_core::Maneuver
+pub fn peabiru_core::Maneuver::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::Maneuver
+pub fn peabiru_core::Maneuver::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::Maneuver
+pub fn peabiru_core::Maneuver::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::Maneuver
+impl core::marker::Forget for peabiru_core::Maneuver
+impl core::marker::Freeze for peabiru_core::Maneuver
+impl core::marker::Send for peabiru_core::Maneuver
+impl core::marker::Sync for peabiru_core::Maneuver
+impl core::marker::Unpin for peabiru_core::Maneuver
+impl core::marker::UnsafeUnpin for peabiru_core::Maneuver
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::Maneuver
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::Maneuver
+#[non_exhaustive] pub struct peabiru_core::ManeuverJunction
+pub peabiru_core::ManeuverJunction::bearings: alloc::vec::Vec<i32>
+pub peabiru_core::ManeuverJunction::entry: alloc::vec::Vec<bool>
+pub peabiru_core::ManeuverJunction::from: core::option::Option<usize>
+pub peabiru_core::ManeuverJunction::to: core::option::Option<usize>
+impl core::clone::Clone for peabiru_core::ManeuverJunction
+pub fn peabiru_core::ManeuverJunction::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::ManeuverJunction
+impl core::cmp::PartialEq for peabiru_core::ManeuverJunction
+pub fn peabiru_core::ManeuverJunction::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::ManeuverJunction
+pub fn peabiru_core::ManeuverJunction::default() -> Self
+impl core::fmt::Debug for peabiru_core::ManeuverJunction
+pub fn peabiru_core::ManeuverJunction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::ManeuverJunction
+impl core::marker::Forget for peabiru_core::ManeuverJunction
+impl core::marker::Freeze for peabiru_core::ManeuverJunction
+impl core::marker::Send for peabiru_core::ManeuverJunction
+impl core::marker::Sync for peabiru_core::ManeuverJunction
+impl core::marker::Unpin for peabiru_core::ManeuverJunction
+impl core::marker::UnsafeUnpin for peabiru_core::ManeuverJunction
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::ManeuverJunction
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::ManeuverJunction
 pub struct peabiru_core::Network
 impl peabiru_core::Network
 pub fn peabiru_core::Network::build_warnings(&self) -> alloc::vec::Vec<alloc::string::String>
@@ -2497,6 +2643,7 @@ pub fn peabiru_core::build_network(impl core::convert::AsRef<std::path::Path>, &
 pub fn peabiru_core::detailed_itineraries(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::ItineraryParams) -> core::result::Result<alloc::vec::Vec<alloc::vec::Vec<peabiru_core::Itinerary>>, peabiru_core::RouteError>
 pub fn peabiru_core::detailed_itineraries_noted(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::ItineraryParams) -> core::result::Result<(alloc::vec::Vec<alloc::vec::Vec<peabiru_core::Itinerary>>, peabiru_core::ItineraryNotes), peabiru_core::RouteError>
 pub fn peabiru_core::distance_pairs(&[(f64, f64)], &[(f64, f64)], f64, &peabiru_core::CancelToken) -> core::result::Result<peabiru_core::DistancePairs, peabiru_core::RouteError>
+pub fn peabiru_core::driving_directions(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::DrivingParams) -> core::result::Result<alloc::vec::Vec<alloc::vec::Vec<peabiru_core::Maneuver>>, peabiru_core::RouteError>
 pub fn peabiru_core::expanded_travel_time_matrix(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::TransitParams) -> core::result::Result<peabiru_core::ExpandedMatrix, peabiru_core::RouteError>
 pub fn peabiru_core::find_snap(&peabiru_core::Network, &[(f64, f64)], f64, peabiru_core::Mode) -> core::result::Result<alloc::vec::Vec<core::option::Option<peabiru_core::Snap>>, peabiru_core::RouteError>
 pub fn peabiru_core::floating_catchment(&peabiru_core::CostTable, &[f64], &[f64], &peabiru_core::FloatingCatchmentParams) -> core::result::Result<peabiru_core::FloatingCatchment, peabiru_core::RouteError>

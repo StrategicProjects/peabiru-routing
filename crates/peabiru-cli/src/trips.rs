@@ -1,11 +1,12 @@
-//! `peabiru itineraries`, `peabiru options` and `peabiru pareto`.
+//! `peabiru itineraries`, `peabiru directions`, `peabiru options` and
+//! `peabiru pareto`.
 
-use crate::app::{Format, ItinerariesArgs, OptionsArgs, ParetoArgs, TransitArgs};
+use crate::app::{DirectionsArgs, Format, ItinerariesArgs, OptionsArgs, ParetoArgs, TransitArgs};
 use crate::common::*;
 use peabiru_core::{
-    detailed_itineraries_noted, pareto_frontier, trip_options, write_itineraries_csv_with,
-    write_trip_options_csv_with, Criterion, ItineraryColumns, ItineraryLeg, ItineraryParams,
-    TripOptionsParams,
+    detailed_itineraries_noted, driving_directions, pareto_frontier, trip_options,
+    write_itineraries_csv_with, write_trip_options_csv_with, Criterion, DrivingParams,
+    ItineraryColumns, ItineraryLeg, ItineraryParams, TripOptionsParams,
 };
 use std::path::Path;
 
@@ -374,6 +375,120 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
         g.finish()?;
     }
     ctx.progress(format!("{} pairs, {n} legs", o.len()));
+    Ok(())
+}
+
+pub fn directions(a: DirectionsArgs) -> Res<()> {
+    let ctx = Ctx::new("directions", a.net.quiet);
+    let (o, d) = read_od(
+        &ctx,
+        &a.points.origins,
+        a.points.destinations.as_deref(),
+        a.all_to_all,
+        &[],
+    )?;
+    let (o, d) = pairs(&ctx, &o, &d, a.all_to_all)?;
+    let mut p = DrivingParams::default();
+    if let Some(when) = a.departure.as_deref() {
+        p.departure_time = datetime("departure", when)?.time;
+    }
+    p.max_trip_duration = count("max-trip-duration", &a.max_trip_duration, 1)?;
+    p.max_car_time = count_or_inf("max-car-time", &a.max_car_time)?.unwrap_or(p.max_trip_duration);
+    p.walk_speed = speed("walk-speed", &a.walk_speed)?;
+    p.drop_geometry = a.drop_geometry;
+    p.n_threads = threads(&a.net);
+    p.cancel = cancel_token().clone();
+    let built = build(&ctx, &a.net)?;
+    if !built.net.has_street_names() {
+        return Err(usage(
+            "the directions need the names and classes of the streets, and the network was built \
+             without them: build it with --street-names",
+        ));
+    }
+    p.scenario = scenario(&ctx, &a.scenario, &built.net)?;
+    let res = driving_directions(&built.net, &o.coords, &d.coords, &p)?;
+    const COLS: [&str; 17] = [
+        "from_id",
+        "to_id",
+        "step",
+        "type",
+        "modifier",
+        "exit",
+        "name",
+        "ref",
+        "destination",
+        "destination_ref",
+        "junction_ref",
+        "distance",
+        "duration",
+        "bearing_before",
+        "bearing_after",
+        "lon",
+        "lat",
+    ];
+    let mut out = Some(Out::open(a.out.output.as_deref())?);
+    let mut geojson = None;
+    if a.format == Format::Geojson {
+        geojson = out.take().map(GeoJson::start).transpose()?;
+    } else if let Some(out) = out.as_mut() {
+        let geometry = (!a.drop_geometry).then_some("geometry");
+        out.row(&COLS.into_iter().chain(geometry).collect::<Vec<_>>())?;
+    }
+    let mut n = 0;
+    let whole = |v: Option<i32>| v.map_or(J::Null, |v| J::N(f64::from(v)));
+    for (k, rows) in res.iter().enumerate() {
+        for m in rows {
+            let vals = [
+                J::S(&o.ids[k]),
+                J::S(&d.ids[k]),
+                J::N(f64::from(m.step)),
+                J::S(m.r#type.name()),
+                js(m.modifier.map(|w| w.name())),
+                m.exit.map_or(J::Null, |e| J::N(f64::from(e))),
+                js(m.name.as_deref()),
+                js(m.r#ref.as_deref()),
+                js(m.destination.as_deref()),
+                js(m.destination_ref.as_deref()),
+                js(m.junction_ref.as_deref()),
+                J::N(f64::from(m.distance)),
+                J::N(f64::from(m.duration)),
+                whole(m.bearing_before),
+                whole(m.bearing_after),
+                J::N(m.lon),
+                J::N(m.lat),
+            ];
+            let geom = if a.drop_geometry {
+                Geom::None
+            } else {
+                Geom::Line(&m.geometry)
+            };
+            if let Some(g) = geojson.as_mut() {
+                let props: Vec<(&str, J<'_>)> = COLS.into_iter().zip(vals).collect();
+                g.feature(&props, geom)?;
+            } else if let Some(out) = out.as_mut() {
+                let mut rec: Vec<String> = vals
+                    .iter()
+                    .map(|v| match v {
+                        J::S(s) => s.to_string(),
+                        J::N(x) => num(*x),
+                        _ => String::new(),
+                    })
+                    .collect();
+                if !a.drop_geometry {
+                    rec.push(geom.wkt());
+                }
+                out.row(&rec)?;
+            }
+            n += 1;
+        }
+    }
+    if let Some(out) = out {
+        out.finish()?;
+    }
+    if let Some(g) = geojson {
+        g.finish()?;
+    }
+    ctx.progress(format!("{} pairs, {n} maneuvers", o.len()));
     Ok(())
 }
 

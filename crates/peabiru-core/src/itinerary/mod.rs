@@ -23,8 +23,8 @@ mod links;
 mod mc;
 mod options;
 mod transit;
-mod via;
-mod wkt;
+pub(crate) mod via;
+pub(crate) mod wkt;
 
 #[cfg(test)]
 mod frequency_tests;
@@ -37,8 +37,8 @@ pub(crate) use hops::{pattern_hops, stop_distances};
 use options::expected_wait_itineraries;
 pub(crate) use options::trip_options_impl;
 
-use crate::street::link::find_split;
-use crate::street::p2p::{Req, Router};
+use crate::street::link::{find_split, Split};
+use crate::street::p2p::{AlongSegment, Req, Router};
 use crate::street::{Mode, StreetNetwork};
 use crate::transit::matrix::TransitData;
 use crate::transit::raptor::TransitMode;
@@ -157,7 +157,7 @@ impl Default for ItineraryParams {
 }
 
 impl ItineraryParams {
-    fn check(&self) -> Result<(), String> {
+    pub(crate) fn check(&self) -> Result<(), String> {
         let t = crate::TransitParams {
             date: if self.transit_modes.is_empty() {
                 20190513
@@ -217,7 +217,7 @@ impl ItineraryParams {
 
     /// `max_trip_duration` as R5 receives it:
     /// lowered to the street mode's limit when there is no public transport.
-    fn trip_limit_min(&self) -> i32 {
+    pub(crate) fn trip_limit_min(&self) -> i32 {
         if self.transit_modes.is_empty() {
             self.max_trip_duration.min(self.max_time_s(self.mode) / 60)
         } else {
@@ -546,16 +546,50 @@ fn access_distance(line: &[[f64; 2]], access: &Router, o: (f64, f64)) -> i32 {
     java_round(line_length_raw(line) + off) as i32
 }
 
-/// `TripPlanner.findDirectPaths` for one mode: the direct trip, or `None`
-/// when a point cannot be linked or the destination is not reached.
-fn direct_trip(
-    net: &StreetNetwork,
+/// The way of a direct trip by the street mode, before it is made into a leg.
+pub(crate) struct DirectWay<'a> {
+    /// The search, with its states.
+    pub(crate) router: Router<'a>,
+    /// Where the two points meet the streets.
+    pub(crate) origin: Split,
+    pub(crate) destination: Split,
+    pub(crate) route: DirectRoute,
+}
+
+/// How a [`DirectWay`] goes.
+pub(crate) enum DirectRoute {
+    /// The path of the search that ends at this state.
+    Search(u32),
+    /// Straight along the street segment both points meet.
+    Along(AlongSegment),
+}
+
+impl DirectWay<'_> {
+    /// Seconds from the origin to the destination, off the streets at both
+    /// ends included. The search starts with the walk from the origin to its
+    /// street; the walk from the street to the destination is added here, at
+    /// the same speed, so that the direct trip counts the off-street stretch
+    /// at both ends, as the travel-time matrices do.
+    pub(crate) fn seconds(&self) -> i32 {
+        let on_street = match &self.route {
+            DirectRoute::Along(a) => a.dur,
+            DirectRoute::Search(last) => self.router.states[*last as usize].dur,
+        };
+        on_street.saturating_add(off_street_s(&self.destination, self.router.req.walk))
+    }
+}
+
+/// `TripPlanner.findDirectPaths` for one mode: the way of the direct trip,
+/// or `None` when a point cannot be linked or the destination is not
+/// reached.
+pub(crate) fn direct_way<'a>(
+    net: &'a StreetNetwork,
     p: &ItineraryParams,
     o: (f64, f64),
     d: (f64, f64),
     scratch: &mut Vec<u32>,
     via: &mut via::ViaOrders,
-) -> Option<Trip> {
+) -> Option<DirectWay<'a>> {
     let mode = p.mode;
     let mut limit = p.trip_limit_min() * 60;
     if !p.transit_modes.is_empty() {
@@ -584,32 +618,45 @@ fn direct_trip(
         Some(l) => a.dur < router.states[l as usize].dur,
         None => true,
     });
-    let (line, dur, edges) = match along {
-        Some(a) => (
-            split_to_split_line(net, &os, &ds),
-            a.dur,
-            vec![(a.edge, a.mode)],
-        ),
-        None => {
-            let last = last?;
-            let edges = if p.osm_link_ids {
-                links::path_edges(&router, last)
+    let route = match along {
+        Some(a) => DirectRoute::Along(a),
+        None => DirectRoute::Search(last?),
+    };
+    Some(DirectWay {
+        router,
+        origin: os,
+        destination: ds,
+        route,
+    })
+}
+
+/// The direct trip by the street mode ([`direct_way`]) as a trip of one
+/// leg.
+fn direct_trip(
+    net: &StreetNetwork,
+    p: &ItineraryParams,
+    o: (f64, f64),
+    d: (f64, f64),
+    scratch: &mut Vec<u32>,
+    via: &mut via::ViaOrders,
+) -> Option<Trip> {
+    let way = direct_way(net, p, o, d, scratch, via)?;
+    let mode = p.mode;
+    let (os, ds) = (way.origin, way.destination);
+    let (line, edges) = match &way.route {
+        DirectRoute::Along(a) => (split_to_split_line(net, &os, &ds), vec![(a.edge, a.mode)]),
+        DirectRoute::Search(last) => (
+            street_path_line(&way.router, *last),
+            if p.osm_link_ids {
+                links::path_edges(&way.router, *last)
             } else {
                 Vec::new()
-            };
-            (
-                street_path_line(&router, last),
-                router.states[last as usize].dur,
-                edges,
-            )
-        }
+            },
+        ),
     };
-    // The search starts with the walk from the origin to its street; the
-    // walk from the street to the destination is added here, at the same
-    // speed, so that the direct trip counts the off-street stretch at both
-    // ends, as the travel-time matrices do. The distance counts both
-    // stretches as well (the line itself runs along the streets only).
-    let duration = dur.saturating_add(off_street_s(&ds, p.req().walk));
+    let duration = way.seconds();
+    // The distance counts the off-street stretches at both ends, as the
+    // duration does (the line itself runs along the streets only).
     let distance =
         java_round(line_length_raw(&line) + off_street_m(&os, o) + off_street_m(&ds, d)) as i32;
     let links = if p.osm_link_ids {

@@ -84,6 +84,11 @@ pub enum Command {
     /// (detailed_itineraries())
     #[command(after_help = ITINERARIES_EXAMPLES)]
     Itineraries(ItinerariesArgs),
+    /// Driving directions between pairs of points: one row per maneuver of
+    /// the fastest car trip, with its street, distance and duration, on a
+    /// network with street names (driving_directions() of the Rust crate)
+    #[command(after_help = DIRECTIONS_EXAMPLES)]
+    Directions(DirectionsArgs),
     /// Travel time against fare at each fare cutoff (pareto_frontier())
     #[command(after_help = PARETO_EXAMPLES)]
     Pareto(ParetoArgs),
@@ -212,6 +217,13 @@ const ITINERARIES_EXAMPLES: &str = "\
 Example:
   peabiru itineraries data/poa --origins o.csv --destinations d.csv --mode WALK,TRANSIT \\
       --departure 2019-05-13T14:00 --format geojson -o trips.geojson";
+const DIRECTIONS_EXAMPLES: &str = "\
+Examples:
+  peabiru directions data/poa --street-names --origins o.csv --destinations d.csv \\
+      -o directions.csv
+  peabiru build data/poa --street-names --save-network poa.network
+  peabiru directions poa.network --origins o.csv --destinations d.csv \\
+      --format geojson -o directions.geojson";
 const PARETO_EXAMPLES: &str = "\
 Example:
   peabiru fares setup data/poa --base-fare 4.8 -o fares.zip
@@ -343,7 +355,7 @@ pub struct NetworkArgs {
     #[arg(long, help_heading = "Network")]
     pub ignore_gtfs_errors: bool,
     /// Keep the names, numbers and destinations of the streets with the
-    /// network, for `peabiru street-edges` (the network and its file take
+    /// network, for `peabiru directions` and `peabiru street-edges` (the network and its file take
     /// more room; no other result changes)
     #[arg(long, help_heading = "Network")]
     pub street_names: bool,
@@ -418,7 +430,7 @@ pub struct TimesOrNetworkArgs {
     #[arg(long, help_heading = "Network")]
     pub ignore_gtfs_errors: bool,
     /// Keep the names, numbers and destinations of the streets with the
-    /// network, for `peabiru street-edges` (the network and its file take
+    /// network, for `peabiru directions` and `peabiru street-edges` (the network and its file take
     /// more room; no other result changes)
     #[arg(long, help_heading = "Network")]
     pub street_names: bool,
@@ -1214,6 +1226,56 @@ pub struct ItinerariesArgs {
         conflicts_with = "output"
     )]
     pub output_dir: Option<PathBuf>,
+}
+
+#[derive(Args)]
+pub struct DirectionsArgs {
+    #[command(flatten)]
+    pub net: NetworkArgs,
+    #[command(flatten)]
+    pub points: PointsArgs,
+    /// Route every origin to every destination (by default origin i to
+    /// destination i, or one point to all the others)
+    #[arg(long, help_heading = "Points")]
+    pub all_to_all: bool,
+    /// Departure date and time, YYYY-MM-DDTHH:MM (seconds optional); the
+    /// times of a car do not depend on it
+    #[arg(long, value_name = "DATETIME", help_heading = "Routing")]
+    pub departure: Option<String>,
+    /// Longest drive in minutes (Inf: the trip limit)
+    #[arg(
+        long,
+        value_name = "MIN",
+        default_value = "Inf",
+        help_heading = "Limits"
+    )]
+    pub max_car_time: String,
+    /// Longest trip in minutes
+    #[arg(
+        long,
+        value_name = "MIN",
+        default_value = "120",
+        help_heading = "Limits"
+    )]
+    pub max_trip_duration: String,
+    /// Walking speed between the points and the streets, km/h
+    #[arg(
+        long,
+        value_name = "KMH",
+        default_value = "3.6",
+        help_heading = "Limits"
+    )]
+    pub walk_speed: String,
+    #[command(flatten)]
+    pub scenario: ScenarioArgs,
+    /// Leave the lines between the maneuvers out
+    #[arg(long, help_heading = "Output")]
+    pub drop_geometry: bool,
+    /// CSV (lines as WKT) or GeoJSON
+    #[arg(long, value_enum, default_value = "csv", help_heading = "Output")]
+    pub format: Format,
+    #[command(flatten)]
+    pub out: OutputArgs,
 }
 
 #[derive(Args)]

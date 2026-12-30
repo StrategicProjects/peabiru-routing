@@ -65,6 +65,7 @@ fn help_and_version() {
         "distance",
         "allocate",
         "itineraries",
+        "directions",
         "pareto",
         "options",
         "snap",
@@ -1518,6 +1519,67 @@ fn a_saved_network_stands_for_its_directory() {
     );
 }
 
+/// Driving directions, as CSV and as GeoJSON, that take the time of the car
+/// itinerary; refused on a network without street names.
+#[test]
+fn directions_of_a_car_trip() {
+    let od = |name: &str, row: &str| file(name, &format!("id,lon,lat\n{row}\n"));
+    let o = od("way-o.csv", "a,-46.6290,-23.5563");
+    let d = od("way-d.csv", "b,-46.6421,-23.5677\nc,-46.6290,-23.5563");
+    let call = |command: &str, extra: &[&str]| {
+        let mut a = vec![command, SPO, "--origins", &o, "--destinations", &d, "-q"];
+        a.extend(extra);
+        run(&a)
+    };
+    let named = ["--street-names", "--walk-speed", "5"];
+    let with = |extra: &[&str]| call("directions", &[&named, extra].concat());
+    let csv = ok(&with(&["--drop-geometry"]));
+    let rows: Vec<Vec<&str>> = csv.lines().map(|l| l.split(',').collect()).collect();
+    assert_eq!(
+        rows[0].join(","),
+        "from_id,to_id,step,type,modifier,exit,name,ref,destination,destination_ref,\
+         junction_ref,distance,duration,bearing_before,bearing_after,lon,lat"
+    );
+    let trip: Vec<_> = rows.iter().filter(|r| r[1] == "b").collect();
+    assert!(trip.len() > 4, "{csv}");
+    let (first, last) = (trip[0], trip[trip.len() - 1]);
+    assert_eq!((first[2], first[3], first[13]), ("1", "depart", ""));
+    assert_eq!((last[3], last[11], last[14]), ("arrive", "0", ""));
+    assert!(trip
+        .iter()
+        .any(|r| r[3] == "turn" && !r[4].is_empty() && !r[6].is_empty()));
+    let seconds: i32 = trip.iter().map(|r| r[12].parse::<i32>().unwrap()).sum();
+    let its = ok(&call(
+        "itineraries",
+        &["--mode", "CAR", "--walk-speed", "5", "--drop-geometry"],
+    ));
+    let minutes: f64 = its
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split(',')
+        .nth(8)
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        (f64::from(seconds) / 60.0 - minutes).abs() <= 0.051,
+        "{seconds} s, {minutes} min"
+    );
+
+    let lines = ok(&with(&[]));
+    assert!(lines.lines().next().unwrap().ends_with(",lat,geometry"));
+    assert_eq!(lines.matches("LINESTRING (").count(), rows.len() - 1);
+    let gj: serde_json::Value = serde_json::from_str(&ok(&with(&["--format", "geojson"]))).unwrap();
+    let features = gj["features"].as_array().unwrap();
+    assert_eq!(features.len(), rows.len() - 1);
+    assert_eq!(features[0]["properties"]["type"], "depart");
+    assert!(features[0]["properties"]["bearing_before"].is_null());
+    assert_eq!(features[0]["geometry"]["type"], "LineString");
+
+    fails(&call("directions", &[]), 2, "build it with --street-names");
+}
+
 /// The streets of a car itinerary, from the ids it writes: with their
 /// names on a network that keeps them, saved or not, and a warning on one
 /// that does not.
@@ -1529,6 +1591,8 @@ fn street_edges_of_an_itinerary() {
     let trip = |net: &str, extra: &[&str]| {
         let mut a = vec!["itineraries", net, "--origins", &o, "--destinations", &d];
         a.extend(["--mode", "CAR", "--osm-link-ids", "-q"]);
+        // the departure is a column, and now is another one in each run
+        a.extend(["--departure", "2019-05-13T14:00"]);
         a.extend(extra);
         ok(&run(&a))
     };

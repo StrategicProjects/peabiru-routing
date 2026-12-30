@@ -1,0 +1,522 @@
+//! Driving directions: what a driver is told along a car path, one row per
+//! maneuver ([`driving_directions`](crate::driving_directions)).
+//!
+//! The path ([`path`]) is that of the car leg of `detailed_itineraries()`,
+//! taken from the states of its search. Each junction on it is looked at on
+//! its own ([`junction`], [`classify`]), then those close to each other
+//! together, and the names of the streets last ([`collapse`]). The angles
+//! and lengths that decide are in [`thresholds`].
+
+mod classify;
+mod collapse;
+mod junction;
+mod path;
+#[cfg(test)]
+mod tests;
+mod thresholds;
+
+use crate::itinerary::geom::{java_round, without_repeats, Line};
+use crate::itinerary::via::ViaOrders;
+use crate::itinerary::{direct_way, wkt, ItineraryParams};
+use crate::street::geom::{brads_to_degrees, first_last_angles, radians_to_brads};
+use crate::street::{Mode, StreetNetwork};
+use crate::{CancelToken, RouteError};
+use classify::Told;
+use junction::{compass, Streets};
+use path::StreetPath;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Parameters of [`driving_directions`](crate::driving_directions), with
+/// the meaning and the defaults they have in
+/// [`ItineraryParams`](crate::ItineraryParams). Fill it in by changing the
+/// fields of [`DrivingParams::default()`].
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct DrivingParams {
+    /// Departure, seconds after midnight (default 0). The times of a car do
+    /// not depend on it: it is checked and changes nothing else.
+    pub departure_time: i32,
+    /// Longest drive in minutes (default 120).
+    pub max_car_time: i32,
+    /// Trip limit in whole minutes (default 120); the lower of the two
+    /// limits counts.
+    pub max_trip_duration: i32,
+    /// Walking speed, km/h (default 3.6), of the stretches between the
+    /// points and the streets.
+    pub walk_speed: f64,
+    /// Car speeds changed for this call (see [`Scenario`](crate::Scenario));
+    /// the default changes nothing.
+    pub scenario: crate::Scenario,
+    /// Leave [`Maneuver::geometry`] empty (default false).
+    pub drop_geometry: bool,
+    /// Worker threads; 0 means all cores.
+    pub n_threads: usize,
+    /// Stops the computation when cancelled.
+    pub cancel: CancelToken,
+}
+
+impl Default for DrivingParams {
+    fn default() -> Self {
+        let p = ItineraryParams::default();
+        DrivingParams {
+            departure_time: p.departure_time,
+            max_car_time: p.max_car_time,
+            max_trip_duration: p.max_trip_duration,
+            walk_speed: p.walk_speed,
+            scenario: p.scenario,
+            drop_geometry: false,
+            n_threads: p.n_threads,
+            cancel: p.cancel,
+        }
+    }
+}
+
+impl DrivingParams {
+    /// The parameters of the car itineraries the directions are of.
+    fn itinerary(&self) -> ItineraryParams {
+        ItineraryParams {
+            mode: Mode::Car,
+            departure_time: self.departure_time,
+            max_car_time: self.max_car_time,
+            max_trip_duration: self.max_trip_duration,
+            walk_speed: self.walk_speed,
+            scenario: self.scenario.clone(),
+            n_threads: self.n_threads,
+            cancel: self.cancel.clone(),
+            ..ItineraryParams::default()
+        }
+    }
+}
+
+/// What happens at a [`Maneuver`]. The words of [`name`](Self::name), and
+/// those of [`ManeuverModifier`], are the ones of the route steps of OSRM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ManeuverType {
+    /// The start of the trip, where the origin meets the street.
+    Depart,
+    /// The end of the trip, where the destination meets the street.
+    Arrive,
+    /// A turn onto another street.
+    Turn,
+    /// A turn that stays on the same street, by its name or number; a
+    /// U-turn back along it too.
+    Continue,
+    /// The street changes its name, and its number if it has one, with
+    /// nothing else to do.
+    NewName,
+    /// A ramp joins a motorway or trunk road.
+    Merge,
+    /// Onto a ramp or slip lane from a street that is no motorway or trunk
+    /// road.
+    OnRamp,
+    /// Off a motorway or trunk road by a ramp.
+    OffRamp,
+    /// The road splits in two, neither of which is the way straight on.
+    Fork,
+    /// The road ends at another, to the left and to the right.
+    EndOfRoad,
+    /// Into a roundabout; [`Maneuver::exit`] says where to leave it.
+    Roundabout,
+    /// Out of a roundabout.
+    ExitRoundabout,
+}
+
+impl ManeuverType {
+    /// Every type, in this order.
+    pub const ALL: &'static [ManeuverType] = &[
+        ManeuverType::Depart,
+        ManeuverType::Arrive,
+        ManeuverType::Turn,
+        ManeuverType::Continue,
+        ManeuverType::NewName,
+        ManeuverType::Merge,
+        ManeuverType::OnRamp,
+        ManeuverType::OffRamp,
+        ManeuverType::Fork,
+        ManeuverType::EndOfRoad,
+        ManeuverType::Roundabout,
+        ManeuverType::ExitRoundabout,
+    ];
+
+    /// `"depart"`, `"arrive"`, `"turn"`, `"continue"`, `"new name"`,
+    /// `"merge"`, `"on ramp"`, `"off ramp"`, `"fork"`, `"end of road"`,
+    /// `"roundabout"` or `"exit roundabout"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ManeuverType::Depart => "depart",
+            ManeuverType::Arrive => "arrive",
+            ManeuverType::Turn => "turn",
+            ManeuverType::Continue => "continue",
+            ManeuverType::NewName => "new name",
+            ManeuverType::Merge => "merge",
+            ManeuverType::OnRamp => "on ramp",
+            ManeuverType::OffRamp => "off ramp",
+            ManeuverType::Fork => "fork",
+            ManeuverType::EndOfRoad => "end of road",
+            ManeuverType::Roundabout => "roundabout",
+            ManeuverType::ExitRoundabout => "exit roundabout",
+        }
+    }
+}
+
+/// Which way a [`Maneuver`] goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs)]
+pub enum ManeuverModifier {
+    Uturn,
+    SharpRight,
+    Right,
+    SlightRight,
+    Straight,
+    SlightLeft,
+    Left,
+    SharpLeft,
+}
+
+impl ManeuverModifier {
+    /// Every modifier, in this order.
+    pub const ALL: &'static [ManeuverModifier] = &[
+        ManeuverModifier::Uturn,
+        ManeuverModifier::SharpRight,
+        ManeuverModifier::Right,
+        ManeuverModifier::SlightRight,
+        ManeuverModifier::Straight,
+        ManeuverModifier::SlightLeft,
+        ManeuverModifier::Left,
+        ManeuverModifier::SharpLeft,
+    ];
+
+    /// `"uturn"`, `"sharp right"`, `"right"`, `"slight right"`,
+    /// `"straight"`, `"slight left"`, `"left"` or `"sharp left"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ManeuverModifier::Uturn => "uturn",
+            ManeuverModifier::SharpRight => "sharp right",
+            ManeuverModifier::Right => "right",
+            ManeuverModifier::SlightRight => "slight right",
+            ManeuverModifier::Straight => "straight",
+            ManeuverModifier::SlightLeft => "slight left",
+            ManeuverModifier::Left => "left",
+            ManeuverModifier::SharpLeft => "sharp left",
+        }
+    }
+}
+
+/// One maneuver of the directions between a pair of points: one row of the
+/// table of [`driving_directions`](crate::driving_directions).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Maneuver {
+    /// The pair (index into the origins and destinations given).
+    pub pair: usize,
+    /// The number of the maneuver within its pair, from 1.
+    pub step: u32,
+    /// What happens.
+    pub r#type: ManeuverType,
+    /// Which way: the turn at the junction, and for a roundabout the turn
+    /// into it or out of it. A `merge` says to which side the car moves,
+    /// a `fork` which of the two ways it takes. `None` at the two ends.
+    pub modifier: Option<ManeuverModifier>,
+    /// Of a `roundabout`: the number of the exit taken, counted from the
+    /// entry over the junctions where a car may leave the ring. `None` for
+    /// any other maneuver, and for a trip that ends on the ring.
+    pub exit: Option<u32>,
+    /// `name` of the street after the maneuver; for a roundabout, of the
+    /// street taken out of it. As OpenStreetMap tags it, as the four that
+    /// follow; `None` for a street without one.
+    pub name: Option<String>,
+    /// `ref` of that street, the number of the road.
+    pub r#ref: Option<String>,
+    /// Where that street leads, in the direction taken (`destination`, and
+    /// `destination:forward` or `destination:backward`), the numbers of the
+    /// roads it leads to (`destination:ref`) and the number of the exit
+    /// (`junction:ref`).
+    pub destination: Option<String>,
+    #[allow(missing_docs)]
+    pub destination_ref: Option<String>,
+    #[allow(missing_docs)]
+    pub junction_ref: Option<String>,
+    /// Metres from this maneuver to the next, 0 for the last. The first and
+    /// the last stretch have those between the points and the street. The
+    /// metres from the origin are what is rounded, so that the values of a
+    /// pair add up to its whole length rounded.
+    pub distance: i32,
+    /// Seconds from this maneuver to the next, the turn at this one
+    /// included, 0 for the last. The first and the last stretch have those
+    /// on foot between the points and the street.
+    pub duration: i32,
+    /// The bearing the junction is reached by and the one it is left by,
+    /// degrees from north, 0 to 359. `None` before the first maneuver and
+    /// after the last. Where two junctions make one maneuver, they are those
+    /// before the first and after the second.
+    pub bearing_before: Option<i32>,
+    #[allow(missing_docs)]
+    pub bearing_after: Option<i32>,
+    /// Where it happens, degrees: a junction, or for the first and the last
+    /// maneuver the place where the point meets the street.
+    pub lon: f64,
+    #[allow(missing_docs)]
+    pub lat: f64,
+    /// The line driven from this maneuver to the next as `(lon, lat)`
+    /// degrees, two equal points for the last; empty with
+    /// [`DrivingParams::drop_geometry`].
+    pub geometry: Vec<[f64; 2]>,
+    /// The streets that meet where it happens.
+    pub junction: ManeuverJunction,
+}
+
+/// The streets a car may use, one way or the other, that meet where a
+/// [`Maneuver`] happens (its first junction, when it takes in two), in the
+/// order of their bearings. At the two ends of a trip there is only the
+/// street followed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ManeuverJunction {
+    /// The bearing each street leaves the junction by, degrees from north, 0
+    /// to 359, ascending.
+    pub bearings: Vec<i32>,
+    /// Whether a car that comes by the street of [`from`](Self::from) may
+    /// go into each: open to cars that way, not forbidden by a turn
+    /// restriction from that street over this junction alone, and not the
+    /// way back, unless that is the way taken.
+    pub entry: Vec<bool>,
+    /// The street the car comes by: its place in the two lists. `None`
+    /// where the trip starts.
+    pub from: Option<usize>,
+    /// The street the car leaves by. `None` where the trip ends.
+    pub to: Option<usize>,
+}
+
+/// The work of [`crate::driving_directions`].
+pub(crate) fn driving_directions(
+    net: &StreetNetwork,
+    origins: &[(f64, f64)],
+    destinations: &[(f64, f64)],
+    p: &DrivingParams,
+) -> Result<Vec<Vec<Maneuver>>, RouteError> {
+    let ip = p.itinerary();
+    ip.check().map_err(RouteError::Invalid)?;
+    if origins.len() != destinations.len() {
+        return Err(RouteError::Invalid(format!(
+            "origins and destinations must pair up: {} origins, {} destinations",
+            origins.len(),
+            destinations.len()
+        )));
+    }
+    if net.names.is_none() {
+        return Err(RouteError::Invalid(
+            "driving directions need the names and classes of the streets, and this network was \
+             built without them: build it with street_names"
+                .into(),
+        ));
+    }
+    let scen = crate::street::scenario::scenario_network(net, &p.scenario, true)?;
+    let net = scen.as_ref().unwrap_or(net);
+    let streets = Streets::new(net).expect("a scenario keeps the names");
+    let n = origins.len();
+    let next = AtomicUsize::new(0);
+    let threads = crate::street::router::worker_threads(p.n_threads, n);
+    let cancel = &p.cancel;
+    let chunks: Vec<Vec<(usize, Vec<Maneuver>)>> = crate::sys::scoped(0..threads, |_| {
+        let mut out = Vec::new();
+        let mut scratch = Vec::new();
+        while !cancel.is_cancelled() {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= n {
+                break;
+            }
+            let path = car_path(net, &ip, origins[i], destinations[i], &mut scratch);
+            let rows = path.map_or_else(Vec::new, |path| {
+                table(&streets, &path, &maneuvers(&streets, &path), i, p)
+            });
+            out.push((i, rows));
+        }
+        out
+    });
+    cancel.check()?;
+    let mut pairs = vec![Vec::new(); n];
+    for (i, rows) in chunks.into_iter().flatten() {
+        pairs[i] = rows;
+    }
+    Ok(pairs)
+}
+
+/// The path of the car itinerary from `o` to `d`, `None` when there is no
+/// itinerary.
+fn car_path(
+    net: &StreetNetwork,
+    p: &ItineraryParams,
+    o: (f64, f64),
+    d: (f64, f64),
+    scratch: &mut Vec<u32>,
+) -> Option<StreetPath> {
+    if ![o.0, o.1, d.0, d.1].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let way = direct_way(net, p, o, d, scratch, &mut ViaOrders::default())?;
+    (way.seconds() <= p.trip_limit_min() * 60).then(|| StreetPath::of(&way, o, d))
+}
+
+/// The maneuvers of the path, its two ends included.
+fn maneuvers(streets: &Streets, path: &StreetPath) -> Vec<Told> {
+    let end = |kind, at, street| Told {
+        kind,
+        modifier: None,
+        exit: None,
+        at,
+        onto: street,
+        named: street,
+    };
+    let last = path.steps.len();
+    let told = classify::maneuvers(streets, path);
+    let told = collapse::junctions(streets, path, told);
+    let mut out = collapse::new_names(streets, path, told);
+    out.insert(0, end(ManeuverType::Depart, 0, 0));
+    out.push(end(ManeuverType::Arrive, last, last - 1));
+    out
+}
+
+/// The rows of the maneuvers `told` of a path.
+fn table(
+    streets: &Streets,
+    path: &StreetPath,
+    told: &[Told],
+    pair: usize,
+    p: &DrivingParams,
+) -> Vec<Maneuver> {
+    let net = streets.net;
+    let n = path.steps.len();
+    let lines: Vec<Line> = (0..n).map(|i| path.line(net, i)).collect();
+    // metres rounded from the start, so that the differences add up
+    let progress: Vec<(i32, i64)> = path
+        .progress(&lines)
+        .into_iter()
+        .map(|(s, m)| (s, java_round(m)))
+        .collect();
+    let owned = |t: Option<&str>| t.map(str::to_string);
+    told.iter()
+        .enumerate()
+        .map(|(k, t)| {
+            let to = told.get(k + 1).map_or(n, |t| t.at);
+            let names = streets.names(path.edge(t.named));
+            let before = (t.at > 0).then(|| {
+                if t.at == n {
+                    end_bearing(net, path, &lines[n - 1])
+                } else {
+                    compass(net.out_angle(path.edge(t.at - 1)))
+                }
+            });
+            let after = (t.at < n).then(|| {
+                if t.at == 0 {
+                    start_bearing(net, path, &lines[0])
+                } else {
+                    compass(net.in_angle(path.edge(t.onto)))
+                }
+            });
+            let place = match lines.get(t.at) {
+                Some(line) => line[0],
+                None => lines[n - 1][lines[n - 1].len() - 1],
+            };
+            let [lon, lat] = place.map(wkt::ordinate_value);
+            let mut line: Line = Vec::new();
+            if !p.drop_geometry {
+                line.push(place);
+                for l in &lines[t.at..to] {
+                    line.extend_from_slice(&l[1..]);
+                }
+                if t.at == n {
+                    line.push(place);
+                }
+                line = without_repeats(&line);
+                for x in line.iter_mut().flatten() {
+                    *x = wkt::ordinate_value(*x);
+                }
+            }
+            Maneuver {
+                pair,
+                step: k as u32 + 1,
+                r#type: t.kind,
+                modifier: t.modifier,
+                exit: t.exit,
+                name: owned(names.name),
+                r#ref: owned(names.way_ref),
+                destination: owned(names.destination),
+                destination_ref: owned(names.destination_ref),
+                junction_ref: owned(names.junction_ref),
+                distance: (progress[to].1 - progress[t.at].1) as i32,
+                duration: progress[to].0 - progress[t.at].0,
+                bearing_before: before,
+                bearing_after: after,
+                lon,
+                lat,
+                geometry: line,
+                junction: meeting(streets, path, t.at, before, after),
+            }
+        })
+        .collect()
+}
+
+/// The bearings of a line at its two ends, degrees from north, as those of
+/// the network's edges are worked out; `None` for a line of no length.
+fn line_bearings(line: &[[f64; 2]]) -> Option<(i32, i32)> {
+    if line.iter().all(|p| *p == line[0]) {
+        return None;
+    }
+    let points: Vec<(f64, f64)> = line.iter().map(|&[lon, lat]| (lon, lat)).collect();
+    let (first, last) = first_last_angles(&points);
+    let degrees = |a| compass(brads_to_degrees(radians_to_brads(a)));
+    Some((degrees(first), degrees(last)))
+}
+
+/// The bearing a path starts by along the `line` of its first step.
+fn start_bearing(net: &StreetNetwork, path: &StreetPath, line: &[[f64; 2]]) -> i32 {
+    line_bearings(line).map_or_else(|| compass(net.out_angle(path.edge(0))), |b| b.0)
+}
+
+/// The bearing a path ends by along the `line` of its last step.
+fn end_bearing(net: &StreetNetwork, path: &StreetPath, line: &[[f64; 2]]) -> i32 {
+    let last = path.steps.len() - 1;
+    line_bearings(line).map_or_else(|| compass(net.in_angle(path.edge(last))), |b| b.1)
+}
+
+/// The streets that meet at junction `at` of the path, whose bearings at
+/// its two ends are `before` and `after`.
+fn meeting(
+    streets: &Streets,
+    path: &StreetPath,
+    at: usize,
+    before: Option<i32>,
+    after: Option<i32>,
+) -> ManeuverJunction {
+    if at == 0 || at == path.steps.len() {
+        let bearing = after.or(before.map(|b| compass(b + 180)));
+        return ManeuverJunction {
+            bearings: bearing.into_iter().collect(),
+            entry: vec![true],
+            from: before.map(|_| 0),
+            to: after.map(|_| 0),
+        };
+    }
+    let net = streets.net;
+    let (a, b) = (path.edge(at - 1), path.edge(at));
+    let mut ways: Vec<(i32, usize)> = net
+        .out_edges(net.edge_to(a))
+        .iter()
+        .map(|&e| e as usize)
+        .filter(|&e| streets.open_to_cars(e) || streets.open_to_cars(e ^ 1))
+        .map(|e| (compass(net.in_angle(e)), e))
+        .collect();
+    ways.sort_unstable();
+    let open: Vec<usize> = streets.alternatives(a, b).collect();
+    let place = |e: usize| ways.iter().position(|w| w.1 == e);
+    ManeuverJunction {
+        bearings: ways.iter().map(|w| w.0).collect(),
+        entry: ways
+            .iter()
+            .map(|w| w.1 == b || open.contains(&w.1))
+            .collect(),
+        from: place(a ^ 1),
+        to: place(b),
+    }
+}

@@ -1,7 +1,8 @@
 //! The names, numbers and destinations of the streets, as OpenStreetMap
 //! tags them: kept with the network when it is built with
 //! [`BuildOptions::street_names`](crate::BuildOptions::street_names), and
-//! read by [`street_edge_attributes`](crate::street_edge_attributes).
+//! read by [`street_edge_attributes`](crate::street_edge_attributes) and
+//! [`driving_directions`](crate::driving_directions).
 //!
 //! Each edge pair holds the number of a record, each record the numbers of
 //! its texts, and each distinct record and text is kept once: the edges of

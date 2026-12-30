@@ -14,7 +14,8 @@
 //! - expanded and arrival-time matrices ([`expanded_travel_time_matrix`],
 //!   [`arrival_travel_time_matrix`]);
 //! - isochrones, as polygons or street segments (see [Isochrones](#isochrones));
-//! - detailed itineraries, leg by leg ([`detailed_itineraries`]);
+//! - detailed itineraries, leg by leg ([`detailed_itineraries`]), and
+//!   driving directions, maneuver by maneuver ([`driving_directions`]);
 //! - fares: travel times within a budget, fares of itineraries and the
 //!   Pareto frontier of time and fare (see [Fares](#fares));
 //! - slope costs for walking and cycling from a GeoTIFF raster ([`Elevation`]);
@@ -88,7 +89,7 @@
 //!
 //! Every parameter struct ([`BuildOptions`], [`RouteParams`],
 //! [`TransitParams`], [`AccessibilityParams`], [`ItineraryParams`],
-//! [`LocationParams`], [`FloatingCatchmentParams`]) starts
+//! [`DrivingParams`], [`LocationParams`], [`FloatingCatchmentParams`]) starts
 //! from `Default` ([`BuildOptions::elevation`] is off by default) and is
 //! filled in by setting its public fields:
 //!
@@ -150,6 +151,14 @@
 //! ([`ItineraryLeg::trip_id`], [`ItineraryLeg::pattern`],
 //! [`ItineraryLeg::board_stop_sequence`]), which join to the tables of
 //! [`transit_patterns`]: the stops it passes and the times at each.
+//!
+//! # Driving directions
+//!
+//! [`driving_directions`] says what a driver is told along the car itinerary
+//! of each pair: one [`Maneuver`] per turn, ramp, fork, roundabout or new
+//! street name, with the street after it and the distance, the time and the
+//! line to the next. It needs a network built with
+//! [`BuildOptions::street_names`].
 //!
 //! # Fares
 //!
@@ -231,6 +240,7 @@ mod fastmath_trig;
 mod fdlibm;
 mod gdal;
 mod gtfs;
+mod guidance;
 mod inspect;
 mod isochrone;
 mod itinerary;
@@ -266,6 +276,7 @@ pub use fares::{
     FareStructure,
 };
 pub use gtfs::validate::{gtfs_errors, GtfsErrorPriority, GtfsFeedError};
+pub use guidance::{DrivingParams, Maneuver, ManeuverJunction, ManeuverModifier, ManeuverType};
 pub use inspect::{Snap, StreetEdgeAttributes, StreetVertices, TransitRoutes, TransitStops};
 pub use isochrone::{
     isochrone_cutoffs, isochrone_lines, isochrone_polygons, isochrone_trip_limit, IsochroneLine,
@@ -284,12 +295,12 @@ pub use network::assign_demand;
 pub use network::{
     apply_transit_scenario, arrival_travel_time_matrix, build_from_bytes,
     build_from_bytes_with_elevation, build_from_dir, build_network, detailed_itineraries,
-    detailed_itineraries_noted, expanded_travel_time_matrix, find_snap, pareto_frontier,
-    setup_fare_structure, street_accessibility, street_edge_attributes, street_edges,
-    street_travel_time_matrix, street_travel_time_surface, street_vertices, transit_accessibility,
-    transit_patterns, transit_routes, transit_scenario_summary, transit_service_dates,
-    transit_stops, transit_supply, transit_travel_time_matrix, transit_travel_time_surface,
-    transit_vehicles, Network,
+    detailed_itineraries_noted, driving_directions, expanded_travel_time_matrix, find_snap,
+    pareto_frontier, setup_fare_structure, street_accessibility, street_edge_attributes,
+    street_edges, street_travel_time_matrix, street_travel_time_surface, street_vertices,
+    transit_accessibility, transit_patterns, transit_routes, transit_scenario_summary,
+    transit_service_dates, transit_stops, transit_supply, transit_travel_time_matrix,
+    transit_travel_time_surface, transit_vehicles, Network,
 };
 pub use options::{
     trip_options, write_trip_options_csv, write_trip_options_csv_with, Criterion, TripOption,

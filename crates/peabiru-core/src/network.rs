@@ -6,10 +6,10 @@ use crate::assign::{AssignParams, DemandAssignment};
 use crate::transit::layer::TransitLayer;
 use crate::transit::matrix::TransitData;
 use crate::{
-    Accessibility, AccessibilityParams, BuildOptions, Destinations, ExpandedMatrix, FareStructure,
-    Itinerary, ItineraryNotes, ItineraryParams, Mode, NetworkError, ParetoFrontier, RouteError,
-    RouteParams, Snap, StreetEdgeAttributes, StreetEdges, StreetMatrix, StreetNetwork,
-    StreetVertices, SupplyParams, TransitMatrix, TransitModification, TransitParams,
+    Accessibility, AccessibilityParams, BuildOptions, Destinations, DrivingParams, ExpandedMatrix,
+    FareStructure, Itinerary, ItineraryNotes, ItineraryParams, Maneuver, Mode, NetworkError,
+    ParetoFrontier, RouteError, RouteParams, Snap, StreetEdgeAttributes, StreetEdges, StreetMatrix,
+    StreetNetwork, StreetVertices, SupplyParams, TransitMatrix, TransitModification, TransitParams,
     TransitPatterns, TransitRoutes, TransitScenarioSummary, TransitStops, TransitSupply,
     TransitVehicles, TravelTimeSurface, VehiclesParams,
 };
@@ -744,6 +744,66 @@ pub fn detailed_itineraries_noted(
         destinations,
         p,
     )
+}
+
+/// Driving directions from each origin to the destination of the same index
+/// (`origins[i]` to `destinations[i]`, `(lat, lon)` degrees; pair the points
+/// beforehand for every origin to every destination): per pair, one
+/// [`Maneuver`] for each thing a driver is told on the way, `depart` first
+/// and `arrive` last; none when there is no car trip.
+///
+/// The way is that of the car itinerary of [`detailed_itineraries`] with the
+/// same parameters, the fastest one, and the durations of a pair add up to
+/// the duration of that itinerary. The distances and the lines are of what
+/// is driven, from the place where the origin meets the street to the one
+/// where the destination does, whereas an itinerary has the whole of its
+/// first and last street segments in its distance and line. A stretch
+/// between a point and its street counts as it does there, on foot at
+/// `p.walk_speed` in the duration and in metres in the distance of the first
+/// and of the last stretch, and is not in the lines.
+///
+/// A junction gets a maneuver when there is something to say: not where
+/// there is no other way for a car to go, nor where the way goes on as
+/// anyone would expect. Junctions a few metres apart that a driver takes for
+/// one (a slip lane, the two carriageways of a divided road, two side
+/// streets not quite in front of each other) get one maneuver or none. A
+/// street that changes name with no turn is told when the new one is
+/// followed for 200 m or more, and not when the road keeps its number. Turn
+/// restrictions over a single junction count when looking for other ways to
+/// go; those through a street in between do not.
+///
+/// No text is given: the type and the modifier are words of a fixed list
+/// ([`ManeuverType`](crate::ManeuverType),
+/// [`ManeuverModifier`](crate::ManeuverModifier)) to write the instructions
+/// from, in any language.
+///
+/// The streets must have names: [`RouteError::Invalid`] on a network built
+/// without [`BuildOptions::street_names`]
+/// ([`Network::has_street_names`]), as for invalid parameters.
+///
+/// ```no_run
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use peabiru_core::{build_from_dir, driving_directions, BuildOptions, DrivingParams};
+/// let mut build = BuildOptions::default();
+/// build.street_names = true;
+/// let network = build_from_dir("r/inst/extdata/spo", &build)?;
+/// let (from, to) = ([(-23.5563, -46.6290)], [(-23.5477, -46.6421)]);
+/// let trips = driving_directions(&network, &from, &to, &DrivingParams::default())?;
+/// for m in &trips[0] {
+///     let way = m.modifier.map_or("", |w| w.name());
+///     let street = m.name.as_deref().unwrap_or("(no name)");
+///     println!("{} {way}: {street}, {} m", m.r#type.name(), m.distance);
+/// }
+/// # Ok(())
+/// # }
+/// ```
+pub fn driving_directions(
+    network: &Network,
+    origins: &[(f64, f64)],
+    destinations: &[(f64, f64)],
+    p: &DrivingParams,
+) -> Result<Vec<Vec<Maneuver>>, RouteError> {
+    crate::guidance::driving_directions(&network.street, origins, destinations, p)
 }
 
 /// The trade-off between travel time and fare. For every cutoff of `fare_cutoffs`, in the order given, the

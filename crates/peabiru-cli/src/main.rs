@@ -51,6 +51,7 @@ fn main() {
         Command::Distance(a) => ("distance", locate::distance(a)),
         Command::Allocate(a) => ("allocate", allocate::allocate(a)),
         Command::Itineraries(a) => ("itineraries", trips::itineraries(a)),
+        Command::Directions(a) => ("directions", trips::directions(a)),
         Command::Pareto(a) => ("pareto", trips::pareto(a)),
         Command::Options(a) => ("options", trips::options(a)),
         Command::Snap(a) => ("snap", inspect::snap(a)),

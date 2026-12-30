@@ -1,0 +1,1105 @@
+//! Maneuvers on streets made by hand, one case each, and what holds of the
+//! directions of any trip on many pairs of the São Paulo sample.
+
+use super::path::{PathEnd, PathStep};
+use super::*;
+use crate::itinerary::detailed_itineraries_noted;
+use crate::osm::pbf::{Extract, Member, MemberKind, Relation, Tags, Way};
+use crate::street::build::network_from_extract_with;
+use crate::street::link::Split;
+
+/// A place in metres east and north of (0, 0).
+type At = (f64, f64);
+
+/// The tags of a way.
+type OwnedTags = Vec<(String, String)>;
+
+/// 1e-7 degrees to a metre near the equator.
+const UNIT: f64 = 90.0;
+
+fn fixed(p: At) -> (i32, i32) {
+    ((p.1 * UNIT).round() as i32, (p.0 * UNIT).round() as i32)
+}
+
+fn degrees(p: At) -> (f64, f64) {
+    let (lat, lon) = fixed(p);
+    (f64::from(lat) / 1e7, f64::from(lon) / 1e7)
+}
+
+/// Streets drawn by hand. Every point of a way is a junction, whether or
+/// not another way meets it there.
+#[derive(Default)]
+struct Town {
+    ways: Vec<(OwnedTags, Vec<At>)>,
+    /// `restriction`, from way, over the junction, to way.
+    restrictions: Vec<(&'static str, usize, At, usize)>,
+}
+
+impl Town {
+    /// A way with the tags `key=value|key=value`; returns its number.
+    fn way(&mut self, tags: &str, points: &[At]) -> usize {
+        let tags = tags
+            .split('|')
+            .map(|t| t.split_once('=').expect("key=value"))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        self.ways.push((tags, points.to_vec()));
+        self.ways.len()
+    }
+
+    /// The network. A piece of it is dropped unless a car can go round 40
+    /// junctions of it, so every loose end leads, by a street with no name
+    /// and no other way in, to a place kilometres away where such a piece
+    /// is.
+    fn network(&self, street_names: bool) -> StreetNetwork {
+        let mut ways = self.ways.clone();
+        let hub = (-7000.0, -9000.0);
+        let uses = |p: At| {
+            let all = self.ways.iter().flat_map(|w| &w.1);
+            all.filter(|&&q| fixed(q) == fixed(p)).count()
+        };
+        let ends = self.ways.iter().flat_map(|w| [w.1[0], w.1[w.1.len() - 1]]);
+        let track = vec![
+            ("highway".to_string(), "track".to_string()),
+            ("motor_vehicle".to_string(), "yes".to_string()),
+        ];
+        for end in ends.filter(|&p| uses(p) == 1) {
+            ways.push((track.clone(), vec![end, hub]));
+        }
+        let chain = (0..45).map(|k| (hub.0 - 100.0 * f64::from(k), hub.1));
+        ways.push((track, chain.collect()));
+
+        let mut nodes: Vec<(i32, i32)> = Vec::new();
+        let mut node = |p: At| -> i64 {
+            let p = fixed(p);
+            let i = nodes.iter().position(|&q| q == p).unwrap_or_else(|| {
+                nodes.push(p);
+                nodes.len() - 1
+            });
+            1 + i as i64
+        };
+        let relations = self
+            .restrictions
+            .iter()
+            .enumerate()
+            .map(|(k, &(kind, from, via, to))| {
+                let member = |role: &str, kind, id| Member {
+                    kind,
+                    id,
+                    role: role.into(),
+                };
+                Relation {
+                    id: 900 + k as i64,
+                    tags: Tags(vec![
+                        ("type".into(), "restriction".into()),
+                        ("restriction".into(), kind.into()),
+                    ]),
+                    members: vec![
+                        member("from", MemberKind::Way, from as i64),
+                        member("via", MemberKind::Node, node(via)),
+                        member("to", MemberKind::Way, to as i64),
+                    ],
+                }
+            })
+            .collect();
+        let ways: Vec<Way> = ways
+            .into_iter()
+            .enumerate()
+            .map(|(k, (tags, points))| Way {
+                id: 1 + k as i64,
+                tags: Tags(tags),
+                nodes: points.into_iter().map(&mut node).collect(),
+            })
+            .collect();
+        let node_ids: Vec<i64> = (1..=nodes.len() as i64).collect();
+        network_from_extract_with(
+            Extract {
+                ref_counts: vec![2; nodes.len()],
+                member_nodes_present: node_ids.clone(),
+                member_ways_present: ways.iter().map(|w| w.id).collect(),
+                lat: nodes.iter().map(|p| p.0).collect(),
+                lon: nodes.iter().map(|p| p.1).collect(),
+                node_ids,
+                ways,
+                relations,
+                node_tags: Vec::new(),
+                pois: Vec::new(),
+            },
+            street_names,
+        )
+    }
+
+    /// The directions from one place to another.
+    fn drive(&self, from: At, to: At) -> Vec<Maneuver> {
+        let net = self.network(true);
+        let p = DrivingParams::default();
+        let mut all = driving_directions(&net, &[degrees(from)], &[degrees(to)], &p).unwrap();
+        let rows = all.pop().unwrap();
+        assert!(rows.len() >= 2, "no trip");
+        assert_adds_up(&net, from, to, &rows);
+        rows
+    }
+
+    /// The directions of the path along the streets through these junctions,
+    /// whatever a search would choose: whole streets, a second each. A point
+    /// never meets a one-way street, so no trip starts or ends on one.
+    fn follow(&self, through: &[At]) -> Vec<Maneuver> {
+        let net = self.network(true);
+        let streets = Streets::new(&net).unwrap();
+        let vertex = |p: At| {
+            // the network keeps a node to within a unit
+            let (lat, lon) = fixed(p);
+            let at =
+                |v: &usize| (net.v_lat[*v] - lat).abs() <= 1 && (net.v_lon[*v] - lon).abs() <= 1;
+            (0..net.n_vertices()).find(at).expect("a junction")
+        };
+        let steps: Vec<PathStep> = through
+            .windows(2)
+            .map(|w| {
+                let (a, b) = (vertex(w[0]), vertex(w[1]));
+                let to_b =
+                    |e: &&u32| net.edge_to(**e as usize) == b && streets.open_to_cars(**e as usize);
+                let edge = *net.out_edges(a).iter().find(to_b).expect("a street");
+                PathStep {
+                    edge,
+                    seconds: 1,
+                    mm: net.pair_length_mm[edge as usize / 2],
+                }
+            })
+            .collect();
+        let end = |edge: u32, p: At| {
+            let k = edge as usize / 2;
+            let (fixed_lat, fixed_lon) = fixed(p);
+            let at_first = net.pair_from[k] as usize == vertex(p);
+            let length = net.pair_length_mm[k];
+            PathEnd {
+                split: Split {
+                    edge: 2 * k as u32,
+                    vertex0: net.pair_from[k],
+                    vertex1: net.pair_to[k],
+                    distance0_mm: if at_first { 0 } else { length },
+                    distance1_mm: if at_first { length } else { 0 },
+                    distance_to_edge_mm: 0,
+                    // every street is a single straight line
+                    seg: 0,
+                    fixed_lat,
+                    fixed_lon,
+                },
+                off_street_s: 0,
+                off_street_m: 0.0,
+            }
+        };
+        let path = StreetPath {
+            origin: end(steps[0].edge, through[0]),
+            destination: end(steps[steps.len() - 1].edge, through[through.len() - 1]),
+            steps,
+        };
+        let told = maneuvers(&streets, &path);
+        table(&streets, &path, &told, 0, &DrivingParams::default())
+    }
+
+    /// The directions as text, without the two ends: what happens, which way
+    /// and which exit, and the street after it.
+    fn told(&self, from: At, to: At) -> Vec<String> {
+        inner(&self.drive(from, to))
+    }
+}
+
+/// The rows but the first and the last, as text.
+fn inner(rows: &[Maneuver]) -> Vec<String> {
+    rows[1..rows.len() - 1].iter().map(text).collect()
+}
+
+fn text(m: &Maneuver) -> String {
+    let mut s = m.r#type.name().to_string();
+    if let Some(w) = m.modifier {
+        s += &format!(" {}", w.name());
+    }
+    if let Some(e) = m.exit {
+        s += &format!(" #{e}");
+    }
+    s + &format!(": {}", m.name.as_deref().unwrap_or("-"))
+}
+
+/// The durations of the rows are the itinerary's.
+fn assert_adds_up(net: &StreetNetwork, from: At, to: At, rows: &[Maneuver]) {
+    let p = DrivingParams::default().itinerary();
+    let (its, _) =
+        detailed_itineraries_noted(net, None, &[degrees(from)], &[degrees(to)], &p).unwrap();
+    let seconds: i32 = rows.iter().map(|m| m.duration).sum();
+    assert_eq!(seconds, its[0][0].total_duration_s);
+}
+
+const RES: &str = "highway=residential|name=";
+
+/// Rua A from west to east, crossed at (0, 0) by Rua B, a `highway` of this
+/// class, from south to north.
+fn cross(highway: &str) -> Town {
+    let mut t = Town::default();
+    t.way(
+        "highway=residential|name=Rua A",
+        &[(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0)],
+    );
+    t.way(
+        &format!("highway={highway}|name=Rua B"),
+        &[(0.0, -300.0), (0.0, 0.0), (0.0, 300.0)],
+    );
+    t
+}
+
+#[test]
+fn turns_at_a_crossing() {
+    for highway in ["residential", "primary", "service"] {
+        let t = cross(highway);
+        let west = (-200.0, 0.0);
+        assert_eq!(t.told(west, (0.0, 200.0)), ["turn left: Rua B"]);
+        assert_eq!(t.told(west, (0.0, -200.0)), ["turn right: Rua B"]);
+        // straight over it, whatever the street that crosses
+        assert_eq!(t.told(west, (200.0, 0.0)), [""; 0], "{highway}");
+    }
+}
+
+/// A street left for a lesser one straight ahead is told, when the street
+/// itself bends away.
+#[test]
+fn leaving_the_street_straight_on_is_told() {
+    let mut t = Town::default();
+    t.way(
+        "highway=secondary|name=Avenida",
+        &[(-300.0, 0.0), (0.0, 0.0), (150.0, -260.0)],
+    );
+    t.way(
+        &format!("{RES}Travessa"),
+        &[(0.0, 0.0), (120.0, 0.0), (190.0, 0.0)],
+    );
+    let west = (-200.0, 0.0);
+    assert_eq!(t.told(west, (100.0, 0.0)), ["turn straight: Travessa"]);
+    // and the street followed round its bend, where one could go on
+    assert_eq!(t.told(west, (75.0, -130.0)), ["continue right: Avenida"]);
+}
+
+#[test]
+fn end_of_road() {
+    let mut t = Town::default();
+    t.way(&format!("{RES}Rua A"), &[(-300.0, 0.0), (0.0, 0.0)]);
+    t.way(
+        &format!("{RES}Rua B"),
+        &[(0.0, -300.0), (0.0, 0.0), (0.0, 300.0)],
+    );
+    let west = (-200.0, 0.0);
+    assert_eq!(t.told(west, (0.0, 200.0)), ["end of road left: Rua B"]);
+    assert_eq!(t.told(west, (0.0, -200.0)), ["end of road right: Rua B"]);
+    // along the street the other ends at
+    assert_eq!(t.told((0.0, -200.0), (0.0, 200.0)), [""; 0]);
+    assert_eq!(t.told((0.0, 200.0), west), ["turn right: Rua A"]);
+}
+
+#[test]
+fn a_bend_with_no_other_way_is_not_told() {
+    let mut t = Town::default();
+    t.way(
+        &format!("{RES}Rua A"),
+        &[
+            (-300.0, 0.0),
+            (0.0, 0.0),
+            (0.0, 200.0),
+            // and a hairpin
+            (10.0, 0.0),
+            (10.0, -200.0),
+        ],
+    );
+    assert_eq!(t.told((-200.0, 0.0), (10.0, -100.0)), [""; 0]);
+}
+
+/// Another way there that a car may not take is no way: a path, a one-way
+/// street against its direction, a turn that is forbidden.
+#[test]
+fn ways_closed_to_cars_are_no_alternative() {
+    let bend = |t: &mut Town| {
+        t.way(
+            &format!("{RES}Rua A"),
+            &[(-300.0, 0.0), (0.0, 0.0), (0.0, 300.0)],
+        )
+    };
+    let (from, to) = ((-200.0, 0.0), (0.0, 200.0));
+    let on = [(0.0, 0.0), (300.0, 0.0)];
+    let mut t = Town::default();
+    bend(&mut t);
+    t.way("highway=footway|name=Calçada", &on);
+    assert_eq!(t.told(from, to), [""; 0]);
+
+    let mut t = Town::default();
+    bend(&mut t);
+    let against = [(300.0, 0.0), (0.0, 0.0)];
+    t.way(&format!("{RES}Rua B|oneway=yes"), &against);
+    assert_eq!(t.told(from, to), [""; 0]);
+
+    let mut t = Town::default();
+    let a = t.way(&format!("{RES}Rua A"), &[(-300.0, 0.0), (0.0, 0.0)]);
+    let north = t.way(&format!("{RES}Rua A"), &[(0.0, 0.0), (0.0, 300.0)]);
+    let b = t.way(&format!("{RES}Rua B"), &on);
+    assert_eq!(t.told(from, to), ["continue left: Rua A"]);
+    t.restrictions = vec![("no_straight_on", a, (0.0, 0.0), b)];
+    assert_eq!(t.told(from, to), [""; 0]);
+    t.restrictions = vec![("only_left_turn", a, (0.0, 0.0), north)];
+    assert_eq!(t.told(from, to), [""; 0]);
+}
+
+#[test]
+fn forks() {
+    let mut t = Town::default();
+    t.way(&format!("{RES}Estrada"), &[(-300.0, 0.0), (0.0, 0.0)]);
+    t.way(&format!("{RES}Norte"), &[(0.0, 0.0), (300.0, 60.0)]);
+    t.way(&format!("{RES}Sul"), &[(0.0, 0.0), (300.0, -60.0)]);
+    let west = (-200.0, 0.0);
+    assert_eq!(t.told(west, (200.0, 40.0)), ["fork slight left: Norte"]);
+    assert_eq!(t.told(west, (200.0, -40.0)), ["fork slight right: Sul"]);
+
+    // straight on and 40 degrees to the right: one way is obvious
+    let mut t = Town::default();
+    t.way(&format!("{RES}Estrada"), &[(-300.0, 0.0), (0.0, 0.0)]);
+    t.way(&format!("{RES}Estrada"), &[(0.0, 0.0), (300.0, 0.0)]);
+    t.way(&format!("{RES}Sul"), &[(0.0, 0.0), (230.0, -193.0)]);
+    assert_eq!(t.told(west, (200.0, 0.0)), [""; 0]);
+    let south = t.told(west, (115.0, -96.5));
+    assert_eq!(south, ["turn slight right: Sul"]);
+
+    // the lesser of two ways that are both ahead
+    let mut t = Town::default();
+    t.way(
+        "highway=primary|name=Estrada",
+        &[(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0)],
+    );
+    t.way(&format!("{RES}Sul"), &[(0.0, 0.0), (300.0, -60.0)]);
+    assert_eq!(t.told(west, (200.0, 0.0)), [""; 0]);
+    let south = t.told(west, (200.0, -40.0));
+    assert_eq!(south, ["turn slight right: Sul"]);
+}
+
+/// The place at an angle from the east, counterclockwise, and a distance
+/// from (0, 0).
+fn at(degrees: f64, radius: f64) -> At {
+    let a = degrees.to_radians();
+    (radius * a.cos(), radius * a.sin())
+}
+
+/// The junctions of the ring of [`roundabout`] from one angle to another.
+fn ring(from: i32, to: i32) -> Vec<At> {
+    let n = (to - from).rem_euclid(360) / 10;
+    (0..=n)
+        .map(|k| at(f64::from((from + 10 * k + 80).rem_euclid(360) - 80), 30.0))
+        .collect()
+}
+
+/// A roundabout driven counterclockwise, 30 m in radius. The street from
+/// the south comes in and goes out by a lane each; those to the east, the
+/// north and the west have one junction each, and a path leaves the ring
+/// between the first two.
+fn roundabout() -> Town {
+    let mut t = Town::default();
+    let mut round = ring(-80, 270);
+    round.push(round[0]);
+    t.way("highway=tertiary|name=Praça|junction=roundabout", &round);
+    t.way(
+        &format!("{RES}Sul|oneway=yes"),
+        &[at(-80.0, 300.0), at(-80.0, 30.0)],
+    );
+    t.way(
+        &format!("{RES}Sul|oneway=yes"),
+        &[at(260.0, 30.0), at(260.0, 300.0)],
+    );
+    for (name, angle) in [("Leste", 0.0), ("Norte", 90.0), ("Oeste", 180.0)] {
+        t.way(
+            &format!("{RES}{name}"),
+            &[at(angle, 30.0), at(angle, 300.0)],
+        );
+    }
+    let path = [at(40.0, 30.0), at(40.0, 90.0)];
+    t.way("highway=footway|name=Jardim", &path);
+    t
+}
+
+#[test]
+fn every_exit_of_a_roundabout() {
+    let t = roundabout();
+    for (exit, name, angle) in [
+        (1, "Leste", 0),
+        (2, "Norte", 90),
+        (3, "Oeste", 180),
+        (4, "Sul", 260),
+    ] {
+        let mut way = vec![at(-80.0, 300.0)];
+        way.extend(ring(-80, angle));
+        way.push(at(f64::from(angle), 300.0));
+        let rows = t.follow(&way);
+        let told: Vec<String> = rows.iter().map(text).collect();
+        assert_eq!(
+            told,
+            [
+                "depart: Sul".to_string(),
+                format!("roundabout right #{exit}: {name}"),
+                format!("exit roundabout right: {name}"),
+                format!("arrive: {name}"),
+            ]
+        );
+        // the ring is driven between the two
+        let part = f64::from(angle + 80) / 360.0;
+        let metres = 2.0 * std::f64::consts::PI * 30.0 * part;
+        assert!((f64::from(rows[1].distance) - metres).abs() < 2.0);
+    }
+    // routed, between streets with two directions
+    let told = t.told((200.0, 0.0), (0.0, 200.0));
+    assert_eq!(
+        told,
+        ["roundabout right #1: Norte", "exit roundabout right: Norte"]
+    );
+}
+
+#[test]
+fn a_path_that_starts_or_ends_on_a_roundabout() {
+    let t = roundabout();
+    let mut way = ring(50, 180);
+    way.push((-300.0, 0.0));
+    let rows = t.follow(&way);
+    let told: Vec<String> = rows.iter().map(text).collect();
+    assert_eq!(
+        told,
+        [
+            "depart: Praça",
+            "exit roundabout right: Oeste",
+            "arrive: Oeste"
+        ]
+    );
+    let mut way = vec![(300.0, 0.0)];
+    way.extend(ring(0, 50));
+    assert_eq!(inner(&t.follow(&way)), ["roundabout right: Praça"]);
+}
+
+/// A motorway to the east with a ramp off to a street below it, that goes
+/// north by a bridge, and a ramp from the street back onto the motorway.
+fn motorway() -> Town {
+    let mut t = Town::default();
+    t.way(
+        "highway=motorway|name=Rodovia|ref=BR-101",
+        &[(-900.0, 0.0), (0.0, 0.0), (1000.0, 0.0), (1900.0, 0.0)],
+    );
+    t.way(
+        "highway=motorway_link|destination=Centro|junction:ref=12|oneway=yes",
+        &[(0.0, 0.0), (150.0, -30.0), (450.0, -100.0)],
+    );
+    t.way(
+        "highway=secondary|name=Avenida",
+        &[(450.0, -500.0), (450.0, -100.0), (450.0, 400.0)],
+    );
+    t.way(
+        "highway=motorway_link|destination=Recife|oneway=yes",
+        &[(450.0, -100.0), (850.0, -30.0), (1000.0, 0.0)],
+    );
+    t
+}
+
+#[test]
+fn motorway_ramps() {
+    let t = motorway();
+    let (west, off, on, east) = ((-900.0, 0.0), (0.0, 0.0), (1000.0, 0.0), (1900.0, 0.0));
+    let (lane, below, back) = ((150.0, -30.0), (450.0, -100.0), (850.0, -30.0));
+    let rows = t.follow(&[west, off, lane, below, (450.0, 400.0)]);
+    let told: Vec<String> = rows.iter().map(text).collect();
+    assert_eq!(
+        told,
+        [
+            "depart: Rodovia",
+            "off ramp slight right: -",
+            "turn left: Avenida",
+            "arrive: Avenida"
+        ]
+    );
+    let ramp = &rows[1];
+    assert_eq!(ramp.destination.as_deref(), Some("Centro"));
+    assert_eq!(ramp.junction_ref.as_deref(), Some("12"));
+    assert_eq!(rows[0].r#ref.as_deref(), Some("BR-101"));
+
+    let rows = t.follow(&[(450.0, -500.0), below, back, on, east]);
+    assert_eq!(
+        inner(&rows),
+        ["on ramp right: -", "merge slight left: Rodovia"]
+    );
+    assert_eq!(rows[1].destination.as_deref(), Some("Recife"));
+
+    // off the motorway, over the street and on again
+    let told = inner(&t.follow(&[west, off, lane, below, back, on, east]));
+    assert_eq!(
+        told,
+        ["off ramp slight right: -", "merge slight left: Rodovia"]
+    );
+    // along it, past both ramps
+    assert_eq!(inner(&t.follow(&[west, off, on, east])), [""; 0]);
+}
+
+/// A ramp that comes in by the left of the road; one that becomes the road,
+/// with no other to join; and one that ends at a trunk road as a street.
+#[test]
+fn where_a_ramp_ends() {
+    let mut t = Town::default();
+    let trunk = "highway=trunk|name=Via|oneway=yes";
+    t.way(trunk, &[(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0)]);
+    let link = "highway=trunk_link|oneway=yes";
+    let ramp = t.way(link, &[(-300.0, 80.0), (0.0, 0.0)]);
+    let way = [(-300.0, 80.0), (0.0, 0.0), (300.0, 0.0)];
+    assert_eq!(inner(&t.follow(&way)), ["merge slight right: Via"]);
+    t.ways[ramp - 1].1 = vec![(0.0, 300.0), (0.0, 0.0)];
+    let way = [(0.0, 300.0), (0.0, 0.0), (300.0, 0.0)];
+    assert_eq!(inner(&t.follow(&way)), ["new name left: Via"]);
+
+    let mut t = Town::default();
+    t.way(trunk, &[(0.0, 0.0), (300.0, 0.0)]);
+    t.way(link, &[(-300.0, 80.0), (0.0, 0.0)]);
+    let way = [(-300.0, 80.0), (0.0, 0.0), (300.0, 0.0)];
+    assert_eq!(inner(&t.follow(&way)), ["new name straight: Via"]);
+}
+
+/// A ramp that splits in two, and one with a street out of its side.
+#[test]
+fn a_ramp_that_splits() {
+    let mut t = Town::default();
+    let link = "highway=motorway_link|oneway=yes|destination=";
+    t.way(&format!("{link}Todos"), &[(-300.0, 0.0), (0.0, 0.0)]);
+    t.way(&format!("{link}Olinda"), &[(0.0, 0.0), (300.0, 40.0)]);
+    let second = t.way(&format!("{link}Recife"), &[(0.0, 0.0), (300.0, -40.0)]);
+    let (west, fork) = ((-300.0, 0.0), (0.0, 0.0));
+    let rows = t.follow(&[west, fork, (300.0, 40.0)]);
+    assert_eq!(text(&rows[1]), "fork slight left: -");
+    assert_eq!(rows[1].destination.as_deref(), Some("Olinda"));
+    let told = inner(&t.follow(&[west, fork, (300.0, -40.0)]));
+    assert_eq!(told, ["fork slight right: -"]);
+
+    t.ways[second - 1].1[1] = (0.0, -300.0);
+    assert_eq!(
+        inner(&t.follow(&[west, fork, (300.0, 40.0)])),
+        [""; 0],
+        "the other way does not go ahead"
+    );
+    let told = inner(&t.follow(&[west, fork, (0.0, -300.0)]));
+    assert_eq!(told, ["turn right: -"]);
+}
+
+/// Back along a street that goes on: at a junction with no other way, and
+/// at a crossing.
+#[test]
+fn a_u_turn_along_the_street() {
+    let t = cross("residential");
+    let (south, o) = ((0.0, -300.0), (0.0, 0.0));
+    let rows = t.follow(&[(-300.0, 0.0), o, south, o, (0.0, 300.0)]);
+    assert_eq!(inner(&rows), ["turn right: Rua B", "continue uturn: Rua B"]);
+    let back = &rows[2];
+    assert_eq!(
+        (back.bearing_before, back.bearing_after),
+        (Some(180), Some(0))
+    );
+    assert_eq!(back.junction.from, back.junction.to);
+    assert!(back.junction.entry[back.junction.to.unwrap()]);
+    let told = inner(&t.follow(&[south, o, south]));
+    assert_eq!(told, ["continue uturn: Rua B"]);
+}
+
+/// A street of two carriageways 20 m apart, crossed by another.
+fn divided() -> Town {
+    let mut t = Town::default();
+    let lane = "highway=secondary|name=Avenida|oneway=yes";
+    t.way(lane, &[(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0)]);
+    t.way(lane, &[(300.0, 20.0), (0.0, 20.0), (-300.0, 20.0)]);
+    t.way(
+        &format!("{RES}Rua C"),
+        &[(0.0, -300.0), (0.0, 0.0), (0.0, 20.0), (0.0, 300.0)],
+    );
+    t
+}
+
+#[test]
+fn a_u_turn_over_a_divided_road() {
+    let t = divided();
+    let (o, over) = ((0.0, 0.0), (0.0, 20.0));
+    let (west, back) = ((-300.0, 0.0), (-300.0, 20.0));
+    let (south, north) = ((0.0, -300.0), (0.0, 300.0));
+    let rows = t.follow(&[west, o, over, back]);
+    assert_eq!(inner(&rows), ["continue uturn: Avenida"]);
+    let turn = &rows[1];
+    assert_eq!(
+        (turn.bearing_before, turn.bearing_after),
+        (Some(90), Some(270))
+    );
+    assert_eq!((turn.lon, turn.lat), (0.0, 0.0));
+    assert_eq!(turn.distance, 320);
+    // one turn onto it and off it, and nothing across it
+    let told = inner(&t.follow(&[south, o, over, back]));
+    assert_eq!(told, ["turn left: Avenida"]);
+    let told = inner(&t.follow(&[west, o, over, north]));
+    assert_eq!(told, ["turn left: Rua C"]);
+    assert_eq!(t.told((0.0, -200.0), (0.0, 200.0)), [""; 0]);
+}
+
+/// Two half turns to the same side a few metres apart are one.
+#[test]
+fn a_turn_in_two_halves() {
+    let mut t = Town::default();
+    t.way(
+        "highway=tertiary|name=Rua A",
+        &[(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0)],
+    );
+    t.way(
+        "highway=tertiary|name=Rua B",
+        &[(14.0, -300.0), (14.0, -40.0), (14.0, 14.0), (14.0, 300.0)],
+    );
+    t.way(&format!("{RES}Corte"), &[(0.0, 0.0), (14.0, 14.0)]);
+    let told = t.told((-200.0, 0.0), (14.0, 200.0));
+    assert_eq!(told, ["turn left: Rua B"]);
+}
+
+/// Rua A from the west and Rua B to the south, with a lane that cuts the
+/// corner `cut` metres before it.
+fn slip_lane(lane: &str, b: &str, cut: f64) -> Vec<Maneuver> {
+    let mut t = Town::default();
+    t.way(
+        "highway=tertiary|name=Rua A",
+        &[(-300.0, 0.0), (-cut, 0.0), (0.0, 0.0), (300.0, 0.0)],
+    );
+    t.way(
+        &format!("highway=tertiary|name=Rua B{b}"),
+        &[(0.0, 300.0), (0.0, 0.0), (0.0, -cut), (0.0, -400.0)],
+    );
+    t.way(lane, &[(-cut, 0.0), (0.0, -cut)]);
+    t.follow(&[(-300.0, 0.0), (-cut, 0.0), (0.0, -cut), (0.0, -400.0)])
+}
+
+#[test]
+fn a_slip_lane_is_one_turn() {
+    let link = "highway=tertiary_link|oneway=yes";
+    // onto a street with one direction and with two, by a lane tagged as
+    // one and by a stretch without a name
+    for b in ["|oneway=yes", ""] {
+        for lane in [link, "highway=tertiary|oneway=yes"] {
+            let rows = slip_lane(lane, b, 30.0);
+            assert_eq!(inner(&rows), ["turn right: Rua B"], "{b} {lane}");
+            let turn = &rows[1];
+            assert_eq!(
+                (turn.bearing_before, turn.bearing_after),
+                (Some(90), Some(180))
+            );
+            assert_eq!((turn.lon, turn.lat), (degrees((-30.0, 0.0)).1, 0.0));
+        }
+    }
+    // a longer one is a ramp
+    let told = inner(&slip_lane(link, "|oneway=yes", 50.0));
+    assert_eq!(
+        told,
+        ["on ramp slight right: -", "new name slight right: Rua B"]
+    );
+}
+
+/// Rua L comes to Rua M from the west and goes on to the east 20 m further
+/// north, with the name `east`.
+fn staggered(east: &str) -> Town {
+    let mut t = Town::default();
+    t.way(
+        "highway=tertiary|name=Rua M",
+        &[(0.0, -300.0), (0.0, 0.0), (0.0, 20.0), (0.0, 300.0)],
+    );
+    t.way(&format!("{RES}Rua L"), &[(-300.0, 0.0), (0.0, 0.0)]);
+    t.way(
+        &format!("{RES}{east}"),
+        &[(0.0, 20.0), (300.0, 20.0), (400.0, 20.0)],
+    );
+    t
+}
+
+#[test]
+fn a_staggered_crossing_goes_straight_on() {
+    let west = (-200.0, 0.0);
+    assert_eq!(staggered("Rua L").told(west, (350.0, 20.0)), [""; 0]);
+    let told = staggered("Rua K").told(west, (350.0, 20.0));
+    assert_eq!(told, ["new name right: Rua K"]);
+    // each of the two on its own is a turn
+    let told = staggered("Rua L").told(west, (0.0, 200.0));
+    assert_eq!(told, ["end of road left: Rua M"]);
+}
+
+#[test]
+fn new_names() {
+    let road = |parts: &[(&str, f64)]| {
+        let mut t = Town::default();
+        let mut x = 0.0;
+        for (tags, length) in parts {
+            t.way(
+                &format!("highway=residential{tags}"),
+                &[(x, 0.0), (x + length / 2.0, 0.0), (x + length, 0.0)],
+            );
+            x += length;
+        }
+        t.told((100.0, 0.0), (x - 10.0, 0.0))
+    };
+    let (a, b, c) = ("|name=A", "|name=B", "|name=C");
+    assert_eq!(road(&[(a, 300.0), (b, 300.0)]), ["new name straight: B"]);
+    // too short to be told, and the street after it
+    assert_eq!(road(&[(a, 300.0), (b, 150.0)]), [""; 0]);
+    let told = road(&[(a, 300.0), (b, 150.0), (c, 300.0)]);
+    assert_eq!(told, ["new name straight: C"]);
+    // back to the name the driver knows
+    assert_eq!(road(&[(a, 300.0), (b, 150.0), (a, 300.0)]), [""; 0]);
+    // nothing to be called by
+    assert_eq!(road(&[(a, 300.0), ("", 300.0), (a, 300.0)]), [""; 0]);
+    let told = road(&[(a, 300.0), ("", 300.0), (b, 300.0)]);
+    assert_eq!(told, ["new name straight: B"]);
+    // the number stays, one of several, though the name changes
+    let numbered = [
+        ("|name=A|ref=PE-15", 300.0),
+        ("|name=B|ref=PE-1; PE-15", 300.0),
+    ];
+    assert_eq!(road(&numbered), [""; 0]);
+    let other = [("|name=A|ref=PE-15", 300.0), ("|name=B|ref=PE-1", 300.0)];
+    assert_eq!(road(&other), ["new name straight: B"]);
+}
+
+#[test]
+fn the_two_ends_and_the_columns_of_a_turn() {
+    let t = cross("residential");
+    let rows = t.drive((-200.0, 0.0), (0.0, 100.0));
+    let told: Vec<String> = rows.iter().map(text).collect();
+    assert_eq!(told, ["depart: Rua A", "turn left: Rua B", "arrive: Rua B"]);
+    let steps: Vec<u32> = rows.iter().map(|m| m.step).collect();
+    assert_eq!(steps, [1, 2, 3]);
+    // what is driven, not the whole of the two streets
+    let metres: Vec<i32> = rows.iter().map(|m| m.distance).collect();
+    assert_eq!(metres, [200, 100, 0]);
+    assert_eq!(rows[2].duration, 0);
+    let bearings: Vec<_> = rows
+        .iter()
+        .map(|m| (m.bearing_before, m.bearing_after))
+        .collect();
+    let (east, north) = (Some(90), Some(0));
+    assert_eq!(bearings, [(None, east), (east, north), (north, None)]);
+    let point = |p: At| {
+        let (lat, lon) = degrees(p);
+        [lon, lat]
+    };
+    let (a, o, b) = (point((-200.0, 0.0)), [0.0, 0.0], point((0.0, 100.0)));
+    let places: Vec<_> = rows.iter().map(|m| [m.lon, m.lat]).collect();
+    assert_eq!(places, [a, o, b]);
+    let lines: Vec<_> = rows.iter().map(|m| m.geometry.clone()).collect();
+    assert_eq!(lines, [vec![a, o], vec![o, b], vec![b, b]]);
+    assert_eq!(
+        rows[1].junction,
+        ManeuverJunction {
+            bearings: vec![0, 90, 180, 270],
+            entry: vec![true, true, true, false],
+            from: Some(3),
+            to: Some(0),
+        }
+    );
+    let end = |bearing, from, to| ManeuverJunction {
+        bearings: vec![bearing],
+        entry: vec![true],
+        from,
+        to,
+    };
+    assert_eq!(rows[0].junction, end(90, None, Some(0)));
+    assert_eq!(rows[2].junction, end(180, Some(0), None));
+}
+
+#[test]
+fn along_one_street_segment() {
+    let t = cross("residential");
+    for (from, to, bearing) in [(-250.0, -50.0, 90), (-50.0, -250.0, 270)] {
+        let rows = t.drive((from, 0.0), (to, 0.0));
+        let told: Vec<String> = rows.iter().map(text).collect();
+        assert_eq!(told, ["depart: Rua A", "arrive: Rua A"]);
+        assert_eq!(rows[0].distance, 200);
+        assert_eq!(rows[0].bearing_after, Some(bearing));
+        assert_eq!(rows[1].bearing_before, Some(bearing));
+    }
+}
+
+#[test]
+fn what_is_refused_and_what_has_no_rows() {
+    let t = cross("residential");
+    let (a, b) = (degrees((-200.0, 0.0)), degrees((0.0, 100.0)));
+    let p = DrivingParams::default();
+    let refused =
+        |net: &StreetNetwork, o: &[(f64, f64)], p: &DrivingParams| match driving_directions(
+            net,
+            o,
+            &[b],
+            p,
+        ) {
+            Err(RouteError::Invalid(e)) => e,
+            other => panic!("{other:?}"),
+        };
+    let net = t.network(true);
+    assert!(refused(&t.network(false), &[a], &p).contains("street_names"));
+    assert!(refused(&net, &[a, a], &p).contains("pair up"));
+    let slow = DrivingParams {
+        walk_speed: 0.0,
+        ..p.clone()
+    };
+    refused(&net, &[a], &slow);
+    let cancelled = DrivingParams {
+        cancel: CancelToken::new(),
+        ..p.clone()
+    };
+    cancelled.cancel.cancel();
+    let r = driving_directions(&net, &[a], &[b], &cancelled);
+    assert!(matches!(r, Err(RouteError::Cancelled)), "{r:?}");
+    // a point far from any street, and a missing one
+    let far = [(1.0, 1.0), (f64::NAN, 0.0), a];
+    let rows = driving_directions(&net, &far, &[b; 3], &p).unwrap();
+    let n: Vec<usize> = rows.iter().map(Vec::len).collect();
+    assert_eq!(n, [0, 0, 3]);
+    assert!(rows[2].iter().all(|m| m.pair == 2));
+}
+
+#[test]
+fn the_modifier_of_an_angle() {
+    use super::classify::by_angle;
+    use ManeuverModifier::*;
+    for (from, to, right, left) in [
+        (0, 20, Straight, Straight),
+        (21, 50, SlightRight, SlightLeft),
+        (51, 130, Right, Left),
+        (131, 170, SharpRight, SharpLeft),
+        (171, 180, Uturn, Uturn),
+    ] {
+        for angle in [from, to] {
+            assert_eq!((by_angle(angle), by_angle(-angle)), (right, left));
+        }
+    }
+}
+
+#[test]
+fn every_word_is_its_own() {
+    let types: std::collections::BTreeSet<_> = ManeuverType::ALL.iter().map(|t| t.name()).collect();
+    assert_eq!(types.len(), 12);
+    let ways = ManeuverModifier::ALL.iter().map(|t| t.name());
+    assert_eq!(ways.collect::<std::collections::BTreeSet<_>>().len(), 8);
+}
+
+/// Points spread over a network, the same ones every time.
+fn scattered(net: &StreetNetwork, n: usize) -> Vec<(f64, f64)> {
+    let [x0, y0, x1, y1] = net.bbox();
+    let mut state = 12u64;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 33) as f64 / (1u64 << 31) as f64
+    };
+    (0..n)
+        .map(|_| {
+            let (x, y) = (next(), next());
+            (y0 + y * (y1 - y0), x0 + x * (x1 - x0))
+        })
+        .collect()
+}
+
+fn haversine(a: [f64; 2], b: [f64; 2]) -> f64 {
+    crate::fastmath_trig::haversine_m(a[1], a[0], b[1], b[0])
+}
+
+fn length(line: &[[f64; 2]]) -> f64 {
+    line.windows(2).fold(0.0, |m, w| m + haversine(w[0], w[1]))
+}
+
+/// The metres of the leg's line before and after the part driven, which is
+/// `driven`: a stretch of the leg's points between the two places where the
+/// points of the trip meet the streets.
+fn not_driven(leg: &[[f64; 2]], driven: &[[f64; 2]]) -> Option<(f64, f64)> {
+    if leg == driven {
+        return Some((0.0, 0.0));
+    }
+    let (start, end) = (driven[0], driven[driven.len() - 1]);
+    let inner = &driven[1..driven.len() - 1];
+    // an end of the part driven may be a point of the leg itself
+    (0..=leg.len().checked_sub(inner.len())?)
+        .filter(|&k| leg[k..k + inner.len()] == *inner)
+        .map(|k| {
+            let mut before = leg[..k].to_vec();
+            before.push(start);
+            let mut after = vec![end];
+            after.extend_from_slice(&leg[k + inner.len()..]);
+            (length(&before), length(&after))
+        })
+        .min_by(|a, b| {
+            // the leg's length is that of the three parts
+            let off = |p: &(f64, f64)| (length(leg) - p.0 - p.1 - length(driven)).abs();
+            off(a).total_cmp(&off(b))
+        })
+}
+
+#[test]
+fn any_trip_agrees_with_its_itinerary() {
+    if let Some(dir) = crate::sample_data::spo() {
+        trips_agree_with_their_itineraries(dir);
+    }
+}
+
+/// The same on a whole city, whose trips go through roundabouts.
+#[test]
+fn any_trip_of_a_city_agrees_with_its_itinerary() {
+    if let Some(dir) = crate::sample_data::poa() {
+        let rings = trips_agree_with_their_itineraries(&dir);
+        assert!(rings > 0);
+    }
+}
+
+/// Many pairs of points of the network of `dir`; returns how many times
+/// their trips go into a roundabout.
+fn trips_agree_with_their_itineraries(dir: &str) -> usize {
+    let build = crate::BuildOptions {
+        street_names: true,
+        ..Default::default()
+    };
+    let network = crate::build_from_dir(dir, &build).unwrap();
+    let net = network.street();
+    let streets = Streets::new(net).unwrap();
+    const N: usize = 3000;
+    let points = scattered(net, 2 * N);
+    let (mut from, mut to) = (points[..N].to_vec(), points[N..].to_vec());
+    // and pairs a few metres apart, on the same street segment or almost
+    for (k, &(lat, lon)) in points[..500].iter().enumerate() {
+        from.push((lat, lon));
+        to.push((lat + 1e-6 * k as f64, lon - 1e-6 * k as f64));
+    }
+    let p = DrivingParams {
+        max_trip_duration: 60,
+        walk_speed: 4.3,
+        ..Default::default()
+    };
+    let all = driving_directions(net, &from, &to, &p).unwrap();
+    let (its, _) = detailed_itineraries_noted(net, None, &from, &to, &p.itinerary()).unwrap();
+    let mut scratch = Vec::new();
+    let (mut trips, mut along, mut rings) = (0, 0, 0);
+    for (i, (rows, its)) in all.iter().zip(&its).enumerate() {
+        assert_eq!(rows.is_empty(), its.is_empty(), "pair {i}");
+        let Some(it) = its.first() else { continue };
+        let leg = &it.legs[0];
+        trips += 1;
+        let kinds: Vec<ManeuverType> = rows.iter().map(|m| m.r#type).collect();
+        let n = rows.len();
+        assert_eq!(kinds[0], ManeuverType::Depart);
+        assert_eq!(kinds[n - 1], ManeuverType::Arrive);
+        assert!(!kinds[1..n - 1]
+            .iter()
+            .any(|k| matches!(k, ManeuverType::Depart | ManeuverType::Arrive)));
+
+        // the time is the leg's
+        assert_eq!(
+            rows.iter().map(|m| m.duration).sum::<i32>(),
+            leg.duration_s,
+            "pair {i}"
+        );
+        assert!(rows.iter().all(|m| m.duration >= 0 && m.distance >= 0));
+
+        // the lines joined are the leg's, cut where the points meet the
+        // streets, and the metres are the leg's less what is cut off
+        let mut driven = vec![rows[0].geometry[0]];
+        for (k, m) in rows.iter().enumerate() {
+            assert_eq!(*driven.last().unwrap(), [m.lon, m.lat], "pair {i}");
+            assert_eq!(m.geometry[0], [m.lon, m.lat]);
+            if k + 1 < n {
+                driven.extend(&m.geometry[1..]);
+            }
+        }
+        driven.dedup();
+        if driven.len() == 1 {
+            driven.push(driven[0]);
+        }
+        let (before, after) =
+            not_driven(&leg.geometry, &driven).unwrap_or_else(|| panic!("pair {i}: not cut"));
+        if before + after == 0.0 {
+            along += 1;
+        }
+        let point = |(lat, lon): (f64, f64)| [lon, lat];
+        let off = haversine(point(from[i]), driven[0])
+            + haversine(point(to[i]), driven[driven.len() - 1]);
+        let whole = length(&leg.geometry);
+        let sum: i32 = rows.iter().map(|m| m.distance).sum();
+        assert_eq!(
+            i64::from(leg.distance),
+            java_round(whole + off),
+            "pair {i}: the itinerary's own metres"
+        );
+        assert_eq!(
+            i64::from(sum),
+            java_round(length(&driven) + off),
+            "pair {i}"
+        );
+        // cutting a segment at a place kept to 1e-7 degrees moves it by
+        // a few millimetres
+        let cut = whole - before - after - length(&driven);
+        assert!(cut.abs() < 0.03, "pair {i}: {cut}");
+
+        // where each one is, and that there is something to say there
+        let path = car_path(net, &p.itinerary(), from[i], to[i], &mut scratch).unwrap();
+        let degrees = |v: usize| [f64::from(net.v_lon[v]) / 1e7, f64::from(net.v_lat[v]) / 1e7];
+        let corners: Vec<[f64; 2]> = path.steps[1..]
+            .iter()
+            .map(|s| degrees(net.edge_from(s.edge as usize)))
+            .collect();
+        for m in &rows[1..n - 1] {
+            assert!(corners.contains(&[m.lon, m.lat]), "pair {i}");
+            let j = &m.junction;
+            assert!(j.entry[j.to.unwrap()]);
+            assert!(j.bearings.windows(2).all(|w| w[0] <= w[1]));
+            let others = j.entry.iter().filter(|&&e| e).count() - 1;
+            let told_anyway = matches!(
+                m.r#type,
+                ManeuverType::Roundabout
+                    | ManeuverType::ExitRoundabout
+                    | ManeuverType::NewName
+                    | ManeuverType::Merge
+            ) || j.from == j.to;
+            assert!(others > 0 || told_anyway, "pair {i}: {m:?}");
+        }
+
+        // the exits of each roundabout, counted along the path: the
+        // junctions of the ring after the entry with a street out of it
+        let mut exits = Vec::new();
+        let edges: Vec<usize> = path.steps.iter().map(|s| s.edge as usize).collect();
+        let ring = |e: usize| net.edge_flags[e] & crate::street::flags::ROUNDABOUT != 0;
+        for (k, w) in edges.windows(2).enumerate() {
+            if ring(w[0]) || !ring(w[1]) {
+                continue;
+            }
+            let left = edges[k + 1..].iter().position(|&e| !ring(e));
+            exits.push(left.map(|n| {
+                let on_ring = &edges[k + 1..k + 1 + n];
+                let is_exit = |e: &&usize| {
+                    let out = net.out_edges(net.edge_to(**e));
+                    out.iter()
+                        .any(|&x| streets.open_to_cars(x as usize) && !ring(x as usize))
+                };
+                on_ring.iter().filter(is_exit).count() as u32
+            }));
+        }
+        rings += exits.len();
+        let told: Vec<Option<u32>> = rows
+            .iter()
+            .filter(|m| m.r#type == ManeuverType::Roundabout)
+            .map(|m| m.exit)
+            .collect();
+        assert_eq!(told, exits, "pair {i}");
+    }
+    println!("{trips} trips, {along} along one segment, {rings} roundabouts");
+    assert!(trips > 500 && along > 100, "{trips} {along}");
+
+    // the same rows whatever the threads, and without the lines
+    let one = DrivingParams {
+        n_threads: 1,
+        drop_geometry: true,
+        ..p
+    };
+    let mut bare = all;
+    for m in bare.iter_mut().flatten() {
+        m.geometry.clear();
+    }
+    assert_eq!(driving_directions(net, &from, &to, &one).unwrap(), bare);
+    rings
+}

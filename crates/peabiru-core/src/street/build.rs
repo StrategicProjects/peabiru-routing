@@ -45,8 +45,10 @@ pub struct BuildOptions {
     /// does [`build_network`](crate::build_network), which reads a `.pbf` file only.
     pub elevation: crate::Elevation,
     /// Keep the names of the streets with the network (`false` by
-    /// default), for [`street_edge_attributes`](crate::street_edge_attributes)
-    /// to give: of each OpenStreetMap way, its `name`, `ref`,
+    /// default), for [`driving_directions`](crate::driving_directions), which
+    /// needs them, and for
+    /// [`street_edge_attributes`](crate::street_edge_attributes) to give: of
+    /// each OpenStreetMap way, its `name`, `ref`,
     /// `destination`, `destination:ref`, `junction:ref` and `highway`
     /// tags. They change no result of any other function; they take some
     /// 5 to 15 bytes per street segment, in memory and in the saved

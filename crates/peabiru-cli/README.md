@@ -52,7 +52,7 @@ From a checkout of the repository: `cargo build --release -p peabiru-cli`
   builds it again otherwise; the R and Python packages'
   `build_network(cache = TRUE)` use the same file. `--street-names` keeps
   the names, numbers and destinations of the streets with the network, for
-  `peabiru street-edges`; a network saved with them is in format 2 of the
+  `peabiru directions` and `peabiru street-edges`; a network saved with them is in format 2 of the
   file, which peabiru 0.1.10 and earlier do not read.
 - **Points**: CSV files with a header and the columns `id`, `lon` and `lat`
   (WGS 84), found by name, quoted fields allowed (RFC 4180). Accessibility
@@ -137,6 +137,7 @@ The other commands:
 | `accessibility` | opportunities reached, with five decay functions | `accessibility()` |
 | `isochrone` | polygons or street segments by cutoff | `isochrone()` |
 | `itineraries` | trips leg by leg, with their lines; alternatives with `--shortest-path false`; the trip, pattern and stops of each ride with `--ride-details`; on a network with frequency-based trips, expected waits (column `expected_wait`, and a note on stderr) | `detailed_itineraries()` |
+| `directions` | driving directions of the fastest car trip of each pair, one row per maneuver: `type` and `modifier` (`turn`, `right`), the exit of a roundabout, the street after it with its number and destinations, `distance` and `duration` to the next one, bearings, place and line; on a network built with `--street-names` | none yet: `driving_directions()` of the Rust crate |
 | `pareto` | travel time against fare at each of `--fare-cutoffs` | `pareto_frontier()` |
 | `options` | the trips not dominated on time, fare, transfers and walking (`--legs`, `--departures`) | `trip_options()` |
 | `locate` | where to open new facilities: maximal covering, set covering, p-median or p-center (`--model`, `--n-facilities`, `--cutoff`, `--existing`, `--capacity` (a number or a column of the sites), `--coverage`; `--table flows` for who serves whom) | `locate_facilities()` |
