@@ -194,7 +194,9 @@ def detailed_itineraries(
         them), both as ``"[id1, id2, ...]"`` and ``"[]"`` for rides, and
         ``board_stop_id``, ``alight_stop_id`` (a ride's stops,
         ``"<feed>:<stop_id>"``; empty for street legs). Consecutive edges on a roundabout give only their first ids, and
-        connectors none. Needs ``drop_geometry=False``.
+        connectors none. [`street_edges()`][peabiru.street_edges] gives
+        the names of the streets of an ``edge_id_list``. Needs
+        ``drop_geometry=False``.
     output_dir : str or os.PathLike, optional
         An existing directory: instead of returning the result, write one
         CSV file per pair with itineraries,

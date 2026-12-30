@@ -18,9 +18,10 @@ rs_check_output_ids <- function(ids) .Call(wrap__rs_check_output_ids, ids)
 #' optional `.tif` elevation raster (used unless `elevation` is `"NONE"`).
 #' `has_tif` (whether the directory holds a raster, as the package finds
 #' it) and the directory are kept with the network as notes, so that a
-#' saved network carries them.
+#' saved network carries them. `street_names` keeps the names of the
+#' streets, for `street_edges()`.
 #' @noRd
-rs_build_network <- function(data_path, n_threads, elevation, has_tif) .Call(wrap__rs_build_network, data_path, n_threads, elevation, has_tif)
+rs_build_network <- function(data_path, n_threads, elevation, has_tif, street_names) .Call(wrap__rs_build_network, data_path, n_threads, elevation, has_tif, street_names)
 
 #' `rs_build_network()` through the cache file of the directory: a list
 #' with the network (`ptr`), whether it was read from the cache
@@ -28,7 +29,7 @@ rs_build_network <- function(data_path, n_threads, elevation, has_tif) .Call(wra
 #' and why the network built could not be saved there (`save_error`, or
 #' `NULL`). `rebuild` builds and replaces a valid cache too.
 #' @noRd
-rs_build_network_cached <- function(data_path, n_threads, elevation, has_tif, rebuild) .Call(wrap__rs_build_network_cached, data_path, n_threads, elevation, has_tif, rebuild)
+rs_build_network_cached <- function(data_path, n_threads, elevation, has_tif, street_names, rebuild) .Call(wrap__rs_build_network_cached, data_path, n_threads, elevation, has_tif, street_names, rebuild)
 
 #' Write the network to a file.
 #' @noRd
@@ -52,7 +53,8 @@ rs_network_valid <- function(ptr) .Call(wrap__rs_network_valid, ptr)
 #' @noRd
 rs_network_build_warnings <- function(ptr) .Call(wrap__rs_network_build_warnings, ptr)
 
-#' Sizes of the network, for `print()`.
+#' Sizes of the network, for `print()`, and whether it keeps the names of
+#' its streets (`street_names`).
 #' @noRd
 rs_network_info <- function(ptr) .Call(wrap__rs_network_info, ptr)
 
@@ -144,6 +146,12 @@ rs_street_bbox <- function(ptr) .Call(wrap__rs_street_bbox, ptr)
 #' @noRd
 rs_street_vertices <- function(ptr) .Call(wrap__rs_street_vertices, ptr)
 
+#' The columns of `street_edges()` for the edges `edge_ids` (0-based and
+#' not negative), one row each; `NA` for a missing text. An error for an
+#' id that is not an edge of the network.
+#' @noRd
+rs_street_edge_attributes <- function(ptr, edge_ids) .Call(wrap__rs_street_edge_attributes, ptr, edge_ids)
+
 #' The stops of `transit_network_to_sf()`, as columns (NA
 #' coordinates for stops not linked to the streets).
 #' @noRd
@@ -206,7 +214,9 @@ rs_gtfs_errors <- function(paths) .Call(wrap__rs_gtfs_errors, paths)
 #' missing, `from` and `to` of `pairs` 1-based. With a capacity,
 #' `segments` and `trips` end with `capacity` and `load_factor`, and
 #' `routes` with `max_load_factor`, `max_load_factor_from_stop_id` and
-#' `max_load_factor_to_stop_id`.
+#' `max_load_factor_to_stop_id`. With `capacity_limit`, `segments`,
+#' `stops`, `routes` and `trips` end with `denied_boardings` and
+#' `denied_travellers`, and `pairs` with `denied`, `not_served` and `extra_time`.
 #' @noRd
 rs_assign_demand <- function(ptr, olat, olon, dlat, dlon, from, to, trips, method, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, wait_factor, by_trip, capacity, capacity_route, capacity_direction, capacity_mode, capacity_value, capacity_limit) .Call(wrap__rs_assign_demand, ptr, olat, olon, dlat, dlon, from, to, trips, method, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, wait_factor, by_trip, capacity, capacity_route, capacity_direction, capacity_mode, capacity_value, capacity_limit)
 

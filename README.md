@@ -113,6 +113,10 @@ crossed South America from the Atlantic to the Andes.
   with new stops, new routes by headway and trips sent another way,
   which every function takes; the original stays as it was, and the two
   share in memory what the scenario does not change.
+- **Street names** (not yet in a release): a network built with
+  `street_names = TRUE` keeps the names, numbers and destinations of its
+  streets, and `street_edges()` gives them for the street edges of an
+  itinerary, with the exits, roundabouts, ramps and lengths.
 - **Saved networks** (since 0.1.8): `save_network()` and
   `load_network()` keep a built network in a file and read it back in a
   fraction of the time of building it, with the same results; the file is

@@ -130,12 +130,14 @@ reference:
   - add_route
 - title: Inspecting a network
   desc: >
-    Where points snap, the street and transit networks as `sf`, the dates with
+    Where points snap, the street and transit networks as `sf`, the names of
+    the streets, the dates with
     service, and the errors gtfs-lib finds in the feeds.
   contents:
   - find_snap
   - street_network_bbox
   - street_network_to_sf
+  - street_edges
   - transit_network_to_sf
   - transit_patterns
   - transit_supply

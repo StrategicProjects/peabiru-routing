@@ -84,9 +84,9 @@
 #' from the same files with the same options: the `.pbf` file, the 'GTFS'
 #' feeds in the order the directory lists them and, with slope costs, the
 #' `.tif` raster, each compared by its name, size and modification time;
-#' `elevation`, and whether `data_path` holds a raster. Otherwise the
-#' network is built and the cache replaced; so is a cache that is cut short
-#' or damaged, which is never an error. A file replaced by another of the
+#' `elevation`, `street_names`, and whether `data_path` holds a raster.
+#' Otherwise the network is built and the cache replaced; so is a cache that
+#' is cut short or damaged, which is never an error. A file replaced by another of the
 #' same size and the same modification time (copied with its times kept)
 #' is not noticed: then use `overwrite = TRUE`, or delete the file. A
 #' network read from the cache gives the same results as the one built, in
@@ -123,6 +123,12 @@
 #'   `peabiru.network` of `data_path` and read it from there next time (see
 #'   the section "Cache"). Defaults to `FALSE`: nothing is read from or
 #'   written to `data_path`.
+#' @param street_names A logical. Whether to keep the names of the streets
+#'   with the network, for [street_edges()] to give: of each
+#'   'OpenStreetMap' way, its `name`, `ref`, `destination`,
+#'   `destination:ref`, `junction:ref` and `highway` tags. It takes a
+#'   little more memory and changes no result of the other functions.
+#'   Defaults to `FALSE`.
 #'
 #' @return A `peabiru_network` object to pass to the routing functions
 #'   (printing it summarises the network).
@@ -147,7 +153,8 @@ build_network <- function(data_path,
                           elevation = "TOBLER",
                           overwrite = FALSE,
                           n_threads = Inf,
-                          cache = FALSE) {
+                          cache = FALSE,
+                          street_names = FALSE) {
   cm_assert(check_directory_exists(data_path), "data_path")
   cm_assert(check_logical(verbose), "verbose")
   cm_assert(check_logical(temp_dir), "temp_dir")
@@ -156,6 +163,7 @@ build_network <- function(data_path,
   # one value, not NA
   assert_flag(verbose, "verbose")
   assert_flag(cache, "cache")
+  assert_flag(street_names, "street_names")
   threads <- assign_n_threads(n_threads)
 
   elevation <- toupper(elevation)
@@ -198,7 +206,7 @@ build_network <- function(data_path,
   if (cache) {
     # one rule for the validity of the cache, in the engine
     res <- rs_build_network_cached(data_path, threads, elevation, any_tif,
-                                   isTRUE(overwrite))
+                                   street_names, isTRUE(overwrite))
     ptr <- res$ptr
     loaded <- res$loaded
     if (verbose && !loaded) {
@@ -213,7 +221,7 @@ build_network <- function(data_path,
       ))
     }
   } else {
-    ptr <- rs_build_network(data_path, threads, elevation, any_tif)
+    ptr <- rs_build_network(data_path, threads, elevation, any_tif, street_names)
   }
   # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
   network <- structure(
@@ -263,6 +271,10 @@ build_network <- function(data_path,
 #' peabiru to the next; the error then names both versions, and the
 #' network has to be built again and saved with the version in use. Keep
 #' the `.pbf` and 'GTFS' files: they remain the source of the network.
+#'
+#' A network built with `street_names = TRUE` keeps its names in the file,
+#' which is then in format 2; one without is in format 1. peabiru 0.1.10
+#' and earlier read format 1 only.
 #'
 #' The file is about as large as the network is in memory (tens of
 #' megabytes for a city with public transport). What the routing functions
@@ -339,7 +351,8 @@ print.peabiru_network <- function(x, ...) {
   }
   info <- rs_network_info(x$ptr)
   cat("  streets:   ", format(info$vertices, big.mark = ","), " vertices, ",
-      format(info$edges, big.mark = ","), " edges\n", sep = "")
+      format(info$edges, big.mark = ","), " edges",
+      if (info$street_names) ", with street names" else "", "\n", sep = "")
   if (length(info$feeds) == 0) {
     cat("  transit:   none (no GTFS feed)\n")
   } else {

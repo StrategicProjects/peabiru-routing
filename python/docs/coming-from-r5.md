@@ -165,7 +165,8 @@ dtype: object
 
 <!-- diff:n-threads-build -->
 - **`build_network()` takes `n_threads`**, the threads used to read the
-  `.pbf`.
+  `.pbf`, and `street_names`, which keeps the names of the streets for
+  [`street_edges()`][peabiru.street_edges].
 
 <!-- diff:verbose-progress -->
 - **`verbose` and `progress`** are checked, but peabiru prints no progress

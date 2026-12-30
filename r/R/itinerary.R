@@ -96,6 +96,7 @@
 #'   `"[]"` for rides, and `board_stop_id`, `alight_stop_id` (a ride's stops,
 #'   `"<feed>:<stop_id>"`; empty for street legs). Consecutive
 #'   edges on a roundabout give only their first ids, and connectors none.
+#'   [street_edges()] gives the names of the streets of an `edge_id_list`.
 #'   Needs `drop_geometry = FALSE`. Defaults to `FALSE`.
 #' @param ride_details A logical. Whether to add, after `route`, what each
 #'   ride was made on: `trip_id` (the 'GTFS' trip of the vehicle), `pattern`

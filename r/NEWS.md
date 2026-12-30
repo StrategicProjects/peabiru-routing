@@ -1,3 +1,24 @@
+# peabiru (development version)
+
+* A network can keep the names of its streets: `build_network()` gains
+  `street_names` (`FALSE` by default), which keeps, of each 'OpenStreetMap'
+  way, its `name`, `ref`, `destination`, `destination:ref`, `junction:ref`
+  and `highway` tags. Printing the network says that it has them.
+* New function `street_edges()`: for street edges such as those of the
+  column `edge_id_list` that `detailed_itineraries()` and `trip_options()`
+  add with `osm_link_ids = TRUE`, one row each with the name of the street,
+  its number, where it leads, the number of the exit, its `highway` tag and
+  class, whether it is a roundabout or a ramp, and its length. An id that
+  is not an edge of the network is an error; a network built without street
+  names gives the other columns, with a warning.
+* `save_network()` writes a network with street names in format 2 of the
+  file, which peabiru 0.1.10 and earlier do not read; one without is
+  written as before (format 1), and `load_network()` reads both. With
+  `cache = TRUE`, the cache of a build with street names is not taken for
+  one without, nor the other way round.
+* Without `street_names = TRUE` no result changes; with it, no result of
+  any other function does.
+
 # peabiru 0.1.10
 
 * `isochrone()` no longer stops with "Found polygons without undefined

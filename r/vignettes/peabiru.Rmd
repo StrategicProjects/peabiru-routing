@@ -216,7 +216,7 @@ The package also computes isochrones (`isochrone()`), the legs of each trip
 (`detailed_itineraries()`), fares (`setup_fare_structure()`,
 `pareto_frontier()`), slope costs from an elevation raster, and scenarios of
 car speeds and traffic stress; it inspects networks with `find_snap()`,
-`street_network_to_sf()`, `transit_network_to_sf()`,
+`street_network_to_sf()`, `street_edges()`, `transit_network_to_sf()`,
 `check_transit_availability()` and `get_gtfs_errors()`. The articles on the
 package website show each of them.
 

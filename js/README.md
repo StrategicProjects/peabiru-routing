@@ -67,7 +67,7 @@ route on several threads, build the network with workers:
 
 | Function | What it computes |
 |---|---|
-| `buildNetwork({ pbf, gtfs, tif, elevation, nThreads })` | a network from an OpenStreetMap extract, any GTFS feeds and an optional elevation raster |
+| `buildNetwork({ pbf, gtfs, tif, elevation, streetNames, nThreads })` | a network from an OpenStreetMap extract, any GTFS feeds and an optional elevation raster; with `streetNames: true`, with the names of the streets |
 | `network.toBytes()`, `loadNetwork(bytes, { nThreads })` | a built network as bytes to keep, and read back in a fraction of the time of building it |
 | `travelTimeMatrix(network, origins, destinations, options)` | travel times between every origin and destination |
 | `accessibility(network, origins, destinations, options)` | cumulative or decay-weighted access to opportunities |
@@ -80,6 +80,7 @@ route on several threads, build the network with workers:
 | `findSnap(network, points, options)` | where points snap to the streets |
 | `streetNetworkBbox(network, output)` | the bounding box of the street network |
 | `streetNetworkToSf(network)`, `transitNetworkToSf(network)` | the street and public transport networks as GeoJSON |
+| `streetEdges(network, edgeIds)` | the name, number, destination, exit, class and length of street edges, such as those an itinerary goes along |
 | `transitPatterns(network, options)` | the trip patterns, their stops, the trips, the periods of the frequency trips and the stop times, as tables |
 | `transitSupply(network, options)` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band, with a planning estimate of the cycle time and of the vehicles |
 | `transitVehicles(network, options)` | the vehicles that run the trips of a date: the trips of each vehicle, the vehicles in service along the day and a summary per route |

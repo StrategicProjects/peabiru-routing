@@ -1,5 +1,5 @@
 //! Bindings of the network functions (`findSnap()`,
-//! `streetNetworkBbox()`, `streetNetworkToSf()`,
+//! `streetNetworkBbox()`, `streetNetworkToSf()`, `streetEdges()`,
 //! `transitNetworkToSf()`, `checkTransitAvailability()`,
 //! `getGtfsErrors()`): as in the rest of the module, `js/lib/index.js`
 //! checks the arguments and builds the results; these hand back columns.
@@ -8,10 +8,11 @@ use super::{err, f64_array, i32_array, points, route_err, street_mode, Network};
 use js_sys::{Array, Uint8Array};
 use peabiru_core::{
     find_snap as find_snap_core, gtfs_errors as gtfs_errors_core,
-    street_vertices as street_vertices_core, transit_patterns as transit_patterns_core,
-    transit_routes as transit_routes_core, transit_service_dates as transit_service_dates_core,
-    transit_stops as transit_stops_core, transit_supply as transit_supply_core,
-    transit_vehicles as transit_vehicles_core, SupplyBy, SupplyParams, VehiclesParams,
+    street_edge_attributes as street_edge_attributes_core, street_vertices as street_vertices_core,
+    transit_patterns as transit_patterns_core, transit_routes as transit_routes_core,
+    transit_service_dates as transit_service_dates_core, transit_stops as transit_stops_core,
+    transit_supply as transit_supply_core, transit_vehicles as transit_vehicles_core, SupplyBy,
+    SupplyParams, VehiclesParams,
 };
 use wasm_bindgen::prelude::*;
 
@@ -90,6 +91,34 @@ pub fn street_vertices(network: &Network) -> Array {
     ]
     .into_iter()
     .collect()
+}
+
+/// The columns of `streetEdges()` for the edges `edge_ids`, one row each:
+/// `[edge_id (Int32Array), osm_id (Float64Array), name, ref, destination,
+/// destination_ref, junction_ref, highway (arrays, null where missing),
+/// class (array), roundabout, ramp (Uint8Array), length_m
+/// (Float64Array)]`. An error for an id that is not an edge of the network.
+#[wasm_bindgen]
+pub fn street_edge_attributes(network: &Network, edge_ids: &[u32]) -> Result<Array, JsError> {
+    let t = street_edge_attributes_core(&network.net, edge_ids).map_err(route_err)?;
+    let ids: Vec<i32> = t.edge_id.iter().map(|&i| i as i32).collect();
+    let osm: Vec<f64> = t.osm_id.iter().map(|&i| i as f64).collect();
+    Ok([
+        i32_array(&ids),
+        f64_array(&osm),
+        opt_strings(&t.name),
+        opt_strings(&t.r#ref),
+        opt_strings(&t.destination),
+        opt_strings(&t.destination_ref),
+        opt_strings(&t.junction_ref),
+        opt_strings(&t.highway),
+        str_array(&t.class),
+        bools(&t.roundabout),
+        bools(&t.ramp),
+        f64_array(&t.length_m),
+    ]
+    .into_iter()
+    .collect())
 }
 
 /// The stops of `transitNetworkToSf()`: `[stop_index

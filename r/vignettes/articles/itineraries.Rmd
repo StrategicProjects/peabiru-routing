@@ -111,6 +111,10 @@ sf::st_drop_geometry(ids)[, c("segment", "mode", "osm_id_list",
                               "board_stop_id", "alight_stop_id")]
 ```
 
+`street_edges()` gives the names of the streets of an `edge_id_list`, on a
+network built with `street_names = TRUE`: see
+[Inspecting a network](network-inspection.html#the-names-of-the-streets).
+
 ## Every origin to every destination
 
 `all_to_all = TRUE` routes from each origin to each destination instead of

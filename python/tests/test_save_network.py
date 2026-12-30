@@ -107,11 +107,11 @@ def test_files_that_are_not_a_saved_network_are_refused(saved, tmp_path):
     with pytest.raises(ValueError, match="damaged"):
         peabiru.load_network(other)
     newer = bytearray(data)
-    newer[8] = 2
+    newer[8] = 3
     other.write_bytes(bytes(newer))
     with pytest.raises(
         ValueError,
-        match="saved in format 2 by peabiru .* reads format 1 only: build the network again",
+        match="saved in format 3 by peabiru .* reads formats 1 and 2 only: build the network again",
     ):
         peabiru.load_network(other)
     other.write_text("stop_id,stop_name\n")

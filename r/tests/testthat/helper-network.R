@@ -65,3 +65,14 @@ points_within <- function(network, n) {
              lon = b[["xmin"]] + (0.3 + 0.4 * fx) * (b[["xmax"]] - b[["xmin"]]),
              lat = b[["ymin"]] + (0.3 + 0.4 * fy) * (b[["ymax"]] - b[["ymin"]]))
 }
+
+# The sample network with the names of its streets.
+named_network <- local({
+  network <- NULL
+  function() {
+    if (is.null(network)) {
+      network <<- build_network(fixture_path(), n_threads = 2, street_names = TRUE)
+    }
+    network
+  }
+})

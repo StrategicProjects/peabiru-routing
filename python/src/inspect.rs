@@ -1,5 +1,5 @@
 //! Bindings of the network inspection functions (`find_snap()`,
-//! `street_network_bbox()`, `street_network_to_sf()`,
+//! `street_network_bbox()`, `street_network_to_sf()`, `street_edges()`,
 //! `transit_network_to_sf()`, `check_transit_availability()`,
 //! `get_gtfs_errors()`): as in the rest of the extension, the Python code
 //! checks the arguments and builds the tables; these hand back columns.
@@ -7,10 +7,11 @@
 use super::{f64_bytes, i32_bytes, points, runtime_err, street_mode, value_err, Network};
 use peabiru_core::{
     find_snap as find_snap_core, gtfs_errors as gtfs_errors_core, gtfs_files_in_dir,
-    street_vertices as street_vertices_core, transit_patterns as transit_patterns_core,
-    transit_routes as transit_routes_core, transit_service_dates as transit_service_dates_core,
-    transit_stops as transit_stops_core, transit_supply as transit_supply_core,
-    transit_vehicles as transit_vehicles_core, SupplyBy, SupplyParams, VehiclesParams,
+    street_edge_attributes as street_edge_attributes_core, street_vertices as street_vertices_core,
+    transit_patterns as transit_patterns_core, transit_routes as transit_routes_core,
+    transit_service_dates as transit_service_dates_core, transit_stops as transit_stops_core,
+    transit_supply as transit_supply_core, transit_vehicles as transit_vehicles_core, SupplyBy,
+    SupplyParams, VehiclesParams,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
@@ -123,6 +124,37 @@ fn street_vertices<'py>(py: Python<'py>, network: &Network) -> PyResult<Bound<'p
     d.set_item("lon", f64_bytes(py, &v.lon)?)?;
     d.set_item("park_and_ride", bool_bytes(py, &v.park_and_ride))?;
     d.set_item("bike_sharing", bool_bytes(py, &v.bike_sharing))?;
+    Ok(d)
+}
+
+/// The columns of `street_edges()` for the edges `edge_ids`, one row each:
+/// `edge_id` (i32), `osm_id` (i64), `length_m` (f64), `roundabout` and
+/// `ramp` (bool bytes), and the texts as lists (`None` where missing). An
+/// error for an id that is not an edge of the network.
+#[pyfunction]
+fn street_edge_attributes<'py>(
+    py: Python<'py>,
+    network: &Network,
+    edge_ids: Vec<u32>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let t = py
+        .detach(|| street_edge_attributes_core(&network.net, &edge_ids))
+        .map_err(value_err)?;
+    let ids: Vec<i32> = t.edge_id.iter().map(|&i| i as i32).collect();
+    let osm: Vec<u8> = t.osm_id.iter().flat_map(|i| i.to_ne_bytes()).collect();
+    let d = PyDict::new(py);
+    d.set_item("edge_id", i32_bytes(py, &ids)?)?;
+    d.set_item("osm_id", PyBytes::new(py, &osm))?;
+    d.set_item("name", t.name)?;
+    d.set_item("ref", t.r#ref)?;
+    d.set_item("destination", t.destination)?;
+    d.set_item("destination_ref", t.destination_ref)?;
+    d.set_item("junction_ref", t.junction_ref)?;
+    d.set_item("highway", t.highway)?;
+    d.set_item("class", t.class)?;
+    d.set_item("roundabout", bool_bytes(py, &t.roundabout))?;
+    d.set_item("ramp", bool_bytes(py, &t.ramp))?;
+    d.set_item("length_m", f64_bytes(py, &t.length_m)?)?;
     Ok(d)
 }
 
@@ -438,6 +470,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bicycle_ends, m)?)?;
     m.add_function(wrap_pyfunction!(street_bbox, m)?)?;
     m.add_function(wrap_pyfunction!(street_vertices, m)?)?;
+    m.add_function(wrap_pyfunction!(street_edge_attributes, m)?)?;
     m.add_function(wrap_pyfunction!(transit_stops, m)?)?;
     m.add_function(wrap_pyfunction!(transit_routes, m)?)?;
     m.add_function(wrap_pyfunction!(transit_patterns, m)?)?;

@@ -5,11 +5,12 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
 ## Unreleased
 
-### Street names on the network (Rust crate, command line)
+### Street names on the network (all packages)
 
 - A network can keep the names of its streets:
-  `BuildOptions::street_names` (`--street-names` on the command line; off by
-  default) keeps, of each OpenStreetMap way, its `name`, `ref`,
+  `build_network(street_names = TRUE)` (`streetNames: true` in JavaScript,
+  `BuildOptions::street_names` in the core, `--street-names` on the command
+  line; off by default) keeps, of each OpenStreetMap way, its `name`, `ref`,
   `destination`, `destination:ref`, `junction:ref` and `highway` tags.
   `destination:forward` and `destination:backward` (and
   `destination:ref:forward`, `destination:ref:backward`) give each direction
@@ -17,14 +18,19 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   take, and is left out where they may take both or neither. The names
   follow the streets that transit stops and park-and-rides split, and the
   networks derived by a scenario.
-- `street_edge_attributes()` gives, for a list of street edges such as the
-  `edge_ids` of a car itinerary, one row each: `edge_id`, `osm_id`, `name`,
+- `street_edges()` (`streetEdges()` in JavaScript,
+  `street_edge_attributes()` in the core) gives, for a list of street edges
+  such as the `edge_id_list` of an itinerary with `osm_link_ids = TRUE`,
+  which it takes as it is written there, one row each: `edge_id`, `osm_id`, `name`,
   `ref`, `destination`, `destination_ref`, `junction_ref`, `highway`,
   `class`, `roundabout`, `ramp` (a `highway` that ends in `_link`) and
   `length_m`. An id that is not an edge of the network is an error. On a
-  network without names the texts are missing and `ramp` is false;
-  `Network::has_street_names()` tells. `peabiru street-edges NETWORK
-  --edge-ids 12,14,20` writes the table as CSV.
+  network without names the texts are missing and `ramp` is false, with a
+  warning. `peabiru street-edges NETWORK --edge-ids 12,14,20` writes the
+  table as CSV.
+- Whether a network has names: `info()` gains `street_names` in Python and
+  JavaScript, printing a network says so in R and Python, and the core has
+  `Network::has_street_names()`.
 - **Saved networks**: a network with names is saved in format 2, which is
   format 1 with one more section; peabiru 0.1.10 and earlier refuse it. A
   network without names is saved in format 1, the same bytes as before, and

@@ -349,7 +349,8 @@ fn rs_core_version() -> &'static str {
 /// optional `.tif` elevation raster (used unless `elevation` is `"NONE"`).
 /// `has_tif` (whether the directory holds a raster, as the package finds
 /// it) and the directory are kept with the network as notes, so that a
-/// saved network carries them.
+/// saved network carries them. `street_names` keeps the names of the
+/// streets, for `street_edges()`.
 /// @noRd
 #[extendr]
 fn rs_build_network(
@@ -357,9 +358,11 @@ fn rs_build_network(
     n_threads: i32,
     elevation: &str,
     has_tif: bool,
+    street_names: bool,
 ) -> Result<Robj> {
     let mut opts = BuildOptions::default();
     opts.n_threads = threads(n_threads);
+    opts.street_names = street_names;
     opts.elevation = peabiru_core::Elevation::from_name(elevation)
         .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
     let lister = format!("get_gtfs_errors({data_path:?})");
@@ -382,10 +385,12 @@ fn rs_build_network_cached(
     n_threads: i32,
     elevation: &str,
     has_tif: bool,
+    street_names: bool,
     rebuild: bool,
 ) -> Result<Robj> {
     let mut opts = BuildOptions::default();
     opts.n_threads = threads(n_threads);
+    opts.street_names = street_names;
     opts.elevation = peabiru_core::Elevation::from_name(elevation)
         .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
     let mut cache = peabiru_core::CacheParams::default();
@@ -457,7 +462,8 @@ fn rs_network_build_warnings(ptr: Robj) -> Result<Vec<String>> {
     Ok(n.net.build_warnings())
 }
 
-/// Sizes of the network, for `print()`.
+/// Sizes of the network, for `print()`, and whether it keeps the names of
+/// its streets (`street_names`).
 /// @noRd
 #[extendr]
 fn rs_network_info(ptr: Robj) -> Result<Robj> {
@@ -480,7 +486,8 @@ fn rs_network_info(ptr: Robj) -> Result<Robj> {
         patterns = patterns as f64,
         services = services as f64,
         frequencies = freq,
-        elevation = n.net.street().elevation().name()
+        elevation = n.net.street().elevation().name(),
+        street_names = n.net.has_street_names()
     )
     .into())
 }

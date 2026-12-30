@@ -35,6 +35,7 @@ arguments. See also [the comparison with r5r](coming-from-r5.md).
 | [`detailed_itineraries()`](itineraries.md) | the legs of each trip, with their lines |
 | [`setup_fare_structure()`](fares.md), [`pareto_frontier()`](fares.md#the-pareto-frontier) | transit fares, and the trade-off between travel time and fare |
 | [`find_snap()`](network-inspection.md), [`street_network_to_sf()`](network-inspection.md#streets), ... | where points snap, the streets, stops and routes of a network |
+| [`street_edges()`](network-inspection.md#the-names-of-the-streets) | the names, numbers and destinations of the streets an itinerary goes along |
 | [`get_gtfs_errors()`](gtfs-errors.md) | the errors of the GTFS feeds |
 
 ## Install
@@ -77,7 +78,7 @@ print(network.info())
 ```
 
 ```text
-{'vertices': 2609, 'edges': 5518, 'elevation': 'NONE', 'feeds': ['spo_gtfs'], 'stops': 654, 'patterns': 36, 'services': 6, 'frequencies': True}
+{'vertices': 2609, 'edges': 5518, 'elevation': 'NONE', 'street_names': False, 'feeds': ['spo_gtfs'], 'stops': 654, 'patterns': 36, 'services': 6, 'frequencies': True}
 ```
 
 `print(network)` shows the same summary, with the data path.

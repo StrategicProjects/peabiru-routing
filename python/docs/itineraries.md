@@ -189,6 +189,10 @@ print(bike[["mode", "distance", "osm_id_list"]].to_string())
 0  BICYCLE      1449  [424630871, 424630809, 8579169, 779662527, 16975352, 565942870, 565942869, 211060855, 841434976, 231281385, 231281386, 153916352, 153916347, 153916351, 153878962, 436639672, 431397815, 431397814, 368723480]
 ```
 
+[`street_edges()`][peabiru.street_edges] gives the names of the streets of an
+`edge_id_list`, on a network built with `street_names=True`: see
+[Inspecting a network](network-inspection.md#the-names-of-the-streets).
+
 ## Car egress and turn restrictions
 
 With `mode_egress="CAR"`, the egress is searched backwards from the

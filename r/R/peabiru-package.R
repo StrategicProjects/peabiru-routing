@@ -10,7 +10,7 @@
 #' ([setup_fare_structure()], [read_fare_structure()],
 #' [write_fare_structure()], [pareto_frontier()]) and scenarios of car
 #' speeds and traffic stress. It inspects a network with [find_snap()],
-#' [street_network_bbox()], [street_network_to_sf()],
+#' [street_network_bbox()], [street_network_to_sf()], [street_edges()],
 #' [transit_network_to_sf()], [check_transit_availability()] and
 #' [get_gtfs_errors()]. The routing engine is written in 'Rust' and runs
 #' inside the R session; no 'Java' is needed. What the package does not

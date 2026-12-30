@@ -1,0 +1,22 @@
+Rua Glicério | null | tertiary | false | 21 m
+Rua Glicério | null | tertiary | false | 110 m
+null | Zona Sul;Av. 23 de Maio;Zona Oeste | trunk_link | true | 61 m
+null | Avenida Radial Leste-Oeste | trunk_link | true | 257 m
+null | Avenida Radial Leste-Oeste | trunk_link | true | 102 m
+null | Avenida Radial Leste-Oeste | trunk_link | true | 63 m
+Avenida Radial Leste-Oeste | null | trunk | false | 214 m
+Avenida Radial Leste-Oeste | null | trunk | false | 135 m
+{
+  edge_id: 4058,
+  osm_id: 447927890,
+  name: 'Rua Santo Antônio',
+  ref: null,
+  destination: null,
+  destination_ref: null,
+  junction_ref: null,
+  highway: 'tertiary',
+  class: 'TERTIARY',
+  roundabout: false,
+  ramp: false,
+  length_m: 133.767
+}

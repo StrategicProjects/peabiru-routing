@@ -35,7 +35,7 @@ package's documentation is at
 
 | Function | What it computes |
 |---|---|
-| `build_network()` | a network from one `.pbf`, any number of GTFS feeds and an optional elevation raster (`.tif`); with `cache = TRUE`, kept in the data directory and read from there next time |
+| `build_network()` | a network from one `.pbf`, any number of GTFS feeds and an optional elevation raster (`.tif`); with `cache = TRUE`, kept in the data directory and read from there next time; with `street_names = TRUE`, with the names of the streets |
 | `save_network()`, `load_network()` | a built network kept in a file, and read back in a fraction of the time of building it |
 | `travel_time_matrix()` | travel times by `"WALK"`, `"BICYCLE"`, `"CAR"` or public transport (`"TRANSIT"` or any of its modes, reached by walking, bicycle or car), with percentiles over a departure window |
 | `accessibility()` | opportunities reachable from each origin, with five decay functions |
@@ -46,6 +46,7 @@ package's documentation is at
 | `setup_fare_structure()`, `read_fare_structure()`, `write_fare_structure()` | fare structures, which the routing functions take as `fare_structure` |
 | `pareto_frontier()` | the trade-off between travel time and fare |
 | `find_snap()`, `street_network_bbox()`, `street_network_to_sf()`, `transit_network_to_sf()` | where points snap, and the street and transit networks as `sf` |
+| `street_edges()` | the name, number, destination, exit, class and length of street edges, such as those an itinerary goes along |
 | `transit_patterns()` | the trip patterns, their stops, the trips, the periods of the frequency trips and the stop times of a network, as tables |
 | `transit_supply()` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band, with a planning estimate of the cycle time and of the vehicles |
 | `transit_vehicles()` | the vehicles that run the trips of a date: the trips of each vehicle, the vehicles in service along the day and a summary per route |

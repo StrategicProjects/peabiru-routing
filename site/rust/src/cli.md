@@ -27,7 +27,8 @@ peabiru matrix --help                # a command's options, with examples
   network in the directory's file `peabiru.network` and reads it from there
   while the directory's files and the build options are the same (the
   core's `build_from_dir_cached`, the packages' `build_network(cache =
-  TRUE)`).
+  TRUE)`). `--street-names` keeps the names, numbers and destinations of the
+  streets with the network, for `peabiru street-edges`.
 - **Points**: CSV with a header and the columns `id`, `lon`, `lat` (WGS 84),
   RFC 4180 quoting; `--origins` and `--destinations` (by default the
   origins). Points with a missing coordinate are not routed (a warning);
@@ -61,6 +62,7 @@ peabiru matrix --help                # a command's options, with examples
 | `allocate` | `allocate_budget()` | `--curves`, `--groups`, `--budget`, `--criterion utilitarian\|maximin`, `--weights`, `--tiers`, `--eligible` (columns of the groups); `--table steps\|groups`; no network |
 | `snap` | `find_snap()` | `--points`, `--radius`, `--mode` |
 | `network` | `street_network_to_sf()`, `transit_network_to_sf()`, `street_network_bbox()` | `--layer edges\|vertices\|stops\|routes\|bbox` |
+| `street-edges` | `street_edges()` | `--edge-ids 12,14,20`, those of the column `edge_id_list` of `itineraries --osm-link-ids`; on a network built with `--street-names` |
 | `scenario` | `apply_transit_scenario()`, `transit_scenario_summary()` | what each modification of a public transport scenario does; `--transit-scenario FILE.json` (a JSON list of modifications: `scale_frequency`, `remove_trips`, `adjust_speed`, `add_stops`, `add_route`, `reroute`) is taken by every command, which then runs on the scenario network |
 | `fares setup\|read\|write` | `setup_fare_structure()`, `read_fare_structure()`, `write_fare_structure()` | `.zip` files of five CSV tables; `read --output-dir` writes its CSV files, `write` makes the `.zip` from them |
 | `completions SHELL` | | bash, zsh, fish, elvish, powershell |

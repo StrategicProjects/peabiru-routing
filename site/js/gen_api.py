@@ -48,6 +48,7 @@ SECTIONS = [
     ("Inspecting a network", [
         "findSnap", "FindSnapOptions", "SnapTable", "streetNetworkBbox", "Polygon", "Point",
         "streetNetworkToSf", "StreetVertexProperties", "StreetEdgeProperties", "InspectOptions",
+        "streetEdges", "StreetEdgeRow", "StreetEdgesOptions",
         "transitNetworkToSf", "TransitStopProperties", "TransitRouteProperties",
         "checkTransitAvailability", "TransitAvailabilityOptions", "TransitAvailabilityTable",
         "getGtfsErrors", "GtfsErrorsTable",

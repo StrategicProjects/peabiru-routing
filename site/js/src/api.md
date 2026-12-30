@@ -24,7 +24,7 @@ package (`node site/js/run_examples.mjs` runs each of them after it):
 | Fares | [`setupFareStructure`](#setupFareStructure), [`SetupFareStructureOptions`](#SetupFareStructureOptions), [`FareStructure`](#FareStructure), [`readFareStructure`](#readFareStructure), [`writeFareStructure`](#writeFareStructure), [`paretoFrontier`](#paretoFrontier), [`ParetoFrontierOptions`](#ParetoFrontierOptions), [`ParetoFrontierTable`](#ParetoFrontierTable) |
 | Facility location | [`locateFacilities`](#locateFacilities), [`LocateFacilitiesOptions`](#LocateFacilitiesOptions), [`FacilityLocation`](#FacilityLocation), [`floatingCatchment`](#floatingCatchment), [`FloatingCatchmentOptions`](#FloatingCatchmentOptions), [`FloatingCatchment`](#FloatingCatchment), [`TravelTimes`](#TravelTimes), [`LocationRoutingOptions`](#LocationRoutingOptions), [`distanceMatrix`](#distanceMatrix), [`DistanceMatrixOptions`](#DistanceMatrixOptions), [`DistanceTable`](#DistanceTable), [`allocateBudget`](#allocateBudget), [`AllocateBudgetOptions`](#AllocateBudgetOptions), [`BudgetAllocation`](#BudgetAllocation), [`Table`](#Table) |
 | Isochrones | [`isochrone`](#isochrone), [`IsochroneOptions`](#IsochroneOptions), [`IsochronePolygonProperties`](#IsochronePolygonProperties), [`IsochroneLineProperties`](#IsochroneLineProperties), [`FeatureCollection`](#FeatureCollection), [`Feature`](#Feature), [`MultiPolygon`](#MultiPolygon), [`LineString`](#LineString) |
-| Inspecting a network | [`findSnap`](#findSnap), [`FindSnapOptions`](#FindSnapOptions), [`SnapTable`](#SnapTable), [`streetNetworkBbox`](#streetNetworkBbox), [`Polygon`](#Polygon), [`Point`](#Point), [`streetNetworkToSf`](#streetNetworkToSf), [`StreetVertexProperties`](#StreetVertexProperties), [`StreetEdgeProperties`](#StreetEdgeProperties), [`InspectOptions`](#InspectOptions), [`transitNetworkToSf`](#transitNetworkToSf), [`TransitStopProperties`](#TransitStopProperties), [`TransitRouteProperties`](#TransitRouteProperties), [`checkTransitAvailability`](#checkTransitAvailability), [`TransitAvailabilityOptions`](#TransitAvailabilityOptions), [`TransitAvailabilityTable`](#TransitAvailabilityTable), [`getGtfsErrors`](#getGtfsErrors), [`GtfsErrorsTable`](#GtfsErrorsTable) |
+| Inspecting a network | [`findSnap`](#findSnap), [`FindSnapOptions`](#FindSnapOptions), [`SnapTable`](#SnapTable), [`streetNetworkBbox`](#streetNetworkBbox), [`Polygon`](#Polygon), [`Point`](#Point), [`streetNetworkToSf`](#streetNetworkToSf), [`StreetVertexProperties`](#StreetVertexProperties), [`StreetEdgeProperties`](#StreetEdgeProperties), [`InspectOptions`](#InspectOptions), [`streetEdges`](#streetEdges), [`StreetEdgeRow`](#StreetEdgeRow), [`StreetEdgesOptions`](#StreetEdgesOptions), [`transitNetworkToSf`](#transitNetworkToSf), [`TransitStopProperties`](#TransitStopProperties), [`TransitRouteProperties`](#TransitRouteProperties), [`checkTransitAvailability`](#checkTransitAvailability), [`TransitAvailabilityOptions`](#TransitAvailabilityOptions), [`TransitAvailabilityTable`](#TransitAvailabilityTable), [`getGtfsErrors`](#getGtfsErrors), [`GtfsErrorsTable`](#GtfsErrorsTable) |
 | Demand on public transport | [`assignDemand`](#assignDemand), [`Demand`](#Demand), [`AssignDemandOptions`](#AssignDemandOptions), [`DemandAssignment`](#DemandAssignment), [`AssignedSegmentRow`](#AssignedSegmentRow), [`AssignedStopRow`](#AssignedStopRow), [`AssignedRouteRow`](#AssignedRouteRow), [`AssignedPairRow`](#AssignedPairRow) |
 | Public transport scenarios | [`applyTransitScenario`](#applyTransitScenario), [`TransitModification`](#TransitModification), [`transitScenarioSummary`](#transitScenarioSummary), [`TransitScenarioSummaryRow`](#TransitScenarioSummaryRow) |
 | Points, dates, scenarios and shared options | [`Points`](#Points), [`Numbers`](#Numbers), [`DateTime`](#DateTime), [`RoutingOptions`](#RoutingOptions), [`ScenarioTable`](#ScenarioTable), [`GeoJsonFeatureCollection`](#GeoJsonFeatureCollection) |
@@ -66,6 +66,7 @@ The input of `buildNetwork()`.
 - `gtfs?: GtfsFeed[]`: The GTFS feeds, loaded in this order (default: none, a street network only). A feed with errors of priority `HIGH` (see `getGtfsErrors()`) is refused: the build rejects with an `Error` naming it.
 - `tif?: Bytes`: An elevation raster, the bytes of a GeoTIFF file (default: none): walking and cycling times then get the slope costs of `elevation`. One band, north up, uncompressed or compressed with LZW, Deflate or PackBits, in WGS 84 longitude and latitude (EPSG:4326), SIRGAS 2000 (4674), SAD69 (4618), Corrego Alegre (4225), their UTM zones used in Brazil, SIRGAS 2000 / Brazil Polyconic (5880), WGS 84 / UTM (326xx, 327xx) or Pseudo-Mercator (3857); other rasters are an error. Voids and values beyond +/-3276.7 m are stored wrapped around, as 16-bit decimetres, with a warning; in a projected raster, a street point within nanometres of a pixel boundary reads the same pixel on every machine, with a warning. With a raster, `travelTimeMatrix()` never routes walking trips from the destinations.
 - `elevation?: string`: The slope cost function when `tif` is given: `"TOBLER"` (default, Tobler's hiking function), `"MINETTI"` (Minetti's energy cost of walking) or `"NONE"`, in any case. Without `tif` it is `"NONE"`.
+- `streetNames?: boolean`: Keep the names of the streets with the network, for `streetEdges()` to give (default false): of each OpenStreetMap way, its `name`, `ref`, `destination`, `destination:ref`, `junction:ref` and `highway` tags. It takes a little more memory and changes no result of the other functions.
 - `onWarning?: WarningHandler`: Receives the warnings of the build (about the raster); by default `console.warn`.
 - `nThreads?: number | null`: Workers to route on. `1` (default): no workers, everything runs on the calling thread. A whole number above 1: a pool of that many workers (Web Workers in browsers, `worker_threads` in Node), each holding its own copy of the network, all built at once. `0`, `null` or `Infinity`: one worker per core (`navigator.hardwareConcurrency`, or Node's `os.availableParallelism()`). Each worker costs about the memory of a network built on the calling thread.
 - `useWorkers?: boolean`: Route in workers even with one thread, so that a call never blocks the calling thread and can be aborted (default: `true` when `nThreads` is given and is not 1, else `false`; must not be `false` with more than one thread).
@@ -124,7 +125,7 @@ network.free();
 - `info(): NetworkInfo`: The sizes of the network (see [`NetworkInfo`](#NetworkInfo)).
 - `transitAvailability(date: Date | string): Promise<{ services: number; active: number }>`: The number of services in the network and of those running on `date` (a Date, read in local time, or a string `"YYYY-MM-DD"`): the check the routing functions make on their departure date.
 - `buildWarnings(): string[]`: The warnings of the build, which `buildNetwork()` also hands to `onWarning`: those about the elevation raster (samples stored wrapped around, beyond +/-3276.7 m, such as SRTM's -32768 voids, or equal to the raster's no-data value; street points near a pixel boundary of a projected raster).
-- `toBytes(options?: { signal?: AbortSignal }): Promise<Uint8Array>`: The network as bytes, to keep (in a file, in IndexedDB, on a server) and give to `loadNetwork()` later, in a fraction of the time of building the network again: the streets, the public transport and the walking tables between the stops, in peabiru's own format, which the R and Python packages read and write too (`save_network()`, `load_network()`). The bytes are about as many as the network takes in memory, and the same each time for the same network. What the routing functions keep in a network to make later calls faster is not among them. `signal` gives the call up.
+- `toBytes(options?: { signal?: AbortSignal }): Promise<Uint8Array>`: The network as bytes, to keep (in a file, in IndexedDB, on a server) and give to `loadNetwork()` later, in a fraction of the time of building the network again: the streets, the public transport and the walking tables between the stops, in peabiru's own format, which the R and Python packages read and write too (`save_network()`, `load_network()`). The bytes are about as many as the network takes in memory, and the same each time for the same network. What the routing functions keep in a network to make later calls faster is not among them. A network with street names is saved in format 2 of the bytes, one without in format 1; peabiru 0.1.10 and earlier read format 1 only. `signal` gives the call up.
 
 ```js
 const bytes = await network.toBytes();
@@ -144,6 +145,7 @@ Sizes of a network, from `network.info()`.
 - `vertices: number`: Street vertices, including those of the connectors of transit stops.
 - `edges: number`: Directed street edges, including the connectors of transit stops.
 - `elevation: string`: The slope cost function in use: `"TOBLER"`, `"MINETTI"` or `"NONE"`.
+- `street_names: boolean`: Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()`.
 - `feeds: string[]`: The GTFS feed ids, in loading order.
 - `stops: number`: Transit stops.
 - `patterns: number`: Trip patterns.
@@ -478,7 +480,7 @@ Also takes every option of [`RideDetails`](#RideDetails).
 - `distance: number`
 - `route: string`
 - `osm_id_list?: string`: With `osmLinkIds`: the OpenStreetMap way ids of a street leg's edges, as `"[id1, id2, ...]"` (`"[]"` for a ride; consecutive edges on a roundabout give only their first ids, connectors none).
-- `edge_id_list?: string`: With `osmLinkIds`: the indices of those edges in the street network (`edge_index` of `streetNetworkToSf()`), as `"[i1, i2, ...]"`.
+- `edge_id_list?: string`: With `osmLinkIds`: the indices of those edges in the street network (`edge_index` of `streetNetworkToSf()`), as `"[i1, i2, ...]"`; `streetEdges()` gives their names.
 - `board_stop_id?: string | null`: With `osmLinkIds` or `rideDetails`: a ride's boarding stop, `"<feed>:<stop_id>"`, as in `transitNetworkToSf()` and `transitPatterns()`; on street legs empty with `osmLinkIds` alone, null with `rideDetails`.
 - `alight_stop_id?: string | null`: With `osmLinkIds` or `rideDetails`: a ride's alighting stop, as `board_stop_id`.
 
@@ -1205,6 +1207,67 @@ export interface InspectOptions
 Options of the functions that only read the network.
 
 - `signal?: AbortSignal`: Aborts the call.
+
+### streetEdges {#streetEdges}
+
+*function*
+
+```typescript
+export declare function streetEdges(network: Network, edgeIds: Numbers | string, options?: StreetEdgesOptions): Promise<StreetEdgeRow[]>;
+```
+
+The name, number, destination, class and length of given edges of the street network, one row each in the order given (an edge given twice has two rows): what a driving instruction says of the streets of an itinerary, whose edges `detailedItineraries()` and `tripOptions()` list with `osmLinkIds: true`. `edgeIds` are whole numbers from 0, as `edge_index` of `streetNetworkToSf()`, or an `edge_id_list` of an itinerary, a string such as `"[12, 14, 20]"`; rejects for an id that is not an edge of the network.
+
+```js
+const named = await peabiru.buildNetwork({ pbf, streetNames: true });
+for (const e of await peabiru.streetEdges(named, "[2, 10, 11]")) {
+  console.log(e.name, e.class, `${e.length_m.toFixed(0)} m`);
+}
+named.free();
+```
+
+The texts and `ramp` come from the tags of the OpenStreetMap ways, which a network keeps only when it is built with `streetNames: true`. On any other network they are null, and `ramp` is false, whatever the street, with a warning (`onWarning`); the other columns are the same either way. `network.info().street_names` says whether a network has them.
+
+An itinerary lists the edges it starts and ends on, which it travels only in part, and of a roundabout the first edge travelled alone, so the lengths given here do not add up to its distance.
+
+The ids are those of this network. One built from other data, or a scenario that adds stops to this one (`applyTransitScenario()`), numbers its edges its own way: give the edges of an itinerary to the network that routed it.
+
+### StreetEdgeRow {#StreetEdgeRow}
+
+*interface*
+
+```typescript
+export interface StreetEdgeRow
+```
+
+One street edge, from `streetEdges()`. A text is null where the way does not have the tag.
+
+- `edge_id: number`: The edge, as asked for.
+- `osm_id: number`: The OpenStreetMap way it was made from; negative for the connectors of transit stops and park-and-rides, which are made from no way.
+- `name: string | null`: The name of the street.
+- `ref: string | null`: The number of the road (`"BR-101"`).
+- `destination: string | null`: Where the edge leads, as signposted: the way's `destination:forward` or `destination:backward`, whichever is that of the edge's direction, or its `destination` when cars may take the way in one direction only, for the edge of that direction. Several places are separated by semicolons, as they are tagged.
+- `destination_ref: string | null`: The numbers of the roads the edge leads to (`destination:ref`, by the same rule).
+- `junction_ref: string | null`: The number of the exit (`junction:ref`).
+- `highway: string | null`: The way's `highway` tag (`"trunk"`, `"motorway_link"`, `"residential"`), finer than `class`.
+- `class: string`: `"MOTORWAY"`, `"PRIMARY"`, `"SECONDARY"`, `"TERTIARY"` or `"OTHER"`, the `street_class` of `streetNetworkToSf()` (ramps and trunk roads are `"OTHER"`).
+- `roundabout: boolean`: Whether the way is a roundabout.
+- `ramp: boolean`: Whether the way is a ramp: a `highway` that ends in `_link`.
+- `length_m: number`: The length of the edge in metres.
+
+### StreetEdgesOptions {#StreetEdgesOptions}
+
+*interface*
+
+```typescript
+export interface StreetEdgesOptions extends InspectOptions
+```
+
+Options of `streetEdges()`.
+
+Also takes every option of [`InspectOptions`](#InspectOptions).
+
+- `onWarning?: WarningHandler`: Receives the warning about a network without street names; by default `console.warn`.
 
 ### transitNetworkToSf {#transitNetworkToSf}
 

@@ -24,6 +24,7 @@ import {
   itineraries,
   pareto,
   street_bbox,
+  street_edge_attributes,
   street_edges,
   street_ttm,
   street_vertices,
@@ -53,6 +54,7 @@ const FUNCTIONS = {
   availability: (net, date) => net.transit_availability(date),
   find_snap,
   street_bbox,
+  street_edge_attributes,
   street_vertices,
   transit_stops,
   transit_patterns,
@@ -96,7 +98,7 @@ function handle(data, post) {
     try {
       initSync({ module: data.module });
       // from the bytes of a saved network (loadNetwork()), or of the files
-      network = data.saved ? Network.from_saved(data.saved) : Network.build(data.pbf, data.feeds, data.tif, data.elevation);
+      network = data.saved ? Network.from_saved(data.saved) : Network.build(data.pbf, data.feeds, data.tif, data.elevation, data.streetNames);
       // the sizes and warnings, which the calling side keeps
       const [stops, patterns, services, frequencies] = network.transit_sizes();
       post({
@@ -105,6 +107,7 @@ function handle(data, post) {
           vertices: network.n_vertices(),
           edges: network.n_edges(),
           elevation: network.elevation(),
+          street_names: network.has_street_names(),
           feeds: Array.from(network.feed_ids()),
           stops,
           patterns,

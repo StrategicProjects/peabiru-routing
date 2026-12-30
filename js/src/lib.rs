@@ -121,14 +121,17 @@ impl Network {
     /// `feeds` is an array of `[name, Uint8Array]` pairs, loaded in that
     /// order; `tif` the bytes of an elevation raster, applied with the
     /// slope cost function `elevation` (`"TOBLER"`, `"MINETTI"` or
-    /// `"NONE"`).
+    /// `"NONE"`); `street_names` keeps the names of the streets, for
+    /// `streetEdges()`.
     pub fn build(
         pbf: &[u8],
         feeds: Array,
         tif: Option<Vec<u8>>,
         elevation: &str,
+        street_names: bool,
     ) -> Result<Network, JsError> {
         let mut opts = BuildOptions::default();
+        opts.street_names = street_names;
         opts.elevation = peabiru_core::Elevation::from_name(elevation)
             .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
         let mut owned: Vec<(String, Vec<u8>)> = Vec::with_capacity(feeds.length() as usize);
@@ -195,6 +198,11 @@ impl Network {
     /// The slope cost function in use: `"TOBLER"`, `"MINETTI"` or `"NONE"`.
     pub fn elevation(&self) -> String {
         self.net.street().elevation().name().to_string()
+    }
+
+    /// Whether the network keeps the names of its streets.
+    pub fn has_street_names(&self) -> bool {
+        self.net.has_street_names()
     }
 
     /// The feed ids, in loading order.

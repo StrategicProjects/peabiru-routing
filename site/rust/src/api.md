@@ -22,7 +22,7 @@ Main entry points:
 | [`pareto_frontier`](api/peabiru_core/fn.pareto_frontier.html) | travel time against fare ([`ParetoFrontier`](api/peabiru_core/struct.ParetoFrontier.html)) |
 | [`Elevation`](api/peabiru_core/enum.Elevation.html), [`build_from_bytes_with_elevation`](api/peabiru_core/fn.build_from_bytes_with_elevation.html) | slope costs from a raster |
 | [`Scenario`](api/peabiru_core/struct.Scenario.html) | car speeds and traffic stress changed per call |
-| [`find_snap`](api/peabiru_core/fn.find_snap.html), [`street_vertices`](api/peabiru_core/fn.street_vertices.html), [`street_edges`](api/peabiru_core/fn.street_edges.html), [`transit_stops`](api/peabiru_core/fn.transit_stops.html), [`transit_routes`](api/peabiru_core/fn.transit_routes.html), [`transit_service_dates`](api/peabiru_core/fn.transit_service_dates.html) | network inspection |
+| [`find_snap`](api/peabiru_core/fn.find_snap.html), [`street_vertices`](api/peabiru_core/fn.street_vertices.html), [`street_edges`](api/peabiru_core/fn.street_edges.html), [`street_edge_attributes`](api/peabiru_core/fn.street_edge_attributes.html), [`transit_stops`](api/peabiru_core/fn.transit_stops.html), [`transit_routes`](api/peabiru_core/fn.transit_routes.html), [`transit_service_dates`](api/peabiru_core/fn.transit_service_dates.html) | network inspection |
 | [`gtfs_errors`](api/peabiru_core/fn.gtfs_errors.html) | the GTFS errors of a feed |
 | [`CsvOutput`](api/peabiru_core/struct.CsvOutput.html), [`write_itineraries_csv`](api/peabiru_core/fn.write_itineraries_csv.html) | CSV files, one per origin (or per pair for itineraries) |
 

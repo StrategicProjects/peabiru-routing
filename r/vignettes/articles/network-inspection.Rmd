@@ -2,7 +2,7 @@
 title: "Inspecting a network"
 description: >
   Where points snap to the streets, the street and transit networks as sf,
-  the dates with service, and the errors in the GTFS feeds.
+  the names of the streets, the dates with service, and the errors in the GTFS feeds.
 ---
 
 ```{r setup, include = FALSE}
@@ -54,6 +54,27 @@ table(streets$edges$bicycle_lts)
 ```{r lts-map, eval = requireNamespace("sf", quietly = TRUE), fig.alt = "The streets of the sample, coloured by the level of traffic stress for cyclists, from 1 to 4."}
 plot(streets$edges["bicycle_lts"], main = NULL, key.pos = 1)
 ```
+
+## The names of the streets
+
+A network built with `street_names = TRUE` also keeps the names of its
+streets, and `street_edges()` gives them for the edges asked for, with the
+number of the road (`ref`), where it leads (`destination`), the number of
+the exit (`junction_ref`), whether it is a roundabout or a ramp, and the
+length. The edges are numbered as `edge_index` above, and an itinerary with
+`osm_link_ids = TRUE` lists those it goes along in `edge_id_list`, which
+`street_edges()` takes as it is. By car, from one point to another:
+
+```{r street-names, eval = requireNamespace("sf", quietly = TRUE)}
+named <- build_network(data_path, n_threads = 2, street_names = TRUE)
+trip <- detailed_itineraries(named, points[1, ], points[21, ], mode = "CAR",
+                             osm_link_ids = TRUE, n_threads = 2)
+along <- street_edges(named, trip$edge_id_list)
+along[9:16, c("name", "destination", "highway", "ramp", "length_m")]
+```
+
+The names are those of 'OpenStreetMap', and `NA` where it has none. On a
+network built without them the texts are all `NA`, with a warning.
 
 ## The transit network
 

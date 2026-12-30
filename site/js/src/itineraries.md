@@ -126,6 +126,10 @@ for street legs).
 {{#include ../examples/output/itineraries.txt:26:27}}
 ```
 
+[`streetEdges()`](api.md#streetEdges) gives the names of the streets of an
+`edge_id_list`, on a network built with `streetNames: true`: see
+[Inspecting a network](network.md#the-names-of-the-streets).
+
 ## Fares
 
 With a [fare structure](fares.md), trips are routed with fares (only those

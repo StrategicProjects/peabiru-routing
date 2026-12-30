@@ -2,7 +2,7 @@
 
 These functions report what the network holds (the packages'
 `find_snap()`, `street_network_bbox()`, `street_network_to_sf()`,
-`transit_network_to_sf()` and `check_transit_availability()`):
+`street_edges()`, `transit_network_to_sf()` and `check_transit_availability()`):
 
 | Function | What it gives |
 |---|---|
@@ -10,6 +10,7 @@ These functions report what the network holds (the packages'
 | `network.street().bbox()` | the box of the street network, `[xmin, ymin, xmax, ymax]` |
 | `street_vertices(network)` | the street vertices, with their position and park-and-ride flag |
 | `street_edges(network)` | the directed street edges: OSM way id, street class, length, permissions, car speed, level of traffic stress, line |
+| `street_edge_attributes(network, edge_ids)` | for the edges asked for: name, number, destination, exit, `highway` tag, class, roundabout, ramp, length |
 | `transit_stops(network)` | the stops, with their position on the streets and whether they are linked to them |
 | `transit_routes(network)` | one row per trip pattern: agency, route ids and names, mode, line |
 | `transit_service_dates(network)` | the dates on which some service runs |
@@ -17,6 +18,25 @@ These functions report what the network holds (the packages'
 
 The rows come in a fixed order, the same on every machine (for the street
 vertices, that of a hash set of their indices, not ascending).
+
+## The names of the streets
+
+A network built with `BuildOptions::street_names = true` keeps the names of
+its streets, and `street_edge_attributes` gives them for the edges of an
+itinerary, `ItineraryLeg::edge_ids`:
+
+```rust,ignore
+let mut options = BuildOptions::default();
+options.street_names = true;
+let network = build_from_dir("data/spo", &options)?;
+let table = street_edge_attributes(&network, &[83, 172])?;
+for i in 0..table.edge_id.len() {
+    println!("{:?} to {:?}, {} m", table.name[i], table.destination[i], table.length_m[i]);
+}
+```
+
+On a network built without them the texts are `None` and `ramp` is false;
+`network.has_street_names()` says which it is.
 
 ## GTFS errors
 

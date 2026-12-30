@@ -16,7 +16,7 @@ detailed itineraries (\code{\link[=detailed_itineraries]{detailed_itineraries()}
 (\code{\link[=setup_fare_structure]{setup_fare_structure()}}, \code{\link[=read_fare_structure]{read_fare_structure()}},
 \code{\link[=write_fare_structure]{write_fare_structure()}}, \code{\link[=pareto_frontier]{pareto_frontier()}}) and scenarios of car
 speeds and traffic stress. It inspects a network with \code{\link[=find_snap]{find_snap()}},
-\code{\link[=street_network_bbox]{street_network_bbox()}}, \code{\link[=street_network_to_sf]{street_network_to_sf()}},
+\code{\link[=street_network_bbox]{street_network_bbox()}}, \code{\link[=street_network_to_sf]{street_network_to_sf()}}, \code{\link[=street_edges]{street_edges()}},
 \code{\link[=transit_network_to_sf]{transit_network_to_sf()}}, \code{\link[=check_transit_availability]{check_transit_availability()}} and
 \code{\link[=get_gtfs_errors]{get_gtfs_errors()}}. The routing engine is written in 'Rust' and runs
 inside the R session; no 'Java' is needed. What the package does not

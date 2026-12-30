@@ -106,8 +106,8 @@ test("bytes that are not a saved network are refused", async () => {
     damaged[Math.floor(bytes.length / 3)] ^= 0x10;
     await assert.rejects(() => peabiru.loadNetwork(damaged, options), /the saved network is damaged/);
     const newer = bytes.slice();
-    newer[8] = 2;
-    await assert.rejects(() => peabiru.loadNetwork(newer, options), /saved in format 2 by peabiru .* reads format 1 only: build the network again/);
+    newer[8] = 3;
+    await assert.rejects(() => peabiru.loadNetwork(newer, options), /saved in format 3 by peabiru .* reads formats 1 and 2 only: build the network again/);
     await assert.rejects(() => peabiru.loadNetwork(read("spo_gtfs.zip"), options), /not a saved peabiru network/);
     await assert.rejects(() => peabiru.loadNetwork(new Uint8Array(0), options), /not a saved peabiru network/);
   }

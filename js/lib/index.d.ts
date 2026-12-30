@@ -150,6 +150,14 @@ export interface BuildNetworkInput {
    * walking) or `"NONE"`, in any case. Without `tif` it is `"NONE"`.
    */
   elevation?: string;
+  /**
+   * Keep the names of the streets with the network, for `streetEdges()` to
+   * give (default false): of each OpenStreetMap way, its `name`, `ref`,
+   * `destination`, `destination:ref`, `junction:ref` and `highway` tags. It
+   * takes a little more memory and changes no result of the other
+   * functions.
+   */
+  streetNames?: boolean;
   /** Receives the warnings of the build (about the raster); by default `console.warn`. */
   onWarning?: WarningHandler;
   /**
@@ -179,6 +187,8 @@ export interface NetworkInfo {
   edges: number;
   /** The slope cost function in use: `"TOBLER"`, `"MINETTI"` or `"NONE"`. */
   elevation: string;
+  /** Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()`. */
+  street_names: boolean;
   /** The GTFS feed ids, in loading order. */
   feeds: string[];
   /** Transit stops. */
@@ -240,7 +250,9 @@ export declare class Network {
    * `load_network()`). The bytes are about as many as the network takes
    * in memory, and the same each time for the same network. What the
    * routing functions keep in a network to make later calls faster is
-   * not among them. `signal` gives the call up.
+   * not among them. A network with street names is saved in format 2 of
+   * the bytes, one without in format 1; peabiru 0.1.10 and earlier read
+   * format 1 only. `signal` gives the call up.
    *
    * ```js
    * const bytes = await network.toBytes();
@@ -755,7 +767,7 @@ export interface ItineraryRow extends RideDetails {
    * roundabout give only their first ids, connectors none).
    */
   osm_id_list?: string;
-  /** With `osmLinkIds`: the indices of those edges in the street network (`edge_index` of `streetNetworkToSf()`), as `"[i1, i2, ...]"`. */
+  /** With `osmLinkIds`: the indices of those edges in the street network (`edge_index` of `streetNetworkToSf()`), as `"[i1, i2, ...]"`; `streetEdges()` gives their names. */
   edge_id_list?: string;
   /**
    * With `osmLinkIds` or `rideDetails`: a ride's boarding stop,
@@ -1683,6 +1695,85 @@ export declare function streetNetworkToSf(network: Network, options?: InspectOpt
   vertices: FeatureCollection<Point, StreetVertexProperties>;
   edges: FeatureCollection<LineString, StreetEdgeProperties>;
 }>;
+
+/** Options of `streetEdges()`. */
+export interface StreetEdgesOptions extends InspectOptions {
+  /** Receives the warning about a network without street names; by default `console.warn`. */
+  onWarning?: WarningHandler;
+}
+
+/** One street edge, from `streetEdges()`. A text is null where the way does not have the tag. */
+export interface StreetEdgeRow {
+  /** The edge, as asked for. */
+  edge_id: number;
+  /** The OpenStreetMap way it was made from; negative for the connectors of transit stops and park-and-rides, which are made from no way. */
+  osm_id: number;
+  /** The name of the street. */
+  name: string | null;
+  /** The number of the road (`"BR-101"`). */
+  ref: string | null;
+  /**
+   * Where the edge leads, as signposted: the way's `destination:forward` or
+   * `destination:backward`, whichever is that of the edge's direction, or
+   * its `destination` when cars may take the way in one direction only, for
+   * the edge of that direction. Several places are separated by semicolons,
+   * as they are tagged.
+   */
+  destination: string | null;
+  /** The numbers of the roads the edge leads to (`destination:ref`, by the same rule). */
+  destination_ref: string | null;
+  /** The number of the exit (`junction:ref`). */
+  junction_ref: string | null;
+  /** The way's `highway` tag (`"trunk"`, `"motorway_link"`, `"residential"`), finer than `class`. */
+  highway: string | null;
+  /**
+   * `"MOTORWAY"`, `"PRIMARY"`, `"SECONDARY"`, `"TERTIARY"` or `"OTHER"`,
+   * the `street_class` of `streetNetworkToSf()` (ramps and trunk roads are
+   * `"OTHER"`).
+   */
+  class: string;
+  /** Whether the way is a roundabout. */
+  roundabout: boolean;
+  /** Whether the way is a ramp: a `highway` that ends in `_link`. */
+  ramp: boolean;
+  /** The length of the edge in metres. */
+  length_m: number;
+}
+
+/**
+ * The name, number, destination, class and length of given edges of the
+ * street network, one row each in the order given (an edge given twice has
+ * two rows): what a driving instruction says of the streets of an
+ * itinerary, whose edges `detailedItineraries()` and `tripOptions()` list
+ * with `osmLinkIds: true`. `edgeIds` are whole numbers from 0, as
+ * `edge_index` of `streetNetworkToSf()`, or an `edge_id_list` of an
+ * itinerary, a string such as `"[12, 14, 20]"`; rejects for an id that is
+ * not an edge of the network.
+ *
+ * ```js
+ * const named = await peabiru.buildNetwork({ pbf, streetNames: true });
+ * for (const e of await peabiru.streetEdges(named, "[2, 10, 11]")) {
+ *   console.log(e.name, e.class, `${e.length_m.toFixed(0)} m`);
+ * }
+ * named.free();
+ * ```
+ *
+ * The texts and `ramp` come from the tags of the OpenStreetMap ways, which
+ * a network keeps only when it is built with `streetNames: true`. On any
+ * other network they are null, and `ramp` is false, whatever the street,
+ * with a warning (`onWarning`); the other columns are the same either way.
+ * `network.info().street_names` says whether a network has them.
+ *
+ * An itinerary lists the edges it starts and ends on, which it travels only
+ * in part, and of a roundabout the first edge travelled alone, so the
+ * lengths given here do not add up to its distance.
+ *
+ * The ids are those of this network. One built from other data, or a
+ * scenario that adds stops to this one (`applyTransitScenario()`), numbers
+ * its edges its own way: give the edges of an itinerary to the network that
+ * routed it.
+ */
+export declare function streetEdges(network: Network, edgeIds: Numbers | string, options?: StreetEdgesOptions): Promise<StreetEdgeRow[]>;
 
 /** Properties of a transit stop. */
 export interface TransitStopProperties {

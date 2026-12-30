@@ -17,6 +17,7 @@ the routing functions take, and [`pareto_frontier()`][peabiru.pareto_frontier] t
 travel time against fare;
 [`find_snap()`][peabiru.find_snap], [`street_network_bbox()`][peabiru.street_network_bbox],
 [`street_network_to_sf()`][peabiru.street_network_to_sf],
+[`street_edges()`][peabiru.street_edges],
 [`transit_network_to_sf()`][peabiru.transit_network_to_sf],
 [`transit_patterns()`][peabiru.transit_patterns],
 [`transit_supply()`][peabiru.transit_supply],
@@ -72,6 +73,7 @@ from ._network_tools import (
     check_transit_availability,
     find_snap,
     get_gtfs_errors,
+    street_edges,
     street_network_bbox,
     street_network_to_sf,
     transit_network_to_sf,
@@ -150,6 +152,7 @@ __all__ = [
     "sample_points",
     "save_network",
     "setup_fare_structure",
+    "street_edges",
     "street_network_bbox",
     "street_network_to_sf",
     "transit_network_to_sf",

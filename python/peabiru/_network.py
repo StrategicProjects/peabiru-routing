@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional, Union
 
 from . import _peabiru
 from ._assign import assign_n_threads
-from ._checks import assert_flag, assert_string, fail_assert
+from ._checks import assert_flag, assert_string, fail_assert, scalar
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -67,7 +67,9 @@ class Network:
         -------
         dict
             ``vertices`` and ``edges`` of the street network and its
-            ``elevation`` model (``"TOBLER"``, ``"MINETTI"`` or ``"NONE"``); ``feeds`` (the
+            ``elevation`` model (``"TOBLER"``, ``"MINETTI"`` or ``"NONE"``);
+            ``street_names`` (whether it keeps the names of the streets, for
+            [`street_edges()`][peabiru.street_edges]); ``feeds`` (the
             GTFS feed ids), ``stops``, ``patterns``, ``services`` and
             ``frequencies`` (whether any trip is frequency-based) of the
             public transport layer.
@@ -87,7 +89,8 @@ class Network:
         lines = [
             "<peabiru.Network>",
             f"  data path: {self.data_path}",
-            f"  streets:   {i['vertices']:,} vertices, {i['edges']:,} edges",
+            f"  streets:   {i['vertices']:,} vertices, {i['edges']:,} edges"
+            + (", with street names" if i["street_names"] else ""),
         ]
         if not i["feeds"]:
             lines.append("  transit:   none (no GTFS feed)")
@@ -148,6 +151,10 @@ def save_network(network: Network, path: PathLike) -> str:
     with an error that names both, and the network has to be built again
     and saved with the version in use. Keep the ``.pbf`` and GTFS files:
     they remain the source of the network.
+
+    A network built with ``street_names=True`` keeps its names in the
+    file, which is then in format 2; one without is in format 1. peabiru
+    0.1.10 and earlier read format 1 only.
 
     The file is about as large as the network is in memory (tens of
     megabytes for a city with public transport). What the routing
@@ -262,6 +269,7 @@ def build_network(
     overwrite: bool = False,
     n_threads: Optional[Union[int, float]] = math.inf,
     cache: bool = False,
+    street_names: bool = False,
 ) -> Network:
     """Build a transport network.
 
@@ -346,6 +354,13 @@ def build_network(
         Whether to keep the network in the file ``peabiru.network`` of
         ``data_path`` and read it from there next time (see the Notes). By
         default nothing is read from or written to ``data_path``.
+    street_names : bool, default False
+        Whether to keep the names of the streets with the network, for
+        [`street_edges()`][peabiru.street_edges] to give: of each
+        OpenStreetMap way, its ``name``, ``ref``, ``destination``,
+        ``destination:ref``, ``junction:ref`` and ``highway`` tags. It
+        takes a little more memory and changes no result of the other
+        functions.
 
     Returns
     -------
@@ -381,8 +396,8 @@ def build_network(
     from the same files with the same options: the ``.pbf`` file, the GTFS
     feeds in the order the directory lists them and, with slope costs, the
     ``.tif`` raster, each compared by its name, size and modification
-    time; ``elevation``, and whether ``data_path`` holds a raster.
-    Otherwise the network is built and the cache replaced; so is a cache
+    time; ``elevation``, ``street_names``, and whether ``data_path`` holds
+    a raster. Otherwise the network is built and the cache replaced; so is a cache
     that is cut short or damaged, which is never an error. A file replaced
     by another of the same size and the same modification time (copied
     with its times kept) is not noticed: then use ``overwrite=True``, or
@@ -427,6 +442,7 @@ def build_network(
     assert_string(elevation, "elevation")
     assert_flag(overwrite, "overwrite")
     assert_flag(cache, "cache")
+    assert_flag(street_names, "street_names")
     threads = assign_n_threads(n_threads)
 
     # the elevation model
@@ -470,7 +486,7 @@ def build_network(
     if cache:
         # one rule for the validity of the cache, in the engine
         core, loaded, cache_file, reason, save_error = _peabiru.build_network_cached(
-            data_path, threads, elevation, any_tif, overwrite
+            data_path, threads, elevation, any_tif, bool(scalar(street_names)), overwrite
         )
         if verbose and not loaded:
             print(f"Not using the cache '{cache_file}': {reason}.", file=sys.stderr)
@@ -480,7 +496,9 @@ def build_network(
                 stacklevel=2,
             )
     else:
-        core = _peabiru.build_network(data_path, threads, elevation, any_tif)
+        core = _peabiru.build_network(
+            data_path, threads, elevation, any_tif, bool(scalar(street_names))
+        )
     # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
     network = Network(core, data_path, core.info()["elevation"], any_tif)
     for message in core.build_warnings():

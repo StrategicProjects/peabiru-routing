@@ -58,7 +58,7 @@ access = peabiru.accessibility(
 
 | Function | What it computes |
 |---|---|
-| `build_network(data_path)` | a network from a directory with one `.pbf` and any GTFS `.zip`; with `cache=True`, kept in the directory and read from there next time |
+| `build_network(data_path)` | a network from a directory with one `.pbf` and any GTFS `.zip`; with `cache=True`, kept in the directory and read from there next time; with `street_names=True`, with the names of the streets |
 | `save_network(network, path)`, `load_network(path)` | a built network kept in a file, and read back in a fraction of the time of building it (a `Network` can also be pickled) |
 | `travel_time_matrix(...)` | travel times between every origin and destination |
 | `accessibility(...)` | cumulative or decay-weighted access to opportunities |
@@ -68,6 +68,7 @@ access = peabiru.accessibility(
 | `detailed_itineraries(...)` | the legs of each trip, with their lines |
 | `setup_fare_structure(...)`, `pareto_frontier(...)` | transit fares, and the trade-off between travel time and fare |
 | `find_snap(...)`, `street_network_to_sf(...)`, `get_gtfs_errors(...)`, ... | where points snap, the streets, stops and routes of a network, the errors of its GTFS feeds |
+| `street_edges(network, edge_ids)` | the name, number, destination, exit, class and length of street edges, such as those an itinerary goes along |
 | `transit_patterns(network)` | the trip patterns, their stops, the trips, the periods of the frequency trips and the stop times of a network, as tables |
 | `transit_supply(network, date)` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band, with a planning estimate of the cycle time and of the vehicles |
 | `transit_vehicles(network, date)` | the vehicles that run the trips of a date: the trips of each vehicle, the vehicles in service along the day and a summary per route |

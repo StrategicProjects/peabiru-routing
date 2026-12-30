@@ -106,7 +106,7 @@ test_that("fares and the Pareto frontier follow the option", {
   }
 })
 
-test_that("find_snap, check_transit_availability and get_gtfs_errors follow the option", {
+test_that("find_snap, check_transit_availability, get_gtfs_errors and street_edges follow the option", {
   net <- fixture_network()
   pts <- fixture_points()
   snaps <- under_each(function() find_snap(net, pts, radius = 30, mode = "CAR"))
@@ -120,6 +120,8 @@ test_that("find_snap, check_transit_availability and get_gtfs_errors follow the 
     check_transit_availability(net, dates = character(0))
   }))
   expect_output_classes(under_each(function() get_gtfs_errors(net)))
+  expect_output_classes(under_each(function() street_edges(named_network(), c(172, 83))))
+  expect_output_classes(under_each(function() street_edges(named_network(), "[]")))
 })
 
 test_that("trip_options() follows the option", {

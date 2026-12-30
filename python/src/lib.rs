@@ -213,12 +213,14 @@ fn f64_bytes<'py>(py: Python<'py>, v: &[f64]) -> PyResult<Bound<'py, PyBytes>> {
 #[pymethods]
 impl Network {
     /// Sizes of the network: vertices, edges, feeds, stops, patterns,
-    /// services and whether any trip is frequency-based.
+    /// services, whether any trip is frequency-based and whether the
+    /// network keeps the names of its streets.
     fn info<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
         d.set_item("vertices", self.net.street().n_vertices())?;
         d.set_item("edges", self.net.street().n_edges())?;
         d.set_item("elevation", self.net.street().elevation().name())?;
+        d.set_item("street_names", self.net.has_street_names())?;
         match self.net.transit() {
             Some(t) => {
                 d.set_item("feeds", t.feed_ids().to_vec())?;
@@ -306,7 +308,8 @@ fn core_version() -> &'static str {
 /// optional `.tif` elevation raster (used unless `elevation` is `"NONE"`).
 /// `has_tif` (whether the directory holds a raster, as the package finds
 /// it) and the directory are kept with the network as notes, so that a
-/// saved network carries them.
+/// saved network carries them. `street_names` keeps the names of the
+/// streets, for `street_edges()`.
 #[pyfunction]
 fn build_network(
     py: Python<'_>,
@@ -314,6 +317,7 @@ fn build_network(
     n_threads: usize,
     elevation: String,
     has_tif: bool,
+    street_names: bool,
 ) -> PyResult<Network> {
     let elevation = peabiru_core::Elevation::from_name(&elevation)
         .ok_or_else(|| value_err(format!("unknown elevation model {elevation:?}")))?;
@@ -321,6 +325,7 @@ fn build_network(
         let mut opts = BuildOptions::default();
         opts.n_threads = n_threads;
         opts.elevation = elevation;
+        opts.street_names = street_names;
         let lister = format!("peabiru.get_gtfs_errors({data_path:?})");
         let mut net =
             build_from_dir(&data_path, &opts).map_err(|e| runtime_err(build_error(&e, &lister)))?;
@@ -343,6 +348,7 @@ fn build_network_cached(
     n_threads: usize,
     elevation: String,
     has_tif: bool,
+    street_names: bool,
     rebuild: bool,
 ) -> PyResult<(Network, bool, String, Option<String>, Option<String>)> {
     let elevation = peabiru_core::Elevation::from_name(&elevation)
@@ -351,6 +357,7 @@ fn build_network_cached(
         let mut opts = BuildOptions::default();
         opts.n_threads = n_threads;
         opts.elevation = elevation;
+        opts.street_names = street_names;
         let mut cache = peabiru_core::CacheParams::default();
         cache.rebuild = rebuild;
         cache.notes = vec![(

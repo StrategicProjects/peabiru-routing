@@ -78,6 +78,8 @@ Where to open facilities, and supply against demand around each place.
 
 ::: peabiru.street_network_to_sf
 
+::: peabiru.street_edges
+
 ::: peabiru.transit_network_to_sf
 
 ::: peabiru.transit_patterns

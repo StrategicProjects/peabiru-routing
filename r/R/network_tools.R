@@ -1,5 +1,5 @@
 # Inspecting a network: find_snap(), street_network_bbox(),
-# street_network_to_sf(), transit_network_to_sf(),
+# street_network_to_sf(), street_edges(), transit_network_to_sf(),
 # check_transit_availability() and get_gtfs_errors().
 
 needs_sf <- function(fun) {
@@ -215,6 +215,109 @@ street_network_to_sf <- function(network) {
 
   list(vertices = as_output_sf(vertices, kind, data_table = FALSE),
        edges = as_output_sf(edges, kind, data_table = TRUE))
+}
+
+#' Names and attributes of street edges
+#'
+#' The name, number, destination, class and length of given edges of the
+#' street network, one row each: what a driving instruction says of the
+#' streets of an itinerary, whose edges [detailed_itineraries()] and
+#' [trip_options()] list with `osm_link_ids = TRUE`.
+#'
+#' The columns from `name` to `highway`, and `ramp`, come from the tags of
+#' the 'OpenStreetMap' ways, which a network keeps only when it is built
+#' with `build_network(street_names = TRUE)`. On any other network they are
+#' `NA`, and `ramp` is `FALSE`, whatever the street, with a warning; the
+#' other columns are the same either way. Printing a network says whether
+#' it has street names.
+#'
+#' An itinerary lists the edges it starts and ends on, which it travels
+#' only in part, and of a roundabout the first edge travelled alone, so the
+#' lengths given here do not add up to its distance.
+#'
+#' The ids are those of this network. One built from other data, or a
+#' scenario that adds stops to this one ([apply_transit_scenario()]),
+#' numbers its edges its own way: give the edges of an itinerary to the
+#' network that routed it.
+#'
+#' @inheritParams find_snap
+#' @param edge_ids The edges: whole numbers from 0, as in the column
+#'   `edge_index` of [street_network_to_sf()], or one element of the column
+#'   `edge_id_list` of an itinerary, a string such as `"[12, 14, 20]"`. An
+#'   id that is not an edge of the network is an error.
+#'
+#' @return A table with one row per id, in the order given (an edge given
+#'   twice has two rows), and the columns:
+#'
+#'   * `edge_id`: the edge, as asked for;
+#'   * `osm_id`: the 'OpenStreetMap' way it was made from; negative for the
+#'     connectors of transit stops and park-and-rides, which are made from
+#'     no way;
+#'   * `name`: the name of the street;
+#'   * `ref`: the number of the road (`"BR-101"`);
+#'   * `destination`: where the edge leads, as signposted: the way's
+#'     `destination:forward` or `destination:backward`, whichever is that of
+#'     the edge's direction, or its `destination` when cars may take the way
+#'     in one direction only, for the edge of that direction. Several places
+#'     are separated by semicolons, as they are tagged;
+#'   * `destination_ref`: the numbers of the roads the edge leads to
+#'     (`destination:ref`, by the same rule);
+#'   * `junction_ref`: the number of the exit (`junction:ref`);
+#'   * `highway`: the way's `highway` tag (`"trunk"`, `"motorway_link"`,
+#'     `"residential"`), finer than `class`;
+#'   * `class`: `"MOTORWAY"`, `"PRIMARY"`, `"SECONDARY"`, `"TERTIARY"` or
+#'     `"OTHER"`, the `street_class` of [street_network_to_sf()] (ramps and
+#'     trunk roads are `"OTHER"`);
+#'   * `roundabout`: whether the way is a roundabout;
+#'   * `ramp`: whether the way is a ramp (a `highway` that ends in `_link`);
+#'   * `length_m`: the length of the edge in metres.
+#'
+#'   A text is `NA` where the way does not have the tag.
+#'
+#'   `r doc_output_class()`
+#' @family network functions
+#' @export
+#' @examples
+#' data_path <- system.file("extdata/spo", package = "peabiru")
+#' network <- build_network(data_path, n_threads = 2, street_names = TRUE)
+#' street_edges(network, c(2, 10, 11))
+#'
+#' @examplesIf requireNamespace("sf", quietly = TRUE)
+#' # the streets of a trip by car
+#' points <- read.csv(file.path(data_path, "spo_points.csv"))
+#' trip <- detailed_itineraries(network, points[1, ], points[5, ],
+#'                              mode = "CAR", osm_link_ids = TRUE,
+#'                              n_threads = 2)
+#' streets <- street_edges(network, trip$edge_id_list[1])
+#' streets[c("name", "class", "roundabout", "length_m")]
+street_edges <- function(network, edge_ids) {
+  kind <- output_class()
+  assert_network(network)
+  ids <- assign_edge_ids(edge_ids)
+  res <- rs_street_edge_attributes(network$ptr, ids)
+  if (!rs_network_info(network$ptr)$street_names) {
+    warning("The network was built without street names: the columns 'name' to ",
+            "'highway' are NA and 'ramp' is FALSE whatever the street. Build it ",
+            "with build_network(street_names = TRUE).", call. = FALSE)
+  }
+  as_output(new_df(res), kind)
+}
+
+# The ids of street_edges(): whole numbers, or one text as the column
+# `edge_id_list` of an itinerary holds ("[12, 14, 20]", "[]").
+assign_edge_ids <- function(edge_ids) {
+  if (is.character(edge_ids) && !all(is.na(edge_ids))) {
+    cm_assert(check_string(edge_ids), "edge_ids")
+    if (!grepl("^\\s*\\[\\s*([0-9]+(\\s*,\\s*[0-9]+)*)?\\s*\\]\\s*$", edge_ids)) {
+      fail_assert("edge_ids", paste0(
+        "Must be whole numbers, or one string of them as in the column ",
+        "'edge_id_list' (\"[12, 14, 20]\"), not \"", edge_ids, "\""
+      ))
+    }
+    edge_ids <- as.numeric(regmatches(edge_ids, gregexpr("[0-9]+", edge_ids))[[1]])
+  }
+  assert_integerish(edge_ids, "edge_ids", lower = 0)
+  as.integer(round(as.numeric(edge_ids)))
 }
 
 #' Extract transit network in sf format

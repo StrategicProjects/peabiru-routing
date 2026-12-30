@@ -1,9 +1,9 @@
 # Inspecting a network
 
-Six functions look into a network instead of routing on it: where points
+Seven functions look into a network instead of routing on it: where points
 snap to the streets, the extent of the street network, the streets
-themselves, the public transport stops and routes, its trip patterns and
-timetables, and the dates when public transport runs. The functions that return geometries need geopandas
+themselves and their names, the public transport stops and routes, its trip
+patterns and timetables, and the dates when public transport runs. The functions that return geometries need geopandas
 (`pip install "peabiru[geo]"`). The examples use the sample network:
 
 ```python
@@ -106,6 +106,44 @@ PRIMARY       1.00  0.37     0.53
 SECONDARY     1.00  0.51     0.63
 TERTIARY      0.99  0.50     0.59
 ```
+
+## The names of the streets
+
+A network built with `street_names=True` also keeps the names of its
+streets, and [`street_edges()`][peabiru.street_edges] gives them for the
+edges asked for, with the number of the road (`ref`), where it leads
+(`destination`), the number of the exit (`junction_ref`), whether it is a
+roundabout or a ramp, and the length. The edges are numbered as
+`edge_index` above, and an itinerary with `osm_link_ids=True` lists those it
+goes along in `edge_id_list`, which `street_edges()` takes as it is. By car,
+from one point to another:
+
+```python
+named = peabiru.build_network(
+    peabiru.sample_data_path(), n_threads=2, street_names=True
+)
+trip = peabiru.detailed_itineraries(
+    named, points.iloc[[0]], points.iloc[[20]], mode="CAR",
+    osm_link_ids=True, n_threads=2,
+)
+along = peabiru.street_edges(named, trip["edge_id_list"].iloc[0])
+print(along.loc[8:15, ["name", "destination", "highway", "ramp", "length_m"]].to_string())
+```
+
+```text
+                          name                         destination     highway   ramp  length_m
+8                 Rua Glicério                                None    tertiary  False    20.610
+9                 Rua Glicério                                None    tertiary  False   109.887
+10                        None  Zona Sul;Av. 23 de Maio;Zona Oeste  trunk_link   True    61.024
+11                        None          Avenida Radial Leste-Oeste  trunk_link   True   257.295
+12                        None          Avenida Radial Leste-Oeste  trunk_link   True   102.062
+13                        None          Avenida Radial Leste-Oeste  trunk_link   True    63.144
+14  Avenida Radial Leste-Oeste                                None       trunk  False   214.069
+15  Avenida Radial Leste-Oeste                                None       trunk  False   134.871
+```
+
+The names are those of OpenStreetMap, and None where it has none. On a
+network built without them the texts are all None, with a warning.
 
 ## Public transport stops and routes
 

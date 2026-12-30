@@ -152,6 +152,7 @@ return a table without it.}
 \code{"[]"} for rides, and \code{board_stop_id}, \code{alight_stop_id} (a ride's stops,
 \code{"<feed>:<stop_id>"}; empty for street legs). Consecutive
 edges on a roundabout give only their first ids, and connectors none.
+\code{\link[=street_edges]{street_edges()}} gives the names of the streets of an \code{edge_id_list}.
 Needs \code{drop_geometry = FALSE}. Defaults to \code{FALSE}.}
 
 \item{output_dir}{\code{NULL} (the default), or the path of an existing

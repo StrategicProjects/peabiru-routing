@@ -10,7 +10,7 @@ not_in_peabiru <- c("setup_r5", "stop_r5", "download_r5", "r5r_cache", "r5r_sitr
 # peabiru's functions r5r does not have.
 only_in_peabiru <- c("core_version", "trip_options", "locate_facilities",
                      "floating_catchment", "distance_matrix",
-                     "allocate_budget", "transit_patterns",
+                     "allocate_budget", "transit_patterns", "street_edges",
                      "transit_supply", "transit_vehicles", "assign_demand",
                      "save_network", "load_network",
                      "apply_transit_scenario", "transit_scenario_summary",
@@ -25,7 +25,7 @@ removed <- c("r5r_core", "sample_size")
 
 # arguments peabiru adds, with their default: function -> list(argument = default)
 added <- list(
-  build_network = list(n_threads = "Inf", cache = "FALSE"),
+  build_network = list(n_threads = "Inf", cache = "FALSE", street_names = "FALSE"),
   detailed_itineraries = list(ride_details = "FALSE")
 )
 

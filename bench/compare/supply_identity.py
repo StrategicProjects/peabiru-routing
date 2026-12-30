@@ -1,12 +1,12 @@
-"""The tables of transit_supply(), transit_vehicles() and the frequencies
-of transit_patterns() are the same in the R, Python and JavaScript
+"""The tables of transit_supply(), transit_vehicles(), the frequencies of
+transit_patterns() and street_edges() are the same in the R, Python and JavaScript
 packages: every value of every column, on the sample network
 (python/peabiru/data/spo).
 
     R_LIBS=<library with peabiru> python bench/compare/supply_identity.py
 
 Needs the Python package installed, the R package in a library R finds
-(with jsonlite), and the JavaScript package built (js/pkg). Exits 1 when a
+(with jsonlite and sf), and the JavaScript package built (js/pkg). Exits 1 when a
 value differs.
 """
 
@@ -15,6 +15,7 @@ import math
 import subprocess
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 
 import pandas as pd
@@ -47,6 +48,13 @@ for (t in names(v)) {
   out[[paste0("vehicles_", t)]] <- v[[t]]
   out[[paste0("vehicles_near_", t)]] <- w[[t]]
 }
+named <- build_network(a[1], n_threads = 2, street_names = TRUE)
+points <- read.csv(file.path(a[1], "spo_points.csv"))
+trip <- detailed_itineraries(named, points[1, ], points[21, ], mode = "CAR", osm_link_ids = TRUE,
+                             n_threads = 2)
+out[["street_edges"]] <- street_edges(named, seq_len(%(edges)d) - 1)
+out[["street_edges_trip"]] <- street_edges(named, trip$edge_id_list)
+out[["street_edges_unnamed"]] <- suppressWarnings(street_edges(net, trip$edge_id_list))
 cols <- lapply(out, function(d) lapply(as.list(d), function(x) if (is.factor(x)) as.character(x) else x))
 writeLines(jsonlite::toJSON(cols, digits = I(17), na = "null", auto_unbox = FALSE, dataframe = "columns"), a[2])
 """
@@ -71,6 +79,13 @@ for (const t of Object.keys(v)) {
   out["vehicles_" + t] = v[t];
   out["vehicles_near_" + t] = w[t];
 }
+const named = await peabiru.buildNetwork({ pbf: read("spo_osm.pbf"), gtfs: [{ name: "spo_gtfs.zip", data: read("spo_gtfs.zip") }], streetNames: true });
+const points = readFileSync(dir + "/spo_points.csv", "utf8").trim().split("\n").map((line) => line.replaceAll('"', "").split(","));
+const point = (i) => ({ id: [points[i][points[0].indexOf("id")]], lon: [Number(points[i][points[0].indexOf("lon")])], lat: [Number(points[i][points[0].indexOf("lat")])] });
+const trip = (await peabiru.detailedItineraries(named, point(1), point(21), { mode: "CAR", osmLinkIds: true })).features[0].properties;
+out.street_edges = await peabiru.streetEdges(named, Array.from({ length: %(edges)d }, (_, i) => i));
+out.street_edges_trip = await peabiru.streetEdges(named, trip.edge_id_list);
+out.street_edges_unnamed = await peabiru.streetEdges(net, trip.edge_id_list, { onWarning: () => {} });
 // rows to columns
 const cols = {};
 for (const [name, rows] of Object.entries(out)) {
@@ -94,6 +109,17 @@ def python_tables():
     for t in v:
         out[f"vehicles_{t}"] = v[t]
         out[f"vehicles_near_{t}"] = w[t]
+    named = peabiru.build_network(str(DATA), n_threads=2, street_names=True)
+    points = pd.read_csv(DATA / "spo_points.csv")
+    trip = peabiru.detailed_itineraries(
+        named, points.iloc[[0]], points.iloc[[20]], mode="CAR", osm_link_ids=True,
+        n_threads=2,
+    )["edge_id_list"].iloc[0]
+    out["street_edges"] = peabiru.street_edges(named, list(range(named.info()["edges"])))
+    out["street_edges_trip"] = peabiru.street_edges(named, trip)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out["street_edges_unnamed"] = peabiru.street_edges(net, trip)
     return {
         name: {c: [None if pd.isna(x) else x for x in d[c].tolist()] for c in d.columns}
         for name, d in out.items()
@@ -143,11 +169,12 @@ def compare(what, mine, theirs):
 
 def main():
     mine = python_tables()
+    edges = len(mine["street_edges"]["edge_id"])
     bad = 0
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        (tmp / "dump.R").write_text(R % {"date": DATE})
-        (tmp / "dump.mjs").write_text(JS % {"date": DATE, "lib": (ROOT / "js/lib/index.js").as_uri()})
+        (tmp / "dump.R").write_text(R % {"date": DATE, "edges": edges})
+        (tmp / "dump.mjs").write_text(JS % {"date": DATE, "edges": edges, "lib": (ROOT / "js/lib/index.js").as_uri()})
         subprocess.run(["Rscript", str(tmp / "dump.R"), str(DATA), str(tmp / "r.json")], check=True)
         subprocess.run(["node", str(tmp / "dump.mjs"), str(DATA), str(tmp / "js.json")], check=True)
         bad += compare("R", mine, json.loads((tmp / "r.json").read_text()))

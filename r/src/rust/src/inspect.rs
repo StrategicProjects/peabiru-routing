@@ -1,5 +1,5 @@
 //! Bindings of the functions that inspect a network: `find_snap()`,
-//! `street_network_bbox()`, `street_network_to_sf()`,
+//! `street_network_bbox()`, `street_network_to_sf()`, `street_edges()`,
 //! `transit_network_to_sf()`, `check_transit_availability()` and
 //! `get_gtfs_errors()`. As in the rest of the package, the R code checks
 //! the arguments and assembles the result; these only hand back columns.
@@ -8,9 +8,9 @@ use super::{err, network, points, street_mode};
 use extendr_api::prelude::*;
 use extendr_api::Result;
 use peabiru_core::{
-    find_snap, gtfs_errors, gtfs_files_in_dir, street_vertices, transit_patterns, transit_routes,
-    transit_service_dates, transit_stops, transit_supply, transit_vehicles, SupplyBy, SupplyParams,
-    VehiclesParams,
+    find_snap, gtfs_errors, gtfs_files_in_dir, street_edge_attributes, street_vertices,
+    transit_patterns, transit_routes, transit_service_dates, transit_stops, transit_supply,
+    transit_vehicles, SupplyBy, SupplyParams, VehiclesParams,
 };
 
 /// Snapped points of `find_snap()`: `snap_lat`, `snap_lon`,
@@ -101,6 +101,41 @@ fn rs_street_vertices(ptr: Robj) -> Result<Robj> {
         bike_sharing = v.bike_sharing
     )
     .into())
+}
+
+/// The columns of `street_edges()` for the edges `edge_ids` (0-based and
+/// not negative), one row each; `NA` for a missing text. An error for an
+/// id that is not an edge of the network.
+/// @noRd
+#[extendr]
+fn rs_street_edge_attributes(ptr: Robj, edge_ids: &[i32]) -> Result<Robj> {
+    let n = network(&ptr)?;
+    let ids: Vec<u32> = edge_ids.iter().map(|&i| i as u32).collect();
+    let t = street_edge_attributes(&n.net, &ids).map_err(err)?;
+    let columns: [(&str, Robj); 12] = [
+        ("edge_id", int(&t.edge_id).into()),
+        // way ids need more than 32 bits: doubles, as in
+        // street_network_to_sf()
+        (
+            "osm_id",
+            t.osm_id
+                .iter()
+                .map(|&i| i as f64)
+                .collect::<Vec<_>>()
+                .into(),
+        ),
+        ("name", t.name.into()),
+        ("ref", t.r#ref.into()),
+        ("destination", t.destination.into()),
+        ("destination_ref", t.destination_ref.into()),
+        ("junction_ref", t.junction_ref.into()),
+        ("highway", t.highway.into()),
+        ("class", t.class.into()),
+        ("roundabout", t.roundabout.into()),
+        ("ramp", t.ramp.into()),
+        ("length_m", t.length_m.into()),
+    ];
+    Ok(List::from_pairs(columns).into())
 }
 
 /// The stops of `transit_network_to_sf()`, as columns (NA
@@ -441,6 +476,7 @@ extendr_module! {
     fn rs_bicycle_ends;
     fn rs_street_bbox;
     fn rs_street_vertices;
+    fn rs_street_edge_attributes;
     fn rs_transit_stops;
     fn rs_transit_routes;
     fn rs_transit_patterns;

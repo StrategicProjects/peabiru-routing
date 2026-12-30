@@ -49,6 +49,10 @@ peabiru to the next; the error then names both versions, and the
 network has to be built again and saved with the version in use. Keep
 the \code{.pbf} and 'GTFS' files: they remain the source of the network.
 
+A network built with \code{street_names = TRUE} keeps its names in the file,
+which is then in format 2; one without is in format 1. peabiru 0.1.10
+and earlier read format 1 only.
+
 The file is about as large as the network is in memory (tens of
 megabytes for a city with public transport). What the routing functions
 keep in a network to make later calls faster is not saved; a network
@@ -72,6 +76,7 @@ Other network functions:
 \code{\link[=check_transit_availability]{check_transit_availability()}},
 \code{\link[=find_snap]{find_snap()}},
 \code{\link[=get_gtfs_errors]{get_gtfs_errors()}},
+\code{\link[=street_edges]{street_edges()}},
 \code{\link[=street_network_bbox]{street_network_bbox()}},
 \code{\link[=street_network_to_sf]{street_network_to_sf()}},
 \code{\link[=transit_network_to_sf]{transit_network_to_sf()}},

@@ -1,5 +1,5 @@
 """Inspecting a network: find_snap(), street_network_bbox(),
-street_network_to_sf(), transit_network_to_sf(), transit_patterns(),
+street_network_to_sf(), street_edges(), transit_network_to_sf(), transit_patterns(),
 check_transit_availability() and get_gtfs_errors()."""
 
 from __future__ import annotations
@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime as _dt
 import os
 import re
+import warnings
 from typing import Any, Dict, List, Optional, Sequence, Union
 
 import numpy as np
@@ -15,7 +16,9 @@ import pandas as pd
 from . import _checkmate as cm
 from . import _peabiru
 from ._assign import assign_points_input
-from ._checks import assert_flag, assert_string, core_errors, fail_assert, is_number, scalar
+from ._checks import (
+    assert_flag, assert_integerish, assert_string, core_errors, fail_assert, is_number, scalar,
+)
 from ._network import Network, PathLike, assert_network
 from ._routing import _f64, _i32, _strings
 
@@ -232,6 +235,146 @@ def street_network_to_sf(network: Network) -> Dict[str, Any]:
         ),
     )
     return {"vertices": vertices, "edges": edges}
+
+
+_EDGE_ID_LIST = re.compile(r"\s*\[\s*([0-9]+(\s*,\s*[0-9]+)*)?\s*\]\s*")
+
+
+def _edge_ids(edge_ids: Any) -> List[int]:
+    """The ids of street_edges(): whole numbers, or one text as the column
+    ``edge_id_list`` of an itinerary holds (``"[12, 14, 20]"``, ``"[]"``)."""
+    if cm.Vec(edge_ids).type == "character":
+        assert_string(edge_ids, "edge_ids")
+        text = str(scalar(edge_ids))
+        if not _EDGE_ID_LIST.fullmatch(text):
+            fail_assert(
+                "edge_ids",
+                "Must be whole numbers, or one string of them as in the column "
+                f"'edge_id_list' (\"[12, 14, 20]\"), not \"{text}\"",
+            )
+        edge_ids = [int(i) for i in re.findall("[0-9]+", text)]
+    # no network has edges past 32 bits, and the extension takes no more
+    return assert_integerish(edge_ids, "edge_ids", lower=0, upper=2**31 - 1) or []
+
+
+def street_edges(network: Network, edge_ids: Union[str, Sequence[int]]) -> pd.DataFrame:
+    """Names and attributes of street edges.
+
+    The name, number, destination, class and length of given edges of the
+    street network, one row each: what a driving instruction says of the
+    streets of an itinerary, whose edges
+    [`detailed_itineraries()`][peabiru.detailed_itineraries] and
+    [`trip_options()`][peabiru.trip_options] list with
+    ``osm_link_ids=True``.
+
+    The columns from ``name`` to ``highway``, and ``ramp``, come from the
+    tags of the OpenStreetMap ways, which a network keeps only when it is
+    built with ``build_network(street_names=True)``. On any other network
+    they are ``None``, and ``ramp`` is False, whatever the street, with a
+    ``UserWarning``; the other columns are the same either way.
+    ``network.info()["street_names"]`` says whether a network has them.
+
+    Parameters
+    ----------
+    network : Network
+        A network built with [`build_network()`][peabiru.build_network].
+    edge_ids : sequence of int, or str
+        The edges: whole numbers from 0, as in the column ``edge_index`` of
+        [`street_network_to_sf()`][peabiru.street_network_to_sf], or one
+        element of the column ``edge_id_list`` of an itinerary, a string
+        such as ``"[12, 14, 20]"``. An id that is not an edge of the
+        network is an error.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per id, in the order given (an edge given twice has two
+        rows), with the columns:
+
+        - ``edge_id``: the edge, as asked for (``int32``);
+        - ``osm_id``: the OpenStreetMap way it was made from (``int64``);
+          negative for the connectors of transit stops and park-and-rides,
+          which are made from no way;
+        - ``name``: the name of the street;
+        - ``ref``: the number of the road (``"BR-101"``);
+        - ``destination``: where the edge leads, as signposted: the way's
+          ``destination:forward`` or ``destination:backward``, whichever is
+          that of the edge's direction, or its ``destination`` when cars
+          may take the way in one direction only, for the edge of that
+          direction. Several places are separated by semicolons, as they
+          are tagged;
+        - ``destination_ref``: the numbers of the roads the edge leads to
+          (``destination:ref``, by the same rule);
+        - ``junction_ref``: the number of the exit (``junction:ref``);
+        - ``highway``: the way's ``highway`` tag (``"trunk"``,
+          ``"motorway_link"``, ``"residential"``), finer than ``class``;
+        - ``class``: ``"MOTORWAY"``, ``"PRIMARY"``, ``"SECONDARY"``,
+          ``"TERTIARY"`` or ``"OTHER"``, the ``street_class`` of
+          ``street_network_to_sf()`` (ramps and trunk roads are
+          ``"OTHER"``);
+        - ``roundabout``: whether the way is a roundabout;
+        - ``ramp``: whether the way is a ramp (a ``highway`` that ends in
+          ``_link``);
+        - ``length_m``: the length of the edge in metres.
+
+        Text columns are of object dtype, ``None`` where the way does not
+        have the tag.
+
+    Raises
+    ------
+    ValueError
+        When an id is not an edge of the network.
+
+    Notes
+    -----
+    An itinerary lists the edges it starts and ends on, which it travels
+    only in part, and of a roundabout the first edge travelled alone, so
+    the lengths given here do not add up to its distance.
+
+    The ids are those of this network. One built from other data, or a
+    scenario that adds stops to this one
+    ([`apply_transit_scenario()`][peabiru.apply_transit_scenario]), numbers
+    its edges its own way: give the edges of an itinerary to the network
+    that routed it.
+
+    Examples
+    --------
+    >>> import peabiru
+    >>> network = peabiru.build_network(
+    ...     peabiru.sample_data_path(), n_threads=2, street_names=True)
+    >>> streets = peabiru.street_edges(network, "[2, 10, 11]")
+    >>> streets["edge_id"].tolist(), streets["roundabout"].tolist()
+    ([2, 10, 11], [False, False, False])
+    """
+    assert_network(network)
+    ids = _edge_ids(edge_ids)
+    with core_errors("street_edges"):
+        r = _peabiru.street_edge_attributes(network._core, ids)
+    if not network._core.info()["street_names"]:
+        warnings.warn(
+            "The network was built without street names: the columns 'name' to 'highway' "
+            "are None and 'ramp' is False whatever the street. Build it with "
+            "build_network(street_names=True).",
+            stacklevel=2,
+        )
+
+    def text(name: str) -> Any:
+        return _strings(np.array(r[name], dtype=object))
+
+    return pd.DataFrame({
+        "edge_id": _i32(r["edge_id"]).copy(),
+        "osm_id": np.frombuffer(r["osm_id"], dtype=np.int64).copy(),
+        "name": text("name"),
+        "ref": text("ref"),
+        "destination": text("destination"),
+        "destination_ref": text("destination_ref"),
+        "junction_ref": text("junction_ref"),
+        "highway": text("highway"),
+        "class": text("class"),
+        "roundabout": _bools(r["roundabout"]),
+        "ramp": _bools(r["ramp"]),
+        "length_m": _f64(r["length_m"]).copy(),
+    })
 
 
 def transit_network_to_sf(network: Network) -> Dict[str, Any]:

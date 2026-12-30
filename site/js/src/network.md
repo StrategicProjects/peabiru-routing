@@ -2,7 +2,7 @@
 
 These functions read a network without routing on it: where points snap to
 the streets, the area the streets cover, the street and public transport
-networks as GeoJSON, the dates with service, and the trip patterns and
+networks as GeoJSON, the names of the streets, the dates with service, and the trip patterns and
 timetables as tables. Each returns a Promise.
 
 ```js
@@ -24,7 +24,8 @@ timetables as tables. Each returns a Promise.
 `vertices` and `edges` count every vertex and directed edge of the street
 network, including the connectors of transit stops; `elevation` is the
 slope cost function (see [Elevation](elevation.md)); `feeds` the GTFS feed
-ids, in loading order; `stops`, `patterns` (trip patterns) and `services`
+ids, in loading order; `street_names` whether the network keeps the
+[names of its streets](#the-names-of-the-streets); `stops`, `patterns` (trip patterns) and `services`
 the sizes of the public transport network; `frequencies` whether any trip
 is frequency-based. `network.buildWarnings()` lists the warnings of the
 build (about the elevation raster), and
@@ -86,6 +87,28 @@ transit stops and park-and-rides left out:
 say which modes may use the edge, and `bicycle_lts` is its level of traffic
 stress (see [Scenarios](scenarios.md)). `osm_id` is the OpenStreetMap way
 the edge comes from.
+
+## The names of the streets
+
+A network built with `streetNames: true` also keeps the names of its
+streets, and [`streetEdges()`](api.md#streetEdges) gives them for the edges
+asked for, with the number of the road (`ref`), where it leads
+(`destination`), the number of the exit (`junction_ref`), whether it is a
+roundabout or a ramp, and the length. The edges are numbered as `edge_index`
+above, and an itinerary with `osmLinkIds: true` lists those it goes along in
+`edge_id_list`, which `streetEdges()` takes as it is. By car, from one point
+to another:
+
+```js
+{{#include ../examples/street-names.mjs:names}}
+```
+
+```text
+{{#include ../examples/output/street-names.txt:1:8}}
+```
+
+The names are those of OpenStreetMap, and null where it has none. On a
+network built without them the texts are all null, with a warning.
 
 ## The public transport network
 

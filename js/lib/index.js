@@ -33,6 +33,7 @@ import wasmInit, {
   expected_wait_note as rawExpectedWaitNote,
   isochrone_polygons as rawIsochronePolygons,
   street_bbox as rawStreetBbox,
+  street_edge_attributes as rawStreetEdgeAttributes,
   street_edges as rawStreetEdges,
   street_ttm as rawStreetTtm,
   street_vertices as rawStreetVertices,
@@ -61,6 +62,7 @@ const RAW = {
   availability: (raw, date) => raw.transit_availability(date),
   find_snap: rawFindSnap,
   street_bbox: rawStreetBbox,
+  street_edge_attributes: rawStreetEdgeAttributes,
   street_vertices: rawStreetVertices,
   transit_stops: rawTransitStops,
   transit_routes: rawTransitRoutes,
@@ -1101,7 +1103,7 @@ const snakeCase = (s) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 function engineError(e) {
   if (!(e instanceof Error) || e.name === "AbortError") return e;
   const options = new Set([...Object.keys(DEFAULTS), "fareStructure", "maxFare", "fareCutoffs", "suboptimalMinutes",
-    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "byTrip", "waitFactor", "capacity", "capacityLimit", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
+    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "edgeIds", "byTrip", "waitFactor", "capacity", "capacityLimit", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
     "cutoffs", "breakdown", "arrivalDatetime", "zoom", "polygonOutput", "radius", "baseFare", "nFacilities", "minGain",
     "unreachableTime"].map(snakeCase));
   let message = e.message.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, (w) => {
@@ -1179,7 +1181,7 @@ async function spawnWorker() {
 class Pool {
   constructor(size, module, input) {
     this.module = module;
-    // { pbf, feeds, tif, elevation }, what every worker builds its network
+    // { pbf, feeds, tif, elevation, streetNames }, what every worker builds its network
     // from, or { saved }, the bytes of a saved network that each reads
     this.input = input;
     this.queue = [];
@@ -1217,8 +1219,8 @@ class Pool {
           (e) => this.crash(slot, e),
         );
         this.refs();
-        const { saved, pbf, feeds, tif, elevation } = this.input;
-        worker.post({ type: "build", module: this.module, saved, pbf, feeds, tif, elevation }, []);
+        const { saved, pbf, feeds, tif, elevation, streetNames } = this.input;
+        worker.post({ type: "build", module: this.module, saved, pbf, feeds, tif, elevation, streetNames }, []);
       },
       (e) => this.failed(slot, e),
     );
@@ -1447,7 +1449,7 @@ export class Network {
     if (raw) {
       this.#raw = raw;
       const [stops, patterns, services, frequencies] = raw.transit_sizes();
-      this.#info = { vertices: raw.n_vertices(), edges: raw.n_edges(), elevation: raw.elevation(), feeds: Array.from(raw.feed_ids()), stops, patterns, services, frequencies: frequencies === 1 };
+      this.#info = { vertices: raw.n_vertices(), edges: raw.n_edges(), elevation: raw.elevation(), street_names: raw.has_street_names(), feeds: Array.from(raw.feed_ids()), stops, patterns, services, frequencies: frequencies === 1 };
       this.#warnings = Array.from(raw.build_warnings());
     } else {
       this.#pool = pool;
@@ -1665,13 +1667,14 @@ async function buildThreads(o) {
 
 /**
  * Build a transport network from an OpenStreetMap extract (`pbf`), zero
- * or more GTFS feeds and an optional elevation raster (`tif`).
+ * or more GTFS feeds and an optional elevation raster (`tif`);
+ * `streetNames` keeps the names of the streets, for `streetEdges()`.
  */
 export async function buildNetwork(input) {
   if (input === null || typeof input !== "object") fail("input", "Must be an object {pbf, gtfs}", TypeError);
   const o = optionsObject(input, "input");
   for (const k of Object.keys(o)) {
-    if (!["pbf", "gtfs", "tif", "elevation", "onWarning", "nThreads", "useWorkers"].includes(k)) throw new TypeError(`unknown option '${k}'`);
+    if (!["pbf", "gtfs", "tif", "elevation", "streetNames", "onWarning", "nThreads", "useWorkers"].includes(k)) throw new TypeError(`unknown option '${k}'`);
   }
   const warn = warner(o);
   const pbf = bytesOf(o.pbf, "pbf");
@@ -1694,6 +1697,8 @@ export async function buildNetwork(input) {
     throw new Error(`Invalid value for 'elevation': "${elevation}". Must be one of: ${validElevation.map((v) => `"${v}"`).join(", ")}.`);
   }
   if (tif === undefined) elevation = "NONE";
+  const streetNames = o.streetNames === undefined ? false : o.streetNames;
+  assertFlag(streetNames, "streetNames");
   const threads = await buildThreads(o);
   const useWorkers = o.useWorkers === undefined ? o.nThreads !== undefined && o.nThreads !== 1 : o.useWorkers;
   assertFlag(useWorkers, "useWorkers");
@@ -1701,13 +1706,14 @@ export async function buildNetwork(input) {
   await init();
   let network;
   if (!useWorkers) {
-    network = new Network(PRIVATE, RawNetwork.build(pbf, feeds, tif, elevation), null, tif !== undefined);
+    network = new Network(PRIVATE, RawNetwork.build(pbf, feeds, tif, elevation, scalar(streetNames)), null, tif !== undefined);
   } else {
     const pool = new Pool(threads, wasmModule, {
       pbf: shareBytes(pbf),
       feeds: feeds.map(([n, b]) => [n, shareBytes(b)]),
       tif: tif === undefined ? undefined : shareBytes(tif),
       elevation,
+      streetNames: scalar(streetNames),
     });
     try {
       await pool.ready;
@@ -3160,7 +3166,7 @@ async function isochroneLines(network, origins, opt, cuts, limit, warn) {
 
 // ---------------------------------------------------------------------------
 // Inspecting a network: findSnap(), streetNetworkBbox(),
-// streetNetworkToSf(), transitNetworkToSf(),
+// streetNetworkToSf(), streetEdges(), transitNetworkToSf(),
 // checkTransitAvailability() and getGtfsErrors()
 
 /**
@@ -3274,6 +3280,48 @@ export async function streetNetworkToSf(network, options) {
     vertices: { type: "FeatureCollection", features: vertices },
     edges: { type: "FeatureCollection", features: edges },
   };
+}
+
+/**
+ * The ids of streetEdges(): whole numbers, or one text as `edge_id_list` of
+ * an itinerary holds ("[12, 14, 20]", "[]").
+ */
+function edgeIdsInput(edgeIds) {
+  if (new Vec(edgeIds).type === "character") {
+    assertString(edgeIds, "edgeIds");
+    const text = scalar(edgeIds);
+    if (!/^\s*\[\s*([0-9]+(\s*,\s*[0-9]+)*)?\s*\]\s*$/.test(text)) {
+      fail("edgeIds", `Must be whole numbers, or one string of them as in 'edge_id_list' ("[12, 14, 20]"), not "${text}"`);
+    }
+    edgeIds = (text.match(/[0-9]+/g) ?? []).map(Number);
+  }
+  return Uint32Array.from(assertIntegerish(edgeIds, "edgeIds", { lower: 0 }) ?? []);
+}
+
+/**
+ * The name, number, destination, class and length of the street edges
+ * `edgeIds` (edge numbers, or an `edge_id_list` of an itinerary), as an
+ * array of rows in the order given; see index.d.ts.
+ */
+export async function streetEdges(network, edgeIds, options) {
+  const opt = withDefaults(options, {}, []);
+  const warn = warner(opt);
+  assertNetwork(network);
+  const ids = edgeIdsInput(edgeIds);
+  const [edgeId, osmId, name, ref, destination, destinationRef, junctionRef, highway, classes, roundabout, ramp, length] =
+    await network._one("street_edge_attributes", [ids], opt.signal);
+  if (!network.info().street_names) {
+    warn("The network was built without street names: the columns 'name' to 'highway' are null and 'ramp' is false whatever the street. Build it with buildNetwork({ ..., streetNames: true }).");
+  }
+  const rows = new Array(edgeId.length);
+  for (let i = 0; i < rows.length; i++) {
+    rows[i] = {
+      edge_id: edgeId[i], osm_id: osmId[i], name: name[i], ref: ref[i], destination: destination[i],
+      destination_ref: destinationRef[i], junction_ref: junctionRef[i], highway: highway[i], class: classes[i],
+      roundabout: roundabout[i] === 1, ramp: ramp[i] === 1, length_m: length[i],
+    };
+  }
+  return rows;
 }
 
 /**

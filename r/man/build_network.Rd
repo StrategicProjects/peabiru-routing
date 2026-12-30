@@ -11,7 +11,8 @@ build_network(
   elevation = "TOBLER",
   overwrite = FALSE,
   n_threads = Inf,
-  cache = FALSE
+  cache = FALSE,
+  street_names = FALSE
 )
 }
 \arguments{
@@ -41,6 +42,13 @@ the cores).}
 \code{peabiru.network} of \code{data_path} and read it from there next time (see
 the section "Cache"). Defaults to \code{FALSE}: nothing is read from or
 written to \code{data_path}.}
+
+\item{street_names}{A logical. Whether to keep the names of the streets
+with the network, for \code{\link[=street_edges]{street_edges()}} to give: of each
+'OpenStreetMap' way, its \code{name}, \code{ref}, \code{destination},
+\code{destination:ref}, \code{junction:ref} and \code{highway} tags. It takes a
+little more memory and changes no result of the other functions.
+Defaults to \code{FALSE}.}
 }
 \value{
 A \code{peabiru_network} object to pass to the routing functions
@@ -138,9 +146,9 @@ The cache is used only when it was written by this version of peabiru
 from the same files with the same options: the \code{.pbf} file, the 'GTFS'
 feeds in the order the directory lists them and, with slope costs, the
 \code{.tif} raster, each compared by its name, size and modification time;
-\code{elevation}, and whether \code{data_path} holds a raster. Otherwise the
-network is built and the cache replaced; so is a cache that is cut short
-or damaged, which is never an error. A file replaced by another of the
+\code{elevation}, \code{street_names}, and whether \code{data_path} holds a raster.
+Otherwise the network is built and the cache replaced; so is a cache that
+is cut short or damaged, which is never an error. A file replaced by another of the
 same size and the same modification time (copied with its times kept)
 is not noticed: then use \code{overwrite = TRUE}, or delete the file. A
 network read from the cache gives the same results as the one built, in
@@ -178,6 +186,7 @@ Other network functions:
 \code{\link[=find_snap]{find_snap()}},
 \code{\link[=get_gtfs_errors]{get_gtfs_errors()}},
 \code{\link[=save_network]{save_network()}},
+\code{\link[=street_edges]{street_edges()}},
 \code{\link[=street_network_bbox]{street_network_bbox()}},
 \code{\link[=street_network_to_sf]{street_network_to_sf()}},
 \code{\link[=transit_network_to_sf]{transit_network_to_sf()}},
