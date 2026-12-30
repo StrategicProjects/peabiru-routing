@@ -1,12 +1,15 @@
 //! `peabiru itineraries`, `peabiru directions`, `peabiru options` and
 //! `peabiru pareto`.
 
-use crate::app::{DirectionsArgs, Format, ItinerariesArgs, OptionsArgs, ParetoArgs, TransitArgs};
+use crate::app::{
+    DirectionsArgs, DirectionsFormat, DrivingSideArg, Format, ItinerariesArgs, OptionsArgs,
+    OsrmGeometryArg, ParetoArgs, TransitArgs,
+};
 use crate::common::*;
 use peabiru_core::{
-    detailed_itineraries_noted, driving_directions, pareto_frontier, trip_options,
-    write_itineraries_csv_with, write_trip_options_csv_with, Criterion, DrivingParams,
-    ItineraryColumns, ItineraryLeg, ItineraryParams, TripOptionsParams,
+    detailed_itineraries_noted, driving_directions, osrm_route, pareto_frontier, trip_options,
+    write_itineraries_csv_with, write_trip_options_csv_with, Criterion, DrivingParams, DrivingSide,
+    ItineraryColumns, ItineraryLeg, ItineraryParams, OsrmGeometry, OsrmParams, TripOptionsParams,
 };
 use std::path::Path;
 
@@ -379,6 +382,20 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
 }
 
 pub fn directions(a: DirectionsArgs) -> Res<()> {
+    let osrm = a.format == DirectionsFormat::Osrm;
+    for (option, given) in [
+        ("--geometry", a.geometry.is_some()),
+        ("--driving-side", a.driving_side.is_some()),
+    ] {
+        if given && !osrm {
+            return Err(usage(format!("{option} goes with --format osrm")));
+        }
+    }
+    if osrm && a.drop_geometry {
+        return Err(usage(
+            "--format osrm needs the lines: leave --drop-geometry out",
+        ));
+    }
     let ctx = Ctx::new("directions", a.net.quiet);
     let (o, d) = read_od(
         &ctx,
@@ -407,6 +424,30 @@ pub fn directions(a: DirectionsArgs) -> Res<()> {
     }
     p.scenario = scenario(&ctx, &a.scenario, &built.net)?;
     let res = driving_directions(&built.net, &o.coords, &d.coords, &p)?;
+    if osrm {
+        let mut p = OsrmParams::default();
+        p.geometry = match a.geometry {
+            Some(OsrmGeometryArg::Polyline6) | None => OsrmGeometry::Polyline6,
+            Some(OsrmGeometryArg::Polyline) => OsrmGeometry::Polyline,
+            Some(OsrmGeometryArg::Geojson) => OsrmGeometry::Geojson,
+        };
+        p.driving_side = match a.driving_side {
+            Some(DrivingSideArg::Right) | None => DrivingSide::Right,
+            Some(DrivingSideArg::Left) => DrivingSide::Left,
+        };
+        let mut out = Out::open(a.out.output.as_deref())?;
+        for (k, rows) in res.iter().enumerate() {
+            let (from, to) = (J::S(&o.ids[k]).json(), J::S(&d.ids[k]).json());
+            let answer = osrm_route(rows, &p)?;
+            out.write_str(&format!(
+                "{{\"from_id\":{from},\"to_id\":{to},\"osrm\":{answer}}}\n"
+            ))?;
+        }
+        out.finish()?;
+        let trips = res.iter().filter(|rows| !rows.is_empty()).count();
+        ctx.progress(format!("{} pairs, {trips} with a route", o.len()));
+        return Ok(());
+    }
     const COLS: [&str; 17] = [
         "from_id",
         "to_id",
@@ -428,7 +469,7 @@ pub fn directions(a: DirectionsArgs) -> Res<()> {
     ];
     let mut out = Some(Out::open(a.out.output.as_deref())?);
     let mut geojson = None;
-    if a.format == Format::Geojson {
+    if a.format == DirectionsFormat::Geojson {
         geojson = out.take().map(GeoJson::start).transpose()?;
     } else if let Some(out) = out.as_mut() {
         let geometry = (!a.drop_geometry).then_some("geometry");

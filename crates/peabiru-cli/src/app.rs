@@ -224,7 +224,9 @@ Examples:
       -o directions.csv
   peabiru build data/poa --street-names --save-network poa.network
   peabiru directions poa.network --origins o.csv --destinations d.csv \\
-      --format geojson -o directions.geojson";
+      --format geojson -o directions.geojson
+  peabiru directions poa.network --origins o.csv --destinations d.csv \\
+      --format osrm --geometry geojson -o directions.jsonl";
 const PARETO_EXAMPLES: &str = "\
 Example:
   peabiru fares setup data/poa --base-fare 4.8 -o fares.zip
@@ -673,6 +675,32 @@ pub struct OutputDirArgs {
 pub enum Format {
     Csv,
     Geojson,
+}
+
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+pub enum DirectionsFormat {
+    /// One row per maneuver, lines as WKT
+    Csv,
+    /// One feature per maneuver
+    Geojson,
+    /// The steps of OSRM's route answer, one JSON object per line and pair
+    Osrm,
+}
+
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+pub enum OsrmGeometryArg {
+    /// An encoded polyline, 6 decimal places
+    Polyline6,
+    /// An encoded polyline, 5 decimal places
+    Polyline,
+    /// A GeoJSON line
+    Geojson,
+}
+
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+pub enum DrivingSideArg {
+    Right,
+    Left,
 }
 
 #[derive(ValueEnum, Clone, Copy, PartialEq, Eq, Debug)]
@@ -1271,12 +1299,20 @@ pub struct DirectionsArgs {
     pub walk_speed: String,
     #[command(flatten)]
     pub scenario: ScenarioArgs,
-    /// Leave the lines between the maneuvers out
+    /// Leave the lines between the maneuvers out (not with --format osrm)
     #[arg(long, help_heading = "Output")]
     pub drop_geometry: bool,
-    /// CSV (lines as WKT) or GeoJSON
+    /// CSV, GeoJSON, or the steps of OSRM's route answer: per pair, trips
+    /// or not, a line {"from_id":...,"to_id":...,"osrm":{...}}
     #[arg(long, value_enum, default_value = "csv", help_heading = "Output")]
-    pub format: Format,
+    pub format: DirectionsFormat,
+    /// The lines of --format osrm [default: polyline6]
+    #[arg(long, value_enum, help_heading = "Output")]
+    pub geometry: Option<OsrmGeometryArg>,
+    /// The side of the road the steps of --format osrm report; it changes
+    /// no maneuver [default: right]
+    #[arg(long, value_enum, help_heading = "Output")]
+    pub driving_side: Option<DrivingSideArg>,
     #[command(flatten)]
     pub out: OutputArgs,
 }

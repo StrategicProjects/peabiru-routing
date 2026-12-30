@@ -1578,6 +1578,56 @@ fn directions_of_a_car_trip() {
     assert_eq!(features[0]["geometry"]["type"], "LineString");
 
     fails(&call("directions", &[]), 2, "build it with --street-names");
+
+    // the steps of OSRM's route answer, a line per pair
+    let osrm = |extra: &[&str]| -> Vec<serde_json::Value> {
+        let text = ok(&with(&[&["--format", "osrm"], extra].concat()));
+        assert!(text.ends_with('\n'));
+        let lines = text.lines();
+        lines.map(|l| serde_json::from_str(l).unwrap()).collect()
+    };
+    let lines = osrm(&["--geometry", "geojson", "--driving-side", "left"]);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(
+        (&lines[0]["from_id"], &lines[0]["to_id"]),
+        (&"a".into(), &"b".into())
+    );
+    let route = &lines[0]["osrm"]["routes"][0];
+    assert_eq!(lines[0]["osrm"]["code"], "Ok");
+    assert_eq!(route["duration"], seconds);
+    let steps = route["legs"][0]["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), trip.len());
+    for (step, row) in steps.iter().zip(&trip) {
+        assert_eq!(step["maneuver"]["type"], row[3]);
+        assert_eq!(step["name"], row[6]);
+        assert_eq!(step["distance"].to_string(), row[11]);
+        assert_eq!(step["driving_side"], "left");
+        assert_eq!(step["geometry"]["type"], "LineString");
+    }
+    let plain = osrm(&[]);
+    assert!(plain[0]["osrm"]["routes"][0]["geometry"].is_string());
+    assert_eq!(
+        plain,
+        osrm(&["--geometry", "polyline6", "--driving-side", "right"])
+    );
+    let none = osrm(&["--max-car-time", "1"]);
+    assert_eq!(none[0]["osrm"]["code"], "NoRoute");
+    assert!(none[0]["osrm"].get("routes").is_none());
+    fails(
+        &with(&["--geometry", "polyline"]),
+        2,
+        "--geometry goes with --format osrm",
+    );
+    fails(
+        &with(&["--driving-side", "left"]),
+        2,
+        "--driving-side goes with --format osrm",
+    );
+    fails(
+        &with(&["--format", "osrm", "--drop-geometry"]),
+        2,
+        "--format osrm needs the lines",
+    );
 }
 
 /// The streets of a car itinerary, from the ids it writes: with their

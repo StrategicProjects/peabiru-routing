@@ -1,6 +1,8 @@
 //! Maneuvers on streets made by hand, one case each, and what holds of the
 //! directions of any trip on many pairs of the São Paulo sample.
 
+mod osrm;
+
 use super::path::{PathEnd, PathStep};
 use super::*;
 use crate::itinerary::detailed_itineraries_noted;

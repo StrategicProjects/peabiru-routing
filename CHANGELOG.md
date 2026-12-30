@@ -65,6 +65,15 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - The network must have street names (`BuildOptions::street_names`,
   `--street-names`); it is an error otherwise. The scenarios of car speeds
   apply. The other packages do not have the function yet.
+- `osrm_route()` in the core and `peabiru directions --format osrm` write the
+  maneuvers of a pair in JSON as the steps of OSRM's route answer, for the
+  programs that read those: waypoints, one route with one leg, and per step
+  the maneuver, the junction, the street, its number, destinations and exits.
+  The lines are `polyline6`, `polyline` or `geojson`; `driving_side` is only
+  reported. A pair without a trip gives the code `NoRoute`. The command
+  writes one JSON object per line and pair, with the ids. Not written: text
+  or voice instructions, annotations, lanes, the types `rotary` and
+  `roundabout turn`, and the distance from a point to its street.
 
 ## 0.1.10
 

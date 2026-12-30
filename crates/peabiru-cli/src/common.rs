@@ -1500,7 +1500,7 @@ pub enum J<'a> {
 }
 
 impl J<'_> {
-    fn json(&self) -> String {
+    pub fn json(&self) -> String {
         match self {
             J::S(s) => serde_json::to_string(s).expect("a string"),
             J::N(x) if x.is_finite() => format!("{x}"),

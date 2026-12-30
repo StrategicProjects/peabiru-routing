@@ -8,10 +8,10 @@ use crate::transit::matrix::TransitData;
 use crate::{
     Accessibility, AccessibilityParams, BuildOptions, Destinations, DrivingParams, ExpandedMatrix,
     FareStructure, Itinerary, ItineraryNotes, ItineraryParams, Maneuver, Mode, NetworkError,
-    ParetoFrontier, RouteError, RouteParams, Snap, StreetEdgeAttributes, StreetEdges, StreetMatrix,
-    StreetNetwork, StreetVertices, SupplyParams, TransitMatrix, TransitModification, TransitParams,
-    TransitPatterns, TransitRoutes, TransitScenarioSummary, TransitStops, TransitSupply,
-    TransitVehicles, TravelTimeSurface, VehiclesParams,
+    OsrmParams, ParetoFrontier, RouteError, RouteParams, Snap, StreetEdgeAttributes, StreetEdges,
+    StreetMatrix, StreetNetwork, StreetVertices, SupplyParams, TransitMatrix, TransitModification,
+    TransitParams, TransitPatterns, TransitRoutes, TransitScenarioSummary, TransitStops,
+    TransitSupply, TransitVehicles, TravelTimeSurface, VehiclesParams,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -808,6 +808,60 @@ pub fn driving_directions(
     p: &DrivingParams,
 ) -> Result<Vec<Vec<Maneuver>>, RouteError> {
     crate::guidance::driving_directions(&network.street, origins, destinations, p)
+}
+
+/// The maneuvers of one pair (one element of what [`driving_directions`]
+/// returns) as a JSON text shaped as the steps of OSRM's route answer, for
+/// the programs that read those: `code`, two `waypoints` and one route with
+/// one leg, whose steps are the maneuvers.
+///
+/// - `distance` and `duration` are the metres and seconds of the maneuvers
+///   and their sums, whole numbers; `weight` is the duration.
+/// - `geometry` is each maneuver's line, and those of the pair joined, in
+///   the format of [`OsrmParams::geometry`](crate::OsrmParams::geometry).
+/// - `summary` has the two streets with the most metres, in the order they
+///   are driven.
+/// - `name` is empty for a street without a name. `ref`, `destinations`
+///   (`"number: places"`) and `exits` are there only when the street has
+///   them, with the values of a tag apart by `", "` (`destinations`) or
+///   `"; "`.
+/// - `exit` is on both steps of a roundabout, the way in and the way out.
+/// - `intersections` has the junction of the maneuver alone
+///   ([`ManeuverJunction`](crate::ManeuverJunction)), not those driven past.
+/// - A bearing there is not (before `depart`, after `arrive`) is 0.
+///
+/// A pair without maneuvers gives
+/// `{"code":"NoRoute","message":"No route found between points"}`, whatever
+/// the reason: no way for a car, a point far from any street, or a trip over
+/// the time limit.
+///
+/// It is not all of what OSRM writes. There is no `distance` (from the
+/// point to the street, which the maneuvers do not have) nor `hint` in the
+/// waypoints, and no `voiceInstructions`, `bannerInstructions`, annotations,
+/// lanes, pronunciations or `rotary` and `roundabout turn` types: every ring
+/// is a `roundabout`. The text of the instructions, in any language, is left
+/// to the program that reads the answer.
+///
+/// [`RouteError::Invalid`] when the maneuvers are not all those of one pair,
+/// or have no lines ([`DrivingParams::drop_geometry`]).
+///
+/// ```no_run
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # use peabiru_core::{build_from_dir, driving_directions, BuildOptions, DrivingParams};
+/// use peabiru_core::{osrm_route, OsrmGeometry, OsrmParams};
+/// # let mut build = BuildOptions::default();
+/// # build.street_names = true;
+/// # let network = build_from_dir("r/inst/extdata/spo", &build)?;
+/// # let (from, to) = ([(-23.5563, -46.6290)], [(-23.5477, -46.6421)]);
+/// let trips = driving_directions(&network, &from, &to, &DrivingParams::default())?;
+/// let mut p = OsrmParams::default();
+/// p.geometry = OsrmGeometry::Geojson;
+/// println!("{}", osrm_route(&trips[0], &p)?);
+/// # Ok(())
+/// # }
+/// ```
+pub fn osrm_route(maneuvers: &[Maneuver], p: &OsrmParams) -> Result<String, RouteError> {
+    crate::guidance::osrm::osrm_route(maneuvers, p)
 }
 
 /// The trade-off between travel time and fare. For every cutoff of `fare_cutoffs`, in the order given, the

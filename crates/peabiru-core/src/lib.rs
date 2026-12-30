@@ -158,7 +158,9 @@
 //! of each pair: one [`Maneuver`] per turn, ramp, fork, roundabout or new
 //! street name, with the street after it and the distance, the time and the
 //! line to the next. It needs a network built with
-//! [`BuildOptions::street_names`].
+//! [`BuildOptions::street_names`]. [`osrm_route`] writes the maneuvers of a
+//! pair in JSON, as the steps of OSRM's route answer, for the programs that
+//! read those.
 //!
 //! # Fares
 //!
@@ -276,6 +278,7 @@ pub use fares::{
     FareStructure,
 };
 pub use gtfs::validate::{gtfs_errors, GtfsErrorPriority, GtfsFeedError};
+pub use guidance::osrm::{DrivingSide, OsrmGeometry, OsrmParams};
 pub use guidance::{DrivingParams, Maneuver, ManeuverJunction, ManeuverModifier, ManeuverType};
 pub use inspect::{Snap, StreetEdgeAttributes, StreetVertices, TransitRoutes, TransitStops};
 pub use isochrone::{
@@ -296,11 +299,11 @@ pub use network::{
     apply_transit_scenario, arrival_travel_time_matrix, build_from_bytes,
     build_from_bytes_with_elevation, build_from_dir, build_network, detailed_itineraries,
     detailed_itineraries_noted, driving_directions, expanded_travel_time_matrix, find_snap,
-    pareto_frontier, setup_fare_structure, street_accessibility, street_edge_attributes,
-    street_edges, street_travel_time_matrix, street_travel_time_surface, street_vertices,
-    transit_accessibility, transit_patterns, transit_routes, transit_scenario_summary,
-    transit_service_dates, transit_stops, transit_supply, transit_travel_time_matrix,
-    transit_travel_time_surface, transit_vehicles, Network,
+    osrm_route, pareto_frontier, setup_fare_structure, street_accessibility,
+    street_edge_attributes, street_edges, street_travel_time_matrix, street_travel_time_surface,
+    street_vertices, transit_accessibility, transit_patterns, transit_routes,
+    transit_scenario_summary, transit_service_dates, transit_stops, transit_supply,
+    transit_travel_time_matrix, transit_travel_time_surface, transit_vehicles, Network,
 };
 pub use options::{
     trip_options, write_trip_options_csv, write_trip_options_csv_with, Criterion, TripOption,

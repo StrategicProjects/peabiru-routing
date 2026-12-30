@@ -5,11 +5,13 @@
 //! taken from the states of its search. Each junction on it is looked at on
 //! its own ([`junction`], [`classify`]), then those close to each other
 //! together, and the names of the streets last ([`collapse`]). The angles
-//! and lengths that decide are in [`thresholds`].
+//! and lengths that decide are in [`thresholds`]. [`osrm`] writes the
+//! maneuvers of a pair as an answer of OSRM's route service.
 
 mod classify;
 mod collapse;
 mod junction;
+pub(crate) mod osrm;
 mod path;
 #[cfg(test)]
 mod tests;

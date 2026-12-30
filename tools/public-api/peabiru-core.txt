@@ -147,6 +147,33 @@ impl core::marker::Unpin for peabiru_core::DecayFunction
 impl core::marker::UnsafeUnpin for peabiru_core::DecayFunction
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::DecayFunction
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::DecayFunction
+pub enum peabiru_core::DrivingSide
+pub peabiru_core::DrivingSide::Left
+pub peabiru_core::DrivingSide::Right
+impl peabiru_core::DrivingSide
+pub const peabiru_core::DrivingSide::ALL: &'static [peabiru_core::DrivingSide]
+pub fn peabiru_core::DrivingSide::name(self) -> &'static str
+impl core::clone::Clone for peabiru_core::DrivingSide
+pub fn peabiru_core::DrivingSide::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::DrivingSide
+impl core::cmp::PartialEq for peabiru_core::DrivingSide
+pub fn peabiru_core::DrivingSide::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::DrivingSide
+pub fn peabiru_core::DrivingSide::default() -> Self
+impl core::fmt::Debug for peabiru_core::DrivingSide
+pub fn peabiru_core::DrivingSide::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for peabiru_core::DrivingSide
+pub fn peabiru_core::DrivingSide::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for peabiru_core::DrivingSide
+impl core::marker::StructuralPartialEq for peabiru_core::DrivingSide
+impl core::marker::Forget for peabiru_core::DrivingSide
+impl core::marker::Freeze for peabiru_core::DrivingSide
+impl core::marker::Send for peabiru_core::DrivingSide
+impl core::marker::Sync for peabiru_core::DrivingSide
+impl core::marker::Unpin for peabiru_core::DrivingSide
+impl core::marker::UnsafeUnpin for peabiru_core::DrivingSide
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::DrivingSide
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::DrivingSide
 #[non_exhaustive] pub enum peabiru_core::Elevation
 pub peabiru_core::Elevation::Minetti
 pub peabiru_core::Elevation::None
@@ -336,6 +363,34 @@ impl core::marker::Unpin for peabiru_core::Mode
 impl core::marker::UnsafeUnpin for peabiru_core::Mode
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::Mode
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::Mode
+pub enum peabiru_core::OsrmGeometry
+pub peabiru_core::OsrmGeometry::Geojson
+pub peabiru_core::OsrmGeometry::Polyline
+pub peabiru_core::OsrmGeometry::Polyline6
+impl peabiru_core::OsrmGeometry
+pub const peabiru_core::OsrmGeometry::ALL: &'static [peabiru_core::OsrmGeometry]
+pub fn peabiru_core::OsrmGeometry::name(self) -> &'static str
+impl core::clone::Clone for peabiru_core::OsrmGeometry
+pub fn peabiru_core::OsrmGeometry::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::OsrmGeometry
+impl core::cmp::PartialEq for peabiru_core::OsrmGeometry
+pub fn peabiru_core::OsrmGeometry::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::OsrmGeometry
+pub fn peabiru_core::OsrmGeometry::default() -> Self
+impl core::fmt::Debug for peabiru_core::OsrmGeometry
+pub fn peabiru_core::OsrmGeometry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for peabiru_core::OsrmGeometry
+pub fn peabiru_core::OsrmGeometry::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for peabiru_core::OsrmGeometry
+impl core::marker::StructuralPartialEq for peabiru_core::OsrmGeometry
+impl core::marker::Forget for peabiru_core::OsrmGeometry
+impl core::marker::Freeze for peabiru_core::OsrmGeometry
+impl core::marker::Send for peabiru_core::OsrmGeometry
+impl core::marker::Sync for peabiru_core::OsrmGeometry
+impl core::marker::Unpin for peabiru_core::OsrmGeometry
+impl core::marker::UnsafeUnpin for peabiru_core::OsrmGeometry
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::OsrmGeometry
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::OsrmGeometry
 #[non_exhaustive] pub enum peabiru_core::RouteError
 pub peabiru_core::RouteError::Cancelled
 pub peabiru_core::RouteError::Invalid(alloc::string::String)
@@ -1708,6 +1763,23 @@ impl core::marker::Unpin for peabiru_core::NewStop
 impl core::marker::UnsafeUnpin for peabiru_core::NewStop
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::NewStop
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::NewStop
+#[non_exhaustive] pub struct peabiru_core::OsrmParams
+pub peabiru_core::OsrmParams::driving_side: peabiru_core::DrivingSide
+pub peabiru_core::OsrmParams::geometry: peabiru_core::OsrmGeometry
+impl core::clone::Clone for peabiru_core::OsrmParams
+pub fn peabiru_core::OsrmParams::clone(&self) -> Self
+impl core::default::Default for peabiru_core::OsrmParams
+pub fn peabiru_core::OsrmParams::default() -> Self
+impl core::fmt::Debug for peabiru_core::OsrmParams
+pub fn peabiru_core::OsrmParams::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for peabiru_core::OsrmParams
+impl core::marker::Freeze for peabiru_core::OsrmParams
+impl core::marker::Send for peabiru_core::OsrmParams
+impl core::marker::Sync for peabiru_core::OsrmParams
+impl core::marker::Unpin for peabiru_core::OsrmParams
+impl core::marker::UnsafeUnpin for peabiru_core::OsrmParams
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::OsrmParams
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::OsrmParams
 #[non_exhaustive] pub struct peabiru_core::ParetoFrontier
 pub peabiru_core::ParetoFrontier::rows: alloc::vec::Vec<peabiru_core::ParetoRow>
 impl core::clone::Clone for peabiru_core::ParetoFrontier
@@ -2654,6 +2726,7 @@ pub fn peabiru_core::isochrone_lines(usize, usize, &[core::option::Option<u32>],
 pub fn peabiru_core::isochrone_polygons(&peabiru_core::TravelTimeSurface, &[f64]) -> core::result::Result<alloc::vec::Vec<peabiru_core::IsochronePolygon>, peabiru_core::RouteError>
 pub fn peabiru_core::isochrone_trip_limit(&[f64]) -> core::result::Result<i32, peabiru_core::RouteError>
 pub fn peabiru_core::locate_facilities(&peabiru_core::CostTable, &[f64], &peabiru_core::LocationParams) -> core::result::Result<peabiru_core::LocationSolution, peabiru_core::RouteError>
+pub fn peabiru_core::osrm_route(&[peabiru_core::Maneuver], &peabiru_core::OsrmParams) -> core::result::Result<alloc::string::String, peabiru_core::RouteError>
 pub fn peabiru_core::pareto_frontier(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::TransitParams, &[f64]) -> core::result::Result<peabiru_core::ParetoFrontier, peabiru_core::RouteError>
 pub fn peabiru_core::read_fare_structure(&[u8], &str) -> core::result::Result<peabiru_core::FareStructure, peabiru_core::RouteError>
 pub fn peabiru_core::setup_fare_structure(&peabiru_core::Network, f64, &str) -> core::result::Result<peabiru_core::FareStructure, peabiru_core::RouteError>
