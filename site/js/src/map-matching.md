@@ -55,10 +55,9 @@ A trace is any of:
 - points: an array of `{lon, lat}` objects, or an object of columns, in the
   order they were passed by, with `trace_id` when there is more than one
   trace;
-- a GeoJSON object with lines (of the text of a `.geojson` file, what
-  `JSON.parse()` makes);
-- a `.gpx` or `.kml` file, `{ name, data }`, with its bytes or its text: in a
-  browser, those of the file that the user picks.
+- a GeoJSON object with lines;
+- a `.gpx`, `.kml` or `.geojson` file, `{ name, data }`, with its bytes or its
+  text: in a browser, those of the file that the user picks.
 
 [`readTrace()`](api.md#readTrace) gives the points of a file, to look at or to
 change first:

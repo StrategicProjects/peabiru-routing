@@ -64,7 +64,7 @@
 #'   `output = "directions"`, with `street_names = TRUE`.
 #' @param trace The traces, one or more:
 #'   * a string, the path of a file, as [read_trace()] reads it: `.gpx`,
-#'     `.kml`, `.csv` or, with package 'sf', `.geojson`;
+#'     `.kml`, `.geojson`, `.json` or `.csv`;
 #'   * a data frame of points with columns `lon` and `lat` (WGS 84) and, for
 #'     more than one trace, `trace_id`. The order of the rows is the order
 #'     the points were passed by, and traces come in the order they first
@@ -249,16 +249,16 @@ match_trace <- function(network,
 #'   not, and what is inside `extensions` is not read;
 #' * `.kml`: each line, those of a `MultiGeometry` one each, and each
 #'   `gx:Track`. A `.kmz` is a zipped `.kml` and has to be unzipped first;
-#' * `.geojson`, `.json` (with package 'sf'): each line. Other geometries are
-#'   left out, with a warning;
+#' * `.geojson`, `.json`: each line, in WGS 84. A `crs` that is not, or that is
+#'   a link, is an error. Other geometries are left out, with a warning;
 #' * `.csv`: the rows with columns `lon` and `lat`, by `trace_id` when there
 #'   is such a column.
 #'
 #' The id of a trace is the name of its track, route or placemark, or the
-#' first that the feature of a GeoJSON file has of `trace_id`, `id` and
-#' `name`, when no other of the file has it, and else its number in the file,
-#' from 1; the second trace of the same one has `/2` after it. Times and
-#' heights are not read.
+#' first that the feature of a GeoJSON file has of `trace_id` and `id` in its
+#' properties, its own `id`, and `name`, when no other of the file has it, and
+#' else its number in the file, from 1; the second trace of the same one has
+#' `/2` after it. Times and heights are not read.
 #'
 #' @param path A string. The path of a `.gpx`, `.kml`, `.geojson`, `.json` or
 #'   `.csv` file.
@@ -313,43 +313,30 @@ trace_from_file <- function(path, name) {
          path, "\".", call. = FALSE)
   }
   file <- path.expand(path)
-  # the core reads these, and says what a KMZ is
-  if (extension %in% c("gpx", "kml", "kmz")) return(rs_read_traces(enc2utf8(file)))
+  if (extension != "csv") {
+    # the core reads these, and says what a KMZ is
+    traces <- rs_read_traces(enc2utf8(file))
+    if (length(traces$note) > 0) warning(traces$note, call. = FALSE)
+    return(traces)
+  }
   if (!file.exists(file)) {
     stop(path, ": the file cannot be read: it does not exist.", call. = FALSE)
   }
-  if (extension == "csv") {
-    x <- utils::read.csv(file, colClasses = "character", na.strings = character(),
-                         check.names = FALSE, fileEncoding = "UTF-8-BOM")
-    names(x) <- trimws(names(x))
-    for (column in intersect(c("lon", "lat"), names(x))) {
-      text <- trimws(x[[column]])
-      text[text %in% c("", "NA")] <- NA
-      value <- suppressWarnings(as.numeric(text))
-      bad <- which(is.na(value) & !is.na(text))
-      if (length(bad) > 0) {
-        stop(path, ": ", column, " \"", text[bad[1]], "\" of row ", bad[1],
-             " is not a number.", call. = FALSE)
-      }
-      x[[column]] <- value
+  x <- utils::read.csv(file, colClasses = "character", na.strings = character(),
+                       check.names = FALSE, fileEncoding = "UTF-8-BOM")
+  names(x) <- trimws(names(x))
+  for (column in intersect(c("lon", "lat"), names(x))) {
+    text <- trimws(x[[column]])
+    text[text %in% c("", "NA")] <- NA
+    value <- suppressWarnings(as.numeric(text))
+    bad <- which(is.na(value) & !is.na(text))
+    if (length(bad) > 0) {
+      stop(path, ": ", column, " \"", text[bad[1]], "\" of row ", bad[1],
+           " is not a number.", call. = FALSE)
     }
-    return(trace_from_table(x, path))
+    x[[column]] <- value
   }
-  if (!requireNamespace("sf", quietly = TRUE)) {
-    stop("Package 'sf' is needed to read a GeoJSON file; install it, or give ",
-         "the points as a 'data.frame' with 'lon' and 'lat'.", call. = FALSE)
-  }
-  # GeoJSON alone: left to guess the format by the content, GDAL also opens
-  # those that point to other files or addresses. An id that looks like a
-  # date stays the text it is
-  x <- tryCatch(
-    sf::st_read(file, drivers = "GeoJSON", quiet = TRUE, stringsAsFactors = FALSE,
-                options = "DATE_AS_STRING=YES"),
-    error = function(e) {
-      stop(path, ": not GeoJSON: ", conditionMessage(e), call. = FALSE)
-    }
-  )
-  trace_from_lines(x, path)
+  trace_from_table(x, path)
 }
 
 # The points of a table, by `trace_id` in the order these first appear.

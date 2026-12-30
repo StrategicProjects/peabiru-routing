@@ -4,13 +4,12 @@ streets."""
 from __future__ import annotations
 
 import csv
-import json
 import math
 import os
 import sys
 import warnings
 from dataclasses import dataclass
-from typing import Any, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Any, Iterable, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -346,7 +345,8 @@ def read_trace(path: PathLike) -> pd.DataFrame:
         - ``.kml``: each line, those of a ``MultiGeometry`` one each, and
           each ``gx:Track``. A ``.kmz`` is a zipped ``.kml`` and has to be
           unzipped first;
-        - ``.geojson``, ``.json``: each line. Other geometries are left out,
+        - ``.geojson``, ``.json``: each line, in WGS 84. A ``crs`` that is
+          not, or that is a link, is an error. Other geometries are left out,
           with a warning;
         - ``.csv``: the rows with columns ``lon`` and ``lat``, by
           ``trace_id`` when there is such a column.
@@ -466,10 +466,11 @@ def _from_file(path: Any, name: str) -> _Traces:
         raise FileNotFoundError(f"File '{path}' does not exist")
     if extension == ".csv":
         return _from_csv(file)
-    if extension in (".geojson", ".json"):
-        return _from_geojson(file)
     # the engine reads these, and says what a KMZ is
     r = _peabiru.read_traces(file)
+    if r["note"] is not None:
+        # at the call of match_trace() or read_trace()
+        warnings.warn(r["note"], stacklevel=_depth())
     return _Traces(r["ids"], _i32(r["n_points"]).tolist(), _f64(r["lon"]).copy(),
                    _f64(r["lat"]).copy())
 
@@ -533,60 +534,7 @@ def _from_shapes(shapes: Iterable[Any], names: Optional[List[Optional[str]]] = N
             return [line for p in parts for line in p[0]], sum(p[1] for p in parts)
         return [], int(g.geom_type != "MultiLineString")
 
-    return _from_lines([lines(g) for g in shapes], names, "'trace'")
-
-
-def _from_geojson(file: str) -> _Traces:
-    try:
-        with open(file, encoding="utf-8-sig") as f:
-            v = json.load(f)
-    except ValueError as e:
-        raise ValueError(f"{file}: not GeoJSON: {e}") from None
-
-    def position(p: Any) -> Tuple[float, float]:
-        lon, lat = p[0], p[1]
-        if any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in (lon, lat)):
-            raise TypeError
-        return float(lon), float(lat)
-
-    def line(coordinates: Any) -> np.ndarray:
-        if not isinstance(coordinates, list):
-            raise TypeError
-        return np.array([position(p) for p in coordinates], dtype=np.float64).reshape(-1, 2)
-
-    def lines(g: Any) -> Tuple[List[np.ndarray], int]:
-        kind = g.get("type") if isinstance(g, dict) else g
-        if kind == "LineString":
-            return [line(g["coordinates"])], 0
-        if kind == "MultiLineString":
-            return [line(c) for c in g["coordinates"]], 0
-        if kind == "GeometryCollection":
-            parts = [lines(p) for p in g.get("geometries") or []]
-            return [line for p in parts for line in p[0]], sum(p[1] for p in parts)
-        if kind is None or kind in ("Point", "MultiPoint", "Polygon", "MultiPolygon"):
-            return [], 1
-        raise ValueError(f"{file}: not GeoJSON: a geometry of no known type")
-
-    features = v.get("features") if isinstance(v, dict) else None
-    parts, names = [], []
-    for f in features if isinstance(features, list) else [v]:
-        feature = f if isinstance(f, dict) else {}
-        try:
-            parts.append(lines(feature.get("geometry") if feature.get("type") == "Feature" else f))
-        except (TypeError, KeyError, IndexError):
-            raise ValueError(f"{file}: bad coordinates in a geometry") from None
-        p = feature.get("properties")
-        p = p if isinstance(p, dict) else {}
-        own = (p.get("trace_id"), p.get("id"), feature.get("id"), p.get("name"))
-        names.append(_first_id(v for v in own if not isinstance(v, bool)))
-    return _from_lines(parts, names, file)
-
-
-def _from_lines(
-    parts: Sequence[Tuple[List[np.ndarray], int]], names: Optional[List[Optional[str]]], name: str
-) -> _Traces:
-    """The traces of features, each with its lines and how many of its
-    geometries are something else, which are left out."""
+    parts = [lines(g) for g in shapes]
     kept = [(None if names is None else names[k], lines)
             for k, (lines, _) in enumerate(parts) if lines]
     # a line with no points is no trace
@@ -595,12 +543,12 @@ def _from_lines(
     others = sum(n for _, n in parts)
     if not xy:
         raise ValueError(
-            f"{name} has no lines (LineString, MultiLineString)"
+            "'trace' has no lines (LineString, MultiLineString)"
             + (": give points as a 'DataFrame' with 'lon' and 'lat'" if others else "") + "."
         )
     if others:
         # at the call of match_trace() or read_trace()
-        warnings.warn(f"{others} geometry(ies) of {name} other than lines are left out.",
+        warnings.warn(f"{others} geometry(ies) of 'trace' other than lines are left out.",
                       stacklevel=_depth())
     ids = _peabiru.trace_ids([(n, len(lines)) for n, lines in kept])
     points = np.concatenate(xy)

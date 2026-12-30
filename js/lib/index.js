@@ -2998,13 +2998,12 @@ function idText(x) {
   return typeof x === "number" || typeof x === "bigint" ? String(x) : null;
 }
 
-/** The traces of the bytes, or the text, of a .gpx or .kml file. */
-function traceFile(name, data, nameOf, dataOf) {
+/** The traces of the bytes, or the text, of a .gpx, .kml, .geojson or .json file. */
+function traceFile(name, data, nameOf, dataOf, warn) {
   assertString(name, nameOf);
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : bytesOf(data, dataOf);
-  if (/\.(geojson|json|csv)$/i.test(name)) {
-    const instead = /csv$/i.test(name) ? "its points as rows {trace_id, lon, lat}" : "the object that JSON.parse() makes of its text";
-    throw new RangeError(`Only .gpx and .kml files are read, not "${name}": give matchTrace() ${instead}.`);
+  if (/\.csv$/i.test(name)) {
+    throw new RangeError(`Only .gpx, .kml, .geojson and .json files are read, not "${name}": give matchTrace() its points as rows {trace_id, lon, lat}.`);
   }
   let parts;
   try {
@@ -3012,7 +3011,8 @@ function traceFile(name, data, nameOf, dataOf) {
   } catch (e) {
     throw engineError(e);
   }
-  const [ids, nPoints, lat, lon] = parts;
+  const [ids, nPoints, lat, lon, note] = parts;
+  if (note !== null) warn(note);
   return { ids, nPoints, lat, lon };
 }
 
@@ -3108,19 +3108,19 @@ function traceInput(trace, warn) {
     if (Array.isArray(trace)) {
       if (trace.every((r) => r !== null && typeof r === "object")) return tracePoints(trace);
     } else if (typeof trace.type === "string") return traceLines(trace, warn);
-    else if (trace.data !== undefined) return traceFile(trace.name, trace.data, "trace.name", "trace.data");
+    else if (trace.data !== undefined) return traceFile(trace.name, trace.data, "trace.name", "trace.data", warn);
     else if (trace.lon !== undefined || trace.lat !== undefined) return tracePoints(trace);
   }
-  fail("trace", "Must be points (an array of {lon, lat} objects or an object of columns {lon, lat}, with trace_id for more than one trace), a GeoJSON object of lines, or a .gpx or .kml file {name, data}", TypeError);
+  fail("trace", "Must be points (an array of {lon, lat} objects or an object of columns {lon, lat}, with trace_id for more than one trace), a GeoJSON object of lines, or a .gpx, .kml or .geojson file {name, data}", TypeError);
 }
 
 /**
- * The points of the traces of a .gpx or .kml file, one row per point. See
- * index.d.ts.
+ * The points of the traces of a .gpx, .kml, .geojson or .json file, one row
+ * per point. See index.d.ts.
  */
 export function readTrace(name, data) {
   needInit();
-  const { ids, nPoints, lat, lon } = traceFile(name, data, "name", "data");
+  const { ids, nPoints, lat, lon } = traceFile(name, data, "name", "data", warner());
   let at = 0;
   return ids.flatMap((id, t) => Array.from({ length: nPoints[t] }, (_, k) => {
     const row = { trace_id: id, point: k + 1, lon: lon[at], lat: lat[at] };

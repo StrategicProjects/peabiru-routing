@@ -29,7 +29,7 @@ match_trace(
 \item{trace}{The traces, one or more:
 \itemize{
 \item a string, the path of a file, as \code{\link[=read_trace]{read_trace()}} reads it: \code{.gpx},
-\code{.kml}, \code{.csv} or, with package 'sf', \code{.geojson};
+\code{.kml}, \code{.geojson}, \code{.json} or \code{.csv};
 \item a data frame of points with columns \code{lon} and \code{lat} (WGS 84) and, for
 more than one trace, \code{trace_id}. The order of the rows is the order
 the points were passed by, and traces come in the order they first

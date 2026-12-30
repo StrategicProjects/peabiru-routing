@@ -4,10 +4,10 @@
 
 use super::directions::{maneuver_columns, osrm_params};
 use super::{f64_bytes, i32_bytes, interruptible, points, value_err, Network};
-use peabiru_core::unstable::traces_with_ids;
+use peabiru_core::unstable::{read_traces_with_note, traces_with_ids};
 use peabiru_core::{
-    match_trace as match_trace_core, osrm_match, read_traces as read_traces_core, Maneuver,
-    MatchParams, MatchedPoint, MatchedStretch, Trace,
+    match_trace as match_trace_core, osrm_match, Maneuver, MatchParams, MatchedPoint,
+    MatchedStretch, Trace,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -180,12 +180,15 @@ fn point_columns(
     out.set_item("osm_id", way)
 }
 
-/// The traces of a `.gpx` or `.kml` file as a dict: `ids` (a list) and
-/// `n_points` (int32 bytes), one per trace, and the points of all of them
-/// as `lon` and `lat` (float64 bytes).
+/// The traces of a `.gpx`, `.kml`, `.geojson` or `.json` file as a dict:
+/// `ids` (a list) and `n_points` (int32 bytes), one per trace, the points of
+/// all of them as `lon` and `lat` (float64 bytes), and `note`, the warning to
+/// give if geometries are left out or None.
 #[pyfunction]
 pub(crate) fn read_traces(py: Python<'_>, path: PathBuf) -> PyResult<Bound<'_, PyDict>> {
-    let traces = py.detach(|| read_traces_core(&path)).map_err(value_err)?;
+    let (traces, note) = py
+        .detach(|| read_traces_with_note(&path))
+        .map_err(value_err)?;
     let out = PyDict::new(py);
     let ids: Vec<&str> = traces.iter().map(|t| t.id.as_str()).collect();
     out.set_item("ids", ids)?;
@@ -197,6 +200,7 @@ pub(crate) fn read_traces(py: Python<'_>, path: PathBuf) -> PyResult<Bound<'_, P
     };
     out.set_item("lon", f64_bytes(py, &column(|p| p.1))?)?;
     out.set_item("lat", f64_bytes(py, &column(|p| p.0))?)?;
+    out.set_item("note", note)?;
     Ok(out)
 }
 

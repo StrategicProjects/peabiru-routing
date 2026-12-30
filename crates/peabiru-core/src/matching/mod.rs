@@ -8,7 +8,9 @@
 //! numbers that decide are in [`thresholds`].
 
 pub(crate) mod files;
+mod geojson;
 mod hidden;
+mod json;
 pub(crate) mod osrm;
 mod places;
 #[cfg(test)]

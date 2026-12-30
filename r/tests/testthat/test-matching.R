@@ -161,7 +161,6 @@ test_that("lines have the ids of their features", {
 })
 
 test_that("a GeoJSON file gives the ids of the command line", {
-  skip_if_not_installed("sf")
   local_output("data.frame")
   feature <- function(own, properties) {
     paste0("{\"type\":\"Feature\",", own, "\"properties\":", properties,
@@ -175,33 +174,25 @@ test_that("a GeoJSON file gives the ids of the command line", {
   ids <- function(...) unique(read_trace(write(...))$trace_id)
   # as in the test traces_that_are_on_no_street of the command line
   expect_identical(ids(feature("", "{\"name\":\"a\",\"id\":\" \",\"trace_id\":\"b\"}"),
-                       feature("", "{\"name\":\"a\",\"id\":\"c\"}"),
-                       feature("", "{\"name\":\"a\",\"id\":null}")), c("b", "c", "a"))
-  expect_identical(ids(feature("\"id\":\"c\",", "{\"name\":\"a\"}"),
-                       feature("", "{\"name\":\"d\"}")), c("c", "d"))
-  expect_identical(ids(feature("", "{\"id\":9.0}"), feature("", "{\"id\":1.5}")), c("9", "1.5"))
+                       feature("\"id\":\"c\",", "{\"name\":\"a\"}"),
+                       feature("\"id\":8,", "{\"name\":\"a\",\"id\":9.0}"),
+                       feature("", "{\"name\":\"a\",\"id\":null}"),
+                       feature("", "{\"id\":1.5}"), feature("", "null")),
+                   c("b", "c", "9", "a", "1.5", "6"))
   expect_identical(ids(feature("", "{\"id\":\"2024-05-01\"}"),
                        feature("", "{\"id\":\"2024-05-02\"}")), c("2024-05-01", "2024-05-02"))
   x <- read_trace(write(feature("", "{}")))
   expect_identical(x, data.frame(trace_id = "1", point = 1:2, lon = c(1, 3), lat = c(2, 4)))
 })
 
-test_that("a file named .geojson is read as GeoJSON alone", {
-  skip_if_not_installed("sf")
-  dir <- new_dir()
-  other <- file.path(dir, "other.gpkg")
-  sf::st_write(sf::st_sf(id = "other", geometry = sf::st_sfc(line(), crs = 4326)),
-               other, quiet = TRUE)
-  # a GDAL virtual dataset, which names another file to read
-  file <- file.path(dir, "lines.geojson")
-  writeLines(paste0("<OGRVRTDataSource><OGRVRTLayer name=\"other\"><SrcDataSource>", other,
-                    "</SrcDataSource></OGRVRTLayer></OGRVRTDataSource>"), file)
-  expect_identical(sf::st_read(file, quiet = TRUE)$id, "other")
-  expect_error(read_trace(file), "lines.geojson: not GeoJSON", fixed = TRUE)
-  expect_error(match_trace(fixture_network(), file), "lines.geojson: not GeoJSON", fixed = TRUE)
-  # nor another format under that name
-  file.copy(other, file, overwrite = TRUE)
-  expect_error(read_trace(file), "lines.geojson: not GeoJSON", fixed = TRUE)
+test_that("the geometries of a file that are no lines are left out", {
+  local_output("data.frame")
+  file <- file.path(new_dir(), "lines.json")
+  writeLines(paste0("{\"type\":\"GeometryCollection\",\"geometries\":[{\"type\":\"Point\",\"coordinates\":[1,2]},",
+                    "{\"type\":\"MultiLineString\",\"coordinates\":[[[1,2],[3,4]],[],[[5,6]]]}]}"), file)
+  expect_warning(x <- read_trace(file), "1 geometry\\(ies\\) of .*lines.json other than lines are left out")
+  expect_identical(x, data.frame(trace_id = c("1", "1", "1/2"), point = c(1L, 2L, 1L),
+                                 lon = c(1, 3, 5), lat = c(2, 4, 6)))
 })
 
 test_that("files that are no traces are errors", {
@@ -215,6 +206,18 @@ test_that("files that are no traces are errors", {
   fails("bad.gpx", "<gpx><trk></gpx>", "bad.gpx: byte 11: </gpx> closes <trk>")
   fails("bad.kml", "<kml/>", "there are no lines")
   fails("bad.kmz", "PK", "unzip it")
+  fails("a.json", "{", "not JSON")
+  fails("b.json", "{}", "not GeoJSON: a geometry of no known type")
+  # what names another file or an address is not read, nor is that
+  fails("vrt.geojson", "<OGRVRTDataSource><OGRVRTLayer name=\"a\"/></OGRVRTDataSource>",
+        "vrt.geojson: byte 1: not JSON")
+  with_crs <- function(crs) {
+    paste0("{\"type\":\"LineString\",\"coordinates\":[[1,2],[3,4]],\"crs\":", crs, "}")
+  }
+  fails("link.geojson", with_crs("{\"type\":\"link\",\"properties\":{\"href\":\"http://127.0.0.1:9/crs\"}}"),
+        "the crs is a link, which is not followed")
+  fails("utm.geojson", with_crs("{\"type\":\"name\",\"properties\":{\"name\":\"EPSG:31985\"}}"),
+        "the crs is 'EPSG:31985': only longitude and latitude in WGS 84")
   fails("ride.fit", "x", "must be a .gpx, .kml, .geojson, .json or .csv file")
   fails("a.csv", c("lon,lat", "1,2", "1,"), "A coordinate is missing in row 2")
   fails("b.csv", c("lon,lat", "1,x"), "lat \"x\" of row 1 is not a number")

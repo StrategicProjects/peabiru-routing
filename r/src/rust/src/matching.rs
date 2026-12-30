@@ -6,10 +6,9 @@ use super::directions::{maneuver_columns, osrm_params};
 use super::{err, interruptible, network, rstrs, Outcome};
 use extendr_api::prelude::*;
 use extendr_api::Result;
-use peabiru_core::unstable::traces_with_ids;
+use peabiru_core::unstable::{read_traces_with_note, traces_with_ids};
 use peabiru_core::{
-    match_trace, osrm_match, read_traces, Maneuver, MatchParams, MatchedPoint, MatchedStretch,
-    Trace,
+    match_trace, osrm_match, Maneuver, MatchParams, MatchedPoint, MatchedStretch, Trace,
 };
 
 /// The traces with these ids, whose points follow each other in `lat` and
@@ -183,12 +182,13 @@ fn point_columns(rows: &[(i32, &MatchedPoint)]) -> [(&'static str, Robj); 12] {
     ]
 }
 
-/// The traces of a `.gpx` or `.kml` file: `ids` and `n_points`, one per
-/// trace, and the points of all of them as `lon` and `lat`.
+/// The traces of a `.gpx`, `.kml`, `.geojson` or `.json` file: `ids` and
+/// `n_points`, one per trace, the points of all of them as `lon` and `lat`,
+/// and `note`, a warning to give if geometries are left out.
 /// @noRd
 #[extendr]
 fn rs_read_traces(path: &str) -> Result<Robj> {
-    let traces = read_traces(path).map_err(err)?;
+    let (traces, note) = read_traces_with_note(path).map_err(err)?;
     let ids: Vec<&str> = traces.iter().map(|t| t.id.as_str()).collect();
     let n_points: Vec<i32> = traces.iter().map(|t| t.points.len() as i32).collect();
     let column = |f: fn(&(f64, f64)) -> f64| -> Vec<f64> {
@@ -199,7 +199,8 @@ fn rs_read_traces(path: &str) -> Result<Robj> {
         ids = ids,
         n_points = n_points,
         lon = column(|p| p.1),
-        lat = column(|p| p.0)
+        lat = column(|p| p.0),
+        note = note.into_iter().collect::<Vec<String>>()
     )
     .into())
 }

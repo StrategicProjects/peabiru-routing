@@ -1,6 +1,7 @@
-//! The readers of GPX and KML files, good and bad.
+//! The readers of GPX, KML and GeoJSON files, good and bad.
 
 use crate::matching::xml::DEEPEST;
+use crate::unstable::traces_from_bytes_with_note;
 use crate::{traces_from_bytes, RouteError, Trace};
 use std::time::{Duration, Instant};
 
@@ -39,6 +40,23 @@ const KML: &str = r#"<?xml version="1.0"?>
   <Folder><Placemark><gx:Track><when>2026-12-30T10:00:00Z</when>
     <gx:coord>5 6 7</gx:coord><gx:coord> 5.5 6.5 </gx:coord></gx:Track></Placemark></Folder>
 </Document></kml>
+"#;
+
+const GEOJSON: &str = r#"{
+  "name": "rides", "features": [
+    { "type": "Feature", "properties": { "name": "ida \u00e9 \ud83d\ude97 \"volta\"\/", "n": -1.5e+3 },
+      "geometry": { "type": "LineString", "coordinates": [ [-46.6, -23.5, 760.2], [-4.67E1, -23.6, null] ] } },
+    { "type": "Feature", "properties": null, "geometry": null },
+    { "geometry": { "coordinates": [[[1, 2], [3, 4]], [], [[5e0, 60.0e-1]]], "type": "MultiLineString" },
+      "type": "Feature", "bbox": [true, false, {}, []] },
+    { "type": "Feature", "id": 7, "geometry": { "type": "GeometryCollection", "geometries": [
+      { "type": "Point", "coordinates": [0, 0] }, { "type": "LineString", "coordinates": [[7, 8]] },
+      { "type": "GeometryCollection", "geometries": [{ "type": "LineString", "coordinates": [[9, 10]] }] },
+      { "type": "Polygon", "coordinates": [[[0, 0], [1, 1], [0, 1], [0, 0]]] } ] } },
+    { "\u0074ype": "LineString", "coordinates": [[11, 12]] }
+  ], "crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+  "type": "FeatureCollection"
+}
 "#;
 
 fn read(name: &str, text: &str) -> Vec<Trace> {
@@ -135,7 +153,9 @@ fn what_is_not_read_is_an_error() {
     assert!(error("a.kml", b"<kml/>").contains("there are no lines"));
     assert!(error("a.kmz", b"").contains("unzip"));
     assert!(error("a.kml", b"PK\x03\x04rest").contains("unzip"));
-    assert!(error("a.fit", b"").contains("a.fit: a trace is read from"));
+    assert!(
+        error("a.fit", b"").contains("a.fit: a trace is read from a .gpx, .kml, .geojson or .json")
+    );
     let missing = crate::read_traces("no/such/file.gpx").unwrap_err();
     assert!(missing.to_string().starts_with("no/such/file.gpx: "));
 
@@ -237,7 +257,7 @@ fn spoilt_files_never_panic() {
     let mut try_it = |name: &str, bytes: &[u8]| {
         read += usize::from(traces_from_bytes(name, bytes).is_ok());
     };
-    for (name, text) in [("a.gpx", GPX), ("a.kml", KML)] {
+    for (name, text) in [("a.gpx", GPX), ("a.kml", KML), ("a.geojson", GEOJSON)] {
         let bytes = text.as_bytes();
         for end in 0..=bytes.len() {
             try_it(name, &bytes[..end]);
@@ -255,6 +275,9 @@ fn spoilt_files_never_panic() {
                 0 => spoilt[i] ^= 1 << (rng.next() % 8),
                 1 => {
                     spoilt.remove(i);
+                }
+                2 if name == "a.geojson" => {
+                    spoilt[i] = b"[]{},:\"\\-.e0u\xc3"[(rng.next() % 14) as usize];
                 }
                 2 => spoilt[i] = b"<>/&;'\"=! \xc3"[(rng.next() % 11) as usize],
                 3 => spoilt.swap(i, j),
@@ -302,6 +325,43 @@ fn long_and_deep_files_are_read_at_once() {
     );
     let marks = "<Placemark><Track><coord>1 2</coord></Track></Placemark>".repeat(n);
     assert_eq!(read("a.kml", &format!("<kml>{marks}</kml>")).len(), n);
+
+    let name = "a.json";
+    for deep in ["[", r#"{"a":"#, r#"{"geometry":"#, r#"{"geometries":["#] {
+        let m = error(name, deep.repeat(n).as_bytes());
+        assert!(m.contains("a value is inside 256 others"), "{m}");
+    }
+    let k = DEEPEST / 2 - 2;
+    let within = |inside: &str| {
+        let open = r#"{"type":"GeometryCollection","geometries":["#.repeat(k);
+        format!("{open}{inside}{}", "]}".repeat(k))
+    };
+    let line = r#"{"type":"LineString","coordinates":0}"#;
+    assert!(error(name, within(line).as_bytes()).contains("bad coordinates"));
+    // the members that say what the coordinates are come after them, or not
+    let points = vec!["[1,2]"; n].join(",");
+    for text in [
+        format!(r#"{{"coordinates":[{points}],"type":"LineString"}}"#),
+        within(&format!(
+            r#"{{"coordinates":[{}],"type":"MultiLineString"}}"#,
+            vec!["[[1,2]]"; n].join(",")
+        )),
+        format!(
+            r#"{{"features":[{}]}}"#,
+            vec![r#"{"type":"LineString","coordinates":[[1,2]]}"#; n].join(",")
+        ),
+    ] {
+        let traces = read(name, &text);
+        assert_eq!(traces.iter().map(|t| t.points.len()).sum::<usize>(), n);
+    }
+    for bad in [
+        "\"", "\\", "\"\\", "\\u", "-", "1", "1e", "[]", "{}", "[1,", ",", "\u{e9}",
+    ] {
+        for before in ["", "[", "\"", r#"{"type":"#] {
+            let text = format!("{before}{}", bad.repeat(n));
+            let _ = traces_from_bytes(name, text.as_bytes());
+        }
+    }
     let took = start.elapsed();
     assert!(took < Duration::from_secs(20), "{took:?}");
 }
@@ -333,4 +393,250 @@ fn points_that_are_no_places() {
             format!("<kml><LineString><coordinates>1,2\n {tuple}</coordinates></LineString></kml>");
         error_at("a.kml", &text, &format!("{tuple}<"), why);
     }
+}
+
+#[test]
+fn geojson_lines() {
+    let (traces, note) = traces_from_bytes_with_note("A.GeoJSON", GEOJSON.as_bytes()).unwrap();
+    let line: &[(f64, f64)] = &[(-23.5, -46.6), (-23.6, -46.7)];
+    assert_eq!(
+        told(&traces),
+        [
+            ("ida \u{e9} \u{1f697} \"volta\"/", line),
+            ("2", &[(2.0, 1.0), (4.0, 3.0)]),
+            ("2/2", &[(6.0, 5.0)]),
+            ("7", &[(8.0, 7.0)]),
+            ("7/2", &[(10.0, 9.0)]),
+            ("4", &[(12.0, 11.0)]),
+        ]
+    );
+    let note = note.unwrap();
+    assert_eq!(
+        note,
+        "3 geometry(ies) of A.GeoJSON other than lines are left out."
+    );
+    assert_eq!(
+        read("a.json", &format!("\u{feff}{GEOJSON}")),
+        traces,
+        "with a byte order mark"
+    );
+
+    // a feature and a geometry alone
+    let line = r#"{"type":"LineString","coordinates":[[1,2]]}"#;
+    let feature = format!(r#"{{"type":"Feature","id":"x","geometry":{line}}}"#);
+    for (text, id) in [(line, "1"), (&*feature, "x")] {
+        let (traces, note) = traces_from_bytes_with_note("a.json", text.as_bytes()).unwrap();
+        assert_eq!(told(&traces), [(id, &[(2.0, 1.0)][..])]);
+        assert_eq!(note, None);
+    }
+}
+
+#[test]
+fn geojson_ids() {
+    let ids = |features: &[(&str, &str)]| -> Vec<String> {
+        let feature = |(own, properties): &(&str, &str)| {
+            format!(
+                r#"{{"type":"Feature",{own}"properties":{{{properties}}},
+                "geometry":{{"type":"LineString","coordinates":[[1,2]]}}}}"#
+            )
+        };
+        let all: Vec<String> = features.iter().map(feature).collect();
+        let traces = read("a.json", &format!(r#"{{"features":[{}]}}"#, all.join(",")));
+        traces.into_iter().map(|t| t.id).collect()
+    };
+    assert_eq!(
+        ids(&[
+            (r#""id":"no","#, r#""name":"a","id":"no","trace_id":"b""#),
+            (r#""id":"no","#, r#""trace_id":" ","name":"a","id":9.0"#),
+            (r#""id":"c","#, r#""name":"a","id":null"#),
+            (r#""id":[1],"#, r#""name":"a","id":true"#),
+            (r#""id":{"id":1},"#, r#""x":{"name":"a"}"#),
+        ]),
+        ["b", "9", "c", "a", "5"]
+    );
+    for (number, id) in [
+        ("7", "7"),
+        ("-0", "-0"),
+        ("1.50", "1.5"),
+        ("7e0", "7"),
+        ("9007199254740993", "9007199254740993"),
+        ("18446744073709551615", "18446744073709551615"),
+        ("18446744073709551616", "1.8446744073709552e+19"),
+        ("1e15", "1000000000000000.0"),
+        ("0.00001", "0.00001"),
+        ("0.000001", "1e-6"),
+        ("0.1234567890123456789", "0.12345678901234568"),
+    ] {
+        assert_eq!(ids(&[("", &format!(r#""id":{number}"#))]), [id]);
+    }
+}
+
+#[test]
+fn the_crs_of_geojson() {
+    let with = |crs: &str| {
+        format!(r#"{{"type":"LineString","coordinates":[[500000,7400000]],"crs":{crs}}}"#)
+    };
+    let named = |name: &str| format!(r#"{{"type":"name","properties":{{"name":"{name}"}}}}"#);
+    for name in [
+        "urn:ogc:def:crs:OGC:1.3:CRS84",
+        "urn:ogc:def:crs:OGC::CRS84",
+        "urn:ogc:def:crs:EPSG::4326",
+        "urn:ogc:def:crs:EPSG:6.9:4326",
+        "http://www.opengis.net/def/crs/OGC/1.3/CRS84",
+        "http:\\/\\/www.opengis.net\\/def\\/crs\\/EPSG\\/0\\/4326",
+        "EPSG:4326",
+        "epsg:4326",
+        "OGC:CRS84",
+        "CRS84",
+    ] {
+        let text = with(&named(name)).replace("[500000,7400000]", "[1,2]");
+        assert_eq!(read("a.json", &text)[0].points, [(2.0, 1.0)]);
+    }
+    let null = with("null").replace("[500000,7400000]", "[1,2]");
+    assert_eq!(read("a.json", &null).len(), 1);
+
+    // what is wrong is the crs, and not the places in it
+    let give = "only longitude and latitude in WGS 84 (EPSG:4326) are read";
+    for name in [
+        "EPSG:31985",
+        "urn:ogc:def:crs:EPSG::3857",
+        "urn:ogc:def:crs:EPSG:4326",
+        "4326",
+        "",
+    ] {
+        let why = format!("the crs is '{name}': {give}");
+        error_at("a.json", &with(&named(name)), r#"{"type":"name""#, &why);
+    }
+    let link = r#"{"type":"link","properties":{"href":"http://127.0.0.1:9/crs","type":"proj4"}}"#;
+    let why = "the crs is a link, which is not followed";
+    error_at("a.json", &with(link), r#"{"type":"link""#, why);
+    let named_link = link.replace("href", r#"name":"EPSG:4326","href"#);
+    error_at("a.json", &with(&named_link), r#"{"type":"link""#, why);
+    for (crs, why) in [
+        ("{ }", "the crs has no name"),
+        (r#"{ "type":"name"}"#, "the crs has no name"),
+        (r#" "EPSG:4326""#, "the crs is not one"),
+    ] {
+        error_at("a.json", &with(crs), crs.trim_start(), why);
+    }
+    // that of a feature, and after the lines
+    let text = format!(r#"{{"features":[{}],"crs":null}}"#, with(link));
+    error_at("a.json", &text, r#"{"type":"link""#, why);
+    let text = format!(
+        r#"{{"features":[{}],"crs":{link}}}"#,
+        with("null").replace(r#","crs":null"#, "")
+    );
+    error_at("a.json", &text, r#"{"type":"link""#, why);
+}
+
+#[test]
+fn text_that_is_not_json() {
+    for (text, at, why) in [
+        ("", 1, "the text ends where a value is expected"),
+        ("<VRTDataset/>", 1, "a value is expected"),
+        ("[1", 3, "the text ends inside"),
+        ("[1,]", 4, "a value is expected"),
+        ("[1 2]", 4, "a comma or the end"),
+        ("[1}", 3, "a comma or the end"),
+        ("{} {}", 4, "more text after the document"),
+        ("{a:1}", 2, "the name of a member"),
+        (r#"{"a":1,}"#, 8, "the name of a member"),
+        (r#"{"a" 1}"#, 6, "a colon"),
+        (r#"{"a":}"#, 6, "a value is expected"),
+        ("[tru]", 2, "a value is expected"),
+        ("[truer]", 6, "a comma or the end"),
+        ("[NaN]", 2, "a value is expected"),
+        ("[+1]", 2, "a value is expected"),
+        ("[.5]", 2, "a value is expected"),
+        ("[01]", 2, "a number starts with 0"),
+        ("[-]", 3, "a digit"),
+        ("[1.]", 4, "a digit"),
+        ("[1e+]", 5, "a digit"),
+        (r#"["a]"#, 2, "a string has no end"),
+        ("[\"a\nb\"]", 4, "a control character"),
+        (r#"["\x"]"#, 3, "an escape of no known kind"),
+        (r#"["\"#, 3, "an escape of no known kind"),
+        (r#"["\u12"]"#, 3, "four hexadecimal digits"),
+        (r#"["\u+123"]"#, 3, "four hexadecimal digits"),
+        (r#"["\ud83d"]"#, 3, "half of a character"),
+        (r#"["\ud83d\u0041"]"#, 3, "half of a character"),
+        (r#"["\ude97"]"#, 3, "half of a character"),
+    ] {
+        let m = error("a.geojson", text.as_bytes());
+        let start = format!("a.geojson: byte {at}: not JSON: ");
+        assert!(m.starts_with(&start) && m.contains(why), "{text}: {m}");
+    }
+    let m = error("a.json", b"\xef\xbb\xbf[\"\xff\"]");
+    assert!(m.contains("byte 6: the text is not UTF-8"), "{m}");
+}
+
+#[test]
+fn json_that_is_no_geojson_of_lines() {
+    for text in [
+        "null",
+        "{\"features\":[]}",
+        r#"{"type":"Feature"}"#,
+        r#"{"type":"Point","coordinates":"of any kind"}"#,
+        r#"{"type":"LineString","coordinates":[]}"#,
+        r#"{"type":"GeometryCollection"}"#,
+    ] {
+        assert!(
+            error("a.json", text.as_bytes()).contains("there are no lines"),
+            "{text}"
+        );
+    }
+    for (text, found, why) in [
+        ("[1]", "[1]", "not GeoJSON: a geometry of no known type"),
+        (r#"{"a":1}"#, "{", "of no known type"),
+        (r#"{"type":"Line"}"#, "{", "of no known type, 'Line'"),
+        (r#"{"features":[5]}"#, "5", "of no known type"),
+        (r#"{"type":"LineString"}"#, "{", "bad coordinates"),
+        (
+            r#"{"type":"LineString","coordinates":{}}"#,
+            "{}",
+            "bad coordinates",
+        ),
+        (
+            r#"{"type":"LineString","coordinates":[[1,2],[3]]}"#,
+            "[3]",
+            "bad coordinates",
+        ),
+        (
+            r#"{"type":"LineString","coordinates":[["1",2]]}"#,
+            r#""1""#,
+            "bad coordinates",
+        ),
+        (
+            r#"{"type":"MultiLineString","coordinates":[[1,2]]}"#,
+            "1",
+            "bad coordinates",
+        ),
+        (
+            r#"{"type":"LineString","coordinates":[[1,2],[3,95]]}"#,
+            "[3",
+            "[3,95] is not a place in degrees",
+        ),
+        (
+            r#"{"type":"LineString","coordinates":[[-1e999,2]]}"#,
+            "[-",
+            "[-1e999,2] is not a place in degrees",
+        ),
+        (
+            r#"{"type":"Point","id":1,"type":"LineString"}"#,
+            r#""type":"L"#,
+            "\"type\" is there twice",
+        ),
+        (
+            r#"{"type":"Feature","properties":{"name":1, "name":2}}"#,
+            r#""name":2"#,
+            "\"name\" is there twice",
+        ),
+    ] {
+        error_at("a.json", text, found, why);
+    }
+    // a member that says nothing for the type is not looked into
+    let text = r#"{"type":"LineString","coordinates":[[1,2]],"geometry":5,"geometries":[
+        {"type":"LineString","coordinates":0},{"type":"LineString","coordinates":[[3,4]]}],
+        "x":1,"x":2}"#;
+    assert_eq!(told(&read("a.json", text)), [("1", &[(2.0, 1.0)][..])]);
 }

@@ -6,8 +6,8 @@ of a GPX, a KML, a GeoJSON and a CSV file are the same, ids included.
 The traces are made of car trips between points of the network: their lines
 as they are, points along them with errors of a few metres to 20 m and 30 m
 to 1 km apart, some that leave the streets for a while, and one on no street.
-They are written with 10 decimals: with 17 digits, `as.numeric()` of R (.csv)
-and the JSON reader of the command line (.geojson) may be one unit in the last
+They are written with all their digits, but for those of the CSV, with 10
+decimals: with 17 digits, `as.numeric()` of R may be one unit in the last
 place off what the others read.
 By default on the sample network and its points; give another data directory,
 or a network saved with street names, and points (`id`, `lon`, `lat`), and
@@ -95,7 +95,6 @@ const plan = JSON.parse(readFileSync(`${dir}/plan.json`, "utf8"));
 const onWarning = () => {};
 const read = (file) => {
   const data = readFileSync(`${dir}/${file}`);
-  if (file.endsWith("json")) return JSON.parse(data.toString());
   if (!file.endsWith("csv")) return { name: file, data };
   const [, ...rows] = data.toString().trim().split("\n");
   return rows.map((r) => r.split(",")).map(([trace_id, lon, lat]) => ({ trace_id, lon: Number(lon), lat: Number(lat) }));
@@ -107,6 +106,9 @@ for (const file of plan.files) {
     for (const output of plan.tables) {
       const x = await peabiru.matchTrace(network, trace, { ...options, output });
       writeFileSync(`${dir}/js-${file}-${k}-${output}`, JSON.stringify(x));
+      if (file.endsWith("json")) {
+        assert.deepEqual(await peabiru.matchTrace(network, JSON.parse(trace.data.toString()), { ...options, output }), x);
+      }
       if (output === "points" && trace.name) {
         assert.deepEqual(await peabiru.matchTrace(network, peabiru.readTrace(file, trace.data), { ...options, output }), x);
       }
@@ -153,7 +155,7 @@ def make_traces(network, pts, n):
         if leaves:
             third = len(points) // 3
             points[third:2 * third] = [(x + 5, y) for x, y in points[third:2 * third]]
-        traces.append(([(round(x, 10), round(y, 10)) for x, y in points], len(traces)))
+        traces.append((points, len(traces)))
     far = [(line[0][0] + 5, line[0][1]), (line[0][0] + 5.01, line[0][1])]
     names = {0: "caf\u00e9 <1> & \"2\"", 1: "twice", 2: "twice", 3: "  ", 4: "007", 5: None}
     return [(names.get(k, f"trace {k}"), points) for points, k in traces] + [("far", far)]
@@ -180,7 +182,7 @@ def write_files(tmp, traces):
     (tmp / "traces.geojson").write_text(
         json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
     (tmp / "traces.csv").write_text("trace_id,lon,lat\n" + "".join(
-        f"0{k},{n(x)},{n(y)}\n" for k, (_, p) in enumerate(traces) for x, y in p))
+        f"0{k},{n(round(x, 10))},{n(round(y, 10))}\n" for k, (_, p) in enumerate(traces) for x, y in p))
 
 
 def rows_of_features(gj, table):

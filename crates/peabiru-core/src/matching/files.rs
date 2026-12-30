@@ -1,34 +1,45 @@
-//! Traces from GPX and KML files ([`read_traces`]).
+//! Traces from GPX, KML and GeoJSON files ([`read_traces`]).
 
+use super::geojson::geojson;
 use super::xml::{bad, shown, Bad, Piece, Reader};
 use super::Trace;
 use crate::RouteError;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-/// The traces of a GPX or a KML file, told apart by its name (`.gpx`,
-/// `.kml`, in capitals or not), in the order of the file.
+/// The traces of a GPX, a KML or a GeoJSON file, told apart by its name
+/// (`.gpx`, `.kml`, `.geojson` or `.json`, in capitals or not), in the order
+/// of the file.
 ///
 /// - GPX: each segment (`trkseg`) of each track (`trk`) is a trace, and so is
 ///   each route (`rte`). Waypoints alone (`wpt`) are not, and what is inside
 ///   `extensions` is not read.
 /// - KML: each `LineString` is a trace, those of a `MultiGeometry` one each,
 ///   and so is each `gx:Track`. Points and polygons are not.
+/// - GeoJSON: each `LineString` is a trace, and so is each line of a
+///   `MultiLineString`, of a feature, of a `GeometryCollection` or alone.
+///   Points and polygons are not. The places are longitude and latitude in
+///   WGS 84.
 ///
 /// The id of a trace ([`Trace::id`]) is the `name` of its track, route or
-/// `Placemark`, when it has one that no other of the file has, and else the
-/// number of that track, route or placemark (of those with lines) in the
-/// file, from 1. The second trace of the same one has `/2` after it, the
-/// third `/3`. When that would give two traces the same id, all go by number.
+/// `Placemark`, or the first that its GeoJSON feature has of `trace_id` and
+/// `id` in the properties, its own `id` and the property `name` (a text or a
+/// number). That is when no other of the file has the same; else it is the
+/// number of that track, route, placemark or feature (of those with lines)
+/// in the file, from 1. The second trace of the same one has `/2` after it,
+/// the third `/3`. When that would give two traces the same id, all go by
+/// number.
 ///
 /// Heights and times are not read: the durations of a matched trace are
 /// those of the network. A segment without points is no trace.
 ///
 /// [`RouteError::Invalid`], with the file and the byte (from 1), for a text
-/// that is not well-formed XML in UTF-8, one with a document type
+/// that is not well-formed XML or JSON in UTF-8, one with a document type
 /// declaration, or a point without a latitude and a longitude in degrees;
-/// for a file with no trace; and for any other kind of file, a KMZ among
-/// them, which has to be unzipped first.
+/// for GeoJSON with a `crs` other than WGS 84 (`EPSG:4326` or `CRS84`), one
+/// given by a link included, which is not followed, or with a member that is
+/// read twice in an object; for a file with no trace; and for any other kind
+/// of file, a KMZ among them, which has to be unzipped first.
 ///
 /// ```no_run
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -39,20 +50,33 @@ use std::path::Path;
 /// # }
 /// ```
 pub fn read_traces(path: impl AsRef<Path>) -> Result<Vec<Trace>, RouteError> {
-    let path = path.as_ref();
-    let name = path.to_string_lossy();
-    format_of(&name)?;
-    let bytes = std::fs::read(path)
-        .map_err(|e| RouteError::Invalid(format!("{name}: the file cannot be read: {e}")))?;
-    traces_from_bytes(&name, &bytes)
+    Ok(read_with_note(path.as_ref())?.0)
 }
 
 /// [`read_traces`] of the bytes of a file called `name`, for callers without
 /// a file system. The name says what they are and is in the messages.
 pub fn traces_from_bytes(name: &str, bytes: &[u8]) -> Result<Vec<Trace>, RouteError> {
+    Ok(from_bytes_with_note(name, bytes)?.0)
+}
+
+/// [`read_traces`], and a warning for who asked if geometries of a GeoJSON
+/// file are left out.
+pub(crate) fn read_with_note(path: &Path) -> Result<(Vec<Trace>, Option<String>), RouteError> {
+    let name = path.to_string_lossy();
+    format_of(&name)?;
+    let bytes = std::fs::read(path)
+        .map_err(|e| RouteError::Invalid(format!("{name}: the file cannot be read: {e}")))?;
+    from_bytes_with_note(&name, &bytes)
+}
+
+/// [`read_with_note`] of the bytes of a file.
+pub(crate) fn from_bytes_with_note(
+    name: &str,
+    bytes: &[u8],
+) -> Result<(Vec<Trace>, Option<String>), RouteError> {
     let format = format_of(name)?;
-    let invalid = |b: Bad| RouteError::Invalid(format!("{name}: byte {}: {}", b.at + 1, b.why));
-    if bytes.starts_with(b"PK\x03\x04") {
+    let is_xml = !matches!(format, Format::GeoJson);
+    if is_xml && bytes.starts_with(b"PK\x03\x04") {
         return Err(RouteError::Invalid(format!("{name}: {ZIPPED}")));
     }
     let start = if bytes.starts_with(b"\xef\xbb\xbf") {
@@ -60,25 +84,28 @@ pub fn traces_from_bytes(name: &str, bytes: &[u8]) -> Result<Vec<Trace>, RouteEr
     } else {
         0
     };
-    let from_start = |b: Bad| Bad {
-        at: b.at + start,
-        ..b
+    let bytes = &bytes[start..];
+    let read = || match format {
+        Format::Gpx => Ok((gpx(utf8(declared(bytes)?)?)?, 0)),
+        Format::Kml => Ok((kml(utf8(declared(bytes)?)?)?, 0)),
+        Format::GeoJson => geojson(utf8(bytes)?),
     };
-    let text = utf8(&bytes[start..]).map_err(|b| invalid(from_start(b)))?;
-    let groups = match format {
-        Format::Gpx => gpx(text),
-        Format::Kml => kml(text),
-    }
-    .map_err(|b| invalid(from_start(b)))?;
+    let (groups, others) = read().map_err(|b: Bad| {
+        let at = b.at + start + 1;
+        RouteError::Invalid(format!("{name}: byte {at}: {}", b.why))
+    })?;
     let traces = with_ids(groups);
     if traces.is_empty() {
         let what = match format {
             Format::Gpx => "tracks or routes with points (waypoints alone are not a trace)",
             Format::Kml => "lines or tracks with points",
+            Format::GeoJson => "lines with points (LineString, MultiLineString)",
         };
         return Err(RouteError::Invalid(format!("{name}: there are no {what}")));
     }
-    Ok(traces)
+    let note = (others > 0)
+        .then(|| format!("{others} geometry(ies) of {name} other than lines are left out."));
+    Ok((traces, note))
 }
 
 const ZIPPED: &str = "a KMZ (a zipped file) is not read: unzip it and give the .kml inside";
@@ -87,6 +114,7 @@ const ZIPPED: &str = "a KMZ (a zipped file) is not read: unzip it and give the .
 enum Format {
     Gpx,
     Kml,
+    GeoJson,
 }
 
 fn format_of(name: &str) -> Result<Format, RouteError> {
@@ -94,16 +122,22 @@ fn format_of(name: &str) -> Result<Format, RouteError> {
     match extension.map(str::to_ascii_lowercase).as_deref() {
         Some("gpx") => Ok(Format::Gpx),
         Some("kml") => Ok(Format::Kml),
+        Some("geojson" | "json") => Ok(Format::GeoJson),
         Some("kmz") => Err(RouteError::Invalid(format!("{name}: {ZIPPED}"))),
         _ => Err(RouteError::Invalid(format!(
-            "{name}: a trace is read from a .gpx or a .kml file"
+            "{name}: a trace is read from a .gpx, .kml, .geojson or .json file"
         ))),
     }
 }
 
-/// The bytes as text; an error where they are not UTF-8, or where the
-/// document says it is in another encoding and has more than ASCII.
+/// The bytes as text; an error where they are not UTF-8.
 fn utf8(bytes: &[u8]) -> Result<&str, Bad> {
+    std::str::from_utf8(bytes).or_else(|e| bad(e.valid_up_to(), "the text is not UTF-8"))
+}
+
+/// The bytes of an XML document; an error where it says it is in another
+/// encoding and has more than ASCII.
+fn declared(bytes: &[u8]) -> Result<&[u8], Bad> {
     let declared = declared_encoding(bytes);
     let other = declared.filter(|e| {
         let e = e.to_ascii_lowercase();
@@ -118,7 +152,7 @@ fn utf8(bytes: &[u8]) -> Result<&str, Bad> {
             ),
         );
     }
-    std::str::from_utf8(bytes).or_else(|e| bad(e.valid_up_to(), "the text is not UTF-8"))
+    Ok(bytes)
 }
 
 /// The `encoding` of the XML declaration.

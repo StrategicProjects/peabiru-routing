@@ -5,9 +5,8 @@ use crate::common::*;
 use crate::trips::{
     check_osrm_options, check_street_names, maneuver_values, osrm_params, MANEUVER_COLS,
 };
-use peabiru_core::unstable::traces_with_ids;
-use peabiru_core::{match_trace, osrm_match, read_traces, MatchParams, MatchedTrace, Trace};
-use serde_json::Value;
+use peabiru_core::unstable::read_traces_with_note;
+use peabiru_core::{match_trace, osrm_match, MatchParams, MatchedTrace, Trace};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -181,18 +180,19 @@ fn read(ctx: &Ctx, path: &Path) -> Res<Vec<Trace>> {
     let extension = path.extension().and_then(|e| e.to_str());
     match extension.map(str::to_ascii_lowercase).as_deref() {
         Some("csv") => csv(path),
-        _ if is_geojson(path) => geojson(ctx, path),
-        // the core says what other files are
-        Some("gpx" | "kml" | "kmz") => read_traces(path).map_err(runtime),
+        // the core says what a KMZ is
+        Some("gpx" | "kml" | "kmz" | "geojson" | "json") => {
+            let (traces, note) = read_traces_with_note(path).map_err(runtime)?;
+            if let Some(note) = note {
+                ctx.warn(note);
+            }
+            Ok(traces)
+        }
         _ => Err(usage(format!(
             "--trace must be a .gpx, .kml, .geojson, .json or .csv file, got '{}'",
             path.display()
         ))),
     }
-}
-
-fn is_place(lon: f64, lat: f64) -> bool {
-    lat.abs() <= 90.0 && lon.abs() <= 180.0
 }
 
 /// The points of a CSV file with `lon`, `lat` and perhaps `trace_id`: the
@@ -215,7 +215,7 @@ fn csv(path: &Path) -> Res<Vec<Trace>> {
                 line()
             )));
         };
-        if !is_place(lon, lat) {
+        if lat.abs() > 90.0 || lon.abs() > 180.0 {
             return Err(runtime(format!(
                 "{}: lon {lon}, lat {lat} is not a place in degrees",
                 line()
@@ -231,111 +231,4 @@ fn csv(path: &Path) -> Res<Vec<Trace>> {
         return Err(runtime(format!("{}: there are no points", path.display())));
     }
     Ok(traces)
-}
-
-/// The lines of a GeoJSON file, each a trace; the other geometries are left
-/// out (a warning).
-fn geojson(ctx: &Ctx, path: &Path) -> Res<Vec<Trace>> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| runtime(format!("cannot read {}: {e}", path.display())))?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let v: Value = serde_json::from_str(text)
-        .map_err(|e| runtime(format!("{}: not GeoJSON: {e}", path.display())))?;
-    let features: Vec<&Value> = match v.get("features") {
-        Some(Value::Array(f)) => f.iter().collect(),
-        _ => vec![&v],
-    };
-    let mut groups = Vec::new();
-    let mut others = 0;
-    for f in features {
-        let geometry = match f.get("type").and_then(Value::as_str) {
-            Some("Feature") => f.get("geometry").unwrap_or(&Value::Null),
-            _ => f,
-        };
-        let mut lines = Vec::new();
-        others += read_lines(path, geometry, &mut lines)?;
-        if lines.is_empty() {
-            continue;
-        }
-        // the first of these that it has; the `id` of the feature itself is
-        // where GeoJSON puts it, and what GDAL gives as a column of that name
-        let property = |key: &str| f.get("properties").and_then(|p| p.get(key));
-        let ids = [
-            property("trace_id"),
-            property("id"),
-            f.get("id"),
-            property("name"),
-        ];
-        groups.push((ids.into_iter().flatten().find_map(id_text), lines));
-    }
-    let traces = traces_with_ids(groups);
-    if traces.is_empty() {
-        return Err(runtime(format!(
-            "{}: there are no lines (LineString, MultiLineString)",
-            path.display()
-        )));
-    }
-    if others > 0 {
-        ctx.warn(format!(
-            "{}: {others} geometry(ies) other than lines are left out",
-            path.display()
-        ));
-    }
-    Ok(traces)
-}
-
-/// An id as text: a string that is not blank, or a number, a whole one
-/// without decimals.
-fn id_text(v: &Value) -> Option<String> {
-    match v {
-        Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
-        Value::Number(n) => Some(match n.as_f64() {
-            Some(x) if n.is_f64() && x.fract() == 0.0 && x.abs() < 1e15 => format!("{x:.0}"),
-            _ => n.to_string(),
-        }),
-        _ => None,
-    }
-}
-
-/// Add the lines of a geometry, `(lat, lon)`, and say how many of its parts
-/// are something else.
-fn read_lines(path: &Path, g: &Value, lines: &mut Vec<Vec<(f64, f64)>>) -> Res<usize> {
-    let part = |key: &str| g.get(key).unwrap_or(&Value::Null);
-    let mut line = |v: &Value| -> Res<()> {
-        let points = positions(path, v)?;
-        if let Some([lon, lat]) = points.iter().find(|p| !is_place(p[0], p[1])) {
-            return Err(runtime(format!(
-                "{}: [{lon},{lat}] is not a place in degrees (longitude, latitude)",
-                path.display()
-            )));
-        }
-        lines.push(points.into_iter().map(|[lon, lat]| (lat, lon)).collect());
-        Ok(())
-    };
-    match g.get("type").and_then(Value::as_str) {
-        Some("LineString") => line(part("coordinates"))?,
-        Some("MultiLineString") => {
-            let bad = || runtime(format!("{}: bad coordinates in a geometry", path.display()));
-            let all = part("coordinates").as_array().ok_or_else(bad)?;
-            all.iter().try_for_each(line)?;
-        }
-        Some("GeometryCollection") => {
-            let all = part("geometries").as_array();
-            let mut others = 0;
-            for g in all.into_iter().flatten() {
-                others += read_lines(path, g, lines)?;
-            }
-            return Ok(others);
-        }
-        Some("Point" | "MultiPoint" | "Polygon" | "MultiPolygon") => return Ok(1),
-        // a feature without a geometry
-        None if g.is_null() => return Ok(1),
-        _ => {
-            return Err(runtime(format!(
-                "{}: not GeoJSON: a geometry of no known type",
-                path.display()
-            )))
-        }
-    }
-    Ok(0)
 }

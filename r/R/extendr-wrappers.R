@@ -327,8 +327,9 @@ rs_floating_catchment <- function(n_demand, n_sites, pair_demand, pair_site, pai
 #' @noRd
 rs_match_trace <- function(ptr, ids, n_points, lat, lon, radius, gps_accuracy, output, n_threads, drop_geometry, scenario, osrm) .Call(wrap__rs_match_trace, ptr, ids, n_points, lat, lon, radius, gps_accuracy, output, n_threads, drop_geometry, scenario, osrm)
 
-#' The traces of a `.gpx` or `.kml` file: `ids` and `n_points`, one per
-#' trace, and the points of all of them as `lon` and `lat`.
+#' The traces of a `.gpx`, `.kml`, `.geojson` or `.json` file: `ids` and
+#' `n_points`, one per trace, the points of all of them as `lon` and `lat`,
+#' and `note`, a warning to give if geometries are left out.
 #' @noRd
 rs_read_traces <- function(path) .Call(wrap__rs_read_traces, path)
 

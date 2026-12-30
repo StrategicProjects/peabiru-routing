@@ -63,7 +63,7 @@ steps[, c("type", "modifier", "name", "distance")]
 
 A trace is any of:
 
-* the path of a `.gpx`, `.kml`, `.csv` or, with package 'sf', `.geojson` file;
+* the path of a `.gpx`, `.kml`, `.geojson` or `.csv` file;
 * a data frame of points with columns `lon` and `lat`, in the order they were
   passed by, and `trace_id` when there is more than one trace;
 * an `sf` or `sfc` of lines.

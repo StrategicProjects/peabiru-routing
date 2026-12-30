@@ -5,10 +5,10 @@
 use super::directions::{maneuver_columns, osrm_params};
 use super::{err, f64_array, i32_array, points, route_err, strings, Network};
 use js_sys::Array;
-use peabiru_core::unstable::traces_with_ids;
+use peabiru_core::unstable::{traces_from_bytes_with_note, traces_with_ids};
 use peabiru_core::{
-    match_trace as match_trace_core, osrm_match, traces_from_bytes, Maneuver, MatchParams,
-    MatchedPoint, MatchedStretch, Trace,
+    match_trace as match_trace_core, osrm_match, Maneuver, MatchParams, MatchedPoint,
+    MatchedStretch, Trace,
 };
 use wasm_bindgen::prelude::*;
 
@@ -155,12 +155,14 @@ fn point_columns(rows: &[(i32, &MatchedPoint)]) -> [JsValue; 12] {
     ]
 }
 
-/// The traces of the bytes of a `.gpx` or `.kml` file called `name`: an
-/// array of the ids and the numbers of points (Int32Array), one per trace,
-/// and the `lat` and `lon` of the points of all of them (Float64Array).
+/// The traces of the bytes of a `.gpx`, `.kml`, `.geojson` or `.json` file
+/// called `name`: an array of the ids and the numbers of points
+/// (Int32Array), one per trace, the `lat` and `lon` of the points of all of
+/// them (Float64Array) and the warning to give if geometries are left out,
+/// or null.
 #[wasm_bindgen]
 pub fn read_traces(name: &str, bytes: &[u8]) -> Result<JsValue, JsError> {
-    let traces = traces_from_bytes(name, bytes).map_err(route_err)?;
+    let (traces, note) = traces_from_bytes_with_note(name, bytes).map_err(route_err)?;
     let ids: Vec<String> = traces.iter().map(|t| t.id.clone()).collect();
     let n_points: Vec<i32> = traces.iter().map(|t| t.points.len() as i32).collect();
     let column = |f: fn(&(f64, f64)) -> f64| -> JsValue {
@@ -172,6 +174,7 @@ pub fn read_traces(name: &str, bytes: &[u8]) -> Result<JsValue, JsError> {
         i32_array(&n_points),
         column(|p| p.0),
         column(|p| p.1),
+        note.map_or(JsValue::NULL, |n| n.into()),
     ]
     .into_iter()
     .collect::<Array>()

@@ -29,17 +29,17 @@ The traces of a file are:
 not, and what is inside \code{extensions} is not read;
 \item \code{.kml}: each line, those of a \code{MultiGeometry} one each, and each
 \code{gx:Track}. A \code{.kmz} is a zipped \code{.kml} and has to be unzipped first;
-\item \code{.geojson}, \code{.json} (with package 'sf'): each line. Other geometries are
-left out, with a warning;
+\item \code{.geojson}, \code{.json}: each line, in WGS 84. A \code{crs} that is not, or that is
+a link, is an error. Other geometries are left out, with a warning;
 \item \code{.csv}: the rows with columns \code{lon} and \code{lat}, by \code{trace_id} when there
 is such a column.
 }
 
 The id of a trace is the name of its track, route or placemark, or the
-first that the feature of a GeoJSON file has of \code{trace_id}, \code{id} and
-\code{name}, when no other of the file has it, and else its number in the file,
-from 1; the second trace of the same one has \verb{/2} after it. Times and
-heights are not read.
+first that the feature of a GeoJSON file has of \code{trace_id} and \code{id} in its
+properties, its own \code{id}, and \code{name}, when no other of the file has it, and
+else its number in the file, from 1; the second trace of the same one has
+\verb{/2} after it. Times and heights are not read.
 }
 \examples{
 file <- tempfile(fileext = ".gpx")

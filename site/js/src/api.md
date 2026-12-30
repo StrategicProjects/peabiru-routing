@@ -732,9 +732,7 @@ export type Traces =
 
 The traces of `matchTrace()`, one or more:
 
-- points: an array of `{lon, lat}` objects or an object of columns `lon`, `lat` (WGS 84), with `trace_id` for more than one trace. The order of the rows is the order the points were passed by, and traces come in the order they first appear. Without `trace_id` all are one trace, `"1"`; - a GeoJSON object with lines (a [`FeatureCollection`](#FeatureCollection), a [`Feature`](#Feature), a [`LineString`](#LineString), a `MultiLineString` or a `GeometryCollection`), each line a trace. The id of a feature is the first it has of `trace_id` and `id` in its properties, its own `id`, and `name`, when no other feature has it, and else its number, from 1; the second line of the same feature has `/2` after it; - a `.gpx` or `.kml` file, `{ name, data }`, as `readTrace()` reads it.
-
-Of the text of a `.geojson` file, give the object that `JSON.parse()` makes; of a `.csv` file, its rows.
+- points: an array of `{lon, lat}` objects or an object of columns `lon`, `lat` (WGS 84), with `trace_id` for more than one trace. The order of the rows is the order the points were passed by, and traces come in the order they first appear. Without `trace_id` all are one trace, `"1"`; - a GeoJSON object with lines (a [`FeatureCollection`](#FeatureCollection), a [`Feature`](#Feature), a [`LineString`](#LineString), a `MultiLineString` or a `GeometryCollection`), each line a trace. The id of a feature is the first it has of `trace_id` and `id` in its properties, its own `id`, and `name`, when no other feature has it, and else its number, from 1; the second line of the same feature has `/2` after it; - a `.gpx`, `.kml`, `.geojson` or `.json` file, `{ name, data }`, as `readTrace()` reads it. Of a `.csv` file, give the rows.
 
 ### MatchTraceOptions {#MatchTraceOptions}
 
@@ -884,7 +882,7 @@ export declare function readTrace(
 ): TracePoint[];
 ```
 
-The points of the traces of a `.gpx` or `.kml` file, one row per point, in the order of the file: to look at, to filter or to change before `matchTrace()`, which takes them (and `{ name, data }` as well). `name` is the name of the file, whose extension says what it is, and `data` its bytes or its text. It needs the WebAssembly module: `await init()` or `buildNetwork()` first.
+The points of the traces of a `.gpx`, `.kml`, `.geojson` or `.json` file, one row per point, in the order of the file: to look at, to filter or to change before `matchTrace()`, which takes them (and `{ name, data }` as well). `name` is the name of the file, whose extension says what it is, and `data` its bytes or its text. It needs the WebAssembly module: `await init()` or `buildNetwork()` first.
 
 ```js
 await peabiru.init();
@@ -894,7 +892,7 @@ const gpx = `<gpx><trk><name>ride</name><trkseg>
 console.log(peabiru.readTrace("ride.gpx", gpx));
 ```
 
-The traces are, of a `.gpx`, each segment of each track and each route (waypoints alone are not, and what is inside `extensions` is not read); of a `.kml`, each line, those of a `MultiGeometry` one each, and each `gx:Track` (a `.kmz` is a zipped `.kml` and has to be unzipped first). The id of a trace is the name of its track, route or placemark, when no other of the file has it, and else its number in the file, from 1; the second trace of the same one has `/2` after it. Times and heights are not read.
+The traces are, of a `.gpx`, each segment of each track and each route (waypoints alone are not, and what is inside `extensions` is not read); of a `.kml`, each line, those of a `MultiGeometry` one each, and each `gx:Track` (a `.kmz` is a zipped `.kml` and has to be unzipped first); of a `.geojson` or `.json`, each line, in WGS 84: a `crs` that is not, or that is a link, is an error, and other geometries are left out, with a warning (to `onWarning` in `matchTrace()`, else to the console). The id of a trace is the name of its track, route or placemark, or the first that a GeoJSON feature has of `trace_id` and `id` in its properties, its own `id`, and `name`, when no other of the file has it, and else its number in the file, from 1; the second trace of the same one has `/2` after it. Times and heights are not read.
 
 ### TracePoint {#TracePoint}
 

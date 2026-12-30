@@ -254,10 +254,14 @@ def test_a_geojson_file_gives_the_ids_of_the_command_line(tmp_path):
     ("d.csv", "lon,lat\n", "has no points"),
     ("e.csv", "id,lat\n1,2\n", "'lon'"),
     ("f.csv", "", "'lon'"),
-    ("a.json", "{", "not GeoJSON"),
-    ("b.json", "{}", "has no lines"),
+    ("a.json", "{", "a.json: byte 2: not JSON"),
+    ("b.json", "{}", "not GeoJSON: a geometry of no known type"),
     ("vrt.geojson", "<OGRVRTDataSource><OGRVRTLayer name='a'><SrcDataSource>b.gpkg</SrcDataSource>"
-     "</OGRVRTLayer></OGRVRTDataSource>", "vrt.geojson: not GeoJSON"),
+     "</OGRVRTLayer></OGRVRTDataSource>", "vrt.geojson: byte 1: not JSON"),
+    ("link.geojson", '{"type":"LineString","coordinates":[[1,2],[3,4]],"crs":{"type":"link",'
+     '"properties":{"href":"http://127.0.0.1:9/crs"}}}', "the crs is a link, which is not followed"),
+    ("utm.geojson", '{"type":"LineString","coordinates":[[1,2],[3,4]],"crs":{"type":"name",'
+     '"properties":{"name":"EPSG:31985"}}}', "the crs is 'EPSG:31985': only longitude and latitude"),
     ("c.json", '{"type":"Topology"}', "a geometry of no known type"),
     ("d.json", '{"type":"LineString","coordinates":[[1,2],[3]]}', "bad coordinates"),
     ("e.json", '{"type":"LineString","coordinates":[["1",2],[3,4]]}', "bad coordinates"),

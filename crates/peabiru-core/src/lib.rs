@@ -171,8 +171,9 @@
 //! follow by car: the way driven, with its street edges, length and time,
 //! the place of each point on it and, on a network with street names, the
 //! directions along it. Where a trace is on no street it is kept as it came.
-//! [`read_traces`] reads traces from GPX and KML files, and [`osrm_match`]
-//! writes a matched trace in JSON, in the shape of OSRM's match answer.
+//! [`read_traces`] reads traces from GPX, KML and GeoJSON files, and
+//! [`osrm_match`] writes a matched trace in JSON, in the shape of OSRM's
+//! match answer.
 //!
 //! # Fares
 //!
@@ -394,6 +395,23 @@ pub mod unstable {
     ) -> Vec<crate::Trace> {
         let group = |(name, lines)| crate::matching::files::Group { name, lines };
         crate::matching::files::with_ids(groups.into_iter().map(group).collect())
+    }
+
+    /// [`read_traces`](crate::read_traces) and, for whoever called, a
+    /// warning if geometries of the file are left out.
+    pub fn read_traces_with_note(
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<(Vec<crate::Trace>, Option<String>), crate::RouteError> {
+        crate::matching::files::read_with_note(path.as_ref())
+    }
+
+    /// [`traces_from_bytes`](crate::traces_from_bytes) with the warning of
+    /// [`read_traces_with_note`].
+    pub fn traces_from_bytes_with_note(
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<(Vec<crate::Trace>, Option<String>), crate::RouteError> {
+        crate::matching::files::from_bytes_with_note(name, bytes)
     }
     pub use crate::isochrone::CxxLibrary;
     pub use crate::transit_scenario::ModificationFields;

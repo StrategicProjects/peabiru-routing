@@ -151,6 +151,38 @@ test("lines have the ids of their features", async () => {
   assert.deepEqual(warnings, ["2 geometry(ies) of 'trace' other than lines are left out."]);
 });
 
+test("a GeoJSON file gives the same as its object", async () => {
+  const net = await sampleNetwork();
+  const point = { type: "Point", coordinates: [1, 2] };
+  const features = [
+    { type: "Feature", id: "caf\u00e9", properties: null, geometry: LINE }, { type: "Feature", properties: {}, geometry: point },
+    { type: "Feature", properties: { id: 1.5 }, geometry: { type: "MultiLineString", coordinates: [LINE.coordinates, LINE.coordinates] } },
+  ];
+  const object = { type: "FeatureCollection", features };
+  const text = `\ufeff${JSON.stringify(object)}`;
+  const match = async (trace) => {
+    const warnings = [];
+    const x = await peabiru.matchTrace(net, trace, { output: "points", onWarning: (m) => warnings.push(m) });
+    return [x, warnings];
+  };
+  const [want, [warning]] = await match(object);
+  assert.deepEqual([...new Set(want.map((r) => r.trace_id))], ["caf\u00e9", "1.5", "1.5/2"]);
+  assert.match(warning, /^1 geometry\(ies\) of 'trace' other than lines/);
+  for (const data of [text, new TextEncoder().encode(text)]) {
+    assert.deepEqual(await match({ name: "a.json", data }), [want, ["1 geometry(ies) of a.json other than lines are left out."]]);
+  }
+  const { warn } = console;
+  const told = [];
+  console.warn = (m) => told.push(m);
+  try {
+    const x = peabiru.readTrace("A.GEOJSON", text);
+    assert.deepEqual([x.length, x[0]], [3 * LINE.coordinates.length, { trace_id: "caf\u00e9", point: 1, lon: LINE.coordinates[0][0], lat: LINE.coordinates[0][1] }]);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(told, ["1 geometry(ies) of A.GEOJSON other than lines are left out."]);
+});
+
 test("radius, gpsAccuracy and the scenario are used", async () => {
   const net = await sampleNetwork();
   const match = (trace, options) => peabiru.matchTrace(net, trace, { dropGeometry: true, onWarning() {}, ...options });
@@ -173,7 +205,11 @@ test("files and traces that are none are errors", async () => {
     ["bad.kml", "<kml/>", /there are no lines/],
     ["bad.kmz", "PK", /unzip it/],
     ["ride.fit", "x", /ride\.fit/],
-    ["a.geojson", "{}", /give matchTrace\(\) the object that JSON\.parse\(\)/],
+    ["a.geojson", "{", /a\.geojson: byte 2: not JSON/],
+    ["b.json", "{}", /b\.json: byte 1: not GeoJSON: a geometry of no known type/],
+    ["vrt.geojson", "<OGRVRTDataSource/>", /vrt\.geojson: byte 1: not JSON/],
+    ["link.geojson", JSON.stringify({ ...LINE, crs: { type: "link", properties: { href: "http://127.0.0.1:9/crs" } } }), /the crs is a link, which is not followed/],
+    ["utm.geojson", JSON.stringify({ ...LINE, crs: { type: "name", properties: { name: "EPSG:31985" } } }), /the crs is 'EPSG:31985': only longitude and latitude in WGS 84/],
     ["a.csv", "lon,lat", /give matchTrace\(\) its points as rows/],
     [1, "x", /name' failed/],
     ["a.gpx", 1, /data' failed: Must be a Uint8Array/],

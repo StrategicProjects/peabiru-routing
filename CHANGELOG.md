@@ -105,11 +105,13 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   network. Traces may have points from a few metres to some kilometres apart.
   The scenarios of car speeds apply. Only the car is supported; another
   `mode` is an error.
-- `read_traces()` reads the tracks and routes of a GPX file and the lines and
-  `gx:Track`s of a KML file, with a reader of its own that says the file and
-  the byte of what it cannot read; `traces_from_bytes()` does it from memory.
-  `peabiru match --trace` takes those, GeoJSON lines and CSV points. Times
-  are not read, nor are KMZ files.
+- `read_traces()` reads the tracks and routes of a GPX file, the lines and
+  `gx:Track`s of a KML file and the lines of a GeoJSON file, with readers of
+  its own that say the file and the byte of what they cannot read;
+  `traces_from_bytes()` does it from memory. GeoJSON is read in WGS 84: a
+  `crs` that is not, or that is a link, is an error, and nothing that a file
+  points to is opened. `peabiru match --trace` takes those and CSV points.
+  Times are not read, nor are KMZ files.
 - `osrm_match()` and `peabiru match --format osrm` write a matched trace in
   JSON in the shape of OSRM's match answer: a route per stretch along the
   streets and a tracepoint per point, `null` in the gaps; `NoMatch` for a
@@ -121,8 +123,9 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   and `format = "osrm"` with the directions. They take a table of points
   (`lon`, `lat`, `trace_id`), lines (`sf`, GeoDataFrame, GeoSeries, shapely or
   a GeoJSON object) or a file: in R and Python the path of a `.gpx`, `.kml`,
-  `.geojson` or `.csv`, in JavaScript the name and the bytes of a `.gpx` or
-  `.kml`. A trace on no street gives a warning.
+  `.geojson` or `.csv`, in JavaScript the name and the bytes of a `.gpx`,
+  `.kml` or `.geojson`. A trace on no street gives a warning, and so do
+  geometries that are no lines, which are left out.
 - `read_trace()` (`readTrace()` in JavaScript) gives the points of the traces
   of a file as a table.
 - No other result changes.

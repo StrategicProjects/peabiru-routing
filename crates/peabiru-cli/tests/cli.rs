@@ -1873,7 +1873,17 @@ fn traces_and_options_that_are_refused() {
         ),
         ("bad.kml", "<kml/>", "there are no lines"),
         ("bad.kmz", "PK", "unzip it"),
-        ("bad.geojson", "[1", "not GeoJSON"),
+        ("bad.geojson", "[1", "bad.geojson: byte 3: not JSON"),
+        (
+            "vrt.geojson",
+            "<OGRVRTDataSource/>",
+            "vrt.geojson: byte 1: not JSON",
+        ),
+        (
+            "link.geojson",
+            r#"{"type":"LineString","coordinates":[[1,2],[3,4]],"crs":{"type":"link","properties":{"href":"http://127.0.0.1:9/crs"}}}"#,
+            "the crs is a link, which is not followed",
+        ),
         (
             "bad.json",
             r#"{"type":"Point","coordinates":[1,2]}"#,
