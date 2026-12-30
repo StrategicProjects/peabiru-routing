@@ -138,6 +138,7 @@ The other commands:
 | `isochrone` | polygons or street segments by cutoff | `isochrone()` |
 | `itineraries` | trips leg by leg, with their lines; alternatives with `--shortest-path false`; the trip, pattern and stops of each ride with `--ride-details`; on a network with frequency-based trips, expected waits (column `expected_wait`, and a note on stderr) | `detailed_itineraries()` |
 | `directions` | driving directions of the fastest car trip of each pair, one row per maneuver: `type` and `modifier` (`turn`, `right`), the exit of a roundabout, the street after it with its number and destinations, `distance` (metres driven) and `duration` (seconds, with those on foot between the points and the streets) to the next one, bearings, place and line; on a network built with `--street-names`. `--format osrm` writes per pair one line of JSON, `{"from_id":...,"to_id":...,"osrm":{...}}`, with the steps of OSRM's route answer (`--geometry polyline6\|polyline\|geojson`, `--driving-side`); a pair without a trip has the code `NoRoute` | `driving_directions()` |
+| `match` | map matching: the streets that the lines or GPS traces of `--trace` (`.gpx`, `.kml`, `.geojson`, `.csv`) follow by car. `--table route` (the default) has one row per stretch along the streets, with `distance`, `duration`, `edge_ids` and line, and one per gap between them, where the trace is on no street and keeps its line; `points` one row per point, with its street edge, the metres along it (`offset`) and to it (`distance`) and its place; `directions` the columns of `directions` with `trace_id` and `stretch` in place of the ids, on a network built with `--street-names`. `--format osrm` writes per trace one line of JSON, `{"trace_id":...,"osrm":{...}}`, in the shape of OSRM's match answer. `--radius` (50 m) and `--gps-accuracy` (10 m) say how far the points may be from the streets | `match_trace()` |
 | `pareto` | travel time against fare at each of `--fare-cutoffs` | `pareto_frontier()` |
 | `options` | the trips not dominated on time, fare, transfers and walking (`--legs`, `--departures`) | `trip_options()` |
 | `locate` | where to open new facilities: maximal covering, set covering, p-median or p-center (`--model`, `--n-facilities`, `--cutoff`, `--existing`, `--capacity` (a number or a column of the sites), `--coverage`; `--table flows` for who serves whom) | `locate_facilities()` |
@@ -163,6 +164,19 @@ are not used; two turns to opposite sides less than 30 m apart that go
 straight on are one junction; the bearing of a ring is that at its junction;
 and every way out of a ring open to cars counts for `exit`, but for the
 service ways passed (`highway=service`: driveways, car parks).
+
+The traces of `match`: each segment of a track and each route of a GPX file,
+each line and `gx:Track` of a KML file, each line of a GeoJSON file, and the
+rows of a CSV file with `lon`, `lat` and, for more than one trace,
+`trace_id`, in the order the points were passed by. In the first three the id
+is the name of the track, placemark or feature (`id` or `name` in the
+properties of GeoJSON) when no other has it, and else its number; the second
+line of the same one has `/2` after it. Times and heights are not read, and a
+KMZ has to be unzipped first. `--gps-accuracy` is the standard deviation of
+the points: 5 or less for a line drawn along the streets, which then gives
+back even loops of a few tens of metres; with noisier points raise `--radius`
+too, to four times it or more, or the trace breaks where a point is farther
+from its street.
 
 Every command has `--help` with its options and an example, for instance:
 

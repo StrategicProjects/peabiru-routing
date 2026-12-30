@@ -1193,14 +1193,14 @@ fn geojson_features(path: &Path) -> Res<Vec<serde_json::Value>> {
     }
 }
 
-fn is_geojson(p: &Path) -> bool {
+pub fn is_geojson(p: &Path) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("geojson") || e.eq_ignore_ascii_case("json"))
 }
 
 /// The coordinate pairs of a GeoJSON position array.
-fn positions(path: &Path, v: &serde_json::Value) -> Res<Vec<[f64; 2]>> {
+pub fn positions(path: &Path, v: &serde_json::Value) -> Res<Vec<[f64; 2]>> {
     let bad = || runtime(format!("{}: bad coordinates in a geometry", path.display()));
     v.as_array()
         .ok_or_else(bad)?
@@ -1648,6 +1648,68 @@ impl GeoJson {
     pub fn finish(mut self) -> Res<()> {
         self.out.write_str("\n]}\n")?;
         self.out.finish()
+    }
+}
+
+/// A table with a geometry per row: CSV with the geometry as WKT in a last
+/// column, or a GeoJSON feature per row.
+pub struct Table {
+    cols: Vec<&'static str>,
+    out: TableOut,
+    geometry: bool,
+}
+
+enum TableOut {
+    Csv(Out),
+    GeoJson(GeoJson),
+}
+
+impl Table {
+    /// `geometry`: whether the rows have theirs.
+    pub fn start(mut out: Out, cols: &[&'static str], geojson: bool, geometry: bool) -> Res<Table> {
+        let out = if geojson {
+            TableOut::GeoJson(GeoJson::start(out)?)
+        } else {
+            let last = geometry.then_some("geometry");
+            out.row(&cols.iter().copied().chain(last).collect::<Vec<_>>())?;
+            TableOut::Csv(out)
+        };
+        Ok(Table {
+            cols: cols.to_vec(),
+            out,
+            geometry,
+        })
+    }
+
+    pub fn row(&mut self, vals: Vec<J<'_>>, geom: Geom<'_>) -> Res<()> {
+        let geom = if self.geometry { geom } else { Geom::None };
+        match &mut self.out {
+            TableOut::GeoJson(g) => {
+                let props: Vec<(&str, J<'_>)> = self.cols.iter().copied().zip(vals).collect();
+                g.feature(&props, geom)
+            }
+            TableOut::Csv(out) => {
+                let field = |v: &J<'_>| match v {
+                    J::S(s) => s.to_string(),
+                    J::N(x) => num(*x),
+                    J::I(i) => i.to_string(),
+                    J::B(b) => b.to_string(),
+                    J::Null => String::new(),
+                };
+                let mut rec: Vec<String> = vals.iter().map(field).collect();
+                if self.geometry {
+                    rec.push(geom.wkt());
+                }
+                out.row(&rec)
+            }
+        }
+    }
+
+    pub fn finish(self) -> Res<()> {
+        match self.out {
+            TableOut::Csv(out) => out.finish(),
+            TableOut::GeoJson(g) => g.finish(),
+        }
     }
 }
 

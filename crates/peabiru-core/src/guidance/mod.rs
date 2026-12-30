@@ -12,9 +12,9 @@ mod classify;
 mod collapse;
 mod junction;
 pub(crate) mod osrm;
-mod path;
+pub(crate) mod path;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod thresholds;
 
 use crate::itinerary::geom::{java_round, without_repeats, Line};
@@ -311,13 +311,7 @@ pub(crate) fn driving_directions(
             destinations.len()
         )));
     }
-    if net.names.is_none() {
-        return Err(RouteError::Invalid(
-            "driving directions need the names and classes of the streets, and this network was \
-             built without them: build it with street_names"
-                .into(),
-        ));
-    }
+    check_names(net)?;
     let scen = crate::street::scenario::scenario_network(net, &p.scenario, true)?;
     let net = scen.as_ref().unwrap_or(net);
     let streets = Streets::new(net).expect("a scenario keeps the names");
@@ -335,7 +329,8 @@ pub(crate) fn driving_directions(
             }
             let path = car_path(net, &ip, origins[i], destinations[i], &mut scratch);
             let rows = path.map_or_else(Vec::new, |path| {
-                table(&streets, &path, &maneuvers(&streets, &path), i, p)
+                let told = maneuvers(&streets, &path);
+                table(&streets, &path, &told, i, p.drop_geometry)
             });
             out.push((i, rows));
         }
@@ -347,6 +342,31 @@ pub(crate) fn driving_directions(
         pairs[i] = rows;
     }
     Ok(pairs)
+}
+
+/// An error on a network without street names.
+pub(crate) fn check_names(net: &StreetNetwork) -> Result<(), RouteError> {
+    if net.names.is_none() {
+        return Err(RouteError::Invalid(
+            "driving directions need the names and classes of the streets, and this network was \
+             built without them: build it with street_names"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// The directions along a path, whatever it came from, as those of pair
+/// `pair`; `None` on a network without street names.
+pub(crate) fn directions_along(
+    net: &StreetNetwork,
+    path: &StreetPath,
+    pair: usize,
+    drop_geometry: bool,
+) -> Option<Vec<Maneuver>> {
+    let streets = Streets::new(net)?;
+    let told = maneuvers(&streets, path);
+    Some(table(&streets, path, &told, pair, drop_geometry))
 }
 
 /// The path of the car itinerary from `o` to `d`, `None` when there is no
@@ -401,7 +421,7 @@ fn table(
     path: &StreetPath,
     told: &[Told],
     pair: usize,
-    p: &DrivingParams,
+    drop_geometry: bool,
 ) -> Vec<Maneuver> {
     let net = streets.net;
     let n = path.steps.len();
@@ -438,7 +458,7 @@ fn table(
             };
             let [lon, lat] = place.map(wkt::ordinate_value);
             let mut line: Line = Vec::new();
-            if !p.drop_geometry {
+            if !drop_geometry {
                 line.push(place);
                 for l in &lines[t.at..to] {
                     line.extend_from_slice(&l[1..]);

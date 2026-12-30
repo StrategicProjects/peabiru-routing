@@ -45,6 +45,8 @@ use super::router::{bicycle_end_mode, bicycle_mode_on, car_turn_cost, Mode};
 use super::StreetNetwork;
 use std::collections::{HashMap, HashSet};
 
+pub(crate) mod on_edges;
+
 /// The hash of the edge keys of [`Router::at_edge`] (rustc's `FxHasher`
 /// on one word): much faster than SipHash, and nothing depends on the
 /// order of that map, which is never iterated.
@@ -321,6 +323,9 @@ pub(crate) struct Router<'a> {
     /// A car search toward a destination (set by `route()`): see
     /// [`Router::car_estimate`].
     car: Option<CarEst<'a>>,
+    /// Compare the states inside the same turn restrictions by time, as a
+    /// car search toward a destination does (set by `route_onto()`).
+    by_time: bool,
     /// Route a car search toward a destination with no estimate at all (a
     /// plain search of the same edges and costs; tests compare with it).
     #[cfg(test)]
@@ -397,6 +402,7 @@ impl<'a> Router<'a> {
             mm_per_lon_fixed: 0.0,
             max_speed_s_per_mm: 0.0,
             car: None,
+            by_time: false,
             #[cfg(test)]
             no_estimate: false,
             #[cfg(test)]
@@ -835,7 +841,7 @@ impl<'a> Router<'a> {
         }
         if a.tr != NONE && b.tr != NONE {
             return self.maps[a.tr as usize] == self.maps[b.tr as usize]
-                && (self.car.is_none() || a.dur <= b.dur);
+                && ((self.car.is_none() && !self.by_time) || a.dur <= b.dur);
         }
         false
     }

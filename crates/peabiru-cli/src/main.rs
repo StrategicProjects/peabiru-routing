@@ -10,6 +10,7 @@ mod common;
 mod inspect;
 mod legacy;
 mod locate;
+mod matching;
 mod matrix;
 mod scenario;
 mod supply;
@@ -52,6 +53,7 @@ fn main() {
         Command::Allocate(a) => ("allocate", allocate::allocate(a)),
         Command::Itineraries(a) => ("itineraries", trips::itineraries(a)),
         Command::Directions(a) => ("directions", trips::directions(a)),
+        Command::Match(a) => ("match", matching::match_traces(a)),
         Command::Pareto(a) => ("pareto", trips::pareto(a)),
         Command::Options(a) => ("options", trips::options(a)),
         Command::Snap(a) => ("snap", inspect::snap(a)),

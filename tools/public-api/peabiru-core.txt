@@ -1700,6 +1700,109 @@ impl core::marker::Unpin for peabiru_core::ManeuverJunction
 impl core::marker::UnsafeUnpin for peabiru_core::ManeuverJunction
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::ManeuverJunction
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::ManeuverJunction
+#[non_exhaustive] pub struct peabiru_core::MatchParams
+pub peabiru_core::MatchParams::cancel: peabiru_core::CancelToken
+pub peabiru_core::MatchParams::directions: bool
+pub peabiru_core::MatchParams::drop_geometry: bool
+pub peabiru_core::MatchParams::gps_accuracy: f64
+pub peabiru_core::MatchParams::mode: peabiru_core::Mode
+pub peabiru_core::MatchParams::n_threads: usize
+pub peabiru_core::MatchParams::radius: f64
+pub peabiru_core::MatchParams::scenario: peabiru_core::Scenario
+impl core::clone::Clone for peabiru_core::MatchParams
+pub fn peabiru_core::MatchParams::clone(&self) -> Self
+impl core::default::Default for peabiru_core::MatchParams
+pub fn peabiru_core::MatchParams::default() -> Self
+impl core::fmt::Debug for peabiru_core::MatchParams
+pub fn peabiru_core::MatchParams::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for peabiru_core::MatchParams
+impl core::marker::Freeze for peabiru_core::MatchParams
+impl core::marker::Send for peabiru_core::MatchParams
+impl core::marker::Sync for peabiru_core::MatchParams
+impl core::marker::Unpin for peabiru_core::MatchParams
+impl core::marker::UnsafeUnpin for peabiru_core::MatchParams
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::MatchParams
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::MatchParams
+#[non_exhaustive] pub struct peabiru_core::MatchedPoint
+pub peabiru_core::MatchedPoint::distance: core::option::Option<f64>
+pub peabiru_core::MatchedPoint::edge_id: core::option::Option<u32>
+pub peabiru_core::MatchedPoint::lat: f64
+pub peabiru_core::MatchedPoint::lon: f64
+pub peabiru_core::MatchedPoint::matched: bool
+pub peabiru_core::MatchedPoint::matched_lat: core::option::Option<f64>
+pub peabiru_core::MatchedPoint::matched_lon: core::option::Option<f64>
+pub peabiru_core::MatchedPoint::offset: core::option::Option<f64>
+pub peabiru_core::MatchedPoint::osm_id: core::option::Option<i64>
+pub peabiru_core::MatchedPoint::point: u32
+pub peabiru_core::MatchedPoint::stretch: u32
+impl core::clone::Clone for peabiru_core::MatchedPoint
+pub fn peabiru_core::MatchedPoint::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::MatchedPoint
+pub fn peabiru_core::MatchedPoint::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::MatchedPoint
+pub fn peabiru_core::MatchedPoint::default() -> Self
+impl core::fmt::Debug for peabiru_core::MatchedPoint
+pub fn peabiru_core::MatchedPoint::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for peabiru_core::MatchedPoint
+impl core::marker::StructuralPartialEq for peabiru_core::MatchedPoint
+impl core::marker::Forget for peabiru_core::MatchedPoint
+impl core::marker::Freeze for peabiru_core::MatchedPoint
+impl core::marker::Send for peabiru_core::MatchedPoint
+impl core::marker::Sync for peabiru_core::MatchedPoint
+impl core::marker::Unpin for peabiru_core::MatchedPoint
+impl core::marker::UnsafeUnpin for peabiru_core::MatchedPoint
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::MatchedPoint
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::MatchedPoint
+#[non_exhaustive] pub struct peabiru_core::MatchedStretch
+pub peabiru_core::MatchedStretch::distance: i32
+pub peabiru_core::MatchedStretch::duration: core::option::Option<i32>
+pub peabiru_core::MatchedStretch::edge_ids: alloc::vec::Vec<u32>
+pub peabiru_core::MatchedStretch::first_point: u32
+pub peabiru_core::MatchedStretch::geometry: alloc::vec::Vec<[f64; 2]>
+pub peabiru_core::MatchedStretch::last_point: u32
+pub peabiru_core::MatchedStretch::maneuvers: alloc::vec::Vec<peabiru_core::Maneuver>
+pub peabiru_core::MatchedStretch::matched: bool
+pub peabiru_core::MatchedStretch::stretch: u32
+impl peabiru_core::MatchedStretch
+pub fn peabiru_core::MatchedStretch::edge_id_list(&self) -> alloc::string::String
+impl core::clone::Clone for peabiru_core::MatchedStretch
+pub fn peabiru_core::MatchedStretch::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::MatchedStretch
+pub fn peabiru_core::MatchedStretch::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::MatchedStretch
+pub fn peabiru_core::MatchedStretch::default() -> Self
+impl core::fmt::Debug for peabiru_core::MatchedStretch
+pub fn peabiru_core::MatchedStretch::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::MatchedStretch
+impl core::marker::Forget for peabiru_core::MatchedStretch
+impl core::marker::Freeze for peabiru_core::MatchedStretch
+impl core::marker::Send for peabiru_core::MatchedStretch
+impl core::marker::Sync for peabiru_core::MatchedStretch
+impl core::marker::Unpin for peabiru_core::MatchedStretch
+impl core::marker::UnsafeUnpin for peabiru_core::MatchedStretch
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::MatchedStretch
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::MatchedStretch
+#[non_exhaustive] pub struct peabiru_core::MatchedTrace
+pub peabiru_core::MatchedTrace::id: alloc::string::String
+pub peabiru_core::MatchedTrace::points: alloc::vec::Vec<peabiru_core::MatchedPoint>
+pub peabiru_core::MatchedTrace::stretches: alloc::vec::Vec<peabiru_core::MatchedStretch>
+impl core::clone::Clone for peabiru_core::MatchedTrace
+pub fn peabiru_core::MatchedTrace::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::MatchedTrace
+pub fn peabiru_core::MatchedTrace::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::MatchedTrace
+pub fn peabiru_core::MatchedTrace::default() -> Self
+impl core::fmt::Debug for peabiru_core::MatchedTrace
+pub fn peabiru_core::MatchedTrace::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::MatchedTrace
+impl core::marker::Forget for peabiru_core::MatchedTrace
+impl core::marker::Freeze for peabiru_core::MatchedTrace
+impl core::marker::Send for peabiru_core::MatchedTrace
+impl core::marker::Sync for peabiru_core::MatchedTrace
+impl core::marker::Unpin for peabiru_core::MatchedTrace
+impl core::marker::UnsafeUnpin for peabiru_core::MatchedTrace
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::MatchedTrace
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::MatchedTrace
 pub struct peabiru_core::Network
 impl peabiru_core::Network
 pub fn peabiru_core::Network::build_warnings(&self) -> alloc::vec::Vec<alloc::string::String>
@@ -2184,6 +2287,28 @@ impl core::marker::Unpin for peabiru_core::SupplyParams
 impl core::marker::UnsafeUnpin for peabiru_core::SupplyParams
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::SupplyParams
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::SupplyParams
+#[non_exhaustive] pub struct peabiru_core::Trace
+pub peabiru_core::Trace::id: alloc::string::String
+pub peabiru_core::Trace::points: alloc::vec::Vec<(f64, f64)>
+impl peabiru_core::Trace
+pub fn peabiru_core::Trace::new(impl core::convert::Into<alloc::string::String>, alloc::vec::Vec<(f64, f64)>) -> peabiru_core::Trace
+impl core::clone::Clone for peabiru_core::Trace
+pub fn peabiru_core::Trace::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::Trace
+pub fn peabiru_core::Trace::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::Trace
+pub fn peabiru_core::Trace::default() -> Self
+impl core::fmt::Debug for peabiru_core::Trace
+pub fn peabiru_core::Trace::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::Trace
+impl core::marker::Forget for peabiru_core::Trace
+impl core::marker::Freeze for peabiru_core::Trace
+impl core::marker::Send for peabiru_core::Trace
+impl core::marker::Sync for peabiru_core::Trace
+impl core::marker::Unpin for peabiru_core::Trace
+impl core::marker::UnsafeUnpin for peabiru_core::Trace
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::Trace
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::Trace
 pub struct peabiru_core::TransitLayer
 impl peabiru_core::TransitLayer
 pub fn peabiru_core::TransitLayer::dropped_trips(&self) -> peabiru_core::DroppedTrips
@@ -2726,9 +2851,12 @@ pub fn peabiru_core::isochrone_lines(usize, usize, &[core::option::Option<u32>],
 pub fn peabiru_core::isochrone_polygons(&peabiru_core::TravelTimeSurface, &[f64]) -> core::result::Result<alloc::vec::Vec<peabiru_core::IsochronePolygon>, peabiru_core::RouteError>
 pub fn peabiru_core::isochrone_trip_limit(&[f64]) -> core::result::Result<i32, peabiru_core::RouteError>
 pub fn peabiru_core::locate_facilities(&peabiru_core::CostTable, &[f64], &peabiru_core::LocationParams) -> core::result::Result<peabiru_core::LocationSolution, peabiru_core::RouteError>
+pub fn peabiru_core::match_trace(&peabiru_core::Network, &[peabiru_core::Trace], &peabiru_core::MatchParams) -> core::result::Result<alloc::vec::Vec<peabiru_core::MatchedTrace>, peabiru_core::RouteError>
+pub fn peabiru_core::osrm_match(&peabiru_core::Network, &peabiru_core::MatchedTrace, &peabiru_core::OsrmParams) -> core::result::Result<alloc::string::String, peabiru_core::RouteError>
 pub fn peabiru_core::osrm_route(&[peabiru_core::Maneuver], &peabiru_core::OsrmParams) -> core::result::Result<alloc::string::String, peabiru_core::RouteError>
 pub fn peabiru_core::pareto_frontier(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], &peabiru_core::TransitParams, &[f64]) -> core::result::Result<peabiru_core::ParetoFrontier, peabiru_core::RouteError>
 pub fn peabiru_core::read_fare_structure(&[u8], &str) -> core::result::Result<peabiru_core::FareStructure, peabiru_core::RouteError>
+pub fn peabiru_core::read_traces(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<alloc::vec::Vec<peabiru_core::Trace>, peabiru_core::RouteError>
 pub fn peabiru_core::setup_fare_structure(&peabiru_core::Network, f64, &str) -> core::result::Result<peabiru_core::FareStructure, peabiru_core::RouteError>
 pub fn peabiru_core::street_accessibility(&peabiru_core::Network, &[(f64, f64)], &peabiru_core::Destinations<'_>, peabiru_core::Mode, &peabiru_core::RouteParams, &[i32], &peabiru_core::AccessibilityParams) -> core::result::Result<peabiru_core::Accessibility, peabiru_core::RouteError>
 pub fn peabiru_core::street_edge_attributes(&peabiru_core::Network, &[u32]) -> core::result::Result<peabiru_core::StreetEdgeAttributes, peabiru_core::RouteError>
@@ -2736,6 +2864,7 @@ pub fn peabiru_core::street_edges(&peabiru_core::Network) -> peabiru_core::Stree
 pub fn peabiru_core::street_travel_time_matrix(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], peabiru_core::Mode, &peabiru_core::RouteParams) -> core::result::Result<peabiru_core::StreetMatrix, peabiru_core::RouteError>
 pub fn peabiru_core::street_travel_time_surface(&peabiru_core::Network, &[(f64, f64)], peabiru_core::Mode, &peabiru_core::RouteParams, &[i32], i32) -> core::result::Result<peabiru_core::TravelTimeSurface, peabiru_core::RouteError>
 pub fn peabiru_core::street_vertices(&peabiru_core::Network) -> peabiru_core::StreetVertices
+pub fn peabiru_core::traces_from_bytes(&str, &[u8]) -> core::result::Result<alloc::vec::Vec<peabiru_core::Trace>, peabiru_core::RouteError>
 pub fn peabiru_core::transit_accessibility(&peabiru_core::Network, &[(f64, f64)], &peabiru_core::Destinations<'_>, &peabiru_core::TransitParams, &peabiru_core::AccessibilityParams) -> core::result::Result<peabiru_core::Accessibility, peabiru_core::RouteError>
 pub fn peabiru_core::transit_patterns(&peabiru_core::Network, bool) -> core::result::Result<peabiru_core::TransitPatterns, peabiru_core::RouteError>
 pub fn peabiru_core::transit_routes(&peabiru_core::Network) -> core::result::Result<peabiru_core::TransitRoutes, peabiru_core::RouteError>

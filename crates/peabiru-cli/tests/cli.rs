@@ -66,6 +66,7 @@ fn help_and_version() {
         "allocate",
         "itineraries",
         "directions",
+        "match",
         "pareto",
         "options",
         "snap",
@@ -1627,6 +1628,267 @@ fn directions_of_a_car_trip() {
         &with(&["--format", "osrm", "--drop-geometry"]),
         2,
         "--format osrm needs the lines",
+    );
+}
+
+/// Map matching of the line of a car trip, from every kind of file: the
+/// edges and the directions of the trip come back.
+#[test]
+fn a_trip_matched_to_the_streets() {
+    let o = file("match-o.csv", "id,lon,lat\na,-46.6290,-23.5563\n");
+    let d = file("match-d.csv", "id,lon,lat\nb,-46.6421,-23.5677\n");
+    let od = [SPO, "--origins", &o, "--destinations", &d, "-q"];
+    let trip = ok(&run(&[
+        &["itineraries"][..],
+        &od,
+        &["--mode", "CAR", "--osm-link-ids", "--format", "geojson"],
+    ]
+    .concat()));
+    let trip: serde_json::Value = serde_json::from_str(&trip).unwrap();
+    let edges = trip["features"][0]["properties"]["edge_id_list"].clone();
+    let line = &trip["features"][0]["geometry"]["coordinates"];
+    let line: Vec<(f64, f64)> = line
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p[0].as_f64().unwrap(), p[1].as_f64().unwrap()))
+        .collect();
+
+    // the same line four times over
+    let each = |f: &dyn Fn(&(f64, f64)) -> String, sep: &str| {
+        line.iter().map(f).collect::<Vec<_>>().join(sep)
+    };
+    let gpx = each(&|(x, y)| format!(r#"<trkpt lat="{y}" lon="{x}"/>"#), "\n");
+    let gpx = format!("<gpx><trk><name>ride</name><trkseg>{gpx}</trkseg></trk></gpx>");
+    let kml = each(&|(x, y)| format!("{x},{y},0"), " ");
+    let kml = format!(
+        "<kml><Placemark><name>ride</name><LineString><coordinates>{kml}</coordinates>\
+         </LineString></Placemark></kml>"
+    );
+    let json = each(&|(x, y)| format!("[{x},{y}]"), ",");
+    let json = format!(
+        r#"{{"type":"Feature","properties":{{"name":"ride"}},"geometry":{{"type":"LineString","coordinates":[{json}]}}}}"#
+    );
+    let csv = each(&|(x, y)| format!("ride,{x},{y}"), "\n");
+    let csv = format!("trace_id,lon,lat\n{csv}\n");
+    let files = [
+        file("ride.gpx", &gpx),
+        file("ride.kml", &kml),
+        file("ride.geojson", &json),
+        file("ride-points.csv", &csv),
+    ];
+    let with = |trace: &str, extra: &[&str]| {
+        run(&[&["match", SPO, "--trace", trace, "-q"][..], extra].concat())
+    };
+    let route = ok(&with(&files[0], &["--format", "geojson"]));
+    for f in &files[1..] {
+        assert_eq!(ok(&with(f, &["--format", "geojson"])), route, "{f}");
+    }
+    let gj: serde_json::Value = serde_json::from_str(&route).unwrap();
+    let features = gj["features"].as_array().unwrap();
+    assert_eq!(features.len(), 1);
+    let p = &features[0]["properties"];
+    assert_eq!(
+        (&p["trace_id"], &p["matched"]),
+        (&"ride".into(), &true.into())
+    );
+    assert_eq!(p["edge_ids"], edges);
+    assert_eq!(p["last_point"], line.len());
+    assert_eq!(features[0]["geometry"]["type"], "LineString");
+
+    let table = ok(&with(&files[0], &[]));
+    assert!(table.starts_with(
+        "trace_id,stretch,matched,first_point,last_point,distance,duration,edge_ids,geometry\n\
+         ride,1,true,1,"
+    ));
+    assert!(table.contains("\"[") && table.contains("LINESTRING ("));
+    let bare = ok(&with(&files[0], &["--drop-geometry", "--threads", "1"]));
+    assert!(bare.lines().next().unwrap().ends_with(",edge_ids"));
+
+    let points = ok(&with(&files[0], &["--table", "points"]));
+    let mut rows = points.lines();
+    assert_eq!(
+        rows.next().unwrap(),
+        "trace_id,point,lon,lat,matched,stretch,edge_id,osm_id,offset,distance,\
+         matched_lon,matched_lat"
+    );
+    assert_eq!(rows.count(), line.len());
+    let points = ok(&with(
+        &files[0],
+        &["--table", "points", "--format", "geojson"],
+    ));
+    let points: serde_json::Value = serde_json::from_str(&points).unwrap();
+    assert_eq!(points["features"][3]["geometry"]["type"], "Point");
+
+    // the maneuvers between the first and the last are those of the trip
+    let named = ["--street-names", "--drop-geometry", "--table", "directions"];
+    let told = ok(&with(&files[0], &named));
+    let head = "trace_id,stretch,step,type,modifier,exit,name,ref,destination,destination_ref,\
+                junction_ref,distance,duration,bearing_before,bearing_after,lon,lat";
+    assert_eq!(told.lines().next().unwrap(), head);
+    let directions = ok(&run(&[
+        &["directions"][..],
+        &od,
+        &["--street-names", "--drop-geometry"],
+    ]
+    .concat()));
+    let inner = |text: &str| -> Vec<String> {
+        let rows: Vec<&str> = text.lines().skip(1).collect();
+        let row = |r: &&str| {
+            let fields: Vec<&str> = r.split(',').skip(2).collect();
+            [&fields[..9], &fields[11..]].concat().join(",")
+        };
+        rows[1..rows.len() - 1].iter().map(row).collect()
+    };
+    assert!(inner(&told).len() > 3);
+    assert_eq!(inner(&told), inner(&directions));
+
+    let osrm = ok(&with(
+        &files[0],
+        &[
+            "--street-names",
+            "--format",
+            "osrm",
+            "--geometry",
+            "geojson",
+        ],
+    ));
+    let osrm: serde_json::Value = serde_json::from_str(&osrm).unwrap();
+    assert_eq!(osrm["trace_id"], "ride");
+    let osrm = &osrm["osrm"];
+    assert_eq!(osrm["code"], "Ok");
+    assert_eq!(osrm["matchings"][0]["duration"], p["duration"]);
+    assert_eq!(osrm["tracepoints"].as_array().unwrap().len(), line.len());
+    assert_eq!(osrm["tracepoints"][0]["waypoint_index"], 0);
+}
+
+/// Several traces, one of them on no street, and the ids they get.
+#[test]
+fn traces_that_are_on_no_street() {
+    let csv = file(
+        "two-traces.csv",
+        "trace_id,lon,lat\nfar,-46.9,-23.9\non,-46.6296531,-23.5560147\nfar,-46.91,-23.9\n\
+         on,-46.6330634,-23.5559732\n",
+    );
+    let o = run(&["match", SPO, "--trace", &csv, "--drop-geometry"]);
+    let rows = ok(&o);
+    assert!(rows.contains("\nfar,1,false,1,2,1016,,[]\n") && rows.contains("\non,1,true,1,2,"));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("1 trace(s) follow no street that a car may use: \"far\""));
+    let osrm = [
+        "match",
+        SPO,
+        "--trace",
+        &csv,
+        "--street-names",
+        "--format",
+        "osrm",
+        "-q",
+    ];
+    let osrm = ok(&run(&osrm));
+    assert!(osrm.starts_with(
+        "{\"trace_id\":\"far\",\"osrm\":{\"code\":\"NoMatch\",\"message\":\"Could not match"
+    ));
+
+    let line = r#"{"type":"MultiLineString","coordinates":[[[-46.62965,-23.55601],[-46.63306,-23.55597]],[[-46.63306,-23.55597],[-46.62965,-23.55601]]]}"#;
+    let json = format!(
+        r#"{{"type":"FeatureCollection","features":[
+        {{"type":"Feature","properties":{{"id":7}},"geometry":{line}}},
+        {{"type":"Feature","properties":null,"geometry":{{"type":"Point","coordinates":[0,0]}}}},
+        {{"type":"Feature","properties":{{}},"geometry":{{"type":"GeometryCollection","geometries":[{line}]}}}}]}}"#
+    );
+    let json = file("lines.json", &json);
+    let o = run(&["match", SPO, "--trace", &json, "--drop-geometry"]);
+    let rows = ok(&o);
+    let ids: Vec<&str> = rows
+        .lines()
+        .skip(1)
+        .map(|r| r.split(',').next().unwrap())
+        .collect();
+    assert_eq!(ids, ["7", "7/2", "2", "2/2"]);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("other than lines are left out"));
+}
+
+#[test]
+fn traces_and_options_that_are_refused() {
+    let good = file(
+        "good.csv",
+        "lon,lat\n-46.62965,-23.55601\n-46.63306,-23.55597\n",
+    );
+    let with = |trace: &str, extra: &[&str]| {
+        run(&[&["match", SPO, "--trace", trace, "-q"][..], extra].concat())
+    };
+    ok(&with(&good, &[]));
+    for (extra, why) in [
+        (&["--mode", "WALK"][..], "mode WALK is not supported"),
+        (&["--mode", "BUS"], "--mode must be"),
+        (&["--radius", "0"], "radius must be"),
+        (&["--gps-accuracy", "x"], "--gps-accuracy must be a number"),
+        (&["--table", "directions"], "build it with --street-names"),
+        (&["--format", "osrm"], "build it with --street-names"),
+        (
+            &["--format", "osrm", "--table", "points"],
+            "leave --table out",
+        ),
+        (&["--format", "osrm", "--drop-geometry"], "needs the lines"),
+        (
+            &["--geometry", "polyline"],
+            "--geometry goes with --format osrm",
+        ),
+        (&["--driving-side", "left"], "--driving-side goes with"),
+    ] {
+        fails(&with(&good, extra), 2, why);
+    }
+    fails(&with("ride.fit", &[]), 2, "--trace must be a .gpx");
+    for (name, text, why) in [
+        (
+            "bad.gpx",
+            "<gpx><trk></gpx>",
+            "bad.gpx: byte 11: </gpx> closes <trk>",
+        ),
+        ("bad.kml", "<kml/>", "there are no lines"),
+        ("bad.kmz", "PK", "unzip it"),
+        ("bad.geojson", "[1", "not GeoJSON"),
+        (
+            "bad.json",
+            r#"{"type":"Point","coordinates":[1,2]}"#,
+            "there are no lines",
+        ),
+        ("odd.json", r#"{"type":"Line"}"#, "no known type"),
+        (
+            "north.json",
+            r#"{"type":"LineString","coordinates":[[1,2],[3,95]]}"#,
+            "[3,95] is not a place",
+        ),
+        (
+            "short.json",
+            r#"{"type":"LineString","coordinates":[[1]]}"#,
+            "bad coordinates",
+        ),
+        ("empty.csv", "lon,lat\n", "there are no points"),
+        ("none.csv", "id,lat\n1,2\n", "no 'lon' column"),
+        (
+            "gap.csv",
+            "lon,lat\n1,2\n1,\n",
+            "gap.csv:3: a coordinate is missing",
+        ),
+        (
+            "out.csv",
+            "lon,lat\n200,2\n",
+            "out.csv:2: lon 200, lat 2 is not a place",
+        ),
+        (
+            "noid.csv",
+            "trace_id,lon,lat\n,1,2\n",
+            "the trace_id is missing",
+        ),
+    ] {
+        fails(&with(&file(name, text), &[]), 1, why);
+    }
+    fails(
+        &with("no/such.gpx", &[]),
+        1,
+        "no/such.gpx: the file cannot be read",
     );
 }
 

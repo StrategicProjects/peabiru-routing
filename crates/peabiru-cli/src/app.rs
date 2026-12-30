@@ -90,6 +90,11 @@ pub enum Command {
     /// (driving_directions() of the Rust crate)
     #[command(after_help = DIRECTIONS_EXAMPLES)]
     Directions(DirectionsArgs),
+    /// Map matching: the streets that lines or GPS traces (GPX, KML,
+    /// GeoJSON or CSV) follow by car, as routes, point by point or as
+    /// driving directions (match_trace() of the Rust crate)
+    #[command(name = "match", after_help = MATCH_EXAMPLES)]
+    Match(MatchArgs),
     /// Travel time against fare at each fare cutoff (pareto_frontier())
     #[command(after_help = PARETO_EXAMPLES)]
     Pareto(ParetoArgs),
@@ -227,6 +232,13 @@ Examples:
       --format geojson -o directions.geojson
   peabiru directions poa.network --origins o.csv --destinations d.csv \\
       --format osrm --geometry geojson -o directions.jsonl";
+const MATCH_EXAMPLES: &str = "\
+Examples:
+  peabiru match data/poa --trace ride.gpx --format geojson -o ride.geojson
+  peabiru match data/poa --trace points.csv --table points -o points-on-streets.csv
+  peabiru build data/poa --street-names --save-network poa.network
+  peabiru match poa.network --trace ride.kml --table directions -o directions.csv
+  peabiru match poa.network --trace ride.gpx --format osrm -o ride.jsonl";
 const PARETO_EXAMPLES: &str = "\
 Example:
   peabiru fares setup data/poa --base-fare 4.8 -o fares.zip
@@ -679,11 +691,11 @@ pub enum Format {
 
 #[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
 pub enum DirectionsFormat {
-    /// One row per maneuver, lines as WKT
+    /// A table, lines as WKT
     Csv,
-    /// One feature per maneuver
+    /// One feature per row
     Geojson,
-    /// The steps of OSRM's route answer, one JSON object per line and pair
+    /// OSRM's answer, one JSON object per line
     Osrm,
 }
 
@@ -1304,6 +1316,76 @@ pub struct DirectionsArgs {
     pub drop_geometry: bool,
     /// CSV, GeoJSON, or the steps of OSRM's route answer: per pair, trips
     /// or not, a line {"from_id":...,"to_id":...,"osrm":{...}}
+    #[arg(long, value_enum, default_value = "csv", help_heading = "Output")]
+    pub format: DirectionsFormat,
+    /// The lines of --format osrm [default: polyline6]
+    #[arg(long, value_enum, help_heading = "Output")]
+    pub geometry: Option<OsrmGeometryArg>,
+    /// The side of the road the steps of --format osrm report; it changes
+    /// no maneuver [default: right]
+    #[arg(long, value_enum, help_heading = "Output")]
+    pub driving_side: Option<DrivingSideArg>,
+    #[command(flatten)]
+    pub out: OutputArgs,
+}
+
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+pub enum MatchTable {
+    /// One row per stretch along the streets, and per gap between them
+    Route,
+    /// One row per point of the traces, with its place on the street
+    Points,
+    /// One row per maneuver, on a network with street names
+    Directions,
+}
+
+#[derive(Args)]
+pub struct MatchArgs {
+    #[command(flatten)]
+    pub net: NetworkArgs,
+    /// The traces: a .gpx file (its tracks and routes), a .kml file (its
+    /// lines and tracks), a .geojson or .json file (its lines), or a .csv
+    /// file with lon, lat and, for more than one trace, trace_id: a row per
+    /// point, in the order they were passed by
+    #[arg(long, value_name = "FILE", help_heading = "Traces")]
+    pub trace: PathBuf,
+    /// What went along the traces: only CAR is supported
+    #[arg(
+        long,
+        value_name = "MODE",
+        default_value = "CAR",
+        help_heading = "Matching"
+    )]
+    pub mode: String,
+    /// Metres between a point and the streets it may be on, at most (up to
+    /// 1000)
+    #[arg(
+        long,
+        value_name = "M",
+        default_value = "50",
+        help_heading = "Matching"
+    )]
+    pub radius: String,
+    /// How far the points are from where the car was, metres (their
+    /// standard deviation): 10 for a phone, 5 or less for a line drawn
+    /// along the streets, a fourth of --radius at most
+    #[arg(
+        long,
+        value_name = "M",
+        default_value = "10",
+        help_heading = "Matching"
+    )]
+    pub gps_accuracy: String,
+    #[command(flatten)]
+    pub scenario: ScenarioArgs,
+    /// The table to write [default: route, or directions with --format osrm]
+    #[arg(long, value_enum, help_heading = "Output")]
+    pub table: Option<MatchTable>,
+    /// Leave the lines out (not with --format osrm)
+    #[arg(long, help_heading = "Output")]
+    pub drop_geometry: bool,
+    /// CSV, GeoJSON, or the directions as OSRM's match answer: per trace a
+    /// line {"trace_id":...,"osrm":{...}}
     #[arg(long, value_enum, default_value = "csv", help_heading = "Output")]
     pub format: DirectionsFormat,
     /// The lines of --format osrm [default: polyline6]

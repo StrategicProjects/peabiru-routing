@@ -7,11 +7,12 @@ use crate::transit::layer::TransitLayer;
 use crate::transit::matrix::TransitData;
 use crate::{
     Accessibility, AccessibilityParams, BuildOptions, Destinations, DrivingParams, ExpandedMatrix,
-    FareStructure, Itinerary, ItineraryNotes, ItineraryParams, Maneuver, Mode, NetworkError,
-    OsrmParams, ParetoFrontier, RouteError, RouteParams, Snap, StreetEdgeAttributes, StreetEdges,
-    StreetMatrix, StreetNetwork, StreetVertices, SupplyParams, TransitMatrix, TransitModification,
-    TransitParams, TransitPatterns, TransitRoutes, TransitScenarioSummary, TransitStops,
-    TransitSupply, TransitVehicles, TravelTimeSurface, VehiclesParams,
+    FareStructure, Itinerary, ItineraryNotes, ItineraryParams, Maneuver, MatchParams, MatchedTrace,
+    Mode, NetworkError, OsrmParams, ParetoFrontier, RouteError, RouteParams, Snap,
+    StreetEdgeAttributes, StreetEdges, StreetMatrix, StreetNetwork, StreetVertices, SupplyParams,
+    Trace, TransitMatrix, TransitModification, TransitParams, TransitPatterns, TransitRoutes,
+    TransitScenarioSummary, TransitStops, TransitSupply, TransitVehicles, TravelTimeSurface,
+    VehiclesParams,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -877,6 +878,118 @@ pub fn driving_directions(
 /// ```
 pub fn osrm_route(maneuvers: &[Maneuver], p: &OsrmParams) -> Result<String, RouteError> {
     crate::guidance::osrm::osrm_route(maneuvers, p)
+}
+
+/// Map matching: the streets that lines, or the points of GPS traces, follow
+/// by car. One [`MatchedTrace`](crate::MatchedTrace) per trace, in the order
+/// given, whatever the number of threads.
+///
+/// Of all the ways to drive by the points, the most likely is taken, by a
+/// hidden Markov model (Newson and Krumm 2009,
+/// [doi:10.1145/1653771.1653818](https://doi.org/10.1145/1653771.1653818)):
+/// each point may be on any street open to cars within
+/// [`radius`](crate::MatchParams::radius) metres, the 16 nearest places at
+/// most, in either of the directions allowed; the nearer the likelier, by
+/// [`gps_accuracy`](crate::MatchParams::gps_accuracy); and from one point to
+/// the next the car takes the fastest way, with the turn costs and the turn
+/// restrictions of the network, the likelier the closer its length is to the
+/// straight line between the two. The points may be a few metres or some
+/// kilometres apart, but between points far apart the fastest way is all
+/// there is to go by.
+///
+/// A trace is in [`stretches`](crate::MatchedTrace::stretches): along the
+/// streets, or gaps, where it keeps the line it came with. There is a gap at
+/// the points with no street near enough; between two points with no way
+/// from one to the other, or only one much longer than the straight line
+/// (more than five times it and 100 m); and where the points cross a street
+/// without following it. A trace on no street at all is one gap, not an
+/// error. The distances are those driven, from the place of the first point
+/// to that of the last, and a duration is that of a car itinerary along the
+/// same way: the times of a trace are not used.
+///
+/// For a line drawn along the streets, as that of an itinerary, a
+/// `gps_accuracy` of 5 or less also keeps loops and side streets of a few
+/// tens of metres, which 10, for the points of a phone, may take for errors
+/// of the points: so it does with a car that turns round and goes back by
+/// less than five times the accuracy. What cannot be told is which of two streets drawn one on the
+/// other was driven.
+///
+/// Turn restrictions that go through a street in between are only seen where
+/// all of it is between two points that say where the car goes.
+///
+/// [`RouteError::Invalid`] for a point that is not a latitude and a
+/// longitude in degrees, a mode other than the car, parameters out of range
+/// and, with [`directions`](crate::MatchParams::directions), a network built
+/// without [`BuildOptions::street_names`].
+///
+/// ```no_run
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use peabiru_core::{build_from_dir, match_trace, read_traces, BuildOptions, MatchParams};
+/// let network = build_from_dir("r/inst/extdata/spo", &BuildOptions::default())?;
+/// let traces = read_traces("ride.gpx")?;
+/// for trace in match_trace(&network, &traces, &MatchParams::default())? {
+///     for s in trace.stretches.iter().filter(|s| s.matched) {
+///         println!("{}: {} m on {} street edges", trace.id, s.distance, s.edge_ids.len());
+///     }
+/// }
+/// # Ok(())
+/// # }
+/// ```
+pub fn match_trace(
+    network: &Network,
+    traces: &[Trace],
+    p: &MatchParams,
+) -> Result<Vec<MatchedTrace>, RouteError> {
+    crate::matching::match_trace(&network.street, traces, p)
+}
+
+/// A matched trace (one element of what [`match_trace`] returns, with
+/// [`directions`](crate::MatchParams::directions)) as a JSON text shaped as
+/// the answer of OSRM's match service, for the programs that read those.
+///
+/// - `matchings` has a route for each stretch along the streets, written as
+///   [`osrm_route`] writes one, with a single leg from the first point of
+///   the stretch to the last.
+/// - `tracepoints` has one element for each point of the trace, `null` for
+///   those of a gap: `name` and `location` of its place on the street,
+///   `distance` from the point to it in metres, `matchings_index`, from 0,
+///   and `waypoint_index`, 0 for the first point of the stretch, 1 for the
+///   last and `null` for those between, which are not the ends of a leg.
+///
+/// A trace on no street gives
+/// `{"code":"NoMatch","message":"Could not match the trace."}`.
+///
+/// It is not all of what OSRM writes: there is no `confidence` in the
+/// routes, nor `alternatives_count` or `hint` in the tracepoints. What
+/// [`osrm_route`] says of the steps holds here.
+///
+/// `network` is the one the trace was matched to. [`RouteError::Invalid`]
+/// for a trace matched without directions or without lines
+/// ([`drop_geometry`](crate::MatchParams::drop_geometry)), and for one of
+/// another network when it shows.
+///
+/// ```no_run
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # use peabiru_core::{build_from_dir, match_trace, read_traces, BuildOptions, MatchParams};
+/// use peabiru_core::{osrm_match, OsrmParams};
+/// # let mut build = BuildOptions::default();
+/// # build.street_names = true;
+/// # let network = build_from_dir("r/inst/extdata/spo", &build)?;
+/// # let traces = read_traces("ride.gpx")?;
+/// let mut p = MatchParams::default();
+/// p.directions = true;
+/// for trace in match_trace(&network, &traces, &p)? {
+///     println!("{}", osrm_match(&network, &trace, &OsrmParams::default())?);
+/// }
+/// # Ok(())
+/// # }
+/// ```
+pub fn osrm_match(
+    network: &Network,
+    trace: &MatchedTrace,
+    p: &OsrmParams,
+) -> Result<String, RouteError> {
+    crate::matching::osrm::osrm_match(&network.street, trace, p)
 }
 
 /// The trade-off between travel time and fare. For every cutoff of `fare_cutoffs`, in the order given, the

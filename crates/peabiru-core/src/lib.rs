@@ -16,6 +16,8 @@
 //! - isochrones, as polygons or street segments (see [Isochrones](#isochrones));
 //! - detailed itineraries, leg by leg ([`detailed_itineraries`]), and
 //!   driving directions, maneuver by maneuver ([`driving_directions`]);
+//! - map matching: the streets a line or a GPS trace follows by car
+//!   ([`match_trace`]);
 //! - fares: travel times within a budget, fares of itineraries and the
 //!   Pareto frontier of time and fare (see [Fares](#fares));
 //! - slope costs for walking and cycling from a GeoTIFF raster ([`Elevation`]);
@@ -89,9 +91,10 @@
 //!
 //! Every parameter struct ([`BuildOptions`], [`RouteParams`],
 //! [`TransitParams`], [`AccessibilityParams`], [`ItineraryParams`],
-//! [`DrivingParams`], [`LocationParams`], [`FloatingCatchmentParams`]) starts
-//! from `Default` ([`BuildOptions::elevation`] is off by default) and is
-//! filled in by setting its public fields:
+//! [`DrivingParams`], [`MatchParams`], [`LocationParams`],
+//! [`FloatingCatchmentParams`]) starts from `Default`
+//! ([`BuildOptions::elevation`] is off by default) and is filled in by
+//! setting its public fields:
 //!
 //! ```
 //! let mut p = peabiru_core::RouteParams::default();
@@ -161,6 +164,15 @@
 //! [`BuildOptions::street_names`]. [`osrm_route`] writes the maneuvers of a
 //! pair in JSON, as the steps of OSRM's route answer, for the programs that
 //! read those.
+//!
+//! # Map matching
+//!
+//! [`match_trace`] finds the streets that lines or the points of GPS traces
+//! follow by car: the way driven, with its street edges, length and time,
+//! the place of each point on it and, on a network with street names, the
+//! directions along it. Where a trace is on no street it is kept as it came.
+//! [`read_traces`] reads traces from GPX and KML files, and [`osrm_match`]
+//! writes a matched trace in JSON, in the shape of OSRM's match answer.
 //!
 //! # Fares
 //!
@@ -248,6 +260,7 @@ mod isochrone;
 mod itinerary;
 mod jcompat;
 mod location;
+mod matching;
 mod network;
 mod options;
 mod osm;
@@ -294,15 +307,17 @@ pub use location::{
     BudgetAllocation, BudgetCriterion, BudgetGroup, BudgetRules, CostTable, DistancePairs,
     FloatingCatchment, FloatingCatchmentParams, LocationModel, LocationParams, LocationSolution,
 };
+pub use matching::files::{read_traces, traces_from_bytes};
+pub use matching::{MatchParams, MatchedPoint, MatchedStretch, MatchedTrace, Trace};
 pub use network::assign_demand;
 pub use network::{
     apply_transit_scenario, arrival_travel_time_matrix, build_from_bytes,
     build_from_bytes_with_elevation, build_from_dir, build_network, detailed_itineraries,
     detailed_itineraries_noted, driving_directions, expanded_travel_time_matrix, find_snap,
-    osrm_route, pareto_frontier, setup_fare_structure, street_accessibility,
-    street_edge_attributes, street_edges, street_travel_time_matrix, street_travel_time_surface,
-    street_vertices, transit_accessibility, transit_patterns, transit_routes,
-    transit_scenario_summary, transit_service_dates, transit_stops, transit_supply,
+    match_trace, osrm_match, osrm_route, pareto_frontier, setup_fare_structure,
+    street_accessibility, street_edge_attributes, street_edges, street_travel_time_matrix,
+    street_travel_time_surface, street_vertices, transit_accessibility, transit_patterns,
+    transit_routes, transit_scenario_summary, transit_service_dates, transit_stops, transit_supply,
     transit_travel_time_matrix, transit_travel_time_surface, transit_vehicles, Network,
 };
 pub use options::{
@@ -368,6 +383,17 @@ pub mod unstable {
             .copied()
             .zip(csvs)
             .collect())
+    }
+
+    /// Traces from the lines of a file read elsewhere: the name and the
+    /// lines, `(lat, lon)`, of each of its tracks or features, with the ids
+    /// [`read_traces`](crate::read_traces) would give them.
+    #[allow(clippy::type_complexity)]
+    pub fn traces_with_ids(
+        groups: Vec<(Option<String>, Vec<Vec<(f64, f64)>>)>,
+    ) -> Vec<crate::Trace> {
+        let group = |(name, lines)| crate::matching::files::Group { name, lines };
+        crate::matching::files::with_ids(groups.into_iter().map(group).collect())
     }
     pub use crate::isochrone::CxxLibrary;
     pub use crate::transit_scenario::ModificationFields;

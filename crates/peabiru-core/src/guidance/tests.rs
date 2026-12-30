@@ -1,7 +1,7 @@
 //! Maneuvers on streets made by hand, one case each, and what holds of the
 //! directions of any trip on many pairs of the São Paulo sample.
 
-mod osrm;
+pub(crate) mod osrm;
 
 use super::path::{PathEnd, PathStep};
 use super::*;
@@ -11,19 +11,19 @@ use crate::street::build::network_from_extract_with;
 use crate::street::link::Split;
 
 /// A place in metres east and north of (0, 0).
-type At = (f64, f64);
+pub(crate) type At = (f64, f64);
 
 /// The tags of a way.
-type OwnedTags = Vec<(String, String)>;
+pub(crate) type OwnedTags = Vec<(String, String)>;
 
 /// 1e-7 degrees to a metre near the equator.
 const UNIT: f64 = 90.0;
 
-fn fixed(p: At) -> (i32, i32) {
+pub(crate) fn fixed(p: At) -> (i32, i32) {
     ((p.1 * UNIT).round() as i32, (p.0 * UNIT).round() as i32)
 }
 
-fn degrees(p: At) -> (f64, f64) {
+pub(crate) fn degrees(p: At) -> (f64, f64) {
     let (lat, lon) = fixed(p);
     (f64::from(lat) / 1e7, f64::from(lon) / 1e7)
 }
@@ -31,15 +31,15 @@ fn degrees(p: At) -> (f64, f64) {
 /// Streets drawn by hand. Every point of a way is a junction, whether or
 /// not another way meets it there.
 #[derive(Default)]
-struct Town {
-    ways: Vec<(OwnedTags, Vec<At>)>,
+pub(crate) struct Town {
+    pub(crate) ways: Vec<(OwnedTags, Vec<At>)>,
     /// `restriction`, from way, over the junction, to way.
-    restrictions: Vec<(&'static str, usize, At, usize)>,
+    pub(crate) restrictions: Vec<(&'static str, usize, At, usize)>,
 }
 
 impl Town {
     /// A way with the tags `key=value|key=value`; returns its number.
-    fn way(&mut self, tags: &str, points: &[At]) -> usize {
+    pub(crate) fn way(&mut self, tags: &str, points: &[At]) -> usize {
         let tags = tags
             .split('|')
             .map(|t| t.split_once('=').expect("key=value"))
@@ -53,7 +53,7 @@ impl Town {
     /// junctions of it, so every loose end leads, by a street with no name
     /// and no other way in, to a place kilometres away where such a piece
     /// is.
-    fn network(&self, street_names: bool) -> StreetNetwork {
+    pub(crate) fn network(&self, street_names: bool) -> StreetNetwork {
         let mut ways = self.ways.clone();
         let hub = (-7000.0, -9000.0);
         let uses = |p: At| {
@@ -196,7 +196,7 @@ impl Town {
             steps,
         };
         let told = maneuvers(&streets, &path);
-        table(&streets, &path, &told, 0, &DrivingParams::default())
+        table(&streets, &path, &told, 0, false)
     }
 
     /// The directions as text, without the two ends: what happens, which way
@@ -1081,7 +1081,7 @@ fn every_word_is_its_own() {
 }
 
 /// Points spread over a network, the same ones every time.
-fn scattered(net: &StreetNetwork, n: usize) -> Vec<(f64, f64)> {
+pub(crate) fn scattered(net: &StreetNetwork, n: usize) -> Vec<(f64, f64)> {
     let [x0, y0, x1, y1] = net.bbox();
     let mut state = 12u64;
     let mut next = || {

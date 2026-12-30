@@ -77,12 +77,33 @@ pub(crate) fn osrm_route(rows: &[Maneuver], p: &OsrmParams) -> Result<String, Ro
     let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
         return Ok(r#"{"code":"NoRoute","message":"No route found between points"}"#.into());
     };
+    check(rows)?;
+    let mut out = String::from(r#"{"code":"Ok","waypoints":["#);
+    for (k, m) in [first, last].into_iter().enumerate() {
+        out.push_str(if k > 0 { r#",{"name":"# } else { r#"{"name":"# });
+        string(&mut out, m.name.as_deref().unwrap_or(""));
+        out.push_str(r#","location":"#);
+        position(&mut out, [m.lon, m.lat]);
+        out.push('}');
+    }
+    out.push_str(r#"],"routes":["#);
+    route(&mut out, rows, p);
+    out.push_str("]}");
+    Ok(out)
+}
+
+/// An error unless a route can be written from the maneuvers.
+pub(crate) fn check(rows: &[Maneuver]) -> Result<(), RouteError> {
     let is_end = |m: &Maneuver| matches!(m.r#type, ManeuverType::Depart | ManeuverType::Arrive);
-    let one_trip = rows.len() >= 2
-        && first.r#type == ManeuverType::Depart
-        && last.r#type == ManeuverType::Arrive
-        && !rows[1..rows.len() - 1].iter().any(is_end)
-        && rows.iter().all(|m| m.pair == first.pair);
+    let one_trip = match rows {
+        [first, between @ .., last] => {
+            first.r#type == ManeuverType::Depart
+                && last.r#type == ManeuverType::Arrive
+                && !between.iter().any(is_end)
+                && rows.iter().all(|m| m.pair == first.pair)
+        }
+        _ => false,
+    };
     if !one_trip {
         return Err(RouteError::Invalid(
             "the maneuvers must be all those of one pair, from depart to arrive, as \
@@ -103,7 +124,11 @@ pub(crate) fn osrm_route(rows: &[Maneuver], p: &OsrmParams) -> Result<String, Ro
             "the coordinates of the maneuvers must be finite numbers".into(),
         ));
     }
+    Ok(())
+}
 
+/// The maneuvers, which pass [`check`], as a route object with one leg.
+pub(crate) fn route(out: &mut String, rows: &[Maneuver], p: &OsrmParams) {
     let metres: i64 = rows.iter().map(|m| i64::from(m.distance)).sum();
     let seconds: i64 = rows.iter().map(|m| i64::from(m.duration)).sum();
     let mut line: Vec<[f64; 2]> = Vec::new();
@@ -112,23 +137,14 @@ pub(crate) fn osrm_route(rows: &[Maneuver], p: &OsrmParams) -> Result<String, Ro
             line.push(point);
         }
     }
-
-    let mut out = String::from(r#"{"code":"Ok","waypoints":["#);
-    for (k, m) in [first, last].into_iter().enumerate() {
-        out.push_str(if k > 0 { r#",{"name":"# } else { r#"{"name":"# });
-        string(&mut out, m.name.as_deref().unwrap_or(""));
-        out.push_str(r#","location":"#);
-        position(&mut out, [m.lon, m.lat]);
-        out.push('}');
-    }
-    out.push_str(r#"],"routes":[{"#);
-    amounts(&mut out, metres, seconds);
+    out.push('{');
+    amounts(out, metres, seconds);
     out.push_str(r#","weight_name":"duration","geometry":"#);
-    geometry(&mut out, &line, p.geometry);
+    geometry(out, &line, p.geometry);
     out.push_str(r#","legs":[{"#);
-    amounts(&mut out, metres, seconds);
+    amounts(out, metres, seconds);
     out.push_str(r#","summary":"#);
-    string(&mut out, &summary(rows));
+    string(out, &summary(rows));
     out.push_str(r#","steps":["#);
     // the exit of the roundabout the car is on, which both of its steps have
     let mut exit = None;
@@ -144,10 +160,9 @@ pub(crate) fn osrm_route(rows: &[Maneuver], p: &OsrmParams) -> Result<String, Ro
             ManeuverType::ExitRoundabout => exit.take(),
             _ => None,
         };
-        step(&mut out, m, exit, p);
+        step(out, m, exit, p);
     }
-    out.push_str("]}]}]}");
-    Ok(out)
+    out.push_str("]}]}");
 }
 
 /// `"distance"`, `"duration"` and `"weight"`, which is the duration.
@@ -262,7 +277,7 @@ fn list<T: std::fmt::Display>(out: &mut String, values: &[T]) {
     out.push(']');
 }
 
-fn position(out: &mut String, place: [f64; 2]) {
+pub(crate) fn position(out: &mut String, place: [f64; 2]) {
     list(out, &place);
 }
 
@@ -313,7 +328,7 @@ pub(super) fn polyline(points: impl Iterator<Item = [f64; 2]>, scale: f64) -> St
 
 /// A JSON string: quotes, backslashes and control characters escaped, the
 /// rest as it is.
-pub(super) fn string(out: &mut String, text: &str) {
+pub(crate) fn string(out: &mut String, text: &str) {
     out.push('"');
     for c in text.chars() {
         match c {

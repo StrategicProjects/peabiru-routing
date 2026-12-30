@@ -87,6 +87,36 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   steps differ from those OSRM gives is in the documentation of
   `osrm_route()`.
 
+### Map matching (core and command line)
+
+- `match_trace()` in the core and `peabiru match` on the command line find
+  the streets that lines, or the points of GPS traces, follow by car. A trace
+  comes back in stretches: along the streets, with the metres and the seconds
+  driven, the line and every street edge in order (`edge_ids`, for
+  `street_edge_attributes()`), and gaps, where it is on no street and keeps
+  the line it came with. Each point has its edge, the metres along it and to
+  it, and its place there. On a network with street names,
+  `MatchParams::directions` (`--table directions`) adds the maneuvers of each
+  stretch, as `driving_directions()` gives them.
+- The way is the most likely one by a hidden Markov model over the places
+  within `radius` metres of the points (default 50), for points with errors
+  of `gps_accuracy` metres (their standard deviation, default 10), by the
+  fastest routes between them with the turn costs and restrictions of the
+  network. Traces may have points from a few metres to some kilometres apart.
+  The scenarios of car speeds apply. Only the car is supported; another
+  `mode` is an error.
+- `read_traces()` reads the tracks and routes of a GPX file and the lines and
+  `gx:Track`s of a KML file, with a reader of its own that says the file and
+  the byte of what it cannot read; `traces_from_bytes()` does it from memory.
+  `peabiru match --trace` takes those, GeoJSON lines and CSV points. Times
+  are not read, nor are KMZ files.
+- `osrm_match()` and `peabiru match --format osrm` write a matched trace in
+  JSON in the shape of OSRM's match answer: a route per stretch along the
+  streets and a tracepoint per point, `null` in the gaps; `NoMatch` for a
+  trace on no street. `confidence`, `alternatives_count` and `hint` are not
+  written.
+- No other result changes.
+
 ## 0.1.10
 
 ### Isochrones: a ring inscribed in another no longer stops the polygons (all packages)

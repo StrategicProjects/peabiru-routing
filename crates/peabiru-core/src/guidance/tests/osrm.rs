@@ -7,7 +7,7 @@ use crate::{DrivingSide, OsrmGeometry, OsrmParams};
 
 /// A JSON value; an object keeps the order of its keys.
 #[derive(Debug, Clone, PartialEq)]
-enum Json {
+pub(crate) enum Json {
     Null,
     Bool(bool),
     /// The number as it is written.
@@ -20,7 +20,7 @@ enum Json {
 impl Json {
     /// The value of a whole text; panics on anything JSON does not allow,
     /// and on a key given twice.
-    fn read(text: &str) -> Json {
+    pub(crate) fn read(text: &str) -> Json {
         let mut rest = text;
         let value = Json::value(&mut rest);
         assert_eq!(rest, "", "text after the value");
@@ -76,7 +76,7 @@ impl Json {
         Json::Number(number.to_string())
     }
 
-    fn text(rest: &mut &str) -> String {
+    pub(crate) fn text(rest: &mut &str) -> String {
         assert!(Json::eat(rest, "\""), "{rest}");
         let mut out = String::new();
         loop {
@@ -108,7 +108,7 @@ impl Json {
         }
     }
 
-    fn get(&self, key: &str) -> Option<&Json> {
+    pub(crate) fn get(&self, key: &str) -> Option<&Json> {
         let Json::Object(object) = self else {
             panic!("no object: {self:?}")
         };
@@ -116,35 +116,35 @@ impl Json {
     }
 
     /// The value at a path such as `routes.0.legs`.
-    fn at(&self, path: &str) -> &Json {
+    pub(crate) fn at(&self, path: &str) -> &Json {
         path.split('.').fold(self, |json, key| match json {
             Json::List(list) => &list[key.parse::<usize>().unwrap()],
             json => json.get(key).unwrap_or_else(|| panic!("no {key}")),
         })
     }
 
-    fn list(&self) -> &[Json] {
+    pub(crate) fn list(&self) -> &[Json] {
         let Json::List(list) = self else {
             panic!("no list: {self:?}")
         };
         list
     }
 
-    fn str(&self) -> &str {
+    pub(crate) fn str(&self) -> &str {
         let Json::Text(text) = self else {
             panic!("no text: {self:?}")
         };
         text
     }
 
-    fn number(&self) -> f64 {
+    pub(crate) fn number(&self) -> f64 {
         let Json::Number(number) = self else {
             panic!("no number: {self:?}")
         };
         number.parse().unwrap()
     }
 
-    fn keys(&self) -> Vec<&str> {
+    pub(crate) fn keys(&self) -> Vec<&str> {
         let Json::Object(object) = self else {
             panic!("no object: {self:?}")
         };

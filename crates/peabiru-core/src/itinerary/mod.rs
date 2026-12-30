@@ -34,6 +34,9 @@ mod off_street_tests;
 mod same_segment_tests;
 
 pub(crate) use hops::{pattern_hops, stop_distances};
+#[cfg(test)]
+pub(crate) use links::compacted;
+pub(crate) use links::list_text as id_list;
 use options::expected_wait_itineraries;
 pub(crate) use options::trip_options_impl;
 
