@@ -10,7 +10,9 @@
 //! the build makes them: the lists of edges leaving and entering each
 //! vertex and the list of the edges on which a restriction starts. Not
 //! saved: the contraction hierarchies and grid links kept by earlier
-//! calls, which a loaded network makes again when it first needs them.
+//! calls, which a loaded network makes again when it first needs them. The
+//! names of the streets, when the network keeps them, are a section of
+//! their own at the end of the file (`street/names.rs`).
 
 use super::{StreetNetwork, TurnRestriction};
 use crate::saved::io::{all_below, Read, Sink, Source};
@@ -265,6 +267,8 @@ pub(crate) fn load_network(
         edge_speed_cms,
         out_offsets: Vec::new(),
         out_edges: Vec::new(),
+        // read from its own section, at the end of the files that have it
+        names: None,
         in_offsets: Vec::new(),
         in_edges: Vec::new(),
         index,
@@ -306,6 +310,7 @@ pub(crate) fn same(a: &StreetNetwork, b: &StreetNetwork) -> Result<(), &'static 
         pair_length_mm,
         pair_way,
         pair_class,
+        names,
         envelope,
         pair_geom,
         geom,

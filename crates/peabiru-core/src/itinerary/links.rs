@@ -9,10 +9,12 @@
 //! `StreetSegment` merges entries first (`compactEdges`): an entry joins the
 //! previous group when both are "similar", and the group keeps its first
 //! edge. Similar means the same mode, and either both "continue" on a street
-//! of the same name, or both turn on a roundabout. The network has no
-//! street names (R5 drops its OSM database once the network is built, and
-//! `StreetLayer.getNameEdgeIdx` then returns null for every edge), so only
-//! the roundabout rule applies: an edge of a `junction=roundabout` way,
+//! of the same name, or both turn on a roundabout. R5 has no street names
+//! there (it drops its OSM database once the network is built, and
+//! `StreetLayer.getNameEdgeIdx` then returns null for every edge), and the
+//! names a network may keep (`BuildOptions::street_names`) are not looked
+//! at, so that they change no itinerary: only the roundabout rule
+//! applies: an edge of a `junction=roundabout` way,
 //! after the first edge of the leg, joins a group that starts on such an
 //! edge with the same mode. Kept then are, in order and once each, the
 //! OSM way id of each group's edge and that edge's index, when the way id

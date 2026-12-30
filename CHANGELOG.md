@@ -3,6 +3,36 @@
 Changes of the Rust crate `peabiru-core`, the command-line tool, and the
 Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
+## Unreleased
+
+### Street names on the network (Rust crate, command line)
+
+- A network can keep the names of its streets:
+  `BuildOptions::street_names` (`--street-names` on the command line; off by
+  default) keeps, of each OpenStreetMap way, its `name`, `ref`,
+  `destination`, `destination:ref`, `junction:ref` and `highway` tags.
+  `destination:forward` and `destination:backward` (and
+  `destination:ref:forward`, `destination:ref:backward`) give each direction
+  of a street; a plain `destination` counts for the only direction cars may
+  take, and is left out where they may take both or neither. The names
+  follow the streets that transit stops and park-and-rides split, and the
+  networks derived by a scenario.
+- `street_edge_attributes()` gives, for a list of street edges such as the
+  `edge_ids` of a car itinerary, one row each: `edge_id`, `osm_id`, `name`,
+  `ref`, `destination`, `destination_ref`, `junction_ref`, `highway`,
+  `class`, `roundabout`, `ramp` (a `highway` that ends in `_link`) and
+  `length_m`. An id that is not an edge of the network is an error. On a
+  network without names the texts are missing and `ramp` is false;
+  `Network::has_street_names()` tells. `peabiru street-edges NETWORK
+  --edge-ids 12,14,20` writes the table as CSV.
+- **Saved networks**: a network with names is saved in format 2, which is
+  format 1 with one more section; peabiru 0.1.10 and earlier refuse it. A
+  network without names is saved in format 1, the same bytes as before, and
+  both formats are read. The cache of a build with names does not stand for
+  one without, nor the other way round.
+- Without the option no result, array or file changes; with it, no result of
+  any other function does.
+
 ## 0.1.10
 
 ### Isochrones: a ring inscribed in another no longer stops the polygons (all packages)

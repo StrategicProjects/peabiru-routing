@@ -55,6 +55,7 @@ fn main() {
         Command::Options(a) => ("options", trips::options(a)),
         Command::Snap(a) => ("snap", inspect::snap(a)),
         Command::Network(a) => ("network", inspect::network(a)),
+        Command::StreetEdges(a) => ("street-edges", inspect::street_edges_table(a)),
         Command::Patterns(a) => ("patterns", inspect::patterns(a)),
         Command::Supply(a) => ("supply", supply::supply(a)),
         Command::Vehicles(a) => ("vehicles", supply::vehicles(a)),

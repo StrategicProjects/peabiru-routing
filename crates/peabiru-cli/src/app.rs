@@ -99,6 +99,11 @@ pub enum Command {
     /// transit_network_to_sf(), street_network_bbox())
     #[command(after_help = NETWORK_EXAMPLES)]
     Network(NetworkExportArgs),
+    /// The name, number, destination, class and length of given street
+    /// edges, such as those of an itinerary (street_edge_attributes() of
+    /// the Rust crate)
+    #[command(after_help = STREET_EDGES_EXAMPLES)]
+    StreetEdges(StreetEdgesArgs),
     /// The trip patterns and timetables of the network as tables: the
     /// patterns, the stops of each, the trips, their stop times or the
     /// periods of the frequency trips (transit_patterns())
@@ -224,6 +229,12 @@ Examples:
   peabiru network data/poa --layer edges -o edges.geojson
   peabiru network data/poa --layer stops --format csv
   peabiru network data/poa --layer bbox";
+const STREET_EDGES_EXAMPLES: &str = "\
+Examples:
+  peabiru build data/poa --street-names --save-network poa.network
+  peabiru itineraries poa.network --origins o.csv --destinations d.csv --mode CAR \\
+      --osm-link-ids -o trips.csv
+  peabiru street-edges poa.network --edge-ids \"[1520, 1522, 48031]\" -o streets.csv";
 const PATTERNS_EXAMPLES: &str = "\
 Examples:
   peabiru patterns data/poa -o patterns.csv
@@ -331,6 +342,11 @@ pub struct NetworkArgs {
     /// which are refused otherwise (a warning per feed)
     #[arg(long, help_heading = "Network")]
     pub ignore_gtfs_errors: bool,
+    /// Keep the names, numbers and destinations of the streets with the
+    /// network, for `peabiru street-edges` (the network and its file take
+    /// more room; no other result changes)
+    #[arg(long, help_heading = "Network")]
+    pub street_names: bool,
     /// Save the network to this file once built, to give as NETWORK later
     /// and skip the build
     #[arg(long, value_name = "FILE", help_heading = "Network")]
@@ -376,8 +392,8 @@ pub struct TimesOrNetworkArgs {
         value_name = "FILE.csv",
         help_heading = "Points",
         conflicts_with_all = [
-            "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "save_network", "cache",
-            "transit_scenario", "mode",
+            "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "street_names",
+            "save_network", "cache", "transit_scenario", "mode",
             "mode_egress",
             "departure", "time_window", "max_rides", "max_walk_time", "max_bike_time",
             "max_car_time", "max_trip_duration", "walk_speed", "bike_speed", "max_lts",
@@ -401,6 +417,11 @@ pub struct TimesOrNetworkArgs {
     /// which are refused otherwise (a warning per feed)
     #[arg(long, help_heading = "Network")]
     pub ignore_gtfs_errors: bool,
+    /// Keep the names, numbers and destinations of the streets with the
+    /// network, for `peabiru street-edges` (the network and its file take
+    /// more room; no other result changes)
+    #[arg(long, help_heading = "Network")]
+    pub street_names: bool,
     /// Save the network to this file once built, to give as NETWORK later
     /// and skip the build
     #[arg(long, value_name = "FILE", help_heading = "Network")]
@@ -434,6 +455,7 @@ impl TimesOrNetworkArgs {
             tif: self.tif.clone(),
             elevation: self.elevation,
             ignore_gtfs_errors: self.ignore_gtfs_errors,
+            street_names: self.street_names,
             save_network: self.save_network.clone(),
             cache: self.cache,
             transit_scenario: self.transit_scenario.clone(),
@@ -1379,6 +1401,19 @@ pub struct NetworkExportArgs {
     /// GeoJSON, or CSV (lines as WKT, points as lon/lat)
     #[arg(long, value_enum, default_value = "geojson")]
     pub format: Format,
+    #[command(flatten)]
+    pub out: OutputArgs,
+}
+
+#[derive(Args)]
+pub struct StreetEdgesArgs {
+    #[command(flatten)]
+    pub net: NetworkArgs,
+    /// The edges, by the ids of the column edge_id_list of `peabiru
+    /// itineraries --osm-link-ids` (or edge_index of `peabiru network`) on
+    /// the same network: 12,14,20 or "[12, 14, 20]"
+    #[arg(long, value_name = "IDS")]
+    pub edge_ids: String,
     #[command(flatten)]
     pub out: OutputArgs,
 }

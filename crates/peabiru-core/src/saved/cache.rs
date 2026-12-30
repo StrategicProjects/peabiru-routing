@@ -1,8 +1,8 @@
 //! A built network kept beside its data and read back next time
 //! ([`build_from_dir_cached`]).
 //!
-//! The cache is a file saved by [`Network::save`] (the format does not
-//! change) whose note [`CACHE_KEY_NOTE`] describes what it was built
+//! The cache is a file saved by [`Network::save`] (in the same format)
+//! whose note [`CACHE_KEY_NOTE`] describes what it was built
 //! from: the version of peabiru-core, the build options that change the
 //! network, the caller's notes, and the name, size and modification time
 //! of each input file, in the order the build reads them. The cache is
@@ -70,13 +70,14 @@ pub struct CachedNetwork {
 /// `.zip` feeds in the order the directory lists them and, with slope
 /// costs ([`BuildOptions::elevation`]), the `.tif` raster (and a `.prj`
 /// file beside it), each by its name, size and modification time;
-/// [`BuildOptions::elevation`], [`BuildOptions::ignore_gtfs_errors`] and
-/// [`CacheParams::notes`]. A network read from a valid cache gives the
-/// same results as the one built, in every function (it is the network
-/// that was saved, see [`Network::save`]). Size and modification time are
-/// what is compared, not the contents: a file replaced by another of the
-/// same size and modification time is not noticed (delete the cache, or
-/// use [`CacheParams::rebuild`]).
+/// [`BuildOptions::elevation`], [`BuildOptions::ignore_gtfs_errors`],
+/// [`BuildOptions::street_names`] and [`CacheParams::notes`]. A network
+/// read from a valid cache gives the same results as the one built, in
+/// every function (it is the network that was saved, see
+/// [`Network::save`]). Size and modification time are what is compared,
+/// not the contents: a file replaced by another of the same size and
+/// modification time is not noticed (delete the cache, or use
+/// [`CacheParams::rebuild`]).
 ///
 /// A cache that is missing, stale, of another version, cut short or
 /// damaged is never an error: the network is built and the cache
@@ -192,6 +193,10 @@ fn input_key(
         "option\tignore_gtfs_errors={}",
         opts.ignore_gtfs_errors
     );
+    // only when set: the caches of networks without names stay as they are
+    if opts.street_names {
+        let _ = writeln!(key, "option\tstreet_names=true");
+    }
     let mut notes: Vec<_> = notes.iter().collect();
     notes.sort();
     for (k, v) in notes {

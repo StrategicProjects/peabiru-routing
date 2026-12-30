@@ -1,7 +1,7 @@
 //! Saving a built network and reading it back ([`Network::save`],
 //! [`Network::load`], [`Network::to_bytes`], [`Network::from_bytes`]).
 //!
-//! # The format (version 1)
+//! # The format (versions 1 and 2)
 //!
 //! Little-endian throughout. A header of 64 bytes:
 //!
@@ -19,7 +19,7 @@
 //! body, a whole number of 8-byte words. The checksum (64-bit FNV-1a over
 //! 8-byte words) is that of everything after the header followed by the
 //! header's first 56 bytes, so it covers every byte of the file but
-//! itself. The sections of version 1, in this order:
+//! itself. The sections, in this order:
 //!
 //! | tag | |
 //! |---|---|
@@ -35,12 +35,19 @@
 //! | `TREE` | the streets reached on foot from each stop |
 //! | `NOTE` | the caller's notes ([`Network::set_note`]) |
 //! | `SCEN` | the summary of the scenarios the network was derived with |
+//! | `NAME` | version 2 only: the names of the streets |
+//!
+//! A network built without street names
+//! ([`BuildOptions::street_names`](crate::BuildOptions::street_names)) is
+//! written in version 1, the first twelve sections, and one built with
+//! them in version 2, the same twelve and `NAME`. Both are read; a file
+//! with other sections than those of its version is refused.
 //!
 //! A table of numbers is its length (`u64`) and its values in bulk,
 //! padded with zeros to a multiple of 8 bytes; lists of lists are a table
 //! of offsets and the items end to end; texts are a table of offsets and
 //! their UTF-8 bytes (see [`io`]). What each section holds is in
-//! `street/saved.rs` and `transit/saved.rs`.
+//! `street/saved.rs`, `street/names.rs` and `transit/saved.rs`.
 //!
 //! # Reading
 //!
@@ -53,6 +60,7 @@
 pub(crate) mod cache;
 pub(crate) mod io;
 
+use crate::street::names::StreetNames;
 use crate::street::saved as street;
 use crate::transit::saved as transit;
 use crate::{Network, NetworkError};
@@ -61,26 +69,37 @@ use std::io::{Read as _, Seek as _, Write as _};
 use std::path::Path;
 
 const MAGIC: [u8; 8] = *b"\x89PEABIRU";
-/// The version of the format this crate writes, and the only one it
-/// reads.
+/// The versions of the format this crate writes and reads: of a network
+/// without street names, and of one with them.
 const FORMAT: u32 = 1;
+const FORMAT_NAMES: u32 = 2;
 const HEADER: usize = 64;
 const SECTION_HEADER: usize = 16;
 /// Bytes of the header kept for the version of the crate.
 const VERSION_BYTES: usize = 32;
 
 /// The sections, in the order of the file.
-const TAGS: [[u8; 4]; 12] = [
+const TAGS: [[u8; 4]; 13] = [
     *b"STRT", *b"SIDX", *b"RULE", *b"FEED", *b"STOP", *b"SERV", *b"PATT", *b"SHAP", *b"XFER",
-    *b"TREE", *b"NOTE", *b"SCEN",
+    *b"TREE", *b"NOTE", *b"SCEN", *b"NAME",
 ];
 
-/// The header of a file whose sections take `payload` bytes, without its
-/// checksum (the last 8 bytes, zero here).
-fn header(payload: u64) -> [u8; HEADER] {
+/// The sections of a file of version `format`, `None` for a version this
+/// crate does not read.
+fn sections_of(format: u32) -> Option<&'static [[u8; 4]]> {
+    match format {
+        FORMAT => Some(&TAGS[..12]),
+        FORMAT_NAMES => Some(&TAGS),
+        _ => None,
+    }
+}
+
+/// The header of a file of version `format` whose sections take `payload`
+/// bytes, without its checksum (the last 8 bytes, zero here).
+fn header(format: u32, payload: u64) -> [u8; HEADER] {
     let mut h = [0u8; HEADER];
     h[..8].copy_from_slice(&MAGIC);
-    h[8..12].copy_from_slice(&FORMAT.to_le_bytes());
+    h[8..12].copy_from_slice(&format.to_le_bytes());
     // a version too long for its place (none so far) is cut at a
     // character boundary
     let mut v = crate::VERSION;
@@ -123,7 +142,11 @@ fn section(net: &Network, i: usize, to: &mut Sink) {
             to.strings(notes.len(), notes.iter().map(|n| n.1.as_str()));
         }
         11 => transit::save_scenario(net.scenario(), to),
-        _ => unreachable!("twelve sections"),
+        12 => {
+            let names = net.street().names.as_ref();
+            names.expect("a version with names").save(to);
+        }
+        _ => unreachable!("thirteen sections"),
     }
 }
 
@@ -134,6 +157,11 @@ fn write_sections(
     net: &Network,
     mut out: impl FnMut(&[u8]) -> std::io::Result<()>,
 ) -> std::io::Result<[u8; HEADER]> {
+    let format = match net.street().names {
+        None => FORMAT,
+        Some(_) => FORMAT_NAMES,
+    };
+    let tags = sections_of(format).expect("a version this crate reads");
     let mut sum = Checksum::new();
     let mut payload = 0u64;
     let mut pass = |part: &[u8]| {
@@ -141,7 +169,7 @@ fn write_sections(
         payload += part.len() as u64;
         out(part)
     };
-    for (i, &tag) in TAGS.iter().enumerate() {
+    for (i, &tag) in tags.iter().enumerate() {
         let mut count = |_: &[u8]| Ok(());
         let mut to = Sink::to(&mut count);
         section(net, i, &mut to);
@@ -152,15 +180,15 @@ fn write_sections(
         let written = to.finish()?;
         assert_eq!(written, len, "a section that changed while it was written");
     }
-    let mut h = header(payload);
+    let mut h = header(format, payload);
     sum.update(&h[..56]);
     h[56..].copy_from_slice(&sum.value().to_le_bytes());
     Ok(h)
 }
 
-/// The header's fields, checked: the length of the sections and the
-/// checksum.
-fn read_header(h: &[u8]) -> Result<(u64, u64), Bad> {
+/// The header's fields, checked: a loader of the sections of the file's
+/// version, the length of the sections and the checksum.
+fn read_header(h: &[u8]) -> Result<(Loader, u64, u64), Bad> {
     if h.len() < HEADER || h[..8] != MAGIC {
         return Err(
             "not a saved peabiru network (it does not start with the signature of one)".to_string(),
@@ -168,7 +196,7 @@ fn read_header(h: &[u8]) -> Result<(u64, u64), Bad> {
     }
     let word = |at: usize| u64::from_le_bytes(h[at..at + 8].try_into().expect("8 bytes"));
     let format = word(8) as u32;
-    if format != FORMAT {
+    let Some(tags) = sections_of(format) else {
         let by = &h[16..16 + VERSION_BYTES];
         let by = &by[..by.iter().position(|&b| b == 0).unwrap_or(by.len())];
         let by = match std::str::from_utf8(by) {
@@ -177,25 +205,30 @@ fn read_header(h: &[u8]) -> Result<(u64, u64), Bad> {
         };
         return Err(format!(
             "the network was saved in format {format} by peabiru {by}, and this peabiru ({}) \
-             reads format {FORMAT} only: build the network again and save it with this version",
+             reads formats {FORMAT} and {FORMAT_NAMES} only: build the network again and save it \
+             with this version",
             crate::VERSION
         ));
-    }
+    };
     if word(8) >> 32 != 0 {
         return Err(damaged());
     }
-    Ok((word(48), word(56)))
+    let loader = Loader {
+        tags,
+        ..Loader::default()
+    };
+    Ok((loader, word(48), word(56)))
 }
 
 /// The version of peabiru-core that wrote a file starting with `h` (its
-/// first 48 bytes at least), preceded by the format when it is not the
-/// one this crate reads; `None` for a file that is not a saved network.
+/// first 48 bytes at least), preceded by the format when it is not one
+/// this crate reads; `None` for a file that is not a saved network.
 pub(crate) fn header_version(h: &[u8]) -> Option<String> {
     if h.len() < 16 + VERSION_BYTES || h[..8] != MAGIC {
         return None;
     }
     let format = u64::from_le_bytes(h[8..16].try_into().expect("8 bytes"));
-    if format != u64::from(FORMAT) {
+    if !u32::try_from(format).is_ok_and(|f| sections_of(f).is_some()) {
         let by = &h[16..16 + VERSION_BYTES];
         let by = &by[..by.iter().position(|&b| b == 0).unwrap_or(by.len())];
         return Some(format!(
@@ -223,6 +256,8 @@ fn cut_short() -> Bad {
 /// A network being read, section by section.
 #[derive(Default)]
 struct Loader {
+    /// The sections of the file's version.
+    tags: &'static [[u8; 4]],
     /// Sections read so far.
     done: usize,
     arrays: Option<street::Arrays>,
@@ -236,13 +271,13 @@ struct Loader {
     transfers: Option<Option<transit::Lists>>,
     data: Option<Option<crate::transit::matrix::TransitData>>,
     notes: Option<Vec<(String, String)>>,
-    network: Option<Network>,
+    scenario: Option<crate::TransitScenarioSummary>,
 }
 
 impl Loader {
     /// The length of the body of the next section, from its header.
     fn expect(&self, head: &[u8]) -> Result<u64, Bad> {
-        let tag = TAGS.get(self.done).ok_or_else(cut_short)?;
+        let tag = self.tags.get(self.done).ok_or_else(cut_short)?;
         if head.len() != SECTION_HEADER || head[..4] != tag[..] || head[4..8] != [0; 4] {
             return Err(inconsistent("a section that is not the one expected"));
         }
@@ -314,13 +349,10 @@ impl Loader {
                 }
                 self.notes = Some(keys.into_iter().zip(values).collect());
             }
-            11 => {
-                let scenario = transit::load_scenario(from)?;
-                let street = self.street.take().ok_or_else(missing)?;
-                let layer = self.layer.take().ok_or_else(missing)?;
-                let data = self.data.take().ok_or_else(missing)?;
-                let notes = self.notes.take().ok_or_else(missing)?;
-                self.network = Some(Network::from_parts(street, layer, data, notes, scenario));
+            11 => self.scenario = Some(transit::load_scenario(from)?),
+            12 => {
+                let street = self.street.as_mut().ok_or_else(missing)?;
+                street.names = Some(StreetNames::load(from, street.pair_from.len())?);
             }
             _ => return Err(cut_short()),
         }
@@ -328,8 +360,18 @@ impl Loader {
         Ok(())
     }
 
+    /// The network, once every section of the file's version was read.
     fn finish(self) -> Result<Network, Bad> {
-        self.network.ok_or_else(cut_short)
+        if self.done != self.tags.len() {
+            return Err(cut_short());
+        }
+        Ok(Network::from_parts(
+            self.street.ok_or_else(cut_short)?,
+            self.layer.ok_or_else(cut_short)?,
+            self.data.ok_or_else(cut_short)?,
+            self.notes.ok_or_else(cut_short)?,
+            self.scenario.ok_or_else(cut_short)?,
+        ))
     }
 }
 
@@ -348,7 +390,7 @@ fn in_section(e: Bad) -> Bad {
 }
 
 fn from_bytes(bytes: &[u8]) -> Result<Network, Bad> {
-    let (payload, checksum) = read_header(bytes)?;
+    let (mut loader, payload, checksum) = read_header(bytes)?;
     let rest = &bytes[HEADER..];
     if rest.len() as u64 != payload || payload % 8 != 0 {
         return Err(cut_short());
@@ -359,7 +401,6 @@ fn from_bytes(bytes: &[u8]) -> Result<Network, Bad> {
     if sum.value() != checksum {
         return Err(damaged());
     }
-    let mut loader = Loader::default();
     let mut at = 0usize;
     while at < rest.len() {
         let head = rest.get(at..at + SECTION_HEADER).ok_or_else(cut_short)?;
@@ -412,7 +453,7 @@ impl<R: std::io::Read> std::io::Read for Summed<R> {
 fn from_reader(mut file: impl std::io::Read) -> Result<Result<Network, Bad>, std::io::Error> {
     let mut h = Vec::new();
     file.by_ref().take(HEADER as u64).read_to_end(&mut h)?;
-    let (payload, checksum) = match read_header(&h) {
+    let (mut loader, payload, checksum) = match read_header(&h) {
         Ok(x) => x,
         Err(e) => return Ok(Err(e)),
     };
@@ -425,7 +466,6 @@ fn from_reader(mut file: impl std::io::Read) -> Result<Result<Network, Bad>, std
         part: Vec::new(),
         read: 0,
     };
-    let mut loader = Loader::default();
     let mut sections = || -> std::io::Result<Result<(), Bad>> {
         // as much of `n` bytes as the stream has (the buffer grows with
         // what is read, not with what a length field announces)
@@ -472,8 +512,13 @@ impl Network {
     /// The network as bytes, to keep and give to [`Network::from_bytes`]
     /// later instead of building the network again: the streets, the
     /// public transport and the walking tables between them (whose
-    /// computation is most of a build), in peabiru's own format. Saving
-    /// the same network twice gives the same bytes.
+    /// computation is most of a build), and the street names if it was
+    /// built with them ([`BuildOptions::street_names`](crate::BuildOptions::street_names)),
+    /// in peabiru's own format. Saving the same network twice gives the
+    /// same bytes.
+    ///
+    /// A network with street names is written in format 2, any other in
+    /// format 1, the only one that peabiru 0.1.10 and earlier read.
     ///
     /// The contraction hierarchies and grid links that earlier calls left
     /// in the network are not saved; a network read back makes them again
@@ -501,9 +546,9 @@ impl Network {
     /// saved network, that were written in another version of the format
     /// (the message names both versions and says to build the network
     /// again: the format may change from one release of peabiru to the
-    /// next, and a file is read only by a version that writes the same
-    /// format), that are cut short, or whose contents do not match their
-    /// checksum or are not consistent.
+    /// next, and a file is read only by a version that knows its format:
+    /// this one reads formats 1 and 2), that are cut short, or whose
+    /// contents do not match their checksum or are not consistent.
     pub fn from_bytes(bytes: &[u8]) -> Result<Network, NetworkError> {
         from_bytes(bytes).map_err(|e| NetworkError::saved(None, e))
     }

@@ -1,12 +1,15 @@
-//! `peabiru info`, `peabiru snap`, `peabiru network` and `peabiru fares`.
+//! `peabiru info`, `peabiru snap`, `peabiru network`, `peabiru
+//! street-edges` and `peabiru fares`.
 
 use crate::app::{
     CheckNetwork, FaresCommand, Format, InfoArgs, Layer, NetworkArgs, NetworkExportArgs, SnapArgs,
+    StreetEdgesArgs,
 };
 use crate::common::*;
 use peabiru_core::{
-    find_snap, gtfs_errors, setup_fare_structure, street_edges, street_vertices, transit_routes,
-    transit_service_dates, transit_stops, write_fare_structure, FareStructure,
+    find_snap, gtfs_errors, setup_fare_structure, street_edge_attributes, street_edges,
+    street_vertices, transit_routes, transit_service_dates, transit_stops, write_fare_structure,
+    FareStructure,
 };
 use std::path::Path;
 
@@ -532,6 +535,76 @@ pub fn network(a: NetworkExportArgs) -> Res<()> {
     Ok(())
 }
 
+/// The ids of `--edge-ids`: separated by commas, in brackets or not (as
+/// `edge_id_list` has them).
+fn edge_ids(v: &str) -> Res<Vec<u32>> {
+    let list = v.trim();
+    let list = list
+        .strip_prefix('[')
+        .and_then(|l| l.strip_suffix(']'))
+        .unwrap_or(list);
+    if list.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    list.split(',')
+        .map(|id| {
+            let id = id.trim();
+            id.parse().map_err(|_| {
+                usage(format!(
+                    "--edge-ids must be whole numbers separated by commas, got '{id}'"
+                ))
+            })
+        })
+        .collect()
+}
+
+pub fn street_edges_table(a: StreetEdgesArgs) -> Res<()> {
+    let ctx = Ctx::new("street-edges", a.net.quiet);
+    let ids = edge_ids(&a.edge_ids)?;
+    let built = build(&ctx, &a.net)?;
+    let t = street_edge_attributes(&built.net, &ids)?;
+    if !built.net.has_street_names() {
+        ctx.warn(
+            "the network was built without street names: the columns name to highway are empty and \
+             ramp is false whatever the street; build it with --street-names",
+        );
+    }
+    let mut out = Out::open(a.out.output.as_deref())?;
+    out.row(&[
+        "edge_id",
+        "osm_id",
+        "name",
+        "ref",
+        "destination",
+        "destination_ref",
+        "junction_ref",
+        "highway",
+        "class",
+        "roundabout",
+        "ramp",
+        "length_m",
+    ])?;
+    for i in 0..ids.len() {
+        out.row(&[
+            t.edge_id[i].to_string(),
+            t.osm_id[i].to_string(),
+            opt(t.name[i].as_ref()),
+            opt(t.r#ref[i].as_ref()),
+            opt(t.destination[i].as_ref()),
+            opt(t.destination_ref[i].as_ref()),
+            opt(t.junction_ref[i].as_ref()),
+            opt(t.highway[i].as_ref()),
+            t.class[i].to_string(),
+            t.roundabout[i].to_string(),
+            t.ramp[i].to_string(),
+            num(t.length_m[i]),
+        ])?;
+    }
+    out.finish()?;
+    ctx.progress(format!("{} street edges", ids.len()));
+    Ok(())
+}
+
 /// The network of `--network` (and `--gtfs`), for checking a structure.
 fn check_network(ctx: &Ctx, c: &CheckNetwork) -> Res<Option<peabiru_core::Network>> {
     let Some(p) = &c.network else {
@@ -543,6 +616,7 @@ fn check_network(ctx: &Ctx, c: &CheckNetwork) -> Res<Option<peabiru_core::Networ
         tif: None,
         elevation: Some(crate::app::ElevationArg::None),
         ignore_gtfs_errors: false,
+        street_names: false,
         save_network: None,
         cache: false,
         transit_scenario: None,

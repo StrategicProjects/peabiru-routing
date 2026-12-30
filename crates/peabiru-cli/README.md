@@ -50,7 +50,10 @@ From a checkout of the repository: `cargo build --release -p peabiru-cli`
   reads it from there next time, while the directory's files (by name,
   size and modification time) and the build options are the same, and
   builds it again otherwise; the R and Python packages'
-  `build_network(cache = TRUE)` use the same file.
+  `build_network(cache = TRUE)` use the same file. `--street-names` keeps
+  the names, numbers and destinations of the streets with the network, for
+  `peabiru street-edges`; a network saved with them is in format 2 of the
+  file, which peabiru 0.1.10 and earlier do not read.
 - **Points**: CSV files with a header and the columns `id`, `lon` and `lat`
   (WGS 84), found by name, quoted fields allowed (RFC 4180). Accessibility
   reads its opportunity columns from the destinations.
@@ -142,6 +145,7 @@ The other commands:
 | `allocate` | a budget of facilities shared among groups from what each further facility adds in each (`--curves`, `--groups`, `--budget`, `--criterion utilitarian\|maximin`, `--weights`, `--tiers`, `--eligible`; `--table steps\|groups`); no network | `allocate_budget()` |
 | `snap` | where points meet the streets | `find_snap()` |
 | `network` | `--layer edges`, `vertices`, `stops`, `routes` or `bbox` | `street_network_to_sf()`, `transit_network_to_sf()`, `street_network_bbox()` |
+| `street-edges` | the name, number, destination, exit, `highway` tag, class and length of the street edges `--edge-ids` (those of the column `edge_id_list` of `itineraries --osm-link-ids`), on a network built with `--street-names` | |
 | `patterns` | the trip patterns and timetables as tables: `--table patterns`, `stops`, `trips`, `frequencies` or `stop_times` | `transit_patterns()` |
 | `supply` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band on `--date` (`--time-bands 06:00-09:00,09:00-16:00`, `--by route_direction\|route\|pattern`, `--layover`) | `transit_supply()` |
 | `vehicles` | the vehicles that run the trips of `--date` (`--layover`, `--resolution`, `--terminal-radius`; `--table summary`, `blocks` or `in_service`) | `transit_vehicles()` |

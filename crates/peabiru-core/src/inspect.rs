@@ -3,11 +3,11 @@
 //! routes, and the dates with service (the ported `SnapFinder`,
 //! `StreetNetwork`, `TransitNetwork` and `TransitServiceDates`).
 
-use crate::street::flags::LINK;
+use crate::street::flags::{LINK, ROUNDABOUT};
 use crate::street::geom::FIXED_FACTOR;
 use crate::street::link::find_split_radius;
 use crate::street::vertex_flags::PARK_AND_RIDE;
-use crate::street::{Mode, StreetNetwork};
+use crate::street::{class_name, Mode, StreetNetwork};
 use crate::transit::matrix::{check_date, weekday};
 use crate::{RouteError, TransitLayer};
 
@@ -123,6 +123,93 @@ pub(crate) fn street_vertices(net: &StreetNetwork) -> StreetVertices {
         bike_sharing: vec![false; order.len()],
         index: order,
     }
+}
+
+/// Attributes of directed street edges, one row per edge asked for: the
+/// result of [`street_edge_attributes`](crate::street_edge_attributes).
+///
+/// The columns from `name` to `highway`, and `ramp`, come from the tags of
+/// the OpenStreetMap way, which a network keeps only when it is built with
+/// [`BuildOptions::street_names`](crate::BuildOptions::street_names): on
+/// any other network the texts are all `None` and `ramp` all `false`,
+/// whatever the street (see
+/// [`Network::has_street_names`](crate::Network::has_street_names)). They
+/// are `None` too for a tag the way does not have, and for the connectors
+/// of transit stops and park-and-rides, which are made from no way.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct StreetEdgeAttributes {
+    /// The directed edge, as asked for.
+    pub edge_id: Vec<u32>,
+    /// The OpenStreetMap way the edge was made from; negative for a
+    /// connector.
+    pub osm_id: Vec<i64>,
+    /// The way's `name`.
+    pub name: Vec<Option<String>>,
+    /// The way's `ref`, the number of the road (`"BR-101"`).
+    pub r#ref: Vec<Option<String>>,
+    /// Where the edge leads, from the way's `destination:forward` or
+    /// `destination:backward`, whichever is that of the edge's direction,
+    /// or from its `destination` when cars may take the way in one
+    /// direction only, for the edge of that direction. As tagged: several
+    /// places are separated by semicolons.
+    pub destination: Vec<Option<String>>,
+    /// The numbers of the roads the edge leads to: `destination:ref`, by
+    /// the same rule as `destination`.
+    pub destination_ref: Vec<Option<String>>,
+    /// The way's `junction:ref`, the number of the exit.
+    pub junction_ref: Vec<Option<String>>,
+    /// The way's `highway` tag as it is (`"trunk"`, `"motorway_link"`,
+    /// `"residential"`), finer than `class`.
+    pub highway: Vec<Option<String>>,
+    /// `"MOTORWAY"`, `"PRIMARY"`, `"SECONDARY"`, `"TERTIARY"` or
+    /// `"OTHER"`, as [`StreetEdges::street_class`](crate::StreetEdges::street_class)
+    /// gives it (ramps and trunk roads are `"OTHER"`); known with or
+    /// without street names.
+    pub class: Vec<&'static str>,
+    /// Whether the way is a roundabout (`junction=roundabout`); known with
+    /// or without street names.
+    pub roundabout: Vec<bool>,
+    /// Whether the way is a ramp: a `highway` that ends in `_link`.
+    pub ramp: Vec<bool>,
+    /// The length of the edge, metres.
+    pub length_m: Vec<f64>,
+}
+
+/// The work of [`crate::street_edge_attributes`].
+pub(crate) fn street_edge_attributes(
+    net: &StreetNetwork,
+    edge_ids: &[u32],
+) -> Result<StreetEdgeAttributes, RouteError> {
+    let mut t = StreetEdgeAttributes::default();
+    for (i, &id) in edge_ids.iter().enumerate() {
+        let e = id as usize;
+        if e >= net.n_edges() {
+            return Err(RouteError::Invalid(format!(
+                "edge_ids: {id} (number {} of the list) is not an edge of the network, which has \
+                 {} edges, numbered from 0",
+                i + 1,
+                net.n_edges()
+            )));
+        }
+        let k = e / 2;
+        let names = net.names.as_ref().map(|n| n.edge(e)).unwrap_or_default();
+        let owned = |text: Option<&str>| text.map(str::to_string);
+        t.edge_id.push(id);
+        t.osm_id.push(net.pair_way[k]);
+        t.name.push(owned(names.name));
+        t.r#ref.push(owned(names.way_ref));
+        t.destination.push(owned(names.destination));
+        t.destination_ref.push(owned(names.destination_ref));
+        t.junction_ref.push(owned(names.junction_ref));
+        t.highway.push(owned(names.highway));
+        t.class.push(class_name(net.pair_class[k]));
+        t.roundabout.push(net.edge_flags[e] & ROUNDABOUT != 0);
+        t.ramp
+            .push(names.highway.is_some_and(|h| h.ends_with("_link")));
+        t.length_m.push(f64::from(net.pair_length_mm[k]) / 1000.0);
+    }
+    Ok(t)
 }
 
 /// Iteration order of a `java.util.HashSet<Integer>` (default capacity and

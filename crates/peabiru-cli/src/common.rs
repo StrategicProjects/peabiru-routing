@@ -669,6 +669,7 @@ fn load_saved(a: &NetworkArgs) -> Res<(Network, bool)> {
         (a.tif.is_some(), "--tif"),
         (a.elevation.is_some(), "--elevation"),
         (a.ignore_gtfs_errors, "--ignore-gtfs-errors"),
+        (a.street_names, "--street-names"),
     ];
     if let Some((_, option)) = given.iter().find(|g| g.0) {
         return Err(usage(format!(
@@ -717,6 +718,7 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
     let mut opts = BuildOptions::default();
     opts.n_threads = threads(a);
     opts.ignore_gtfs_errors = a.ignore_gtfs_errors;
+    opts.street_names = a.street_names;
     let saved = is_saved(&a.network);
     if a.cache && !a.network.is_dir() {
         return Err(usage(

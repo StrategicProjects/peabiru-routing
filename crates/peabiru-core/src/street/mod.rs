@@ -13,6 +13,7 @@ pub(crate) mod geom;
 pub(crate) mod labels;
 mod landmarks;
 pub(crate) mod link;
+pub(crate) mod names;
 pub(crate) mod p2p;
 pub(crate) mod parkride;
 pub(crate) mod restrictions;
@@ -80,7 +81,7 @@ pub mod vertex_flags {
 pub struct StreetNetwork {
     // Invariant: the arrays below never change once a network has been
     // handed out. They are written only while building, by
-    // `build::network_from_extract` and, in `build_from_dir`, by
+    // `build::network_from_extract_with` and, in `build_from_dir`, by
     // `TransitLayer::link_stops`, both before any street matrix can have
     // run, so the hierarchies kept in `hierarchies` and the grid linkages
     // kept in `grid_links` (built from these arrays) are never stale.
@@ -103,6 +104,9 @@ pub struct StreetNetwork {
     /// Per pair: R5 street class code (`StreetClass.forWay`: 0 motorway,
     /// 1 primary, 2 secondary, 3 tertiary, 4 other), copied by splits.
     pub(crate) pair_class: Vec<u8>,
+    /// Per pair: the names of its way, when the network was built with
+    /// them ([`BuildOptions::street_names`]), copied by splits.
+    pub(crate) names: Option<names::StreetNames>,
     /// R5 `StreetLayer.envelope`: the OSM nodes of every way segment an edge
     /// was attempted for, as `(min_lat, max_lat, min_lon, max_lon)` in node
     /// fixed-point degrees; `None` when no node was seen.
@@ -159,6 +163,17 @@ pub struct StreetNetwork {
     /// fastest car edge, the latitudes of the network), derived from the
     /// arrays on the first such search and kept; never saved.
     pub(crate) car_bound: std::sync::OnceLock<p2p::CarBound>,
+}
+
+/// The name of a street class code (`StreetNetwork::pair_class`).
+pub(crate) fn class_name(class: u8) -> &'static str {
+    match class {
+        0 => "MOTORWAY",
+        1 => "PRIMARY",
+        2 => "SECONDARY",
+        3 => "TERTIARY",
+        _ => "OTHER",
+    }
 }
 
 impl StreetNetwork {

@@ -7,7 +7,7 @@
 use super::{Req, Router};
 use crate::itinerary::{detailed_itineraries_noted, ItineraryParams};
 use crate::osm::pbf::{Extract, Member, MemberKind, Relation, Tags, Way};
-use crate::street::build::network_from_extract;
+use crate::street::build::{network_from_extract, network_from_extract_with};
 use crate::street::link::{find_split, Split};
 use crate::street::{CarSpeeds, Mode, Scenario, StreetNetwork};
 
@@ -202,6 +202,150 @@ fn the_car_takes_the_fastest_route_not_the_greedy_one() {
     let off = crate::itinerary::geom::off_street_s(&sd, Req::new(3.6, 12.0, 2).walk);
     assert_eq!(secs, est + off);
     assert_eq!(it_ways, ways);
+}
+
+/// The detour as a drive with something to say: from Rua Velha by a ramp
+/// signed to the exit, round a roundabout and along a numbered road. The
+/// edges of the itinerary, asked for by their ids, give the streets in the
+/// order they are driven.
+#[test]
+fn the_streets_of_a_car_itinerary_are_named_in_order() {
+    let p = |lat: i32, lon: i32| (lat * 10_000, lon * 10_000);
+    let line = |lat: i32, lon0: i32, lon1: i32| (lon0..=lon1).map(|c| p(lat, c)).collect();
+    let up = |lon: i32, lat0: i32, lat1: i32| -> Points {
+        if lat0 < lat1 {
+            (lat0..=lat1).map(|r| p(r, lon)).collect()
+        } else {
+            (lat1..=lat0).rev().map(|r| p(r, lon)).collect()
+        }
+    };
+    let ways: Vec<WaySpec> = vec![
+        (
+            1,
+            &[
+                ("highway", "residential"),
+                ("maxspeed", "10"),
+                ("name", "Rua Velha"),
+            ],
+            line(0, 0, 22),
+        ),
+        // one way north, drawn southwards
+        (
+            2,
+            &[
+                ("highway", "motorway_link"),
+                ("maxspeed", "80"),
+                ("oneway", "-1"),
+                ("junction:ref", "12"),
+                ("destination", "Olinda"),
+                ("destination:ref", "BR-101"),
+            ],
+            up(0, 9, 0),
+        ),
+        // clockwise round (10, 0): in at the south, out at the east, three
+        // of its four edges later
+        (
+            3,
+            &[
+                ("highway", "primary"),
+                ("maxspeed", "80"),
+                ("junction", "roundabout"),
+                ("name", "Praça Nova"),
+            ],
+            vec![p(9, 0), p(10, -1), p(11, 0), p(10, 1), p(9, 0)],
+        ),
+        (
+            4,
+            &[
+                ("highway", "trunk"),
+                ("maxspeed", "100"),
+                ("ref", "BR-101"),
+                ("name", "Rodovia"),
+                ("destination:forward", "Olinda"),
+                ("destination:backward", "Recife"),
+            ],
+            line(10, 1, 22),
+        ),
+        (
+            5,
+            &[("highway", "secondary"), ("maxspeed", "80")],
+            up(22, 10, 0),
+        ),
+    ];
+    let build = |names: bool| {
+        let street = network_from_extract_with(extract(ways.clone(), Vec::new()), names);
+        crate::Network::new(street, crate::TransitLayer::default())
+    };
+    let net = build(true);
+    let (o, d) = detour_points();
+    let trip =
+        |net: &crate::Network| crate::detailed_itineraries(net, &[o], &[d], &car_params()).unwrap();
+    let trips = trip(&net);
+    let edges = &trips[0][0].legs[0].edge_ids;
+    let t = crate::street_edge_attributes(&net, edges).unwrap();
+    assert_eq!(&t.edge_id, edges);
+
+    // one line per run of edges of the same way
+    let opt = |x: &Option<String>| x.clone().unwrap_or("-".into());
+    let mut said: Vec<String> = (0..edges.len())
+        .map(|i| {
+            format!(
+                "{} {} {} {} {} {} {} {} roundabout={} ramp={}",
+                t.osm_id[i],
+                opt(&t.name[i]),
+                opt(&t.r#ref[i]),
+                opt(&t.destination[i]),
+                opt(&t.destination_ref[i]),
+                opt(&t.junction_ref[i]),
+                opt(&t.highway[i]),
+                t.class[i],
+                t.roundabout[i],
+                t.ramp[i]
+            )
+        })
+        .collect();
+    said.dedup();
+    assert_eq!(
+        said,
+        [
+            "1 Rua Velha - - - - residential OTHER roundabout=false ramp=false",
+            "2 - - Olinda BR-101 12 motorway_link OTHER roundabout=false ramp=true",
+            "3 Praça Nova - - - - primary PRIMARY roundabout=true ramp=false",
+            "4 Rodovia BR-101 Olinda - - trunk OTHER roundabout=false ramp=false",
+            "5 - - - - - secondary SECONDARY roundabout=false ramp=false",
+            // the destination's edge
+            "1 Rua Velha - - - - residential OTHER roundabout=false ramp=false",
+        ]
+    );
+    // the ramp and the road are driven edge by edge, all of a way's named;
+    // the itinerary has the first edge of the roundabout alone
+    let of_way = |w: i64| t.osm_id.iter().filter(|&&x| x == w).count();
+    assert_eq!((of_way(2), of_way(3), of_way(4)), (9, 1, 21));
+    let road: f64 = (0..edges.len())
+        .filter(|&i| t.osm_id[i] == 4)
+        .map(|i| t.length_m[i])
+        .sum();
+    assert!((road - 21.0 * 111.2).abs() < 21.0, "{road}");
+
+    // without names: the same trip, and only what the network always has
+    let plain = build(false);
+    assert_eq!(trip(&plain), trips);
+    let u = crate::street_edge_attributes(&plain, edges).unwrap();
+    assert!(!plain.has_street_names());
+    assert_eq!((&u.osm_id, &u.class), (&t.osm_id, &t.class));
+    assert_eq!((&u.roundabout, &u.length_m), (&t.roundabout, &t.length_m));
+    let none = vec![None; edges.len()];
+    for texts in [
+        &u.name,
+        &u.r#ref,
+        &u.destination,
+        &u.destination_ref,
+        &u.junction_ref,
+        &u.highway,
+    ] {
+        assert_eq!(texts, &none);
+    }
+    assert!(u.ramp.iter().all(|&r| !r));
 }
 
 /// A turn restriction on the detour (no right turn from the fast northern

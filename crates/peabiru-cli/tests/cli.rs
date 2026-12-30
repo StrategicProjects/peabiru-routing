@@ -69,6 +69,7 @@ fn help_and_version() {
         "options",
         "snap",
         "network",
+        "street-edges",
         "assign",
         "fares",
         "completions",
@@ -1503,17 +1504,97 @@ fn a_saved_network_stands_for_its_directory() {
         "the saved network is incomplete",
     );
     let mut newer = bytes.clone();
-    newer[8] = 2;
+    newer[8] = 3;
     std::fs::write(&cut, &newer).unwrap();
     fails(
         &run(&["info", cut.to_str().unwrap()]),
         1,
-        "reads format 1 only: build the network again",
+        "reads formats 1 and 2 only: build the network again",
     );
     fails(
         &run(&["info", SPO, "--save-network", "/no/such/dir/x.network"]),
         1,
         "/no/such/dir/x.network",
+    );
+}
+
+/// The streets of a car itinerary, from the ids it writes: with their
+/// names on a network that keeps them, saved or not, and a warning on one
+/// that does not.
+#[test]
+fn street_edges_of_an_itinerary() {
+    let od = |name: &str, row: &str| file(name, &format!("id,lon,lat\n{row}\n"));
+    let o = od("street-o.csv", "a,-46.6290,-23.5563");
+    let d = od("street-d.csv", "b,-46.6421,-23.5677");
+    let trip = |net: &str, extra: &[&str]| {
+        let mut a = vec!["itineraries", net, "--origins", &o, "--destinations", &d];
+        a.extend(["--mode", "CAR", "--osm-link-ids", "-q"]);
+        a.extend(extra);
+        ok(&run(&a))
+    };
+    let trips = trip(SPO, &[]);
+    assert_eq!(trip(SPO, &["--street-names"]), trips);
+    // the last bracketed list of the only row
+    let ids = &trips[trips.rfind('[').unwrap()..=trips.rfind(']').unwrap()];
+    let n = ids.split(',').count();
+    assert!(n > 10, "{trips}");
+
+    let net = tmp("names.network");
+    let net = net.to_str().unwrap();
+    ok(&run(&[
+        "build",
+        SPO,
+        "--street-names",
+        "--save-network",
+        net,
+    ]));
+    let table = |net: &str, extra: &[&str]| {
+        let mut a = vec!["street-edges", net, "--edge-ids", ids];
+        a.extend(extra);
+        run(&a)
+    };
+    let from_file = table(net, &[]);
+    let named = ok(&from_file);
+    assert!(!String::from_utf8_lossy(&from_file.stderr).contains("warning"));
+    assert_eq!(ok(&table(SPO, &["--street-names"])), named);
+    assert_eq!(
+        named.lines().next().unwrap(),
+        "edge_id,osm_id,name,ref,destination,destination_ref,junction_ref,highway,class,\
+         roundabout,ramp,length_m"
+    );
+    assert_eq!(named.lines().count(), n + 1);
+    let column = |s: &str, k: usize| -> Vec<String> {
+        s.lines()
+            .skip(1)
+            .map(|l| l.split(',').nth(k).unwrap().to_string())
+            .collect()
+    };
+    let listed: Vec<String> = ids[1..ids.len() - 1]
+        .split(", ")
+        .map(str::to_string)
+        .collect();
+    assert_eq!(column(&named, 0), listed);
+    assert!(column(&named, 2).iter().any(|name| !name.is_empty()));
+    assert!(column(&named, 7).iter().all(|highway| !highway.is_empty()));
+
+    let plain = table(SPO, &[]);
+    let err = String::from_utf8_lossy(&plain.stderr).into_owned();
+    assert!(err.contains("built without street names"), "{err}");
+    let plain = ok(&plain);
+    for k in [0, 1, 8, 9, 11] {
+        assert_eq!(column(&plain, k), column(&named, k));
+    }
+    assert!(column(&plain, 2).iter().all(String::is_empty));
+
+    let edges = |ids: &str| run(&["street-edges", net, "--edge-ids", ids]);
+    assert_eq!(ok(&edges("3,1")).lines().count(), 3);
+    assert_eq!(ok(&edges("[]")).lines().count(), 1);
+    fails(&edges("3,x"), 2, "--edge-ids must be whole numbers");
+    fails(&edges("99999999"), 2, "99999999 (number 1 of the list)");
+    fails(
+        &run(&["info", net, "--street-names"]),
+        2,
+        "--street-names goes with a network that is built",
     );
 }
 

@@ -8,6 +8,7 @@ use super::geom::{
 use super::labels::{
     car_speed_ms, is_way_routable, label_lts, linkable, lts_of, permissions, speed_to_cms, tag,
 };
+use super::names::NamesBuilder;
 use super::vertex_flags::*;
 use super::{link, StreetNetwork};
 use crate::osm::pbf::{read_pbf, Extract, PbfError, ReadOptions, Way};
@@ -43,6 +44,14 @@ pub struct BuildOptions {
     /// default) ignores any raster; so does a build with no raster, and so
     /// does [`build_network`](crate::build_network), which reads a `.pbf` file only.
     pub elevation: crate::Elevation,
+    /// Keep the names of the streets with the network (`false` by
+    /// default), for [`street_edge_attributes`](crate::street_edge_attributes)
+    /// to give: of each OpenStreetMap way, its `name`, `ref`,
+    /// `destination`, `destination:ref`, `junction:ref` and `highway`
+    /// tags. They change no result of any other function; they take some
+    /// 5 to 15 bytes per street segment, in memory and in the saved
+    /// network ([`Network::save`](crate::Network::save)).
+    pub street_names: bool,
 }
 
 /// The work of [`crate::build_network`].
@@ -94,7 +103,7 @@ pub(crate) fn build_network_from_bytes(
         n_threads: opts.n_threads,
     };
     let ex = read_pbf(bytes, &read).map_err(in_file)?;
-    let net = network_from_extract(ex);
+    let net = network_from_extract_with(ex, opts.street_names);
     // Connectors (park-and-ride links) are the only pairs that do not come
     // from a way, and splits only exist where a street pair does.
     if net.edge_flags.iter().step_by(2).all(|&f| f & LINK != 0) {
@@ -131,6 +140,8 @@ struct Builder<'a> {
     vertex_of: Vec<u32>,
     impassable: Vec<bool>,
     signal: Vec<bool>,
+    /// The names of the pairs of `net`, when they are kept.
+    names: Option<NamesBuilder>,
     net: StreetNetwork,
 }
 
@@ -143,7 +154,10 @@ struct Builder<'a> {
 /// not count, so a node shared only with such a way is not an intersection.
 /// A node without a latitude or longitude (`lat` or `lon` shorter than
 /// `node_ids`) is treated as absent from the file, like `i32::MIN`.
-pub fn network_from_extract(mut ex: Extract) -> StreetNetwork {
+///
+/// With `street_names` the network keeps the names of its ways
+/// ([`BuildOptions::street_names`]).
+pub(crate) fn network_from_extract_with(mut ex: Extract, street_names: bool) -> StreetNetwork {
     let n = ex.node_ids.len();
     if ex.lat.len() != n || ex.lon.len() != n {
         ex.lat.resize(n, i32::MIN);
@@ -184,6 +198,7 @@ pub fn network_from_extract(mut ex: Extract) -> StreetNetwork {
         vertex_of: vec![u32::MAX; n],
         impassable,
         signal,
+        names: street_names.then(NamesBuilder::default),
         net: StreetNetwork::default(),
     };
     fn borrowed(w: &Way) -> Vec<(&str, &str)> {
@@ -204,6 +219,8 @@ pub fn network_from_extract(mut ex: Extract) -> StreetNetwork {
         std::mem::take(&mut b.node_lon),
     );
     let mut net = b.net;
+    // before anything splits a pair or adds a connector
+    net.names = b.names.map(NamesBuilder::finish);
     build_adjacency(&mut net);
     apply_intersection_lts(&mut net);
     for (mode_flag, walk_counts) in [
@@ -261,6 +278,12 @@ pub fn network_from_extract(mut ex: Extract) -> StreetNetwork {
     net
 }
 
+/// [`network_from_extract_with`] without street names.
+#[cfg(test)]
+pub(crate) fn network_from_extract(ex: Extract) -> StreetNetwork {
+    network_from_extract_with(ex, false)
+}
+
 /// R5 `isImpassable` (step-free routing off).
 fn is_impassable(t: &[(String, String)]) -> bool {
     if t.is_empty() {
@@ -306,6 +329,11 @@ impl Builder<'_> {
     }
 
     fn add_way(&mut self, w: &Way) {
+        let tags = &w.tags.0;
+        let record = self
+            .names
+            .as_mut()
+            .map(|names| names.record(tags, permissions(tags)));
         let mut begin = 0usize;
         for n in 1..w.nodes.len() {
             let Some(i) = self.node(w.nodes[n]) else {
@@ -314,13 +342,15 @@ impl Builder<'_> {
             let intersection = self.ex.ref_counts[i] >= 2;
             let last = n == w.nodes.len() - 1;
             if intersection || last || self.impassable[i] {
-                self.make_edge_pair(w, begin, n);
+                self.make_edge_pair(w, record, begin, n);
                 begin = n;
             }
         }
     }
 
-    fn make_edge_pair(&mut self, w: &Way, begin: usize, end: usize) {
+    /// The pair of the nodes `begin..=end` of `w`, whose names are `record`
+    /// (when they are kept).
+    fn make_edge_pair(&mut self, w: &Way, record: Option<u32>, begin: usize, end: usize) {
         // R5 grows the street layer's envelope with every node of the
         // segment, up to the first undefined one, before any check can
         // drop the segment.
@@ -396,6 +426,9 @@ impl Builder<'_> {
             Some("tertiary") => 3,
             _ => 4,
         });
+        if let Some((names, record)) = self.names.as_mut().zip(record) {
+            names.push(record);
+        }
         let start = net.geom.len() as u32;
         for &i in &idx[1..idx.len() - 1] {
             net.geom.push((self.node_lat[i], self.node_lon[i]));

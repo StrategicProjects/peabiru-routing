@@ -118,7 +118,9 @@
 //! What a network holds: where points snap to the streets
 //! ([`find_snap`]), the box of the street network
 //! ([`Network::street`], [`StreetNetwork::bbox`]), its vertices and edges ([`street_vertices`],
-//! [`street_edges`]), the transit stops and the routes of each trip
+//! [`street_edges`]), the names, numbers and destinations of given edges
+//! ([`street_edge_attributes`], on a network built with
+//! [`BuildOptions::street_names`]), the transit stops and the routes of each trip
 //! pattern ([`transit_stops`], [`transit_routes`]), the patterns and their
 //! timetables as tables ([`transit_patterns`]), what the timetable offers
 //! on a date per route and time band and the vehicles that run it
@@ -264,7 +266,7 @@ pub use fares::{
     FareStructure,
 };
 pub use gtfs::validate::{gtfs_errors, GtfsErrorPriority, GtfsFeedError};
-pub use inspect::{Snap, StreetVertices, TransitRoutes, TransitStops};
+pub use inspect::{Snap, StreetEdgeAttributes, StreetVertices, TransitRoutes, TransitStops};
 pub use isochrone::{
     isochrone_cutoffs, isochrone_lines, isochrone_polygons, isochrone_trip_limit, IsochroneLine,
     IsochronePolygon, Polygon, StreetEdges, TravelTimeSurface, WebMercatorGrid,
@@ -283,10 +285,11 @@ pub use network::{
     apply_transit_scenario, arrival_travel_time_matrix, build_from_bytes,
     build_from_bytes_with_elevation, build_from_dir, build_network, detailed_itineraries,
     detailed_itineraries_noted, expanded_travel_time_matrix, find_snap, pareto_frontier,
-    setup_fare_structure, street_accessibility, street_edges, street_travel_time_matrix,
-    street_travel_time_surface, street_vertices, transit_accessibility, transit_patterns,
-    transit_routes, transit_scenario_summary, transit_service_dates, transit_stops, transit_supply,
-    transit_travel_time_matrix, transit_travel_time_surface, transit_vehicles, Network,
+    setup_fare_structure, street_accessibility, street_edge_attributes, street_edges,
+    street_travel_time_matrix, street_travel_time_surface, street_vertices, transit_accessibility,
+    transit_patterns, transit_routes, transit_scenario_summary, transit_service_dates,
+    transit_stops, transit_supply, transit_travel_time_matrix, transit_travel_time_surface,
+    transit_vehicles, Network,
 };
 pub use options::{
     trip_options, write_trip_options_csv, write_trip_options_csv_with, Criterion, TripOption,

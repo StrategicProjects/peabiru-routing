@@ -767,6 +767,7 @@ impl<'a> core::panic::unwind_safe::UnwindSafe for peabiru_core::BudgetRules<'a>
 pub peabiru_core::BuildOptions::elevation: peabiru_core::Elevation
 pub peabiru_core::BuildOptions::ignore_gtfs_errors: bool
 pub peabiru_core::BuildOptions::n_threads: usize
+pub peabiru_core::BuildOptions::street_names: bool
 impl core::clone::Clone for peabiru_core::BuildOptions
 pub fn peabiru_core::BuildOptions::clone(&self) -> Self
 impl core::default::Default for peabiru_core::BuildOptions
@@ -1501,6 +1502,7 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::LtsLine
 pub struct peabiru_core::Network
 impl peabiru_core::Network
 pub fn peabiru_core::Network::build_warnings(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn peabiru_core::Network::has_street_names(&self) -> bool
 pub fn peabiru_core::Network::note(&self, &str) -> core::option::Option<&str>
 pub fn peabiru_core::Network::set_note(&mut self, &str, &str)
 pub fn peabiru_core::Network::street(&self) -> &peabiru_core::StreetNetwork
@@ -1809,6 +1811,36 @@ impl core::marker::Unpin for peabiru_core::SpeedPolygon
 impl core::marker::UnsafeUnpin for peabiru_core::SpeedPolygon
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::SpeedPolygon
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::SpeedPolygon
+#[non_exhaustive] pub struct peabiru_core::StreetEdgeAttributes
+pub peabiru_core::StreetEdgeAttributes::class: alloc::vec::Vec<&'static str>
+pub peabiru_core::StreetEdgeAttributes::destination: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::StreetEdgeAttributes::destination_ref: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::StreetEdgeAttributes::edge_id: alloc::vec::Vec<u32>
+pub peabiru_core::StreetEdgeAttributes::highway: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::StreetEdgeAttributes::junction_ref: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::StreetEdgeAttributes::length_m: alloc::vec::Vec<f64>
+pub peabiru_core::StreetEdgeAttributes::name: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::StreetEdgeAttributes::osm_id: alloc::vec::Vec<i64>
+pub peabiru_core::StreetEdgeAttributes::ramp: alloc::vec::Vec<bool>
+pub peabiru_core::StreetEdgeAttributes::ref: alloc::vec::Vec<core::option::Option<alloc::string::String>>
+pub peabiru_core::StreetEdgeAttributes::roundabout: alloc::vec::Vec<bool>
+impl core::clone::Clone for peabiru_core::StreetEdgeAttributes
+pub fn peabiru_core::StreetEdgeAttributes::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::StreetEdgeAttributes
+pub fn peabiru_core::StreetEdgeAttributes::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::StreetEdgeAttributes
+pub fn peabiru_core::StreetEdgeAttributes::default() -> Self
+impl core::fmt::Debug for peabiru_core::StreetEdgeAttributes
+pub fn peabiru_core::StreetEdgeAttributes::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::StreetEdgeAttributes
+impl core::marker::Forget for peabiru_core::StreetEdgeAttributes
+impl core::marker::Freeze for peabiru_core::StreetEdgeAttributes
+impl core::marker::Send for peabiru_core::StreetEdgeAttributes
+impl core::marker::Sync for peabiru_core::StreetEdgeAttributes
+impl core::marker::Unpin for peabiru_core::StreetEdgeAttributes
+impl core::marker::UnsafeUnpin for peabiru_core::StreetEdgeAttributes
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::StreetEdgeAttributes
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::StreetEdgeAttributes
 pub struct peabiru_core::StreetEdges
 impl peabiru_core::StreetEdges
 pub fn peabiru_core::StreetEdges::bicycle(&self, usize) -> bool
@@ -2479,6 +2511,7 @@ pub fn peabiru_core::pareto_frontier(&peabiru_core::Network, &[(f64, f64)], &[(f
 pub fn peabiru_core::read_fare_structure(&[u8], &str) -> core::result::Result<peabiru_core::FareStructure, peabiru_core::RouteError>
 pub fn peabiru_core::setup_fare_structure(&peabiru_core::Network, f64, &str) -> core::result::Result<peabiru_core::FareStructure, peabiru_core::RouteError>
 pub fn peabiru_core::street_accessibility(&peabiru_core::Network, &[(f64, f64)], &peabiru_core::Destinations<'_>, peabiru_core::Mode, &peabiru_core::RouteParams, &[i32], &peabiru_core::AccessibilityParams) -> core::result::Result<peabiru_core::Accessibility, peabiru_core::RouteError>
+pub fn peabiru_core::street_edge_attributes(&peabiru_core::Network, &[u32]) -> core::result::Result<peabiru_core::StreetEdgeAttributes, peabiru_core::RouteError>
 pub fn peabiru_core::street_edges(&peabiru_core::Network) -> peabiru_core::StreetEdges
 pub fn peabiru_core::street_travel_time_matrix(&peabiru_core::Network, &[(f64, f64)], &[(f64, f64)], peabiru_core::Mode, &peabiru_core::RouteParams) -> core::result::Result<peabiru_core::StreetMatrix, peabiru_core::RouteError>
 pub fn peabiru_core::street_travel_time_surface(&peabiru_core::Network, &[(f64, f64)], peabiru_core::Mode, &peabiru_core::RouteParams, &[i32], i32) -> core::result::Result<peabiru_core::TravelTimeSurface, peabiru_core::RouteError>

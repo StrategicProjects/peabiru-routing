@@ -5,7 +5,7 @@
 #![allow(clippy::field_reassign_with_default)]
 
 use super::*;
-use crate::street::build::network_from_extract;
+use crate::street::build::{network_from_extract, network_from_extract_with};
 use crate::street::link::tests::{jittered_grid, Rng};
 use crate::street::TurnRestriction;
 use crate::transit::layer::{FeedCheck, TransitLayer};
@@ -30,8 +30,19 @@ const SCALE: f64 = 7.0 / 3.0;
 /// `frequencies`, one trip runs by frequency (itineraries are then
 /// refused, so both kinds are tried).
 fn tiny(frequencies: bool) -> Network {
+    tiny_with(frequencies, false)
+}
+
+/// The tiny network built with or without street names, which its streets
+/// have either way.
+fn tiny_with(frequencies: bool, street_names: bool) -> Network {
     use crate::gtfs::zip::tests::make_zip;
-    let mut street = network_from_extract(jittered_grid(&mut Rng(7), 8, LAT0, LON0, STEP));
+    let mut ex = jittered_grid(&mut Rng(7), 8, LAT0, LON0, STEP);
+    for w in &mut ex.ways {
+        w.tags.0.push(("name".into(), format!("Praça {}", w.id)));
+        w.tags.0.push(("ref".into(), format!("PE-{}", w.id % 3)));
+    }
+    let mut street = network_from_extract_with(ex, street_names);
     // no turn from the first edge onto one that leaves its end
     let to_edge = street.out_edges(street.edge_to(0))[0];
     let r = TurnRestriction {
@@ -356,19 +367,218 @@ fn resealed(mut bytes: Vec<u8>) -> Vec<u8> {
 #[test]
 fn another_format_version_is_refused_by_name() {
     let mut bytes = tiny(false).to_bytes();
-    bytes[8] = 2;
+    bytes[8] = 3;
     bytes[16..21].copy_from_slice(b"9.8.7");
     let e = Network::from_bytes(&resealed(bytes))
         .unwrap_err()
         .to_string();
     assert!(
-        e.contains("format 2 by peabiru 9.8.7")
-            && e.contains(&format!("this peabiru ({}) reads format 1", crate::VERSION))
+        e.contains("format 3 by peabiru 9.8.7")
+            && e.contains(&format!(
+                "this peabiru ({}) reads formats 1 and 2 only",
+                crate::VERSION
+            ))
             && e.contains("build the network again"),
         "{e}"
     );
     assert!(Network::from_bytes(&[]).is_err());
     assert!(Network::from_bytes(&MAGIC).is_err());
+}
+
+/// The sections of a file: the tag of each and where its body is.
+fn sections(bytes: &[u8]) -> Vec<(String, std::ops::Range<usize>)> {
+    let mut found = Vec::new();
+    let mut at = HEADER;
+    while at < bytes.len() {
+        let len = u64::from_le_bytes(bytes[at + 8..at + 16].try_into().unwrap()) as usize;
+        let tag = String::from_utf8(bytes[at..at + 4].to_vec()).unwrap();
+        at += SECTION_HEADER;
+        found.push((tag, at..at + len));
+        at += len;
+    }
+    found
+}
+
+/// A file with the length of its sections and its checksum set right.
+fn sealed(mut bytes: Vec<u8>) -> Vec<u8> {
+    let payload = (bytes.len() - HEADER) as u64;
+    bytes[48..56].copy_from_slice(&payload.to_le_bytes());
+    resealed(bytes)
+}
+
+/// What both ways of reading say of a file that is refused.
+fn refused(bytes: &[u8]) -> String {
+    let said = |r: Result<Network, Bad>| r.map(|_| ()).expect_err("refused");
+    let whole = said(from_bytes(bytes));
+    assert_eq!(said(from_reader(bytes).unwrap()), whole);
+    whole
+}
+
+/// Without street names the file is of format 1, of the sections it always
+/// had; with them it is of format 2, the same but for one more section.
+#[test]
+fn names_are_one_more_section_of_another_format() {
+    const FIRST: [&str; 12] = [
+        "STRT", "SIDX", "RULE", "FEED", "STOP", "SERV", "PATT", "SHAP", "XFER", "TREE", "NOTE",
+        "SCEN",
+    ];
+    for frequencies in [false, true] {
+        let plain = tiny(frequencies).to_bytes();
+        assert_eq!(plain[8..16], [1, 0, 0, 0, 0, 0, 0, 0]);
+        let of_plain = sections(&plain);
+        assert!(of_plain.iter().map(|s| s.0.as_str()).eq(FIRST));
+
+        let named = tiny_with(frequencies, true).to_bytes();
+        assert_eq!(named[8..16], [2, 0, 0, 0, 0, 0, 0, 0]);
+        let of_named = sections(&named);
+        assert_eq!(of_named.len(), 13);
+        assert_eq!(of_named[12].0, "NAME");
+        assert_eq!(named[HEADER..plain.len()], plain[HEADER..]);
+        assert_eq!(named[16..48], plain[16..48]);
+    }
+}
+
+#[test]
+fn a_network_with_names_comes_back_whole() {
+    let net = tiny_with(false, true);
+    let back = round_trip(&net);
+    assert!(net.has_street_names() && back.has_street_names());
+    let ids: Vec<u32> = (0..net.street().n_edges() as u32).collect();
+    let names = crate::street_edge_attributes(&net, &ids).unwrap();
+    assert_eq!(crate::street_edge_attributes(&back, &ids).unwrap(), names);
+    assert!(names.name.iter().any(|n| n.as_deref() == Some("Praça 3")));
+    assert!(names.name.iter().any(Option::is_none), "connectors");
+    // the results are those of the network without names
+    let plain = tiny(false);
+    let (pts, time) = (tiny_points(), 8 * 3600 - 300);
+    let expected = probe(&plain, &pts, 20190513, time, false);
+    assert_eq!(probe(&net, &pts, 20190513, time, false), expected);
+    assert_eq!(probe(&back, &pts, 20190513, time, false), expected);
+    // which reads back without any
+    let plain = round_trip(&plain);
+    assert!(!plain.has_street_names());
+    let t = crate::street_edge_attributes(&plain, &ids).unwrap();
+    assert_eq!((&t.osm_id, &t.class), (&names.osm_id, &names.class));
+    assert_eq!(t.length_m, names.length_m);
+    assert!(t.name.iter().chain(&t.highway).all(Option::is_none));
+
+    // the same through a file, and with no street at all
+    let path = std::env::temp_dir().join(format!("peabiru-names-{}", std::process::id()));
+    net.save(&path).unwrap();
+    same(&net, &Network::load(&path).unwrap());
+    std::fs::remove_file(&path).unwrap();
+    let mut empty = crate::StreetNetwork::default();
+    empty.names = Some(crate::street::names::NamesBuilder::default().finish());
+    round_trip(&Network::new(empty, TransitLayer::default()));
+}
+
+/// The sections of a file must be those of its version.
+#[test]
+fn sections_and_format_must_go_together() {
+    let plain = tiny(false).to_bytes();
+    let named = tiny_with(false, true).to_bytes();
+    let as_format = |bytes: &[u8], format: u8| {
+        let mut b = bytes.to_vec();
+        b[8] = format;
+        sealed(b)
+    };
+    // names announced and absent, there and not announced
+    assert!(refused(&as_format(&plain, 2)).contains("incomplete"));
+    assert!(refused(&as_format(&named, 1)).contains("incomplete"));
+    // a last section that is not the names, and one after them
+    let at = sections(&named)[12].1.start - SECTION_HEADER;
+    let mut other = named.clone();
+    other[at..at + 4].copy_from_slice(b"SCEN");
+    assert!(refused(&sealed(other)).contains("not the one expected"));
+    let mut twice = named.clone();
+    twice.extend_from_slice(&named[at..]);
+    assert!(refused(&sealed(twice)).contains("incomplete"));
+    // no other version
+    for format in [0, 3] {
+        let e = refused(&as_format(&plain, format));
+        assert!(e.contains(&format!("saved in format {format} by")), "{e}");
+    }
+    let mut high = plain.clone();
+    high[12] = 1;
+    assert!(refused(&sealed(high)).contains("damaged"));
+}
+
+#[test]
+fn damaged_names_are_refused() {
+    let bytes = tiny_with(false, true).to_bytes();
+    let (_, body) = sections(&bytes)[12].clone();
+    let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) as usize;
+    // the tables of the section: the records of the pairs, the texts of
+    // the records, the offsets of the texts, the texts
+    let mut tables = Vec::new();
+    let mut at = body.start;
+    for size in [4, 4, 8, 1] {
+        tables.push((at + 8, word(at)));
+        at += 8 + (size * word(at)).next_multiple_of(8);
+    }
+    assert_eq!(at, body.end);
+    let [pairs, fields, offsets, texts] = tables[..] else {
+        unreachable!()
+    };
+    let n_records = fields.1 / 8;
+    assert_eq!(n_records, 16);
+    let changed = |at: usize, new: &[u8]| {
+        let mut b = bytes.clone();
+        b[at..at + new.len()].copy_from_slice(new);
+        refused(&sealed(b))
+    };
+    // a number past the end of its table (the last one is good)
+    let e = changed(pairs.0, &(n_records as u32).to_le_bytes());
+    assert!(e.contains("street names: index 16 of 16"), "{e}");
+    let n_texts = offsets.1 - 1;
+    let e = changed(fields.0, &(n_texts as u32).to_le_bytes());
+    let expected = format!("street names: index {n_texts} of {n_texts}");
+    assert!(e.contains(&expected), "{e}");
+    // text that is not UTF-8, or cut inside a character
+    let e = changed(texts.0, &[0xff]);
+    assert!(e.contains("not UTF-8"), "{e}");
+    let cedilla = (texts.0..body.end).find(|&i| bytes[i] == 0xc3).unwrap() - texts.0;
+    let e = changed(offsets.0 + 8, &(cedilla as u64 + 1).to_le_bytes());
+    assert!(e.contains("cut inside a character"), "{e}");
+    // counts that are not those of the tables
+    let e = changed(pairs.0 - 8, &(pairs.1 as u64 - 2).to_le_bytes());
+    let expected = format!("street names: {} values for {}", pairs.1 - 2, pairs.1);
+    assert!(e.contains(&expected), "{e}");
+    let e = changed(fields.0 - 8, &(fields.1 as u64 - 2).to_le_bytes());
+    assert!(e.contains("in records of 8"), "{e}");
+    for at in [pairs.0 - 8, fields.0 - 8, offsets.0 - 8, texts.0 - 8] {
+        changed(at, &u64::MAX.to_le_bytes());
+        changed(at, &(1u64 << 40).to_le_bytes());
+    }
+    // the section cut at every word, its length set to what is left
+    for end in (body.start..body.end).step_by(8) {
+        let mut b = bytes[..end].to_vec();
+        let len = (end - body.start) as u64;
+        b[body.start - 8..body.start].copy_from_slice(&len.to_le_bytes());
+        refused(&sealed(b));
+    }
+    // and going on after its tables
+    let mut longer = bytes.clone();
+    longer.extend_from_slice(&[0; 8]);
+    let len = (body.len() + 8) as u64;
+    longer[body.start - 8..body.start].copy_from_slice(&len.to_le_bytes());
+    assert!(refused(&sealed(longer)).contains("longer than its tables"));
+    // any other change of a byte is refused, or gives names that can be
+    // read and saved
+    let mut read = 0;
+    for at in body.clone() {
+        for bit in [0x01, 0x80] {
+            let mut b = bytes.clone();
+            b[at] ^= bit;
+            if let Ok(net) = from_bytes(&resealed(b.clone())) {
+                let ids: Vec<u32> = (0..net.street().n_edges() as u32).collect();
+                crate::street_edge_attributes(&net, &ids).unwrap();
+                assert_eq!(net.to_bytes(), resealed(b));
+                read += 1;
+            }
+        }
+    }
+    assert!(read > 100, "{read}");
 }
 
 #[test]

@@ -108,13 +108,7 @@ impl StreetEdges {
     /// `street_class`: `"MOTORWAY"`, `"PRIMARY"`, `"SECONDARY"`,
     /// `"TERTIARY"` or `"OTHER"` (from the way's `highway` tag).
     pub fn street_class(&self, i: usize) -> &'static str {
-        match self.class[i] {
-            0 => "MOTORWAY",
-            1 => "PRIMARY",
-            2 => "SECONDARY",
-            3 => "TERTIARY",
-            _ => "OTHER",
-        }
+        crate::street::class_name(self.class[i])
     }
 
     /// `length` in metres.

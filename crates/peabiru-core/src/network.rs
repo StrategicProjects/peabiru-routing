@@ -8,10 +8,10 @@ use crate::transit::matrix::TransitData;
 use crate::{
     Accessibility, AccessibilityParams, BuildOptions, Destinations, ExpandedMatrix, FareStructure,
     Itinerary, ItineraryNotes, ItineraryParams, Mode, NetworkError, ParetoFrontier, RouteError,
-    RouteParams, Snap, StreetEdges, StreetMatrix, StreetNetwork, StreetVertices, SupplyParams,
-    TransitMatrix, TransitModification, TransitParams, TransitPatterns, TransitRoutes,
-    TransitScenarioSummary, TransitStops, TransitSupply, TransitVehicles, TravelTimeSurface,
-    VehiclesParams,
+    RouteParams, Snap, StreetEdgeAttributes, StreetEdges, StreetMatrix, StreetNetwork,
+    StreetVertices, SupplyParams, TransitMatrix, TransitModification, TransitParams,
+    TransitPatterns, TransitRoutes, TransitScenarioSummary, TransitStops, TransitSupply,
+    TransitVehicles, TravelTimeSurface, VehiclesParams,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -212,6 +212,14 @@ impl Network {
     /// [`StreetNetwork`]'s methods report them.
     pub fn street(&self) -> &StreetNetwork {
         &self.street
+    }
+
+    /// Whether the network keeps the names of its streets, for
+    /// [`street_edge_attributes`] to give: whether it was built with
+    /// [`BuildOptions::street_names`], or read from the file of one that
+    /// was.
+    pub fn has_street_names(&self) -> bool {
+        self.street.names.is_some()
     }
 
     /// The public transport layer, `None` when the network was built
@@ -607,6 +615,53 @@ pub fn transit_travel_time_surface(
 /// [`StreetEdges`]).
 pub fn street_edges(network: &Network) -> StreetEdges {
     crate::isochrone::street_edges(&network.street)
+}
+
+/// The name, number, destination, class and length of the street edges
+/// `edge_ids`, one row each, in the order given (an edge given twice has
+/// two rows): what a driving instruction says of the streets of an
+/// itinerary, whose edges are in
+/// [`ItineraryLeg::edge_ids`](crate::ItineraryLeg::edge_ids) (with
+/// [`ItineraryParams::osm_link_ids`]). See [`StreetEdgeAttributes`] for the
+/// columns. An itinerary lists the edges it starts and ends on, travelled
+/// only in part, and of a roundabout the first edge travelled alone, so
+/// the lengths given here do not add up to its distance.
+///
+/// The texts are those of a network built with
+/// [`BuildOptions::street_names`]; on any other they are all `None`, and
+/// [`StreetEdgeAttributes::ramp`] is all `false`
+/// ([`Network::has_street_names`] tells the two apart).
+///
+/// The ids are those of this network's directed edges, from 0 to
+/// [`StreetNetwork::n_edges`] less 1. A network built from other data, or
+/// a scenario that adds stops to this one, numbers its edges its own way:
+/// give the edges of an itinerary to the network that routed it.
+/// [`RouteError::Invalid`] for an id that is not one of them.
+///
+/// ```no_run
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use peabiru_core::{build_from_dir, detailed_itineraries, street_edge_attributes};
+/// let mut build = peabiru_core::BuildOptions::default();
+/// build.street_names = true;
+/// let network = build_from_dir("r/inst/extdata/spo", &build)?;
+///
+/// let mut params = peabiru_core::ItineraryParams::default();
+/// params.mode = peabiru_core::Mode::Car;
+/// params.osm_link_ids = true;
+/// let (from, to) = ([(-23.5563, -46.6290)], [(-23.5677, -46.6421)]);
+/// let trips = detailed_itineraries(&network, &from, &to, &params)?;
+/// let streets = street_edge_attributes(&network, &trips[0][0].legs[0].edge_ids)?;
+/// for (name, length) in streets.name.iter().zip(&streets.length_m) {
+///     println!("{} ({length} m)", name.as_deref().unwrap_or("(no name)"));
+/// }
+/// # Ok(())
+/// # }
+/// ```
+pub fn street_edge_attributes(
+    network: &Network,
+    edge_ids: &[u32],
+) -> Result<StreetEdgeAttributes, RouteError> {
+    crate::inspect::street_edge_attributes(&network.street, edge_ids)
 }
 
 /// Detailed itineraries between each origin and the destination of the

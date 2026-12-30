@@ -225,6 +225,26 @@ fn a_changed_input_or_option_builds_again() {
         Some("the cache was built with other options (now elevation=TOBLER)")
     );
     assert!(!cached(d, &opts, &cache).loaded);
+    // a cache without street names does not stand for a network with them,
+    // nor the other way round
+    let mut o = opts.clone();
+    o.street_names = true;
+    let c = cached(d, &o, &cache);
+    assert!(!c.loaded && c.network.has_street_names());
+    assert_eq!(
+        c.reason.as_deref(),
+        Some("the cache was built with other options (now street_names=true)")
+    );
+    let c = cached(d, &o, &cache);
+    assert!(c.loaded && c.network.has_street_names());
+    let c = cached(d, &opts, &cache);
+    assert!(!c.loaded && !c.network.has_street_names());
+    assert_eq!(
+        c.reason.as_deref(),
+        Some("the cache was built with other options")
+    );
+    let c = cached(d, &opts, &cache);
+    assert!(c.loaded && !c.network.has_street_names());
     let mut noted = CacheParams::default();
     noted.notes = vec![("has_tif".to_string(), "true".to_string())];
     let c = cached(d, &opts, &noted);
@@ -284,9 +304,9 @@ fn a_cache_that_cannot_be_used_is_replaced() {
     std::fs::write(&file, &other).unwrap();
     rebuilt("the cache was written by another version of peabiru (0.0.1)");
     let mut format = bytes.clone();
-    format[8] = 2;
+    format[8] = 3;
     std::fs::write(&file, &format).unwrap();
-    rebuilt("the cache was written by another version of peabiru (format 2, ");
+    rebuilt("the cache was written by another version of peabiru (format 3, ");
 
     // a network saved there by hand, and a scenario network
     let plain = build_from_dir(d, &opts).unwrap();
