@@ -199,6 +199,7 @@ fn frozen_traces() {
             ));
         }
     }
-    let told = told.join("\n");
-    assert_eq!(told, include_str!("frozen.txt").trim_end(), "\n{told}\n");
+    // by lines: a checkout may give the file other line endings
+    let frozen: Vec<&str> = include_str!("frozen.txt").lines().collect();
+    assert_eq!(told, frozen, "\n{}\n", told.join("\n"));
 }
