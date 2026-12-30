@@ -205,20 +205,12 @@ driving_directions <- function(network,
   as_output_sf(sf::st_sf(out, crs = 4326), kind, data_table = TRUE)
 }
 
-# The arguments of the two formats of driving_directions(): NULL for the
-# table, c(geometry, driving_side) for the text of OSRM.
+# The arguments of the two formats of driving_directions() and match_trace():
+# NULL for the table, c(geometry, driving_side) for the text of OSRM.
 assign_osrm <- function(format, geometry, driving_side, drop_geometry) {
-  one_of <- function(x, name, choices) {
-    assert_string(x, name)
-    if (!x %in% choices) {
-      stop("'", name, "' must be ",
-           paste0("\"", choices[-length(choices)], "\"", collapse = ", "),
-           " or \"", choices[length(choices)], "\", not \"", x, "\".", call. = FALSE)
-    }
-  }
-  one_of(format, "format", c("table", "osrm"))
-  if (!is.null(geometry)) one_of(geometry, "geometry", c("polyline6", "polyline", "geojson"))
-  if (!is.null(driving_side)) one_of(driving_side, "driving_side", c("right", "left"))
+  assert_one_of(format, "format", c("table", "osrm"))
+  if (!is.null(geometry)) assert_one_of(geometry, "geometry", c("polyline6", "polyline", "geojson"))
+  if (!is.null(driving_side)) assert_one_of(driving_side, "driving_side", c("right", "left"))
   if (format == "table") {
     for (name in c("geometry", "driving_side")) {
       if (!is.null(get(name, inherits = FALSE))) {
@@ -233,4 +225,15 @@ assign_osrm <- function(format, geometry, driving_side, drop_geometry) {
   }
   c(if (is.null(geometry)) "polyline6" else geometry,
     if (is.null(driving_side)) "right" else driving_side)
+}
+
+# A string that is one of `choices`.
+assert_one_of <- function(x, name, choices) {
+  assert_string(x, name)
+  if (!x %in% choices) {
+    stop("'", name, "' must be ",
+         paste0("\"", choices[-length(choices)], "\"", collapse = ", "),
+         " or \"", choices[length(choices)], "\", not \"", x, "\".", call. = FALSE)
+  }
+  invisible(x)
 }

@@ -32,6 +32,7 @@ mod fares;
 mod inspect;
 mod itinerary;
 mod location;
+mod matching;
 mod options;
 mod scenario;
 mod transit_scenario;
@@ -1319,5 +1320,6 @@ extendr_module! {
     use itinerary;
     use options;
     use location;
+    use matching;
     use transit_scenario;
 }

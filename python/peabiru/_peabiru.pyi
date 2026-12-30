@@ -100,6 +100,13 @@ def driving_directions(
     max_car_time: int, max_trip_duration: int, walk_speed: float, n_threads: int,
     drop_geometry: bool, scenario: Scenario, osrm: Optional[Tuple[str, str]],
 ) -> Dict[str, Any]: ...
+def match_trace(
+    network: Network, ids: List[str], n_points: List[int], lat: bytes, lon: bytes,
+    radius: float, gps_accuracy: float, output: str, n_threads: int, drop_geometry: bool,
+    scenario: Scenario, osrm: Optional[Tuple[str, str]],
+) -> Dict[str, Any]: ...
+def read_traces(path: str) -> Dict[str, Any]: ...
+def trace_ids(features: List[Tuple[Optional[str], int]]) -> List[str]: ...
 def trip_options_py(
     network: Network, olat: bytes, olon: bytes, dlat: bytes, dlon: bytes, mode: str,
     transit_modes: str, egress_mode: str, date: int, departure_time: int, time_window: int,

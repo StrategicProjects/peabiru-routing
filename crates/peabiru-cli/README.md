@@ -169,14 +169,14 @@ The traces of `match`: each segment of a track and each route of a GPX file,
 each line and `gx:Track` of a KML file, each line of a GeoJSON file, and the
 rows of a CSV file with `lon`, `lat` and, for more than one trace,
 `trace_id`, in the order the points were passed by. In the first three the id
-is the name of the track, placemark or feature (`id` or `name` in the
-properties of GeoJSON) when no other has it, and else its number; the second
-line of the same one has `/2` after it. Times and heights are not read, and a
-KMZ has to be unzipped first. `--gps-accuracy` is the standard deviation of
-the points: 5 or less for a line drawn along the streets, which then gives
-back even loops of a few tens of metres; with noisier points raise `--radius`
-too, to four times it or more, or the trace breaks where a point is farther
-from its street.
+is the name of the track, placemark or feature (of GeoJSON, the first it has
+of `trace_id` and `id` in its properties, its own `id`, and `name`) when no
+other has it, and else its number; the second line of the same one has `/2`
+after it. Times and heights are not read, and a KMZ has to be unzipped first.
+`--gps-accuracy` is the standard deviation of the points: 5 or less for a line
+drawn along the streets, which then gives back even loops of a few tens of
+metres; with noisier points raise `--radius` too, to four times it or more, or
+the trace breaks where a point is farther from its street.
 
 Every command has `--help` with its options and an example, for instance:
 

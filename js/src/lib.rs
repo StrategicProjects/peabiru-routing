@@ -39,6 +39,7 @@ mod fares;
 mod inspect;
 mod itinerary;
 mod location;
+mod matching;
 mod options;
 mod scenario;
 mod transit_scenario;

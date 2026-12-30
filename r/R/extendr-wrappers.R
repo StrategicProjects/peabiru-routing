@@ -314,6 +314,29 @@ rs_locate_facilities <- function(n_demand, n_sites, pair_demand, pair_site, pair
 #' @noRd
 rs_floating_catchment <- function(n_demand, n_sites, pair_demand, pair_site, pair_minutes, demand, supply, cutoff, decay_function, decay_value) .Call(wrap__rs_floating_catchment, n_demand, n_sites, pair_demand, pair_site, pair_minutes, demand, supply, cutoff, decay_function, decay_value)
 
+#' The traces with these ids, whose points follow each other in `lat` and
+#' `lon`, `n_points` of each, by car. `output` is `"route"`, `"points"` or
+#' `"directions"`; the result is a list with `lost`, the ids of the traces
+#' that follow no street, and the columns of that table: `trace` (1-based)
+#' and those of the command line from the second on, `NA` where there is no
+#' value, and the line of each row as `n_points` and flat `x`, `y` (these
+#' three empty with `drop_geometry` and missing for the points). With `osrm`
+#' (`c(geometry, driving_side)`, else `NULL`; the output has to be
+#' `"directions"`), `osrm` instead of the columns: the JSON text of every
+#' trace.
+#' @noRd
+rs_match_trace <- function(ptr, ids, n_points, lat, lon, radius, gps_accuracy, output, n_threads, drop_geometry, scenario, osrm) .Call(wrap__rs_match_trace, ptr, ids, n_points, lat, lon, radius, gps_accuracy, output, n_threads, drop_geometry, scenario, osrm)
+
+#' The traces of a `.gpx` or `.kml` file: `ids` and `n_points`, one per
+#' trace, and the points of all of them as `lon` and `lat`.
+#' @noRd
+rs_read_traces <- function(path) .Call(wrap__rs_read_traces, path)
+
+#' The ids of the traces that lines are, as those of a file have them: of
+#' each feature its name (`NA` for none) and how many lines it has.
+#' @noRd
+rs_trace_ids <- function(names, n_lines) .Call(wrap__rs_trace_ids, names, n_lines)
+
 #' The network of `ptr` with the modifications applied, as a new network.
 #' Each modification is a named list: `type`, `route_id`, `direction_id`,
 #' `pattern`, `trip_id`, `start` and `end` (seconds), `factor`,

@@ -217,6 +217,7 @@ Other routing functions:
 \code{\link[=detailed_itineraries]{detailed_itineraries()}},
 \code{\link[=expanded_travel_time_matrix]{expanded_travel_time_matrix()}},
 \code{\link[=isochrone]{isochrone()}},
+\code{\link[=match_trace]{match_trace()}},
 \code{\link[=travel_time_matrix]{travel_time_matrix()}}
 }
 \concept{routing functions}

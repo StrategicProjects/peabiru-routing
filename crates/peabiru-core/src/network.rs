@@ -911,8 +911,8 @@ pub fn osrm_route(maneuvers: &[Maneuver], p: &OsrmParams) -> Result<String, Rout
 /// `gps_accuracy` of 5 or less also keeps loops and side streets of a few
 /// tens of metres, which 10, for the points of a phone, may take for errors
 /// of the points: so it does with a car that turns round and goes back by
-/// less than five times the accuracy. What cannot be told is which of two streets drawn one on the
-/// other was driven.
+/// less than five times the accuracy. What cannot be told is which of two
+/// streets drawn one on the other was driven.
 ///
 /// Turn restrictions that go through a street in between are only seen where
 /// all of it is between two points that say where the car goes.

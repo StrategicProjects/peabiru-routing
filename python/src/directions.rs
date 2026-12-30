@@ -12,7 +12,7 @@ use pyo3::types::PyDict;
 
 /// The parameters of the OSRM view from the names of a geometry format and
 /// of a side of the road.
-fn osrm_params(geometry: &str, driving_side: &str) -> PyResult<OsrmParams> {
+pub(crate) fn osrm_params(geometry: &str, driving_side: &str) -> PyResult<OsrmParams> {
     let mut p = OsrmParams::default();
     p.geometry = *OsrmGeometry::ALL
         .iter()
@@ -79,10 +79,23 @@ pub(crate) fn driving_directions<'py>(
         return Ok(out);
     }
     let rows: Vec<&Maneuver> = res.iter().flatten().collect();
+    let pair: Vec<i32> = rows.iter().map(|m| m.pair as i32).collect();
+    out.set_item("pair", i32_bytes(py, &pair)?)?;
+    maneuver_columns(py, &out, &rows, drop_geometry)?;
+    Ok(out)
+}
+
+/// Add the columns of maneuvers from `step` on, with their lines as
+/// `n_points`, `x` and `y`, these three empty with `drop_geometry`.
+pub(crate) fn maneuver_columns(
+    py: Python<'_>,
+    out: &Bound<'_, PyDict>,
+    rows: &[&Maneuver],
+    drop_geometry: bool,
+) -> PyResult<()> {
     let int = |f: fn(&Maneuver) -> i32| -> Vec<i32> { rows.iter().map(|m| f(m)).collect() };
     let num = |f: fn(&Maneuver) -> f64| -> Vec<f64> { rows.iter().map(|m| f(m)).collect() };
     for (name, v) in [
-        ("pair", int(|m| m.pair as i32)),
         ("step", int(|m| m.step as i32)),
         ("distance", int(|m| m.distance)),
         ("duration", int(|m| m.duration)),
@@ -121,6 +134,5 @@ pub(crate) fn driving_directions<'py>(
     }
     out.set_item("n_points", i32_bytes(py, &n_points)?)?;
     out.set_item("x", f64_bytes(py, &x)?)?;
-    out.set_item("y", f64_bytes(py, &y)?)?;
-    Ok(out)
+    out.set_item("y", f64_bytes(py, &y)?)
 }

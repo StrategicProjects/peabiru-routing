@@ -109,8 +109,9 @@ three packages; they are listed here as they apply to JavaScript.
   not have: here, the number of workers to route on, each with its own
   copy of the network (see [Threads and workers](threads.md)). It also
   takes `streetNames`, which keeps the names of the streets for
-  [`streetEdges()`](api.md#streetEdges) and
-  [`drivingDirections()`](api.md#drivingDirections).
+  [`streetEdges()`](api.md#streetEdges),
+  [`drivingDirections()`](api.md#drivingDirections) and the directions of
+  [`matchTrace()`](api.md#matchTrace).
 
 <!-- diff:verbose-progress -->
 - `verbose` and `progress` are checked, but nothing is printed: no

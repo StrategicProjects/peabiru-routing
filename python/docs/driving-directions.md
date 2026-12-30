@@ -73,7 +73,8 @@ The way is that of `detailed_itineraries()` with `mode="CAR"`, and the
 durations of a pair add up to the duration of that itinerary. The distances
 and the lines are of what is driven, from where the origin meets the street
 to where the destination does. What gets a maneuver and what does not is in
-the notes of [`driving_directions()`][peabiru.driving_directions].
+the notes of [`driving_directions()`][peabiru.driving_directions]. For the
+directions along a GPS trace or a line, see [Map matching](map-matching.md).
 
 ## The format of OSRM
 

@@ -124,9 +124,9 @@
 #'   the section "Cache"). Defaults to `FALSE`: nothing is read from or
 #'   written to `data_path`.
 #' @param street_names A logical. Whether to keep the names of the streets
-#'   with the network, for [street_edges()] to give and
-#'   [driving_directions()] to use: of each
-#'   'OpenStreetMap' way, its `name`, `ref`, `destination`,
+#'   with the network, for [street_edges()] to give, and for
+#'   [driving_directions()] and the directions of [match_trace()] to use: of
+#'   each 'OpenStreetMap' way, its `name`, `ref`, `destination`,
 #'   `destination:ref`, `junction:ref` and `highway` tags. It takes a
 #'   little more memory and changes no result of the other functions.
 #'   Defaults to `FALSE`.

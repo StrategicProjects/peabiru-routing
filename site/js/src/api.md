@@ -22,6 +22,7 @@ package (`node site/js/run_examples.mjs` runs each of them after it):
 | Expanded and arrival matrices | [`expandedTravelTimeMatrix`](#expandedTravelTimeMatrix), [`arrivalTravelTimeMatrix`](#arrivalTravelTimeMatrix), [`ExpandedTravelTimeMatrixOptions`](#ExpandedTravelTimeMatrixOptions), [`ArrivalTravelTimeMatrixOptions`](#ArrivalTravelTimeMatrixOptions), [`ExpandedMatrix`](#ExpandedMatrix) |
 | Detailed itineraries | [`detailedItineraries`](#detailedItineraries), [`DetailedItinerariesOptions`](#DetailedItinerariesOptions), [`ItineraryRow`](#ItineraryRow), [`ItineraryFeature`](#ItineraryFeature) |
 | Driving directions | [`drivingDirections`](#drivingDirections), [`DrivingDirectionsOptions`](#DrivingDirectionsOptions), [`ManeuverRow`](#ManeuverRow), [`ManeuverFeature`](#ManeuverFeature), [`OsrmPair`](#OsrmPair), [`OsrmAnswer`](#OsrmAnswer), [`OsrmRoute`](#OsrmRoute), [`OsrmStep`](#OsrmStep) |
+| Map matching | [`matchTrace`](#matchTrace), [`Traces`](#Traces), [`MatchTraceOptions`](#MatchTraceOptions), [`MatchedStretchRow`](#MatchedStretchRow), [`MatchedStretchFeature`](#MatchedStretchFeature), [`MatchedPointRow`](#MatchedPointRow), [`MatchedManeuverRow`](#MatchedManeuverRow), [`MatchedManeuverFeature`](#MatchedManeuverFeature), [`OsrmTrace`](#OsrmTrace), [`OsrmMatchAnswer`](#OsrmMatchAnswer), [`readTrace`](#readTrace), [`TracePoint`](#TracePoint) |
 | Fares | [`setupFareStructure`](#setupFareStructure), [`SetupFareStructureOptions`](#SetupFareStructureOptions), [`FareStructure`](#FareStructure), [`readFareStructure`](#readFareStructure), [`writeFareStructure`](#writeFareStructure), [`paretoFrontier`](#paretoFrontier), [`ParetoFrontierOptions`](#ParetoFrontierOptions), [`ParetoFrontierTable`](#ParetoFrontierTable) |
 | Facility location | [`locateFacilities`](#locateFacilities), [`LocateFacilitiesOptions`](#LocateFacilitiesOptions), [`FacilityLocation`](#FacilityLocation), [`floatingCatchment`](#floatingCatchment), [`FloatingCatchmentOptions`](#FloatingCatchmentOptions), [`FloatingCatchment`](#FloatingCatchment), [`TravelTimes`](#TravelTimes), [`LocationRoutingOptions`](#LocationRoutingOptions), [`distanceMatrix`](#distanceMatrix), [`DistanceMatrixOptions`](#DistanceMatrixOptions), [`DistanceTable`](#DistanceTable), [`allocateBudget`](#allocateBudget), [`AllocateBudgetOptions`](#AllocateBudgetOptions), [`BudgetAllocation`](#BudgetAllocation), [`Table`](#Table) |
 | Isochrones | [`isochrone`](#isochrone), [`IsochroneOptions`](#IsochroneOptions), [`IsochronePolygonProperties`](#IsochronePolygonProperties), [`IsochroneLineProperties`](#IsochroneLineProperties), [`FeatureCollection`](#FeatureCollection), [`Feature`](#Feature), [`MultiPolygon`](#MultiPolygon), [`LineString`](#LineString) |
@@ -67,7 +68,7 @@ The input of `buildNetwork()`.
 - `gtfs?: GtfsFeed[]`: The GTFS feeds, loaded in this order (default: none, a street network only). A feed with errors of priority `HIGH` (see `getGtfsErrors()`) is refused: the build rejects with an `Error` naming it.
 - `tif?: Bytes`: An elevation raster, the bytes of a GeoTIFF file (default: none): walking and cycling times then get the slope costs of `elevation`. One band, north up, uncompressed or compressed with LZW, Deflate or PackBits, in WGS 84 longitude and latitude (EPSG:4326), SIRGAS 2000 (4674), SAD69 (4618), Corrego Alegre (4225), their UTM zones used in Brazil, SIRGAS 2000 / Brazil Polyconic (5880), WGS 84 / UTM (326xx, 327xx) or Pseudo-Mercator (3857); other rasters are an error. Voids and values beyond +/-3276.7 m are stored wrapped around, as 16-bit decimetres, with a warning; in a projected raster, a street point within nanometres of a pixel boundary reads the same pixel on every machine, with a warning. With a raster, `travelTimeMatrix()` never routes walking trips from the destinations.
 - `elevation?: string`: The slope cost function when `tif` is given: `"TOBLER"` (default, Tobler's hiking function), `"MINETTI"` (Minetti's energy cost of walking) or `"NONE"`, in any case. Without `tif` it is `"NONE"`.
-- `streetNames?: boolean`: Keep the names of the streets with the network, for `streetEdges()` to give and `drivingDirections()` to use (default false): of each OpenStreetMap way, its `name`, `ref`, `destination`, `destination:ref`, `junction:ref` and `highway` tags. It takes a little more memory and changes no result of the other functions.
+- `streetNames?: boolean`: Keep the names of the streets with the network, for `streetEdges()` to give and `drivingDirections()` and the directions of `matchTrace()` to use (default false): of each OpenStreetMap way, its `name`, `ref`, `destination`, `destination:ref`, `junction:ref` and `highway` tags. It takes a little more memory and changes no result of the other functions.
 - `onWarning?: WarningHandler`: Receives the warnings of the build (about the raster); by default `console.warn`.
 - `nThreads?: number | null`: Workers to route on. `1` (default): no workers, everything runs on the calling thread. A whole number above 1: a pool of that many workers (Web Workers in browsers, `worker_threads` in Node), each holding its own copy of the network, all built at once. `0`, `null` or `Infinity`: one worker per core (`navigator.hardwareConcurrency`, or Node's `os.availableParallelism()`). Each worker costs about the memory of a network built on the calling thread.
 - `useWorkers?: boolean`: Route in workers even with one thread, so that a call never blocks the calling thread and can be aborted (default: `true` when `nThreads` is given and is not 1, else `false`; must not be `false` with more than one thread).
@@ -146,7 +147,7 @@ Sizes of a network, from `network.info()`.
 - `vertices: number`: Street vertices, including those of the connectors of transit stops.
 - `edges: number`: Directed street edges, including the connectors of transit stops.
 - `elevation: string`: The slope cost function in use: `"TOBLER"`, `"MINETTI"` or `"NONE"`.
-- `street_names: boolean`: Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()` and `drivingDirections()`.
+- `street_names: boolean`: Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()`, `drivingDirections()` and the directions of `matchTrace()`.
 - `feeds: string[]`: The GTFS feed ids, in loading order.
 - `stops: number`: Transit stops.
 - `patterns: number`: Trip patterns.
@@ -671,6 +672,244 @@ A step of an [`OsrmRoute`](#OsrmRoute): one maneuver, and the street to the next
 - `driving_side: "right" | "left"`
 - `maneuver: { location: [number, number]; bearing_before: number; bearing_after: number; type: string; modifier?: string; exit?: number; }`: `exit` is on both steps of a roundabout.
 - `intersections: { location: [number, number]; bearings: number[]; entry: boolean[]; in?: number; out?: number }[]`: The junction of the maneuver alone, not those driven past.
+
+## Map matching
+
+### matchTrace {#matchTrace}
+
+*function*
+
+```typescript
+export declare function matchTrace(
+  network: Network,
+  trace: Traces,
+  options?: MatchTraceOptions,
+): Promise<
+  | { type: "FeatureCollection"; features: MatchedStretchFeature[] | MatchedManeuverFeature[] }
+  | MatchedStretchRow[]
+  | MatchedPointRow[]
+  | MatchedManeuverRow[]
+  | OsrmTrace[]
+>;
+```
+
+Map matching: the streets that lines, or the points of GPS traces, follow by car. The result is the route along the streets with every street edge driven, the place of each point on them, or the directions a driver would have been given. The route and the directions are a GeoJSON [`FeatureCollection`](#FeatureCollection) or, with `dropGeometry`, an array of rows; the points are always rows. Every option is in [`MatchTraceOptions`](#MatchTraceOptions).
+
+Of all the ways to drive by the points of a trace, the most likely is taken, by the hidden Markov model of Newson and Krumm (2009, <https://doi.org/10.1145/1653771.1653818>): a point may be on any street open to cars within `radius` metres, the nearer the likelier, and from one point to the next the car takes the fastest way, with the turn costs and the turn restrictions of the network, the likelier the closer its length is to the straight line between the two. Points may be a few metres or some kilometres apart, but between points far apart the fastest way is all there is to go by.
+
+```js
+const named = await peabiru.buildNetwork({ pbf, streetNames: true });
+const ride = [
+  { lon: -46.6295, lat: -23.5560 }, { lon: -46.6290, lat: -23.5547 }, { lon: -46.6291, lat: -23.5559 },
+  { lon: -46.6309, lat: -23.5563 }, { lon: -46.6330, lat: -23.5564 },
+];
+const [route] = await peabiru.matchTrace(named, ride, { dropGeometry: true });
+console.log(route.matched, `${route.distance} m`, `${route.duration} s`);
+const streets = await peabiru.streetEdges(named, route.edge_ids);
+console.log(new Set(streets.map((s) => s.name)));
+named.free();
+```
+
+The default `gpsAccuracy`, 10, is for the points of a phone. For a line drawn along the streets, such as that of an itinerary, 5 or less also gives back loops and side streets of a few tens of metres, which 10 may take for errors of the points. Points closer to each other than twice this say nothing of where the car goes and are placed on the way found by the others. Keep `radius` at four times `gpsAccuracy` or more: with less, points that are on a street are left out and the trace breaks into pieces. For noisy points raise both, as in `{ gpsAccuracy: 20, radius: 100 }`; a larger radius takes longer.
+
+A trace comes in stretches: along the streets, or gaps, where it keeps the line it came with. There is a gap at the points with no street near enough, between two points with no way from one to the other, or only one much longer than the straight line (more than five times it and 100 m), and where the points cross a street without following it. A gap is never an error; a trace with no stretch along the streets gives a warning.
+
+Times and heights of the points are not read: durations are those of the network. A KMZ file has to be unzipped first. A car that turns round and goes back by less than five times `gpsAccuracy` is taken for an error of the points. Which of two streets drawn one on the other was driven cannot be told.
+
+With `format: "osrm"` the result is an array with one [`OsrmTrace`](#OsrmTrace) per trace: a match answer of OSRM, parsed, whose `matchings` have the maneuvers as steps, as in `drivingDirections()`. There is no `confidence`, `alternatives_count` nor `hint`.
+
+### Traces {#Traces}
+
+*type*
+
+```typescript
+export type Traces =
+  | { trace_id?: string | number; lon: number; lat: number }[]
+  | { trace_id?: ArrayLike<string | number>; lon: ArrayLike<number>; lat: ArrayLike<number> }
+  | { type: string; features?: unknown[]; geometry?: unknown; coordinates?: unknown; [key: string]: unknown }
+  | { name: string; data: Uint8Array | ArrayBuffer | ArrayBufferView | string };
+```
+
+The traces of `matchTrace()`, one or more:
+
+- points: an array of `{lon, lat}` objects or an object of columns `lon`, `lat` (WGS 84), with `trace_id` for more than one trace. The order of the rows is the order the points were passed by, and traces come in the order they first appear. Without `trace_id` all are one trace, `"1"`; - a GeoJSON object with lines (a [`FeatureCollection`](#FeatureCollection), a [`Feature`](#Feature), a [`LineString`](#LineString), a `MultiLineString` or a `GeometryCollection`), each line a trace. The id of a feature is the first it has of `trace_id` and `id` in its properties, its own `id`, and `name`, when no other feature has it, and else its number, from 1; the second line of the same feature has `/2` after it; - a `.gpx` or `.kml` file, `{ name, data }`, as `readTrace()` reads it.
+
+Of the text of a `.geojson` file, give the object that `JSON.parse()` makes; of a `.csv` file, its rows.
+
+### MatchTraceOptions {#MatchTraceOptions}
+
+*interface*
+
+```typescript
+export interface MatchTraceOptions
+```
+
+Options of `matchTrace()`.
+
+- `mode?: string`: What went along the traces: only `"CAR"` (default) is supported; any other is an [`UnsupportedError`](#UnsupportedError).
+- `radius?: number`: Metres between a point and the streets it may be on, at most (default 50): more than 0, up to 1000. Keep it at four times `gpsAccuracy` or more.
+- `gpsAccuracy?: number`: How far the points are from where the car was, metres (their standard deviation; default 10): more than 0, up to 1000.
+- `output?: "route" | "points" | "directions"`: What to return: `"route"` (default), one row per stretch; `"points"`, one per point; `"directions"`, one per maneuver, for which the network needs `streetNames: true`.
+- `dropGeometry?: boolean`: Plain rows instead of GeoJSON features (default false). It must be false with `format: "osrm"`, which needs the lines; the points are plain rows either way.
+- `format?: "table" | "osrm"`: `"table"` (default) or, with `output: "directions"` only, `"osrm"`: one object per trace, with a match answer of OSRM.
+- `geometry?: "polyline6" | "polyline" | "geojson" | null`: With `format: "osrm"` only, as in [`DrivingDirectionsOptions`](#DrivingDirectionsOptions).
+- `drivingSide?: "right" | "left" | null`: With `format: "osrm"` only, as in [`DrivingDirectionsOptions`](#DrivingDirectionsOptions).
+- `newCarspeeds?: ScenarioTable | GeoJsonFeatureCollection | null`: A scenario of car speeds (default null), as in [`RoutingOptions`](#RoutingOptions).
+- `carspeedScale?: number`: The factor for the car speeds of the edges `newCarspeeds` leaves out, at least 0 (default 1).
+- `nThreads?: number | null`: Workers of the network this call uses, as in [`RoutingOptions`](#RoutingOptions): the traces are divided among them.
+- `signal?: AbortSignal | null`: Stops the call, as in [`RoutingOptions`](#RoutingOptions).
+- `onWarning?: WarningHandler`: Receives the warnings, as that of a trace on no street; by default `console.warn`.
+- `verbose?: boolean`: Must be a boolean; nothing is printed.
+- `progress?: boolean`: Must be a boolean; nothing is printed.
+
+### MatchedStretchRow {#MatchedStretchRow}
+
+*interface*
+
+```typescript
+export interface MatchedStretchRow
+```
+
+One stretch of a trace, from `matchTrace()` with `output: "route"`.
+
+- `trace_id: string`
+- `stretch: number`: Its number in the trace, from 1.
+- `matched: boolean`: Whether it is along the streets; false for a gap.
+- `first_point: number`: The points of the trace at its ends, by their numbers, from 1. A gap runs from the last point of the stretch before it to the first of the one after it.
+- `last_point: number`
+- `distance: number`: Metres, driven or, for a gap, of its line.
+- `duration: number | null`: Seconds of the drive; null for a gap.
+- `edge_ids: string`: The street edges driven, in order, a string such as `"[12, 14, 20]"` that `streetEdges()` takes; `"[]"` for a gap. An edge driven twice is there twice.
+
+### MatchedStretchFeature {#MatchedStretchFeature}
+
+*interface*
+
+```typescript
+export interface MatchedStretchFeature
+```
+
+A stretch with the line driven (longitude, latitude) or, for a gap, that of the trace, as a GeoJSON feature.
+
+- `type: "Feature"`
+- `properties: MatchedStretchRow`
+- `geometry: { type: "LineString"; coordinates: [number, number][] }`
+
+### MatchedPointRow {#MatchedPointRow}
+
+*interface*
+
+```typescript
+export interface MatchedPointRow
+```
+
+One point of a trace, from `matchTrace()` with `output: "points"`; what follows `stretch` is null when it is not `matched`.
+
+- `trace_id: string`
+- `point: number`: Its number in the trace, from 1.
+- `lon: number`: As given.
+- `lat: number`
+- `matched: boolean`: Whether it is on a stretch along the streets.
+- `stretch: number`: The stretch it is on.
+- `edge_id: number | null`: The street edge it is on, and the OpenStreetMap way that is part of.
+- `osm_id: number | null`
+- `offset: number | null`: Metres along the edge from its start.
+- `distance: number | null`: Metres between the point and its place on the street.
+- `matched_lon: number | null`: That place.
+- `matched_lat: number | null`
+
+### MatchedManeuverRow {#MatchedManeuverRow}
+
+*interface*
+
+```typescript
+export interface MatchedManeuverRow extends Omit<ManeuverRow, "from_id" | "to_id">
+```
+
+One maneuver along a trace, from `matchTrace()` with `output: "directions"`: the stretch it is of and the properties of a [`ManeuverRow`](#ManeuverRow) from `step` on.
+
+- `trace_id: string`
+- `stretch: number`
+
+### MatchedManeuverFeature {#MatchedManeuverFeature}
+
+*interface*
+
+```typescript
+export interface MatchedManeuverFeature
+```
+
+A maneuver along a trace with the line driven from it to the next, as a GeoJSON feature.
+
+- `type: "Feature"`
+- `properties: MatchedManeuverRow`
+- `geometry: { type: "LineString"; coordinates: [number, number][] }`
+
+### OsrmTrace {#OsrmTrace}
+
+*interface*
+
+```typescript
+export interface OsrmTrace
+```
+
+A trace with its answer, from `matchTrace()` with `format: "osrm"`.
+
+- `trace_id: string`
+- `osrm: OsrmMatchAnswer`: The answer as an object (`JSON.stringify()` gives the text the R and Python packages return).
+
+### OsrmMatchAnswer {#OsrmMatchAnswer}
+
+*interface*
+
+```typescript
+export interface OsrmMatchAnswer
+```
+
+A match answer in the format of OSRM: with `code: "NoMatch"`, a `message` alone.
+
+- `code: "Ok" | "NoMatch"`
+- `message?: string`
+- `matchings?: OsrmRoute[]`: One per stretch along the streets.
+- `tracepoints?: ({ name: string; location: [number, number]; distance: number; matchings_index: number; waypoint_index: number | null; } | null)[]`: One per point, null for those of a gap: the street and the place on it, the metres to it, the number of the matching, from 0, and `waypoint_index`, 0 for the first point of the stretch, 1 for the last and null for those between.
+
+### readTrace {#readTrace}
+
+*function*
+
+```typescript
+export declare function readTrace(
+  name: string,
+  data: Uint8Array | ArrayBuffer | ArrayBufferView | string,
+): TracePoint[];
+```
+
+The points of the traces of a `.gpx` or `.kml` file, one row per point, in the order of the file: to look at, to filter or to change before `matchTrace()`, which takes them (and `{ name, data }` as well). `name` is the name of the file, whose extension says what it is, and `data` its bytes or its text. It needs the WebAssembly module: `await init()` or `buildNetwork()` first.
+
+```js
+await peabiru.init();
+const gpx = `<gpx><trk><name>ride</name><trkseg>
+  <trkpt lat="-23.5560" lon="-46.6296"/><trkpt lat="-23.5559" lon="-46.6330"/>
+</trkseg></trk></gpx>`;
+console.log(peabiru.readTrace("ride.gpx", gpx));
+```
+
+The traces are, of a `.gpx`, each segment of each track and each route (waypoints alone are not, and what is inside `extensions` is not read); of a `.kml`, each line, those of a `MultiGeometry` one each, and each `gx:Track` (a `.kmz` is a zipped `.kml` and has to be unzipped first). The id of a trace is the name of its track, route or placemark, when no other of the file has it, and else its number in the file, from 1; the second trace of the same one has `/2` after it. Times and heights are not read.
+
+### TracePoint {#TracePoint}
+
+*interface*
+
+```typescript
+export interface TracePoint
+```
+
+One point of a trace, from `readTrace()`.
+
+- `trace_id: string`
+- `point: number`: Its number in the trace, from 1.
+- `lon: number`
+- `lat: number`
 
 ## Fares
 

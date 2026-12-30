@@ -6,6 +6,7 @@
 - [Routing functions](routing.md)
 - [Detailed itineraries](itineraries.md)
 - [Driving directions](driving-directions.md)
+- [Map matching](map-matching.md)
 - [Fares](fares.md)
 - [Trip options](trip-options.md)
 - [Facility location](facility-location.md)

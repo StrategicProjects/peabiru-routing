@@ -10,6 +10,21 @@ use peabiru_core::{
 };
 use wasm_bindgen::prelude::*;
 
+/// The parameters of the OSRM view from the names of a geometry format and
+/// of a side of the road.
+pub(crate) fn osrm_params(geometry: &str, driving_side: &str) -> Result<OsrmParams, JsError> {
+    let mut p = OsrmParams::default();
+    p.geometry = *OsrmGeometry::ALL
+        .iter()
+        .find(|g| g.name() == geometry)
+        .ok_or_else(|| err(format!("unknown geometry {geometry:?}")))?;
+    p.driving_side = *DrivingSide::ALL
+        .iter()
+        .find(|s| s.name() == driving_side)
+        .ok_or_else(|| err(format!("unknown driving_side {driving_side:?}")))?;
+    Ok(p)
+}
+
 /// The maneuvers of the car trip from `o[i]` to `d[i]` as an array of
 /// columns: `pair` (0-based), `step`, `exit` (0 where there is none),
 /// `distance`, `duration`, `bearing_before`, `bearing_after` (-1 where there
@@ -47,15 +62,7 @@ pub fn driving_directions(
     p.n_threads = 1;
     let res = driving_directions_core(&network.net, &o, &d, &p).map_err(route_err)?;
     if let Some(geometry) = osrm_geometry {
-        let mut p = OsrmParams::default();
-        p.geometry = *OsrmGeometry::ALL
-            .iter()
-            .find(|g| g.name() == geometry)
-            .ok_or_else(|| err(format!("unknown geometry {geometry:?}")))?;
-        p.driving_side = *DrivingSide::ALL
-            .iter()
-            .find(|s| s.name() == driving_side)
-            .ok_or_else(|| err(format!("unknown driving_side {driving_side:?}")))?;
+        let p = osrm_params(&geometry, driving_side)?;
         let texts: Vec<String> = res
             .iter()
             .map(|rows| osrm_route(rows, &p))
@@ -64,6 +71,17 @@ pub fn driving_directions(
         return Ok(strings(&texts));
     }
     let rows: Vec<&Maneuver> = res.iter().flatten().collect();
+    let pair: Vec<i32> = rows.iter().map(|m| m.pair as i32).collect();
+    let columns = [i32_array(&pair)].into_iter();
+    Ok(columns
+        .chain(maneuver_columns(&rows))
+        .collect::<Array>()
+        .into())
+}
+
+/// The columns of maneuvers from `step` on, in the order that
+/// [`driving_directions`] gives them.
+pub(crate) fn maneuver_columns(rows: &[&Maneuver]) -> [JsValue; 18] {
     let int = |f: fn(&Maneuver) -> i32| -> JsValue {
         i32_array(&rows.iter().map(|m| f(m)).collect::<Vec<_>>())
     };
@@ -80,8 +98,7 @@ pub fn driving_directions(
             .collect();
         f64_array(&v)
     };
-    Ok([
-        int(|m| m.pair as i32),
+    [
         int(|m| m.step as i32),
         int(|m| m.exit.map_or(0, |e| e as i32)),
         int(|m| m.distance),
@@ -101,7 +118,4 @@ pub fn driving_directions(
         text(|m| m.destination_ref.as_deref()),
         text(|m| m.junction_ref.as_deref()),
     ]
-    .into_iter()
-    .collect::<Array>()
-    .into())
 }

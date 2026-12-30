@@ -15,9 +15,11 @@ accessibility (\code{\link[=accessibility]{accessibility()}}), isochrones (\code
 detailed itineraries (\code{\link[=detailed_itineraries]{detailed_itineraries()}}), with or without fares
 (\code{\link[=setup_fare_structure]{setup_fare_structure()}}, \code{\link[=read_fare_structure]{read_fare_structure()}},
 \code{\link[=write_fare_structure]{write_fare_structure()}}, \code{\link[=pareto_frontier]{pareto_frontier()}}) and scenarios of car
-speeds and traffic stress; and driving directions
-(\code{\link[=driving_directions]{driving_directions()}}). It inspects a network with \code{\link[=find_snap]{find_snap()}},
-\code{\link[=street_network_bbox]{street_network_bbox()}}, \code{\link[=street_network_to_sf]{street_network_to_sf()}}, \code{\link[=street_edges]{street_edges()}},
+speeds and traffic stress; driving directions
+(\code{\link[=driving_directions]{driving_directions()}}); and the streets that lines and GPS traces
+follow (\code{\link[=match_trace]{match_trace()}}, \code{\link[=read_trace]{read_trace()}}). It inspects a network with
+\code{\link[=find_snap]{find_snap()}}, \code{\link[=street_network_bbox]{street_network_bbox()}}, \code{\link[=street_network_to_sf]{street_network_to_sf()}},
+\code{\link[=street_edges]{street_edges()}},
 \code{\link[=transit_network_to_sf]{transit_network_to_sf()}}, \code{\link[=check_transit_availability]{check_transit_availability()}} and
 \code{\link[=get_gtfs_errors]{get_gtfs_errors()}}. The routing engine is written in 'Rust' and runs
 inside the R session; no 'Java' is needed. What the package does not
@@ -44,9 +46,9 @@ geometry, as \code{sf::st_as_sf()} makes of a tibble;
 \code{sf} data frames;
 \item \code{options(peabiru.output = "data.table")} (needs 'data.table'):
 \code{data.table}s: \code{sf} \code{data.table}s for isochrone polygons,
-itineraries, driving directions, the street edges and the transit routes, plain \code{sf} data
-frames for isochrone lines, street vertices and transit stops, and an
-index on the column \code{found} of \code{\link[=find_snap]{find_snap()}}. A good choice for large
+itineraries, driving directions, matched traces, the street edges and
+the transit routes, plain \code{sf} data frames for isochrone lines, street
+vertices and transit stops, and an index on the column \code{found} of \code{\link[=find_snap]{find_snap()}}. A good choice for large
 matrices handled with 'data.table'.
 }
 

@@ -23,6 +23,9 @@ import wasmInit, {
   apply_transit_scenario as rawApplyTransitScenario,
   distance_pairs as rawDistancePairs,
   driving_directions as rawDrivingDirections,
+  match_trace as rawMatchTrace,
+  read_traces as rawReadTraces,
+  trace_ids as rawTraceIds,
   floating_catchment as rawFloatingCatchment,
   locate_facilities as rawLocateFacilities,
   pareto as rawPareto,
@@ -58,6 +61,7 @@ const RAW = {
   assign_demand: rawAssignDemand,
   itineraries: rawItineraries,
   driving_directions: rawDrivingDirections,
+  match_trace: rawMatchTrace,
   trip_options: rawTripOptions,
   isochrone_polygons: rawIsochronePolygons,
   street_edges: rawStreetEdges,
@@ -1106,7 +1110,7 @@ function engineError(e) {
   if (!(e instanceof Error) || e.name === "AbortError") return e;
   const options = new Set([...Object.keys(DEFAULTS), "fareStructure", "maxFare", "fareCutoffs", "suboptimalMinutes",
     "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "edgeIds", "byTrip", "waitFactor", "capacity", "capacityLimit", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
-    "cutoffs", "breakdown", "arrivalDatetime", "zoom", "polygonOutput", "radius", "baseFare", "nFacilities", "minGain",
+    "cutoffs", "breakdown", "arrivalDatetime", "zoom", "polygonOutput", "radius", "gpsAccuracy", "baseFare", "nFacilities", "minGain",
     "unreachableTime"].map(snakeCase));
   let message = e.message.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, (w) => {
     return options.has(w) ? w.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase()) : w;
@@ -2869,19 +2873,22 @@ const OSRM_CHOICES = {
   drivingSide: ["right", "left"],
 };
 
+/** Stop unless the option `name` is one of these texts. */
+function assertOneOf(x, name, choices) {
+  if (typeof x !== "string") fail(name, "Must be of type 'string'", TypeError);
+  if (choices.includes(x)) return;
+  const last = choices.length - 1;
+  const listed = choices.slice(0, last).map((c) => `"${c}"`).join(", ");
+  throw new RangeError(`'${name}' must be ${listed} or "${choices[last]}", not "${x}".`);
+}
+
 /**
- * The options of the two formats of drivingDirections(), checked: null for
- * the table, `[geometry, drivingSide]` for the answers of OSRM.
+ * The options of the two formats of drivingDirections() and matchTrace(),
+ * checked: null for the table, `[geometry, drivingSide]` for the answers of OSRM.
  */
 function osrmArg(opt) {
   for (const [name, choices] of Object.entries(OSRM_CHOICES)) {
-    if (opt[name] === null && name !== "format") continue;
-    if (typeof opt[name] !== "string") fail(name, "Must be of type 'string'", TypeError);
-    if (!choices.includes(opt[name])) {
-      const last = choices.length - 1;
-      const listed = choices.slice(0, last).map((c) => `"${c}"`).join(", ");
-      throw new RangeError(`'${name}' must be ${listed} or "${choices[last]}", not "${opt[name]}".`);
-    }
+    if (opt[name] !== null || name === "format") assertOneOf(opt[name], name, choices);
   }
   if (opt.format === "table") {
     for (const name of ["geometry", "drivingSide"]) {
@@ -2942,36 +2949,274 @@ export async function drivingDirections(network, origins, destinations, options)
     },
     opt.nThreads, opt.signal,
   );
-  const rows = [];
   if (osrm !== null) {
+    const rows = [];
     for (const { offset, result } of parts) {
       result.forEach((text, k) => rows.push({ from_id: o.ids[k + offset], to_id: d.ids[k + offset], osrm: JSON.parse(text) }));
     }
     return rows;
   }
-  for (const { offset, result } of parts) {
-    const [pair, step, exit, distance, duration, before, after, nPoints, lon, lat, x, y,
-      type, modifier, name, ref, destination, destinationRef, junctionRef] = result;
-    let at = 0;
-    for (let k = 0; k < pair.length; k++) {
-      const i = pair[k] + offset;
-      const row = {
-        from_id: o.ids[i], to_id: d.ids[i], step: step[k], type: type[k], modifier: modifier[k],
-        exit: exit[k] > 0 ? exit[k] : null, name: name[k], ref: ref[k], destination: destination[k],
-        destination_ref: destinationRef[k], junction_ref: junctionRef[k], distance: distance[k], duration: duration[k],
-        bearing_before: before[k] >= 0 ? before[k] : null, bearing_after: after[k] >= 0 ? after[k] : null,
-        lon: lon[k], lat: lat[k],
-      };
-      if (opt.dropGeometry) {
-        rows.push(row);
-        continue;
-      }
-      const coordinates = [];
-      for (const end = at + nPoints[k]; at < end; at++) coordinates.push([x[at], y[at]]);
-      rows.push({ type: "Feature", properties: row, geometry: { type: "LineString", coordinates } });
+  const rows = parts.flatMap(({ offset, result: [pair, ...columns] }) => {
+    return maneuverRows(columns, opt.dropGeometry, (k) => ({ from_id: o.ids[pair[k] + offset], to_id: d.ids[pair[k] + offset] }));
+  });
+  return opt.dropGeometry ? rows : { type: "FeatureCollection", features: rows };
+}
+
+/**
+ * The maneuvers of these columns, from `step` on, as rows that begin with
+ * the properties `ids(k)`, or as features.
+ */
+function maneuverRows(columns, dropGeometry, ids) {
+  const [step, exit, distance, duration, before, after, nPoints, lon, lat, x, y,
+    type, modifier, name, ref, destination, destinationRef, junctionRef] = columns;
+  const rows = Array.from(step, (s, k) => ({
+    ...ids(k), step: s, type: type[k], modifier: modifier[k],
+    exit: exit[k] > 0 ? exit[k] : null, name: name[k], ref: ref[k], destination: destination[k],
+    destination_ref: destinationRef[k], junction_ref: junctionRef[k], distance: distance[k], duration: duration[k],
+    bearing_before: before[k] >= 0 ? before[k] : null, bearing_after: after[k] >= 0 ? after[k] : null,
+    lon: lon[k], lat: lat[k],
+  }));
+  return dropGeometry ? rows : lineFeatures(rows, x, y, nPoints);
+}
+
+/** The rows as features, each with the next `nPoints[k]` points as its line. */
+function lineFeatures(rows, x, y, nPoints) {
+  let at = 0;
+  return rows.map((properties, k) => {
+    const coordinates = [];
+    for (const end = at + nPoints[k]; at < end; at++) coordinates.push([x[at], y[at]]);
+    return { type: "Feature", properties, geometry: { type: "LineString", coordinates } };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Map matching
+
+/** An id as text; null for a missing or a blank one, and for what is no id. */
+function idText(x) {
+  if (typeof x === "string") return x.trim() === "" ? null : x;
+  return typeof x === "number" || typeof x === "bigint" ? String(x) : null;
+}
+
+/** The traces of the bytes, or the text, of a .gpx or .kml file. */
+function traceFile(name, data, nameOf, dataOf) {
+  assertString(name, nameOf);
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : bytesOf(data, dataOf);
+  if (/\.(geojson|json|csv)$/i.test(name)) {
+    const instead = /csv$/i.test(name) ? "its points as rows {trace_id, lon, lat}" : "the object that JSON.parse() makes of its text";
+    throw new RangeError(`Only .gpx and .kml files are read, not "${name}": give matchTrace() ${instead}.`);
+  }
+  let parts;
+  try {
+    parts = rawReadTraces(name, bytes);
+  } catch (e) {
+    throw engineError(e);
+  }
+  const [ids, nPoints, lat, lon] = parts;
+  return { ids, nPoints, lat, lon };
+}
+
+/** The points of a table, by `trace_id` in the order these first appear. */
+function tracePoints(trace) {
+  const isRows = Array.isArray(trace);
+  const n = (isRows ? trace : trace.lon ?? []).length;
+  const [lon, lat] = ["lon", "lat"].map((c) => {
+    const col = column(trace, c);
+    if (col === null || col === undefined || typeof col !== "object" || typeof col.length !== "number") fail(`trace.${c}`, "Must be of type 'numeric'", TypeError);
+    if (col.length !== n) fail("trace", "Columns 'lon' and 'lat' must have the same length");
+    return Array.from(col, (v, i) => {
+      if (v === null || v === undefined || Number.isNaN(v)) throw new RangeError(`A coordinate is missing in row ${i + 1} of 'trace': leave the point out.`);
+      if (typeof v !== "number") fail(`trace.${c}`, "Must be of type 'numeric'", TypeError);
+      return v;
+    });
+  });
+  if (n === 0) throw new RangeError("'trace' has no points.");
+  const col = isRows && trace.every((r) => r.trace_id === undefined) ? undefined : column(trace, "trace_id");
+  const groups = new Map();
+  if (col === undefined || col === null) {
+    groups.set("1", Array.from(lon, (_, i) => i));
+  } else {
+    if (col.length !== n) fail("trace", "Columns 'lon' and 'trace_id' must have the same length");
+    for (let i = 0; i < n; i++) {
+      const id = idText(col[i]);
+      if (id === null) throw new RangeError(`The trace_id is missing in row ${i + 1} of 'trace'.`);
+      if (groups.has(id)) groups.get(id).push(i);
+      else groups.set(id, [i]);
     }
   }
-  return opt.dropGeometry ? rows : { type: "FeatureCollection", features: rows };
+  const rows = [...groups.values()].flat();
+  return {
+    ids: [...groups.keys()],
+    nPoints: Array.from(groups.values(), (g) => g.length),
+    lat: Float64Array.from(rows, (i) => lat[i]),
+    lon: Float64Array.from(rows, (i) => lon[i]),
+  };
+}
+
+/** The lines of a GeoJSON object, each a trace; other geometries are left out. */
+function traceLines(json, warn) {
+  let others = 0;
+  const line = (coordinates) => {
+    const isPosition = (p) => Array.isArray(p) && typeof p[0] === "number" && typeof p[1] === "number";
+    if (!Array.isArray(coordinates) || !coordinates.every(isPosition)) throw new RangeError("'trace' has bad coordinates in a geometry.");
+    return coordinates;
+  };
+  const linesOf = (g) => {
+    const type = g === null || g === undefined ? undefined : g.type;
+    if (type === "LineString") return [line(g.coordinates)];
+    if (type === "MultiLineString") {
+      if (!Array.isArray(g.coordinates)) line(g.coordinates);
+      return g.coordinates.map(line);
+    }
+    if (type === "GeometryCollection") return (Array.isArray(g.geometries) ? g.geometries : []).flatMap(linesOf);
+    if (type !== undefined && !["Point", "MultiPoint", "Polygon", "MultiPolygon"].includes(type)) {
+      throw new RangeError(`'trace' is not GeoJSON: "${type}" is no type of geometry.`);
+    }
+    others += 1;
+    return [];
+  };
+  const names = [];
+  const nLines = [];
+  const lines = [];
+  for (const f of Array.isArray(json.features) ? json.features : [json]) {
+    const isFeature = f !== null && typeof f === "object" && f.type === "Feature";
+    const all = linesOf(isFeature ? f.geometry : f);
+    if (all.length === 0) continue;
+    // a line with no points is no trace
+    const kept = all.filter((l) => l.length > 0);
+    const p = (isFeature && f.properties) || {};
+    names.push([p.trace_id, p.id, isFeature ? f.id : null, p.name].map(idText).find((i) => i !== null) ?? "");
+    nLines.push(kept.length);
+    for (const l of kept) lines.push(l);
+  }
+  if (lines.length === 0) {
+    throw new RangeError(`'trace' has no lines (LineString, MultiLineString)${others ? ": give points as rows {lon, lat}" : ""}.`);
+  }
+  if (others) warn(`${others} geometry(ies) of 'trace' other than lines are left out.`);
+  const points = lines.flat();
+  return {
+    ids: rawTraceIds(names, Int32Array.from(nLines)),
+    nPoints: lines.map((l) => l.length),
+    lat: Float64Array.from(points, (p) => p[1]),
+    lon: Float64Array.from(points, (p) => p[0]),
+  };
+}
+
+/** The traces of matchTrace(): their ids, how many points each has, and the points of all of them. */
+function traceInput(trace, warn) {
+  if (trace !== null && typeof trace === "object") {
+    if (Array.isArray(trace)) {
+      if (trace.every((r) => r !== null && typeof r === "object")) return tracePoints(trace);
+    } else if (typeof trace.type === "string") return traceLines(trace, warn);
+    else if (trace.data !== undefined) return traceFile(trace.name, trace.data, "trace.name", "trace.data");
+    else if (trace.lon !== undefined || trace.lat !== undefined) return tracePoints(trace);
+  }
+  fail("trace", "Must be points (an array of {lon, lat} objects or an object of columns {lon, lat}, with trace_id for more than one trace), a GeoJSON object of lines, or a .gpx or .kml file {name, data}", TypeError);
+}
+
+/**
+ * The points of the traces of a .gpx or .kml file, one row per point. See
+ * index.d.ts.
+ */
+export function readTrace(name, data) {
+  needInit();
+  const { ids, nPoints, lat, lon } = traceFile(name, data, "name", "data");
+  let at = 0;
+  return ids.flatMap((id, t) => Array.from({ length: nPoints[t] }, (_, k) => {
+    const row = { trace_id: id, point: k + 1, lon: lon[at], lat: lat[at] };
+    at += 1;
+    return row;
+  }));
+}
+
+/**
+ * The streets that lines and GPS traces follow by car: the route, the place
+ * of each point or the directions. See index.d.ts.
+ */
+export async function matchTrace(network, trace, options) {
+  const opt = withDefaults(
+    options,
+    { mode: "CAR", radius: 50, gpsAccuracy: 10, output: "route", dropGeometry: false, format: "table", geometry: null, drivingSide: null },
+    ["newCarspeeds", "carspeedScale", "nThreads", "verbose", "progress"],
+  );
+  const warn = warner(opt);
+  assertNetwork(network);
+  assertString(opt.mode, "mode");
+  if (scalar(opt.mode).toUpperCase() !== "CAR") {
+    unsupported(`mode "${opt.mode}" in matchTrace()`, ': traces are matched to the streets of cars ("CAR")');
+  }
+  for (const name of ["radius", "gpsAccuracy"]) {
+    assertNumber(opt[name], name, { lower: 0, upper: 1000 });
+    if (scalar(opt[name]) === 0) fail(name, "Element 1 is not > 0");
+  }
+  assertOneOf(opt.output, "output", ["route", "points", "directions"]);
+  assertFlag(opt.dropGeometry, "dropGeometry");
+  const osrm = osrmArg(opt);
+  if (osrm !== null && opt.output !== "directions") {
+    throw new RangeError(`Format "osrm" gives the directions: it goes with output "directions", not "${opt.output}".`);
+  }
+  checkThreads(opt.nThreads);
+  assertFlag(opt.verbose, "verbose");
+  assertFlag(opt.progress, "progress");
+  if (opt.output === "directions" && !network.info().street_names) {
+    throw new RangeError(
+      "matchTrace() with output \"directions\" needs the names of the streets, and the network was built without them. Build it with buildNetwork({ ..., streetNames: true }).",
+    );
+  }
+  const scenario = scenarioSpec(opt, network, warn);
+  const t = traceInput(trace, warn);
+  const n = t.ids.length;
+  // the traces are divided among the workers, not their points
+  let first = 0;
+  let from = 0;
+  const parts = await network._route(
+    "match_trace", { length: n, lat: new Float64Array(n), lon: new Float64Array(n) },
+    (share) => {
+      const nPoints = Int32Array.from(t.nPoints.slice(first, first + share.length));
+      const ids = t.ids.slice(first, first + share.length);
+      const to = from + nPoints.reduce((a, b) => a + b, 0);
+      const [lat, lon] = [t.lat.slice(from, to), t.lon.slice(from, to)];
+      first += share.length;
+      from = to;
+      return [
+        ids, nPoints, lat, lon, scalar(opt.radius), scalar(opt.gpsAccuracy), opt.output, scalar(opt.dropGeometry), scenario,
+        osrm === null ? undefined : osrm[0], osrm === null ? "" : osrm[1],
+      ];
+    },
+    opt.nThreads, opt.signal,
+  );
+  const lost = parts.flatMap(({ result }) => result[0]);
+  if (lost.length) warn(`${lost.length} trace(s) follow no street that a car may use: ${lost.map((i) => `"${i}"`).join(", ")}.`);
+  if (osrm !== null) {
+    return parts.flatMap(({ offset, result }) => result[1].map((text, k) => ({ trace_id: t.ids[k + offset], osrm: JSON.parse(text) })));
+  }
+  const rows = parts.flatMap(({ offset, result: [, ...columns] }) => matchRows(columns, opt, (k) => t.ids[k + offset]));
+  return opt.dropGeometry || opt.output === "points" ? rows : { type: "FeatureCollection", features: rows };
+}
+
+/** The rows, or the features, of a table of matchTrace(); `idOf(k)` is the id of trace `k`. */
+function matchRows([trace, ...columns], opt, idOf) {
+  if (opt.output === "directions") {
+    const [stretch, ...rest] = columns;
+    return maneuverRows(rest, opt.dropGeometry, (k) => ({ trace_id: idOf(trace[k]), stretch: stretch[k] }));
+  }
+  if (opt.output === "route") {
+    const [stretch, matched, firstPoint, lastPoint, distance, duration, edgeIds, x, y, nPoints] = columns;
+    const rows = Array.from(trace, (t, k) => ({
+      trace_id: idOf(t), stretch: stretch[k], matched: matched[k] === 1, first_point: firstPoint[k], last_point: lastPoint[k],
+      distance: distance[k], duration: duration[k] >= 0 ? duration[k] : null, edge_ids: edgeIds[k],
+    }));
+    return opt.dropGeometry ? rows : lineFeatures(rows, x, y, nPoints);
+  }
+  const [point, lon, lat, matched, stretch, edgeId, osmId, offset, distance, matchedLon, matchedLat] = columns;
+  return Array.from(trace, (t, k) => {
+    const on = matched[k] === 1;
+    return {
+      trace_id: idOf(t), point: point[k], lon: lon[k], lat: lat[k], matched: on, stretch: stretch[k],
+      edge_id: on ? edgeId[k] : null, osm_id: on ? osmId[k] : null, offset: on ? offset[k] : null,
+      distance: on ? distance[k] : null, matched_lon: on ? matchedLon[k] : null, matched_lat: on ? matchedLat[k] : null,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------

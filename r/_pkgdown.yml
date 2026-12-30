@@ -92,12 +92,14 @@ reference:
 - title: Isochrones and itineraries
   desc: >
     The areas or street segments reached from each origin within each
-    cutoff, the legs of each trip, and what a driver is told along a trip by
-    car.
+    cutoff, the legs of each trip, what a driver is told along a trip by
+    car, and the streets that lines and GPS traces follow.
   contents:
   - isochrone
   - detailed_itineraries
   - driving_directions
+  - match_trace
+  - read_trace
 - title: Trip options
   desc: >
     A multi-criteria trip planner: every trip worth considering on time,
@@ -161,6 +163,7 @@ articles:
   - articles/expanded-and-arrival
   - articles/itineraries
   - articles/driving-directions
+  - articles/map-matching
   - articles/fares
   - articles/trip-options
   - articles/facility-location

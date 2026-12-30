@@ -40,6 +40,7 @@ import peabiru._fares
 import peabiru._isochrone
 import peabiru._itinerary
 import peabiru._location
+import peabiru._matching
 import peabiru._network
 import peabiru._network_tools
 import peabiru._routing
@@ -122,7 +123,7 @@ def FENCE_START(text: str, block) -> int:
 @pytest.mark.parametrize(
     "module",
     [peabiru, peabiru._data, peabiru._demand, peabiru._directions, peabiru._fares, peabiru._isochrone, peabiru._itinerary,
-     peabiru._location, peabiru._network, peabiru._network_tools, peabiru._routing,
+     peabiru._location, peabiru._matching, peabiru._network, peabiru._network_tools, peabiru._routing,
      peabiru._transit_scenario],
     ids=lambda m: m.__name__,
 )

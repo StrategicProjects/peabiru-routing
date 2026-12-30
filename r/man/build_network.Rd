@@ -44,9 +44,9 @@ the section "Cache"). Defaults to \code{FALSE}: nothing is read from or
 written to \code{data_path}.}
 
 \item{street_names}{A logical. Whether to keep the names of the streets
-with the network, for \code{\link[=street_edges]{street_edges()}} to give and
-\code{\link[=driving_directions]{driving_directions()}} to use: of each
-'OpenStreetMap' way, its \code{name}, \code{ref}, \code{destination},
+with the network, for \code{\link[=street_edges]{street_edges()}} to give, and for
+\code{\link[=driving_directions]{driving_directions()}} and the directions of \code{\link[=match_trace]{match_trace()}} to use: of
+each 'OpenStreetMap' way, its \code{name}, \code{ref}, \code{destination},
 \code{destination:ref}, \code{junction:ref} and \code{highway} tags. It takes a
 little more memory and changes no result of the other functions.
 Defaults to \code{FALSE}.}

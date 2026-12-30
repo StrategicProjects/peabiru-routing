@@ -1,0 +1,152 @@
+---
+title: "Map matching"
+description: >
+  The streets that lines and GPS traces follow by car: the route, the place
+  of each point, or the directions a driver would have been given.
+---
+
+```{r setup, include = FALSE}
+source("setup.R")
+```
+
+`match_trace()` finds the streets that a line, or the points of a GPS trace,
+follow by car. Here are the points of a drive, a few metres off the streets:
+
+```{r route, message = FALSE}
+library(peabiru)
+data_path <- system.file("extdata/spo", package = "peabiru")
+network <- build_network(data_path, n_threads = 2, street_names = TRUE)
+ride <- data.frame(
+  lon = c(-46.6295, -46.6290, -46.6291, -46.6309, -46.6330, -46.6351,
+          -46.6368, -46.6387, -46.6407, -46.6426, -46.6445, -46.6454,
+          -46.6434, -46.6434, -46.6416, -46.6409),
+  lat = c(-23.5560, -23.5547, -23.5559, -23.5563, -23.5564, -23.5564,
+          -23.5562, -23.5559, -23.5555, -23.5552, -23.5544, -23.5530,
+          -23.5527, -23.5511, -23.5503, -23.5499)
+)
+route <- match_trace(network, ride, n_threads = 2)
+sf::st_drop_geometry(route)[, c("trace_id", "matched", "distance", "duration")]
+```
+
+```{r map, fig.alt = "The points of the drive and the line along the streets that they follow."}
+plot(sf::st_geometry(route), lwd = 3)
+points(ride, pch = 19, col = "red")
+```
+
+`edge_ids` has every street edge driven, in order, as `street_edges()` takes
+them:
+
+```{r streets}
+streets <- street_edges(network, route$edge_ids[1])$name
+unique(streets[!is.na(streets)])
+```
+
+With `output = "points"` there is one row per point: its street edge, the
+metres along it (`offset`) and to it (`distance`), and its place there.
+
+```{r points}
+places <- match_trace(network, ride, output = "points", n_threads = 2)
+head(places[, c("point", "edge_id", "offset", "distance", "matched_lon", "matched_lat")])
+```
+
+With `output = "directions"` there is one row per maneuver, with the columns
+of [driving_directions()](driving-directions.html). The names come from
+'OpenStreetMap', so this one needs a network built with `street_names = TRUE`.
+
+```{r directions}
+steps <- match_trace(network, ride, output = "directions",
+                     drop_geometry = TRUE, n_threads = 2)
+steps[, c("type", "modifier", "name", "distance")]
+```
+
+## Traces
+
+A trace is any of:
+
+* the path of a `.gpx`, `.kml`, `.csv` or, with package 'sf', `.geojson` file;
+* a data frame of points with columns `lon` and `lat`, in the order they were
+  passed by, and `trace_id` when there is more than one trace;
+* an `sf` or `sfc` of lines.
+
+`read_trace()` gives the points of a file as such a table, to look at or to
+change first:
+
+```{r read}
+file <- tempfile(fileext = ".gpx")
+writeLines(c(
+  "<gpx><trk><name>ride</name><trkseg>",
+  sprintf("<trkpt lat=\"%.4f\" lon=\"%.4f\"/>", ride$lat, ride$lon),
+  "</trkseg></trk></gpx>"
+), file)
+head(read_trace(file), 3)
+identical(match_trace(network, file, n_threads = 2)$edge_ids, route$edge_ids)
+```
+
+The id of a trace is the name of its track, placemark or feature, when no
+other has it, and else its number.
+
+## `radius` and `gps_accuracy`
+
+`gps_accuracy` says how far the points are from where the car was: their
+standard deviation, in metres. The default, 10, is for the points of a phone.
+For a line drawn along the streets, 5 or less also gives back loops and side
+streets of a few tens of metres, which 10 may take for errors of the points.
+The line of an itinerary, for instance, gives its edges back:
+
+```{r line}
+points <- read.csv(file.path(data_path, "spo_points.csv"))
+trip <- detailed_itineraries(network, points[1, ], points[21, ], mode = "CAR",
+                             osm_link_ids = TRUE, n_threads = 2)
+line <- match_trace(network, trip, gps_accuracy = 5, n_threads = 2)
+line$edge_ids == trip$edge_id_list
+```
+
+`radius` is how far from a point its street may be, at most. Keep it at four
+times `gps_accuracy` or more: with less, points that are on a street are left
+out and the trace breaks into pieces. For noisy points raise both, as in
+`gps_accuracy = 20, radius = 100`; a larger radius takes longer.
+
+## Gaps
+
+Where the points follow no street, the trace has a gap: a row with
+`matched = FALSE`, the line it came with, no edges and no duration. This one
+leaves the network after its fifth point and comes back:
+
+```{r gaps}
+away <- data.frame(lon = c(-46.660, -46.665, -46.660), lat = c(-23.570, -23.560, -23.550))
+gone <- rbind(ride[1:5, ], away, ride[12:16, ])
+match_trace(network, gone, drop_geometry = TRUE, n_threads = 2)[
+  , c("stretch", "matched", "first_point", "last_point", "distance", "duration")]
+```
+
+There is a gap at the points with no street near enough, between two points
+with no way from one to the other, or only one much longer than the straight
+line, and where the points cross a street without following it. A trace that
+follows no street at all is one gap, with a warning.
+
+## What is not done
+
+* The times of the points are not read: durations are those of the network, as
+  in a car itinerary along the same way.
+* Only the car is supported: any other `mode` is an error.
+* A KMZ file has to be unzipped first.
+* A car that turns round and goes back by less than five times `gps_accuracy`
+  is taken for an error of the points.
+* Between points far apart the fastest way is all there is to go by.
+
+## The format of OSRM
+
+With `output = "directions"` and `format = "osrm"` each trace has one text: the
+JSON of an answer of OSRM's match service, for the programs that read those,
+with a route per stretch along the streets (`matchings`) and the place of each
+point (`tracepoints`, `null` in the gaps).
+
+```{r osrm}
+answer <- match_trace(network, ride, output = "directions", format = "osrm",
+                      n_threads = 2)
+substr(answer$osrm, 1, 220)
+```
+
+`geometry` and `driving_side` are those of
+[driving_directions()](driving-directions.html#the-format-of-osrm). A trace on
+no street has the code `NoMatch`.

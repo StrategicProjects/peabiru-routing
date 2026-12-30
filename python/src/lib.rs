@@ -39,6 +39,7 @@ mod fares;
 mod inspect;
 mod itinerary;
 mod location;
+mod matching;
 mod options;
 mod scenario;
 mod transit_scenario;
@@ -1241,6 +1242,9 @@ fn _peabiru(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(isochrone_lines, m)?)?;
     m.add_function(wrap_pyfunction!(itinerary::itineraries, m)?)?;
     m.add_function(wrap_pyfunction!(directions::driving_directions, m)?)?;
+    m.add_function(wrap_pyfunction!(matching::match_trace, m)?)?;
+    m.add_function(wrap_pyfunction!(matching::read_traces, m)?)?;
+    m.add_function(wrap_pyfunction!(matching::trace_ids, m)?)?;
     m.add_function(wrap_pyfunction!(options::trip_options_py, m)?)?;
     m.add_function(wrap_pyfunction!(location::locate_facilities, m)?)?;
     m.add_function(wrap_pyfunction!(location::floating_catchment, m)?)?;

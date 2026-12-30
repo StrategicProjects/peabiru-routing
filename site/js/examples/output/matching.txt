@@ -1,0 +1,64 @@
+{
+  trace_id: '1',
+  stretch: 1,
+  matched: true,
+  first_point: 1,
+  last_point: 16,
+  distance: 2913,
+  duration: 380
+}
+Set(12) {
+  'Rua Doutor Lund',
+  'Viela dos Estudantes',
+  'Rua Helena Zerrener',
+  'Rua Conde de Sarzedas',
+  'Rua Glicério',
+  'Avenida Radial Leste-Oeste',
+  'Viaduto Jaceguai',
+  'Viaduto Júlio de Mesquita Filho',
+  'Rua Quatorze de Julho',
+  'Rua São Domingos',
+  'Rua Major Quedinho',
+  'Rua Santo Antônio'
+}
+{
+  trace_id: '1',
+  point: 2,
+  lon: -46.629,
+  lat: -23.5547,
+  matched: true,
+  stretch: 1,
+  edge_id: 3348,
+  osm_id: 424630807,
+  offset: 26.152,
+  distance: 12.659,
+  matched_lon: -46.6289481,
+  matched_lat: -23.5545965
+}
+depart: Rua Doutor Lund, 16 m
+turn right: Viela dos Estudantes, 106 m
+turn right: Rua Helena Zerrener, 87 m
+turn right: Rua Conde de Sarzedas, 74 m
+turn right: Rua Glicério, 151 m
+on ramp right: Zona Sul;Av. 23 de Maio;Zona Oeste, 483 m
+new name straight: Avenida Radial Leste-Oeste, 678 m
+new name straight: Viaduto Júlio de Mesquita Filho, 406 m
+new name straight: Rua Quatorze de Julho, 225 m
+new name right: Rua São Domingos, 218 m
+turn left: Rua Major Quedinho, 178 m
+turn right: Rua Santo Antônio, 291 m
+arrive: Rua Santo Antônio, 0 m
+{ trace_id: 'ride', point: 1, lon: -46.6295, lat: -23.556 }
+ride true
+true
+1: points 1 to 5, 829 m, driven in 156 s
+2: points 5 to 9, 7108 m, gap
+3: points 9 to 13, 697 m, driven in 114 s
+Ok 2913 380 Avenida Radial Leste-Oeste, Viaduto Júlio de Mesquita Filho
+{
+  name: 'Rua Conde de Sarzedas',
+  location: [ -46.6289481, -23.5545965 ],
+  distance: 12.659,
+  matchings_index: 0,
+  waypoint_index: null
+}

@@ -257,12 +257,16 @@ fn geojson(ctx: &Ctx, path: &Path) -> Res<Vec<Trace>> {
         if lines.is_empty() {
             continue;
         }
-        let named = |key: &str| match f.get("properties").and_then(|p| p.get(key)) {
-            Some(Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
-            Some(Value::Number(n)) => Some(n.to_string()),
-            _ => None,
-        };
-        groups.push((named("id").or_else(|| named("name")), lines));
+        // the first of these that it has; the `id` of the feature itself is
+        // where GeoJSON puts it, and what GDAL gives as a column of that name
+        let property = |key: &str| f.get("properties").and_then(|p| p.get(key));
+        let ids = [
+            property("trace_id"),
+            property("id"),
+            f.get("id"),
+            property("name"),
+        ];
+        groups.push((ids.into_iter().flatten().find_map(id_text), lines));
     }
     let traces = traces_with_ids(groups);
     if traces.is_empty() {
@@ -278,6 +282,19 @@ fn geojson(ctx: &Ctx, path: &Path) -> Res<Vec<Trace>> {
         ));
     }
     Ok(traces)
+}
+
+/// An id as text: a string that is not blank, or a number, a whole one
+/// without decimals.
+fn id_text(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
+        Value::Number(n) => Some(match n.as_f64() {
+            Some(x) if n.is_f64() && x.fract() == 0.0 && x.abs() < 1e15 => format!("{x:.0}"),
+            _ => n.to_string(),
+        }),
+        _ => None,
+    }
 }
 
 /// Add the lines of a geometry, `(lat, lon)`, and say how many of its parts

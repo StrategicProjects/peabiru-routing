@@ -11,7 +11,7 @@ use peabiru_core::{
 
 /// The parameters of the OSRM view from the names of a geometry format and
 /// of a side of the road.
-fn osrm_params(geometry: &str, driving_side: &str) -> Result<OsrmParams> {
+pub(crate) fn osrm_params(geometry: &str, driving_side: &str) -> Result<OsrmParams> {
     let mut p = OsrmParams::default();
     p.geometry = *OsrmGeometry::ALL
         .iter()
@@ -77,6 +77,18 @@ fn rs_driving_directions(
         return Ok(texts.into());
     }
     let rows: Vec<&Maneuver> = res.iter().flatten().collect();
+    let pair: Vec<i32> = rows.iter().map(|m| m.pair as i32 + 1).collect();
+    let mut columns = vec![("pair", pair.into())];
+    columns.extend(maneuver_columns(&rows, drop_geometry));
+    Ok(List::from_pairs(columns).into())
+}
+
+/// The columns of maneuvers from `step` on, with their lines as `n_points`
+/// and flat `x`, `y`, these three empty with `drop_geometry`.
+pub(crate) fn maneuver_columns(
+    rows: &[&Maneuver],
+    drop_geometry: bool,
+) -> [(&'static str, Robj); 18] {
     let int =
         |f: fn(&Maneuver) -> i32| -> Robj { rows.iter().map(|m| f(m)).collect::<Vec<_>>().into() };
     let opt_int = |f: fn(&Maneuver) -> Option<i32>| -> Robj {
@@ -102,8 +114,7 @@ fn rs_driving_directions(
         .filter(|_| !drop_geometry)
         .map(|m| m.geometry.len() as i32)
         .collect();
-    let columns: [(&str, Robj); 19] = [
-        ("pair", int(|m| m.pair as i32 + 1)),
+    [
         ("step", int(|m| m.step as i32)),
         ("type", text(|m| Some(m.r#type.name()))),
         ("modifier", text(|m| m.modifier.map(|w| w.name()))),
@@ -122,8 +133,7 @@ fn rs_driving_directions(
         ("n_points", n_points.into()),
         ("x", line(0)),
         ("y", line(1)),
-    ];
-    Ok(List::from_pairs(columns).into())
+    ]
 }
 
 extendr_module! {

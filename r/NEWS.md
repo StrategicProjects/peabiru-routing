@@ -21,6 +21,18 @@
   `mode = "CAR"`. With `format = "osrm"`, one JSON text per pair, in the
   format of a route answer of 'OSRM'. The network must be built with
   `street_names = TRUE`; any other is an error.
+* New function `match_trace()`: map matching, the streets that lines and GPS
+  traces follow by car. The traces are a table of points, an `sf` of lines or
+  the path of a `.gpx`, `.kml`, `.geojson` or `.csv` file. With
+  `output = "route"`, one row per stretch along the streets, with its line,
+  metres, seconds and every street edge driven, and one per gap, where the
+  trace is on no street; with `"points"`, one row per point, with its street
+  edge and its place there; with `"directions"`, the maneuvers, as in
+  `driving_directions()`, also in the format of a match answer of 'OSRM'
+  (`format = "osrm"`). `radius` and `gps_accuracy` say how far the points may
+  be from the streets.
+* New function `read_trace()`: the points of the traces of such a file, as a
+  table that `match_trace()` takes.
 * `save_network()` writes a network with street names in format 2 of the
   file, which peabiru 0.1.10 and earlier do not read; one without is
   written as before (format 1), and `load_network()` reads both. With

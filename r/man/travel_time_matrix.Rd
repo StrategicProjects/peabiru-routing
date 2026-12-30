@@ -289,6 +289,7 @@ Other routing functions:
 \code{\link[=detailed_itineraries]{detailed_itineraries()}},
 \code{\link[=driving_directions]{driving_directions()}},
 \code{\link[=expanded_travel_time_matrix]{expanded_travel_time_matrix()}},
-\code{\link[=isochrone]{isochrone()}}
+\code{\link[=isochrone]{isochrone()}},
+\code{\link[=match_trace]{match_trace()}}
 }
 \concept{routing functions}

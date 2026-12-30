@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -60,6 +60,42 @@ def _osrm_arg(
     if drop_geometry:
         raise ValueError("format=\"osrm\" needs the lines: 'drop_geometry' must be False.")
     return g or "polyline6", s or "right"
+
+
+def _maneuver_columns(r: Dict[str, Any]) -> Dict[str, Any]:
+    """The columns of maneuvers from ``step`` on."""
+
+    def text(name: str) -> pd.Series:
+        return _strings(np.array(r[name], dtype=object))
+
+    return {
+        "step": _i32(r["step"]).copy(),
+        "type": text("type"),
+        "modifier": text("modifier"),
+        "exit": pd.array(r["exit"], dtype="Int32"),
+        "name": text("name"),
+        "ref": text("ref"),
+        "destination": text("destination"),
+        "destination_ref": text("destination_ref"),
+        "junction_ref": text("junction_ref"),
+        "distance": _i32(r["distance"]).copy(),
+        "duration": _i32(r["duration"]).copy(),
+        "bearing_before": pd.array(r["bearing_before"], dtype="Int32"),
+        "bearing_after": pd.array(r["bearing_after"], dtype="Int32"),
+        "lon": _f64(r["lon"]).copy(),
+        "lat": _f64(r["lat"]).copy(),
+    }
+
+
+def _with_lines(df: pd.DataFrame, r: Dict[str, Any]) -> Any:
+    """``df`` with the line of each row, from ``n_points``, ``x`` and ``y``."""
+    import geopandas as gpd
+    import shapely
+
+    ends = np.cumsum(_i32(r["n_points"]))
+    xy = np.column_stack([_f64(r["x"]), _f64(r["y"])])
+    lines = [shapely.LineString(xy[s:e]) for s, e in zip(np.concatenate([[0], ends]), ends)]
+    return gpd.GeoDataFrame(df, geometry=gpd.GeoSeries(lines, crs="EPSG:4326"))
 
 
 def driving_directions(
@@ -252,8 +288,8 @@ def driving_directions(
     scenario = scenario_spec(new_carspeeds, carspeed_scale, None, network)
     if osrm is None and not drop_geometry:
         try:
-            import geopandas as gpd
-            import shapely
+            import geopandas  # noqa: F401
+            import shapely  # noqa: F401
         except ImportError as e:  # pragma: no cover - depends on the environment
             raise ImportError(
                 "driving_directions() with geometry needs geopandas (and shapely): "
@@ -273,33 +309,10 @@ def driving_directions(
             "osrm": _strings(np.array(r["osrm"], dtype=object)),
         })
 
-    def text(name: str) -> pd.Series:
-        return _strings(np.array(r[name], dtype=object))
-
     pair = _i32(r["pair"])
     df = pd.DataFrame({
         "from_id": _strings(o.ids[pair]),
         "to_id": _strings(d.ids[pair]),
-        "step": _i32(r["step"]).copy(),
-        "type": text("type"),
-        "modifier": text("modifier"),
-        "exit": pd.array(r["exit"], dtype="Int32"),
-        "name": text("name"),
-        "ref": text("ref"),
-        "destination": text("destination"),
-        "destination_ref": text("destination_ref"),
-        "junction_ref": text("junction_ref"),
-        "distance": _i32(r["distance"]).copy(),
-        "duration": _i32(r["duration"]).copy(),
-        "bearing_before": pd.array(r["bearing_before"], dtype="Int32"),
-        "bearing_after": pd.array(r["bearing_after"], dtype="Int32"),
-        "lon": _f64(r["lon"]).copy(),
-        "lat": _f64(r["lat"]).copy(),
+        **_maneuver_columns(r),
     })
-    if drop_geometry:
-        return df
-    n_points = _i32(r["n_points"])
-    xy = np.column_stack([_f64(r["x"]), _f64(r["y"])])
-    offsets = np.concatenate([[0], np.cumsum(n_points)])
-    lines = [shapely.LineString(xy[offsets[k]:offsets[k + 1]]) for k in range(len(n_points))]
-    return gpd.GeoDataFrame(df, geometry=gpd.GeoSeries(lines, crs="EPSG:4326"))
+    return df if drop_geometry else _with_lines(df, r)

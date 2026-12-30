@@ -67,6 +67,7 @@ access = peabiru.accessibility(
 | `isochrone(...)` | the areas or street segments reached within each cutoff |
 | `detailed_itineraries(...)` | the legs of each trip, with their lines |
 | `driving_directions(...)` | what a driver is told along the fastest car trip: maneuvers, streets, metres and seconds between them, as a table or as a route answer of OSRM |
+| `match_trace(...)`, `read_trace(path)` | map matching: the streets that lines and GPS traces (tables of points, GeoDataFrames, GPX, KML, GeoJSON, CSV) follow by car, as a route, point by point or as driving directions |
 | `setup_fare_structure(...)`, `pareto_frontier(...)` | transit fares, and the trade-off between travel time and fare |
 | `find_snap(...)`, `street_network_to_sf(...)`, `get_gtfs_errors(...)`, ... | where points snap, the streets, stops and routes of a network, the errors of its GTFS feeds |
 | `street_edges(network, edge_ids)` | the name, number, destination, exit, class and length of street edges, such as those an itinerary goes along |

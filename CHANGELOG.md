@@ -87,7 +87,7 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   steps differ from those OSRM gives is in the documentation of
   `osrm_route()`.
 
-### Map matching (core and command line)
+### Map matching (all packages)
 
 - `match_trace()` in the core and `peabiru match` on the command line find
   the streets that lines, or the points of GPS traces, follow by car. A trace
@@ -115,6 +115,16 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   streets and a tracepoint per point, `null` in the gaps; `NoMatch` for a
   trace on no street. `confidence`, `alternatives_count` and `hint` are not
   written.
+- `match_trace()` in R and Python and `matchTrace()` in JavaScript give the
+  same: `output = "route"` (the default), `"points"` or `"directions"`, with
+  the lines as `sf`, GeoDataFrame or GeoJSON unless `drop_geometry` is set,
+  and `format = "osrm"` with the directions. They take a table of points
+  (`lon`, `lat`, `trace_id`), lines (`sf`, GeoDataFrame, GeoSeries, shapely or
+  a GeoJSON object) or a file: in R and Python the path of a `.gpx`, `.kml`,
+  `.geojson` or `.csv`, in JavaScript the name and the bytes of a `.gpx` or
+  `.kml`. A trace on no street gives a warning.
+- `read_trace()` (`readTrace()` in JavaScript) gives the points of the traces
+  of a file as a table.
 - No other result changes.
 
 ## 0.1.10

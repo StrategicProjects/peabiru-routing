@@ -36,7 +36,8 @@ not in [`drivingDirections()`](api.md#drivingDirections).
 The way is that of `detailedItineraries()` with `mode: "CAR"`, and the
 durations of a pair add up to the duration of that itinerary. The distances
 and the lines are of what is driven, from where the origin meets the street
-to where the destination does.
+to where the destination does. For the directions along a GPS trace or a
+line, see [Map matching](map-matching.md).
 
 ## The format of OSRM
 

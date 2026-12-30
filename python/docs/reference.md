@@ -36,6 +36,10 @@ All functions are available at the top level of the package
 
 ::: peabiru.driving_directions
 
+::: peabiru.match_trace
+
+::: peabiru.read_trace
+
 ## Fares
 
 ::: peabiru.setup_fare_structure

@@ -35,6 +35,11 @@ SECTIONS = [
         "drivingDirections", "DrivingDirectionsOptions", "ManeuverRow", "ManeuverFeature",
         "OsrmPair", "OsrmAnswer", "OsrmRoute", "OsrmStep",
     ]),
+    ("Map matching", [
+        "matchTrace", "Traces", "MatchTraceOptions", "MatchedStretchRow", "MatchedStretchFeature",
+        "MatchedPointRow", "MatchedManeuverRow", "MatchedManeuverFeature", "OsrmTrace",
+        "OsrmMatchAnswer", "readTrace", "TracePoint",
+    ]),
     ("Fares", [
         "setupFareStructure", "SetupFareStructureOptions", "FareStructure", "readFareStructure",
         "writeFareStructure", "paretoFrontier", "ParetoFrontierOptions", "ParetoFrontierTable",

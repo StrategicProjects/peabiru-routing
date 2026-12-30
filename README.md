@@ -121,6 +121,10 @@ crossed South America from the Atlantic to the Andes.
   gives what a driver is told along the fastest car trip, one row per
   maneuver, with the street, the metres and the seconds to the next, or as a
   route answer in the format of OSRM.
+- **Map matching** (not yet in a release): `match_trace()` finds the
+  streets that lines and GPS traces (GPX, KML, GeoJSON, CSV or tables of
+  points) follow by car, as a route with every street edge driven, point by
+  point, or as driving directions.
 - **Saved networks** (since 0.1.8): `save_network()` and
   `load_network()` keep a built network in a file and read it back in a
   fraction of the time of building it, with the same results; the file is

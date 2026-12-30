@@ -75,6 +75,7 @@ route on several threads, build the network with workers:
 | `arrivalTravelTimeMatrix(network, origins, destinations, options)` | the latest trip that arrives by a given time |
 | `detailedItineraries(network, origins, destinations, options)` | the legs of the fastest trip, or of the alternatives, as GeoJSON |
 | `drivingDirections(network, origins, destinations, options)` | what a driver is told along the fastest car trip: maneuvers, streets, metres and seconds between them, as GeoJSON, rows or route answers of OSRM |
+| `matchTrace(network, trace, options)`, `readTrace(name, data)` | map matching: the streets that lines and GPS traces (points, GeoJSON, GPX, KML) follow by car, as a route, point by point or as driving directions |
 | `isochrone(network, origins, options)` | the areas (or street segments) reached within each cutoff, as GeoJSON |
 | `setupFareStructure(network, baseFare, options)`, `readFareStructure(bytes)`, `writeFareStructure(fs)` | a fare structure, made, read from or written to the bytes of a `.zip` file |
 | `paretoFrontier(network, origins, destinations, options)` | the travel time at each fare cutoff |

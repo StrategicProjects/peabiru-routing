@@ -216,7 +216,8 @@ ttm <- travel_time_matrix(network, pts_utm, pts_utm, mode = "WALK", n_threads = 
 <!-- diff:n-threads-build -->
 - **`build_network()` has `n_threads`**, the threads used to read the
   `.pbf` file, and `street_names`, which keeps the names of the streets for
-  `street_edges()` and `driving_directions()`.
+  `street_edges()`, `driving_directions()` and the directions of
+  `match_trace()`.
 
 <!-- diff:verbose-progress -->
 - **`verbose` and `progress` are checked but print no progress counter**;

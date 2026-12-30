@@ -11,6 +11,8 @@ OpenStreetMap extract and GTFS feeds, which
 by walking, cycling, driving and public transport;
 [`detailed_itineraries()`][peabiru.detailed_itineraries] gives the legs of each trip,
 and [`driving_directions()`][peabiru.driving_directions] the maneuvers of a trip by car;
+[`match_trace()`][peabiru.match_trace] finds the streets that lines and GPS traces,
+which [`read_trace()`][peabiru.read_trace] reads, follow;
 [`setup_fare_structure()`][peabiru.setup_fare_structure],
 [`read_fare_structure()`][peabiru.read_fare_structure] and
 [`write_fare_structure()`][peabiru.write_fare_structure] describe transit fares, which
@@ -69,6 +71,7 @@ from ._location import (
     floating_catchment,
     locate_facilities,
 )
+from ._matching import match_trace, read_trace
 from ._network import Network, build_network, load_network, save_network
 from ._options import TripOptions, trip_options
 from ._network_tools import (
@@ -149,8 +152,10 @@ __all__ = [
     "isochrone",
     "load_network",
     "locate_facilities",
+    "match_trace",
     "pareto_frontier",
     "read_fare_structure",
+    "read_trace",
     "sample_data_path",
     "sample_points",
     "save_network",

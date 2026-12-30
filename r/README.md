@@ -44,6 +44,7 @@ package's documentation is at
 | `isochrone()` | the areas or street segments reached within each cutoff |
 | `detailed_itineraries()` | the legs of each trip, with their lines (the fastest trip, or the alternatives) |
 | `driving_directions()` | what a driver is told along the fastest car trip: maneuvers, streets, metres and seconds between them, as a table or as a route answer of OSRM |
+| `match_trace()`, `read_trace()` | map matching: the streets that lines and GPS traces (tables of points, `sf`, GPX, KML, GeoJSON, CSV) follow by car, as a route, point by point or as driving directions |
 | `setup_fare_structure()`, `read_fare_structure()`, `write_fare_structure()` | fare structures, which the routing functions take as `fare_structure` |
 | `pareto_frontier()` | the trade-off between travel time and fare |
 | `find_snap()`, `street_network_bbox()`, `street_network_to_sf()`, `transit_network_to_sf()` | where points snap, and the street and transit networks as `sf` |

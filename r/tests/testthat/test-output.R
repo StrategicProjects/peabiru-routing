@@ -200,3 +200,19 @@ test_that("driving_directions() follows the option", {
   skip_if_not_installed("sf")
   expect_output_classes(way(), sf = "x", sf_dt = "x")
 })
+
+test_that("match_trace() and read_trace() follow the option", {
+  ride <- test_path("fixtures", "spo_ride.gpx")
+  one <- function(...) {
+    trace <- subset(read_trace(ride), trace_id == "2")
+    under_each(function() match_trace(named_network(), trace, n_threads = 2, ...))
+  }
+  expect_output_classes(under_each(function() read_trace(ride)))
+  for (output in c("route", "points", "directions")) {
+    expect_output_classes(one(output = output, drop_geometry = TRUE))
+  }
+  expect_output_classes(one(output = "directions", format = "osrm"))
+  skip_if_not_installed("sf")
+  expect_output_classes(one(), sf = "x", sf_dt = "x")
+  expect_output_classes(one(output = "directions"), sf = "x", sf_dt = "x")
+})

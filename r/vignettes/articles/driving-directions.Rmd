@@ -53,7 +53,8 @@ The way is that of `detailed_itineraries()` with `mode = "CAR"`, and the
 durations of a pair add up to the duration of that itinerary. The distances
 and the lines are of what is driven, from where the origin meets the street
 to where the destination does. What gets a maneuver and what does not is in
-the help of `driving_directions()`.
+the help of `driving_directions()`. For the directions along a GPS trace or a
+line, see [Map matching](map-matching.html).
 
 ## The format of OSRM
 

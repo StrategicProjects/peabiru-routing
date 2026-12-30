@@ -213,7 +213,8 @@ head(read.csv(file.path(out, list.files(out)[1])), 3)
 ## More
 
 The package also computes isochrones (`isochrone()`), the legs of each trip
-(`detailed_itineraries()`), driving directions (`driving_directions()`), fares (`setup_fare_structure()`,
+(`detailed_itineraries()`), driving directions (`driving_directions()`), the streets that GPS traces
+follow (`match_trace()`), fares (`setup_fare_structure()`,
 `pareto_frontier()`), slope costs from an elevation raster, and scenarios of
 car speeds and traffic stress; it inspects networks with `find_snap()`,
 `street_network_to_sf()`, `street_edges()`, `transit_network_to_sf()`,

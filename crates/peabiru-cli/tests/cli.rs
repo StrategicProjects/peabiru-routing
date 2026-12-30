@@ -1806,6 +1806,31 @@ fn traces_that_are_on_no_street() {
         .map(|r| r.split(',').next().unwrap())
         .collect();
     assert_eq!(ids, ["7", "7/2", "2", "2/2"]);
+
+    let line =
+        r#"{"type":"LineString","coordinates":[[-46.62965,-23.55601],[-46.63306,-23.55597]]}"#;
+    let feature = |own: &str, properties: &str| {
+        format!(r#"{{"type":"Feature",{own}"properties":{properties},"geometry":{line}}}"#)
+    };
+    let features = [
+        feature("", r#"{"name":"a","id":" ","trace_id":"b"}"#),
+        feature(r#""id":"c","#, r#"{"name":"a"}"#),
+        feature(r#""id":8,"#, r#"{"name":"a","id":9.0}"#),
+        feature("", r#"{"name":"a","id":null}"#),
+        feature("", r#"{"id":1.5}"#),
+    ];
+    let json = format!(
+        r#"{{"type":"FeatureCollection","features":[{}]}}"#,
+        features.join(",")
+    );
+    let json = file("ids.geojson", &json);
+    let rows = ok(&run(&["match", SPO, "--trace", &json, "--drop-geometry"]));
+    let ids: Vec<&str> = rows
+        .lines()
+        .skip(1)
+        .map(|r| r.split(',').next().unwrap())
+        .collect();
+    assert_eq!(ids, ["b", "c", "9", "a", "1.5"]);
     assert!(String::from_utf8_lossy(&o.stderr).contains("other than lines are left out"));
 }
 
@@ -1927,23 +1952,62 @@ fn directions_the_packages_compare_with() {
     let osrm = call(&["--format", "osrm"]);
     assert_eq!(osrm.lines().count(), 4);
     assert!(osrm.lines().last().unwrap().contains("NoRoute"));
+    same_in_each_package(&[
+        ("spo_directions.csv", &table),
+        ("spo_directions.jsonl", &osrm),
+    ]);
+}
+
+/// The files that the packages compare with are these, in each of them; with
+/// `PEABIRU_UPDATE_FIXTURES` they are written first.
+fn same_in_each_package(files: &[(&str, &String)]) {
     for dir in [
         "r/tests/testthat/fixtures",
         "python/tests/data",
         "js/tests/data",
     ] {
-        for (name, now) in [
-            ("spo_directions.csv", &table),
-            ("spo_directions.jsonl", &osrm),
-        ] {
+        for (name, now) in files {
             let path = format!("{}/../../{dir}/{name}", env!("CARGO_MANIFEST_DIR"));
             if std::env::var_os("PEABIRU_UPDATE_FIXTURES").is_some() {
                 std::fs::write(&path, now).unwrap();
             }
             let kept = std::fs::read_to_string(&path).unwrap();
-            assert!(kept.replace('\r', "") == *now, "{path} differs");
+            assert!(kept.replace('\r', "") == **now, "{path} differs");
         }
     }
+}
+
+/// The same for map matching: the traces of `spo_ride.gpx` (a track of two
+/// segments; one that leaves the streets and comes back; a route on no
+/// street) as each table and as OSRM's match answer.
+#[test]
+fn matches_the_packages_compare_with() {
+    let ride = format!(
+        "{}/../../r/tests/testthat/fixtures/spo_ride.gpx",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let call = |extra: &[&str]| {
+        let args = ["match", SPO, "--street-names", "-q", "--trace", &ride];
+        ok(&run(&[&args[..], extra].concat()))
+    };
+    let osrm = call(&["--format", "osrm"]);
+    assert_eq!(osrm.lines().count(), 4);
+    assert!(osrm.lines().last().unwrap().contains("NoMatch"));
+    let route = call(&[]);
+    assert_eq!(route.matches(",false,").count(), 2);
+    same_in_each_package(&[
+        (
+            "spo_ride.gpx",
+            &std::fs::read_to_string(&ride).unwrap().replace('\r', ""),
+        ),
+        ("spo_match_route.csv", &route),
+        ("spo_match_points.csv", &call(&["--table", "points"])),
+        (
+            "spo_match_directions.csv",
+            &call(&["--table", "directions"]),
+        ),
+        ("spo_match.jsonl", &osrm),
+    ]);
 }
 
 /// The streets of a car itinerary, from the ids it writes: with their
