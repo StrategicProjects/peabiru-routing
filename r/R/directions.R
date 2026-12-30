@@ -59,6 +59,8 @@
 #' @inheritParams travel_time_matrix
 #' @param network A network built with
 #'   `build_network(street_names = TRUE)`.
+#' @param max_car_time The maximum time in minutes by car, which here is the
+#'   whole trip. `Inf`, the default, leaves only `max_trip_duration`.
 #' @param departure_datetime A `POSIXct`, or `NULL` (the default) for the
 #'   current time. The times of a car do not depend on it: it is checked and
 #'   changes nothing else.

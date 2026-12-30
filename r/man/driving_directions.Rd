@@ -41,6 +41,9 @@ error.}
 current time. The times of a car do not depend on it: it is checked and
 changes nothing else.}
 
+\item{max_car_time}{The maximum time in minutes by car, which here is the
+whole trip. \code{Inf}, the default, leaves only \code{max_trip_duration}.}
+
 \item{max_trip_duration}{An integer, the maximum trip duration in
 minutes. Defaults to 120.}
 
