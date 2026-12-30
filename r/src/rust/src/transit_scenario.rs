@@ -30,7 +30,7 @@ impl Fields<'_> {
         };
         let strings = Strings::try_from(value)
             .map_err(|_| err(format!("{name} must be a character vector")))?;
-        Ok(strings
+        Ok(super::rstrs(&strings)
             .iter()
             .map(|x| (!x.is_na()).then(|| <str>::to_owned(x)))
             .collect())

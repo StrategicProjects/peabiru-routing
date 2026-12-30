@@ -65,7 +65,8 @@ fn texts(x: &Robj, what: &str) -> Result<Vec<Option<String>>> {
         .clone()
         .try_into()
         .map_err(|_| err(format!("{what} must be a character vector")))?;
-    Ok(s.iter()
+    Ok(super::rstrs(&s)
+        .iter()
         .map(|r| (!r.is_na()).then(|| r.to_string()))
         .collect())
 }

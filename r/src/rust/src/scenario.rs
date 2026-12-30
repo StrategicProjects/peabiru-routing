@@ -18,7 +18,10 @@ fn strings(spec: &Robj, name: &str) -> Result<Vec<String>> {
         .map_err(err)?
         .try_into()
         .map_err(|_| err(format!("scenario${name} must be a character vector")))?;
-    Ok(v.iter().map(|s| <str>::to_owned(s)).collect())
+    Ok(super::rstrs(&v)
+        .iter()
+        .map(|s| <str>::to_owned(s))
+        .collect())
 }
 
 fn doubles(spec: &Robj, name: &str) -> Result<Vec<f64>> {

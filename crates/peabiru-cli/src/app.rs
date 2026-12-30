@@ -1453,7 +1453,7 @@ pub struct SupplyArgs {
     /// The date, YYYY-MM-DD
     #[arg(long, value_name = "DATE")]
     pub date: String,
-    /// Time bands, comma-separated START-END with times HH:MM[:SS], the
+    /// Time bands, comma-separated START-END with times `HH:MM[:SS]`, the
     /// end not included (hours can pass 24) [default: the whole day]
     #[arg(long, value_name = "BANDS", value_delimiter = ',')]
     pub time_bands: Option<Vec<String>>,

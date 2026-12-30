@@ -44,6 +44,16 @@ fn err(msg: impl std::fmt::Display) -> Error {
     Error::Other(msg.to_string())
 }
 
+/// The elements of a character vector. Of an empty one R gives no pointer
+/// to elements, and a slice must not be made from what it gives instead.
+fn rstrs(v: &Strings) -> &[Rstr] {
+    if v.as_robj().len() == 0 {
+        &[]
+    } else {
+        v.as_slice()
+    }
+}
+
 /// The error of a failed build; for feeds with errors of priority `HIGH`,
 /// a message pointing to `lister` to see them.
 fn build_error(e: &peabiru_core::NetworkError, lister: &str) -> String {
@@ -300,7 +310,7 @@ impl Output {
                 .map_err(err)?
                 .try_into()
                 .map_err(|_| err(format!("output${name} must be a character vector")))?;
-            Ok(v.iter().map(|s| <str>::to_owned(s)).collect())
+            Ok(rstrs(&v).iter().map(|s| <str>::to_owned(s)).collect())
         };
         Ok(Some(Output {
             dir: spec
