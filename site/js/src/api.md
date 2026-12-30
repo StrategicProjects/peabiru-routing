@@ -67,7 +67,7 @@ The input of `buildNetwork()`.
 - `gtfs?: GtfsFeed[]`: The GTFS feeds, loaded in this order (default: none, a street network only). A feed with errors of priority `HIGH` (see `getGtfsErrors()`) is refused: the build rejects with an `Error` naming it.
 - `tif?: Bytes`: An elevation raster, the bytes of a GeoTIFF file (default: none): walking and cycling times then get the slope costs of `elevation`. One band, north up, uncompressed or compressed with LZW, Deflate or PackBits, in WGS 84 longitude and latitude (EPSG:4326), SIRGAS 2000 (4674), SAD69 (4618), Corrego Alegre (4225), their UTM zones used in Brazil, SIRGAS 2000 / Brazil Polyconic (5880), WGS 84 / UTM (326xx, 327xx) or Pseudo-Mercator (3857); other rasters are an error. Voids and values beyond +/-3276.7 m are stored wrapped around, as 16-bit decimetres, with a warning; in a projected raster, a street point within nanometres of a pixel boundary reads the same pixel on every machine, with a warning. With a raster, `travelTimeMatrix()` never routes walking trips from the destinations.
 - `elevation?: string`: The slope cost function when `tif` is given: `"TOBLER"` (default, Tobler's hiking function), `"MINETTI"` (Minetti's energy cost of walking) or `"NONE"`, in any case. Without `tif` it is `"NONE"`.
-- `streetNames?: boolean`: Keep the names of the streets with the network, for `streetEdges()` to give (default false): of each OpenStreetMap way, its `name`, `ref`, `destination`, `destination:ref`, `junction:ref` and `highway` tags. It takes a little more memory and changes no result of the other functions.
+- `streetNames?: boolean`: Keep the names of the streets with the network, for `streetEdges()` to give and `drivingDirections()` to use (default false): of each OpenStreetMap way, its `name`, `ref`, `destination`, `destination:ref`, `junction:ref` and `highway` tags. It takes a little more memory and changes no result of the other functions.
 - `onWarning?: WarningHandler`: Receives the warnings of the build (about the raster); by default `console.warn`.
 - `nThreads?: number | null`: Workers to route on. `1` (default): no workers, everything runs on the calling thread. A whole number above 1: a pool of that many workers (Web Workers in browsers, `worker_threads` in Node), each holding its own copy of the network, all built at once. `0`, `null` or `Infinity`: one worker per core (`navigator.hardwareConcurrency`, or Node's `os.availableParallelism()`). Each worker costs about the memory of a network built on the calling thread.
 - `useWorkers?: boolean`: Route in workers even with one thread, so that a call never blocks the calling thread and can be aborted (default: `true` when `nThreads` is given and is not 1, else `false`; must not be `false` with more than one thread).
@@ -146,7 +146,7 @@ Sizes of a network, from `network.info()`.
 - `vertices: number`: Street vertices, including those of the connectors of transit stops.
 - `edges: number`: Directed street edges, including the connectors of transit stops.
 - `elevation: string`: The slope cost function in use: `"TOBLER"`, `"MINETTI"` or `"NONE"`.
-- `street_names: boolean`: Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()`.
+- `street_names: boolean`: Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()` and `drivingDirections()`.
 - `feeds: string[]`: The GTFS feed ids, in loading order.
 - `stops: number`: Transit stops.
 - `patterns: number`: Trip patterns.
@@ -532,7 +532,7 @@ named.free();
 
 With `format: "osrm"` the result is an array with one [`OsrmPair`](#OsrmPair) per pair, those without a trip included: a route answer of OSRM whose steps are the maneuvers, for the programs that read those. It comes parsed, as an object, where the R and Python packages give the JSON text. A pair without a trip has the code `"NoRoute"`, whatever the reason: no way for a car, a point far from any street, or a trip over the time limit. There is no `distance` nor `hint` in the waypoints, and no voice or banner instructions, annotations or lanes; a bearing there is not (before `depart`, after `arrive`) is 0.
 
-The steps are not always those OSRM would give for the same way: every road that ends at another, to both sides, is an `end of road`; a `new name` is told only when both the name and the number change and the street is followed for 200 m; `rotary` and `roundabout turn` are not used; two turns to opposite sides less than 30 m apart that go straight on are one junction; the bearing of a ring is that at its junction; and every way out of a ring open to cars counts for `exit`, driveways too.
+The steps are not always those OSRM would give for the same way: every road that ends at another, to both sides, is an `end of road`; a `new name` is told only when both the name and the number change and the street is followed for 200 m; `rotary` and `roundabout turn` are not used; two turns to opposite sides less than 30 m apart that go straight on are one junction; the bearing of a ring is that at its junction; and every way out of a ring open to cars counts for `exit`, but for the service ways passed (`highway=service`: driveways, car parks).
 
 ### DrivingDirectionsOptions {#DrivingDirectionsOptions}
 
@@ -576,7 +576,7 @@ One maneuver of a car trip, from `drivingDirections()`.
 - `step: number`: The number of the maneuver in its pair, from 1.
 - `type: string`: What happens: `"depart"`, `"turn"`, `"continue"` (a turn that stays on the same street), `"new name"`, `"merge"`, `"on ramp"`, `"off ramp"`, `"fork"`, `"end of road"`, `"roundabout"`, `"exit roundabout"` or `"arrive"`.
 - `modifier: string | null`: Which way: `"straight"`, `"slight right"`, `"right"`, `"sharp right"`, `"uturn"`, `"sharp left"`, `"left"` or `"slight left"`; null at the two ends.
-- `exit: number | null`: Of a `"roundabout"`, the number of the exit taken; null for any other maneuver, and for a trip that ends on the ring.
+- `exit: number | null`: Of a `"roundabout"`, the number of the exit taken, not counting the service ways passed; null for any other maneuver, and for a trip that ends on the ring.
 - `name: string | null`: The name of the street after the maneuver (for a roundabout, of the street taken out of it); null without one.
 - `ref: string | null`: The number of that street (`"BR-101"`).
 - `destination: string | null`: Where it leads, as signposted.

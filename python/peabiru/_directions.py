@@ -149,9 +149,10 @@ def driving_directions(
         - ``modifier``: which way: ``"straight"``, ``"slight right"``,
           ``"right"``, ``"sharp right"``, ``"uturn"``, ``"sharp left"``,
           ``"left"`` or ``"slight left"``; ``None`` at the two ends;
-        - ``exit``: of a ``"roundabout"``, the number of the exit taken;
-          missing for any other maneuver, and for a trip that ends on the
-          ring;
+        - ``exit``: of a ``"roundabout"``, the number of the exit taken,
+          not counting the service ways passed (``highway=service``:
+          driveways, car parks); missing for any other maneuver, and for a
+          trip that ends on the ring;
         - ``name``, ``ref``, ``destination``, ``destination_ref``,
           ``junction_ref``: the name of the street after the maneuver (for
           a roundabout, of the street taken out of it), its number, where

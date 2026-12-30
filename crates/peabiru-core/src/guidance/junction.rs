@@ -83,6 +83,13 @@ impl<'a> Streets<'a> {
         self.net.edge_flags[e] & ROUNDABOUT != 0
     }
 
+    /// Whether a driver counts edge `e`, met along a ring, as one of its
+    /// exits: a street out of it, not a service way (a driveway, the way
+    /// into a car park).
+    pub(super) fn is_exit(&self, e: usize) -> bool {
+        !self.is_ring(e) && self.names(e).highway != Some("service")
+    }
+
     pub(super) fn is_unnamed(&self, e: usize) -> bool {
         let n = self.names(e);
         n.name.is_none() && n.way_ref.is_none()

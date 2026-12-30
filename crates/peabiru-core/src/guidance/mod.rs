@@ -222,8 +222,10 @@ pub struct Maneuver {
     /// a `fork` which of the two ways it takes. `None` at the two ends.
     pub modifier: Option<ManeuverModifier>,
     /// Of a `roundabout`: the number of the exit taken, counted from the
-    /// entry over the junctions where a car may leave the ring. `None` for
-    /// any other maneuver, and for a trip that ends on the ring.
+    /// entry over the junctions where a car may leave the ring. Those where
+    /// only service ways (`highway=service`) leave it are not counted when
+    /// passed; the exit taken is, whatever it is. `None` for any other
+    /// maneuver, and for a trip that ends on the ring.
     pub exit: Option<u32>,
     /// `name` of the street after the maneuver; for a roundabout, of the
     /// street taken out of it. As OpenStreetMap tags it, as the four that

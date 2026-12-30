@@ -475,6 +475,25 @@ fn every_exit_of_a_roundabout() {
 }
 
 #[test]
+fn service_ways_are_exits_only_when_taken() {
+    let mut t = roundabout();
+    for angle in [50.0, 120.0] {
+        t.way("highway=service", &[at(angle, 30.0), at(angle, 300.0)]);
+    }
+    // one that leaves at the junction of a street changes nothing
+    t.way("highway=service", &[at(90.0, 30.0), at(80.0, 300.0)]);
+    let mut told = |angle: i32| {
+        let mut way = vec![at(-80.0, 300.0)];
+        way.extend(ring(-80, angle));
+        way.push(at(f64::from(angle), 300.0));
+        t.follow(&way)[1].exit
+    };
+    // Leste, a driveway, Norte, another driveway, Oeste and Sul
+    let exits = [0, 50, 90, 120, 180, 260].map(&mut told);
+    assert_eq!(exits, [1, 2, 2, 3, 3, 4].map(Some));
+}
+
+#[test]
 fn a_path_that_starts_or_ends_on_a_roundabout() {
     let t = roundabout();
     let mut way = ring(50, 180);
@@ -1262,6 +1281,7 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
 
         // the exits of each roundabout, counted along the path: the
         // junctions of the ring after the entry with a street out of it
+        // that is no service way, and the one it is left at
         let mut exits = Vec::new();
         let driven = path.driven(thresholds::AT_END_MM);
         let edges: Vec<usize> = driven.map(|k| path.edge(k)).collect();
@@ -1278,10 +1298,12 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
                 let on_ring = &edges[k + 1..k + 1 + n];
                 let is_exit = |e: &&usize| {
                     let out = net.out_edges(net.edge_to(**e));
-                    out.iter()
-                        .any(|&x| streets.open_to_cars(x as usize) && !ring(x as usize))
+                    out.iter().map(|&x| x as usize).any(|x| {
+                        let service = streets.names(x).highway == Some("service");
+                        streets.open_to_cars(x) && !ring(x) && !service
+                    })
                 };
-                on_ring.iter().filter(is_exit).count() as u32
+                on_ring[..n - 1].iter().filter(is_exit).count() as u32 + 1
             }));
         }
         rings += exits.len();

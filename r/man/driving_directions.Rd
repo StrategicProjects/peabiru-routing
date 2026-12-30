@@ -106,8 +106,10 @@ same street), \code{"new name"}, \code{"merge"}, \code{"on ramp"}, \code{"off ra
 \item \code{modifier}: which way: \code{"straight"}, \code{"slight right"}, \code{"right"},
 \code{"sharp right"}, \code{"uturn"}, \code{"sharp left"}, \code{"left"} or
 \code{"slight left"}; \code{NA} at the two ends;
-\item \code{exit}: of a \code{"roundabout"}, the number of the exit taken; \code{NA} for
-any other maneuver, and for a trip that ends on the ring;
+\item \code{exit}: of a \code{"roundabout"}, the number of the exit taken, not
+counting the service ways passed (\code{highway=service}: driveways, car
+parks); \code{NA} for any other maneuver, and for a trip that ends on the
+ring;
 \item \code{name}, \code{ref}, \code{destination}, \code{destination_ref}, \code{junction_ref}: the
 name of the street after the maneuver (for a roundabout, of the
 street taken out of it), its number, where it leads, the numbers of
@@ -186,7 +188,8 @@ road that ends at another, to both sides, is an \verb{end of road}; a
 street is followed for 200 m; \code{rotary} and \verb{roundabout turn} are not
 used; two turns to opposite sides less than 30 m apart that go straight
 on are one junction; the bearing of a ring is that at its junction; and
-every way out of a ring open to cars counts for \code{exit}, driveways too.
+every way out of a ring open to cars counts for \code{exit}, but for the
+service ways passed (\code{highway=service}: driveways, car parks).
 }
 
 \examples{

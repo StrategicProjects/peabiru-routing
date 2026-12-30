@@ -215,7 +215,7 @@ pub(super) fn maneuvers(streets: &Streets, path: &StreetPath) -> Vec<Told> {
                 out.push(told(Type::Roundabout, by_angle(streets.angle(a, b))));
             }
             (true, true) => {
-                if streets.alternatives(a, b).any(|e| !streets.is_ring(e)) {
+                if streets.alternatives(a, b).any(|e| streets.is_exit(e)) {
                     exits += 1;
                 }
             }

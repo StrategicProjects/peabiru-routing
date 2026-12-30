@@ -119,4 +119,5 @@ told only when both the name and the number change and the street is followed
 for 200 m; `rotary` and `roundabout turn` are not used; two turns to opposite
 sides less than 30 m apart that go straight on are one junction; the bearing
 of a ring is that at its junction; and every way out of a ring open to cars
-counts for `exit`, driveways too.
+counts for `exit`, but for the service ways passed (`highway=service`:
+driveways, car parks).

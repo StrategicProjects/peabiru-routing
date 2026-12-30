@@ -854,7 +854,8 @@ pub fn driving_directions(
 /// 30 m apart that go straight on are one junction, not two steps; the
 /// bearing of a ring is that at its junction, not further round it, so that
 /// a `right` there can be a `slight right` here; and every way out of a ring
-/// open to cars counts for `exit`, those to car parks and driveways too.
+/// open to cars counts for `exit`, but for the service ways passed
+/// (`highway=service`: driveways, car parks).
 ///
 /// [`RouteError::Invalid`] when the maneuvers are not all those of one pair,
 /// or have no lines ([`DrivingParams::drop_geometry`]).

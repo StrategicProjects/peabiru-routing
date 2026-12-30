@@ -914,7 +914,7 @@ export interface ManeuverRow {
    * ends.
    */
   modifier: string | null;
-  /** Of a `"roundabout"`, the number of the exit taken; null for any other maneuver, and for a trip that ends on the ring. */
+  /** Of a `"roundabout"`, the number of the exit taken, not counting the service ways passed; null for any other maneuver, and for a trip that ends on the ring. */
   exit: number | null;
   /** The name of the street after the maneuver (for a roundabout, of the street taken out of it); null without one. */
   name: string | null;
@@ -1064,7 +1064,8 @@ export interface OsrmStep {
  * street is followed for 200 m; `rotary` and `roundabout turn` are not used;
  * two turns to opposite sides less than 30 m apart that go straight on are
  * one junction; the bearing of a ring is that at its junction; and every way
- * out of a ring open to cars counts for `exit`, driveways too.
+ * out of a ring open to cars counts for `exit`, but for the service ways
+ * passed (`highway=service`: driveways, car parks).
  */
 export declare function drivingDirections(
   network: Network,

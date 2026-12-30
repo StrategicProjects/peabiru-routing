@@ -53,7 +53,8 @@
 #' street is followed for 200 m; `rotary` and `roundabout turn` are not
 #' used; two turns to opposite sides less than 30 m apart that go straight
 #' on are one junction; the bearing of a ring is that at its junction; and
-#' every way out of a ring open to cars counts for `exit`, driveways too.
+#' every way out of a ring open to cars counts for `exit`, but for the
+#' service ways passed (`highway=service`: driveways, car parks).
 #'
 #' @inheritParams travel_time_matrix
 #' @param network A network built with
@@ -92,8 +93,10 @@
 #'   * `modifier`: which way: `"straight"`, `"slight right"`, `"right"`,
 #'     `"sharp right"`, `"uturn"`, `"sharp left"`, `"left"` or
 #'     `"slight left"`; `NA` at the two ends;
-#'   * `exit`: of a `"roundabout"`, the number of the exit taken; `NA` for
-#'     any other maneuver, and for a trip that ends on the ring;
+#'   * `exit`: of a `"roundabout"`, the number of the exit taken, not
+#'     counting the service ways passed (`highway=service`: driveways, car
+#'     parks); `NA` for any other maneuver, and for a trip that ends on the
+#'     ring;
 #'   * `name`, `ref`, `destination`, `destination_ref`, `junction_ref`: the
 #'     name of the street after the maneuver (for a roundabout, of the
 #'     street taken out of it), its number, where it leads, the numbers of
