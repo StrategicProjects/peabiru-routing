@@ -2,9 +2,7 @@
 //! edges in order with the time and length of each, and where it meets its
 //! two points.
 
-use crate::itinerary::geom::{
-    edge_line, line_length_raw, off_street_m, off_street_s, split_to_split_line, Line,
-};
+use crate::itinerary::geom::{edge_line, line_length_raw, off_street_s, split_to_split_line, Line};
 use crate::itinerary::{DirectRoute, DirectWay};
 use crate::street::link::Split;
 use crate::street::StreetNetwork;
@@ -24,10 +22,8 @@ pub(crate) struct PathStep {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PathEnd {
     pub(crate) split: Split,
-    /// The stretch between the point and the street: seconds on foot, and
-    /// metres.
+    /// Seconds on foot between the point and the street.
     pub(crate) off_street_s: i32,
-    pub(crate) off_street_m: f64,
 }
 
 /// A path along the streets from an origin to a destination.
@@ -43,17 +39,15 @@ pub(crate) struct StreetPath {
 }
 
 impl StreetPath {
-    /// The path of a direct trip between the points `o` and `d`
-    /// (`(lat, lon)`). Its seconds, those off the street included, are
-    /// [`DirectWay::seconds`].
-    pub(crate) fn of(way: &DirectWay, o: (f64, f64), d: (f64, f64)) -> StreetPath {
+    /// The path of a direct trip. Its seconds, those off the street
+    /// included, are [`DirectWay::seconds`].
+    pub(crate) fn of(way: &DirectWay) -> StreetPath {
         let router = &way.router;
-        let end = |split: Split, point| PathEnd {
+        let end = |split: Split| PathEnd {
             split,
             off_street_s: off_street_s(&split, router.req.walk),
-            off_street_m: off_street_m(&split, point),
         };
-        let (origin, destination) = (end(way.origin, o), end(way.destination, d));
+        let (origin, destination) = (end(way.origin), end(way.destination));
         // the search starts with the walk to the street
         let mut before = (origin.off_street_s, origin.split.distance_to_edge_mm);
         let steps = match &way.route {
@@ -126,9 +120,26 @@ impl StreetPath {
         self.steps[from..to].iter().map(|s| i64::from(s.mm)).sum()
     }
 
+    /// The steps the car is told of: without those, at either end, that
+    /// take it less than `least` millimetres from where the path starts or
+    /// ends. The longest step alone when nothing else would be left; never
+    /// empty.
+    pub(crate) fn driven(&self, least: i64) -> std::ops::Range<usize> {
+        let n = self.steps.len();
+        let first = (1..=n).rev().find(|&k| self.mm(0, k) < least);
+        let end = (0..n).find(|&k| self.mm(k, n) < least);
+        let (first, end) = (first.unwrap_or(0), end.unwrap_or(n));
+        if first < end {
+            return first..end;
+        }
+        let longest = (0..n).rev().max_by_key(|&k| self.steps[k].mm);
+        let k = longest.expect("a path has steps");
+        k..k + 1
+    }
+
     /// Per junction `0..=steps.len()` of the path (0 the origin, then the
-    /// end of each step), the seconds and the metres from the origin, not
-    /// rounded, those off the streets included.
+    /// end of each step), the seconds from the origin, those on foot off the
+    /// streets included, and the metres driven, not rounded.
     pub(crate) fn progress(&self, lines: &[Line]) -> Vec<(i32, f64)> {
         let n = self.steps.len();
         let mut out = Vec::with_capacity(n + 1);
@@ -142,12 +153,10 @@ impl StreetPath {
             for w in line.windows(2) {
                 metres += line_length_raw(w);
             }
-            let mut at = (seconds, metres + self.origin.off_street_m);
             if i + 1 == n {
-                at.0 += self.destination.off_street_s;
-                at.1 += self.destination.off_street_m;
+                seconds += self.destination.off_street_s;
             }
-            out.push(at);
+            out.push((seconds, metres));
         }
         out
     }

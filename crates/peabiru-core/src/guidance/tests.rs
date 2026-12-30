@@ -186,7 +186,6 @@ impl Town {
                     fixed_lon,
                 },
                 off_street_s: 0,
-                off_street_m: 0.0,
             }
         };
         let path = StreetPath {
@@ -818,6 +817,84 @@ fn along_one_street_segment() {
     }
 }
 
+/// A trip that ends at a junction, or less than a metre round its corner,
+/// arrives there: no turn onto a street nothing is driven of.
+#[test]
+fn a_trip_that_ends_at_a_junction() {
+    let t = cross("residential");
+    let west = (-200.0, 0.0);
+    for north in [0.0, 0.8] {
+        let to = (0.0, north);
+        let rows = t.drive(west, to);
+        let told: Vec<String> = rows.iter().map(text).collect();
+        assert_eq!(told, ["depart: Rua A", "arrive: Rua A"], "{north}");
+        let end = &rows[1];
+        assert_eq!(end.bearing_before, Some(90));
+        assert_eq!(
+            (end.junction.bearings[0], end.junction.from),
+            (270, Some(0))
+        );
+        // the place is still where the destination meets the street
+        assert_eq!((end.lat, end.lon), degrees(to));
+        assert_eq!(rows[0].distance, if north > 0.0 { 201 } else { 200 });
+        assert_eq!(*rows[0].geometry.last().unwrap(), [end.lon, end.lat]);
+    }
+    assert_eq!(t.told(west, (0.0, 1.3)), ["turn left: Rua B"]);
+}
+
+/// The same at the start: the car departs along the street it drives.
+#[test]
+fn a_trip_that_starts_at_a_junction() {
+    let t = cross("residential");
+    let east = (200.0, 0.0);
+    for north in [0.0, 0.8] {
+        let from = (0.0, north);
+        let rows = t.drive(from, east);
+        let told: Vec<String> = rows.iter().map(text).collect();
+        assert_eq!(told, ["depart: Rua A", "arrive: Rua A"], "{north}");
+        let start = &rows[0];
+        assert_eq!(start.bearing_after, Some(90));
+        assert_eq!(
+            (start.junction.bearings[0], start.junction.to),
+            (90, Some(0))
+        );
+        assert_eq!((start.lat, start.lon), degrees(from));
+        assert_eq!(start.distance, if north > 0.0 { 201 } else { 200 });
+    }
+    let told = t.told((0.0, 1.3), east);
+    assert_eq!(told, ["turn left: Rua A"]);
+    // less than a metre in all, round the corner: the street of the longer
+    // part
+    for (from, to, street) in [(0.5, 0.3, "Rua B"), (0.3, 0.5, "Rua A")] {
+        let rows = t.drive((0.0, from), (to, 0.0));
+        let told: Vec<String> = rows.iter().map(text).collect();
+        assert_eq!(
+            told,
+            [format!("depart: {street}"), format!("arrive: {street}")]
+        );
+    }
+}
+
+/// The seconds between a point and its street are in the durations, and the
+/// metres are in no distance.
+#[test]
+fn metres_off_the_street_are_not_driven() {
+    let t = cross("residential");
+    let near = t.drive((-200.0, 0.0), (0.0, 100.0));
+    let far = t.drive((-200.0, -36.0), (18.0, 100.0));
+    let of = |rows: &[Maneuver]| -> Vec<(i32, i32)> {
+        rows.iter().map(|m| (m.distance, m.duration)).collect()
+    };
+    let (near, far) = (of(&near), of(&far));
+    // a millimetre or so short of 36 s and 18 s, whole seconds each
+    let walk = [35, 17, 0];
+    assert_eq!(near.len(), 3);
+    for k in 0..3 {
+        assert_eq!(far[k], (near[k].0, near[k].1 + walk[k]), "{far:?} {near:?}");
+    }
+    assert_eq!((far[0].0, far[1].0), (200, 100));
+}
+
 #[test]
 fn what_is_refused_and_what_has_no_rows() {
     let t = cross("residential");
@@ -975,7 +1052,7 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
     let all = driving_directions(net, &from, &to, &p).unwrap();
     let (its, _) = detailed_itineraries_noted(net, None, &from, &to, &p.itinerary()).unwrap();
     let mut scratch = Vec::new();
-    let (mut trips, mut along, mut rings) = (0, 0, 0);
+    let (mut trips, mut along, mut rings, mut still) = (0, 0, 0, 0);
     for (i, (rows, its)) in all.iter().zip(&its).enumerate() {
         assert_eq!(rows.is_empty(), its.is_empty(), "pair {i}");
         let Some(it) = its.first() else { continue };
@@ -1021,16 +1098,33 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
             + haversine(point(to[i]), driven[driven.len() - 1]);
         let whole = length(&leg.geometry);
         let sum: i32 = rows.iter().map(|m| m.distance).sum();
+        // the itinerary's metres are those driven, the parts of its two end
+        // segments that are not, and those off the streets
         assert_eq!(
             i64::from(leg.distance),
             java_round(whole + off),
             "pair {i}: the itinerary's own metres"
         );
-        assert_eq!(
-            i64::from(sum),
-            java_round(length(&driven) + off),
-            "pair {i}"
-        );
+        assert_eq!(i64::from(sum), java_round(length(&driven)), "pair {i}");
+        // each distance is the length of its line, to the rounding of the
+        // metres from the start at its two ends
+        for m in rows {
+            let line = length(&m.geometry);
+            let off = (f64::from(m.distance) - line).abs();
+            assert!(off < 1.001, "pair {i}: {m:?}");
+        }
+        // something is driven after every maneuver but the arrival, 1 m or
+        // more after the first and before the last (less the millimetres a
+        // cut moves); only a trip that is a departure and an arrival may be
+        // shorter, or of no length
+        if n > 2 {
+            for (k, m) in rows[..n - 1].iter().enumerate() {
+                let line = length(&m.geometry);
+                let at_end = k == 0 || k + 2 == n;
+                assert!(line > if at_end { 0.98 } else { 0.0 }, "pair {i}: {m:?}");
+            }
+        }
+        still += usize::from(length(&driven) == 0.0);
         // cutting a segment at a place kept to 1e-7 degrees moves it by
         // a few millimetres
         let cut = whole - before - after - length(&driven);
@@ -1062,7 +1156,11 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
         // the exits of each roundabout, counted along the path: the
         // junctions of the ring after the entry with a street out of it
         let mut exits = Vec::new();
-        let edges: Vec<usize> = path.steps.iter().map(|s| s.edge as usize).collect();
+        let driven = path.driven(thresholds::AT_END_MM);
+        let edges: Vec<usize> = driven.map(|k| path.edge(k)).collect();
+        assert_eq!(rows[0].name.as_deref(), streets.names(edges[0]).name);
+        let last = streets.names(edges[edges.len() - 1]).name;
+        assert_eq!(rows[n - 1].name.as_deref(), last);
         let ring = |e: usize| net.edge_flags[e] & crate::street::flags::ROUNDABOUT != 0;
         for (k, w) in edges.windows(2).enumerate() {
             if ring(w[0]) || !ring(w[1]) {
@@ -1087,7 +1185,7 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
             .collect();
         assert_eq!(told, exits, "pair {i}");
     }
-    println!("{trips} trips, {along} along one segment, {rings} roundabouts");
+    println!("{trips} trips, {along} along one segment, {still} still, {rings} roundabouts");
     assert!(trips > 500 && along > 100, "{trips} {along}");
 
     // the same rows whatever the threads, and without the lines

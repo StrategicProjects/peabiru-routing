@@ -54,11 +54,14 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - A bend with no other way to go is not told, nor is going straight on;
   slip lanes, divided roads and staggered crossings are one maneuver or
   none; a new street name is told when the street is followed for 200 m or
-  more and does not keep its number.
+  more and does not keep its number. Nothing is told at a junction less than
+  1 m from where the drive starts or ends.
 - The durations of a pair add up to that of its car itinerary. The distances
   and lines are of what is driven, from where the origin meets the street to
   where the destination does; the itinerary, which does not change, has the
-  whole of its first and last street segments.
+  whole of its first and last street segments, and the metres between the
+  points and the streets. The seconds on foot of those two stretches are in
+  the durations of the first maneuver and of the last one before `arrive`.
 - The network must have street names (`BuildOptions::street_names`,
   `--street-names`); it is an error otherwise. The scenarios of car speeds
   apply. The other packages do not have the function yet.

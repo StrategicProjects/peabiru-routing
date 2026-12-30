@@ -237,14 +237,16 @@ pub struct Maneuver {
     pub destination_ref: Option<String>,
     #[allow(missing_docs)]
     pub junction_ref: Option<String>,
-    /// Metres from this maneuver to the next, 0 for the last. The first and
-    /// the last stretch have those between the points and the street. The
-    /// metres from the origin are what is rounded, so that the values of a
-    /// pair add up to its whole length rounded.
+    /// Metres driven from this maneuver to the next, the length of
+    /// [`geometry`](Self::geometry); 0 for the last. Those between the
+    /// points and the streets are not counted. The metres from the start are
+    /// what is rounded, so that the values of a pair add up to the whole
+    /// length driven, rounded.
     pub distance: i32,
     /// Seconds from this maneuver to the next, the turn at this one
-    /// included, 0 for the last. The first and the last stretch have those
-    /// on foot between the points and the street.
+    /// included, 0 for the last. The seconds on foot between the origin and
+    /// its street are in the first maneuver, and those between the
+    /// destination and its street in the last one before `arrive`.
     pub duration: i32,
     /// The bearing the junction is reached by and the one it is left by,
     /// degrees from north, 0 to 359. `None` before the first maneuver and
@@ -355,10 +357,11 @@ fn car_path(
         return None;
     }
     let way = direct_way(net, p, o, d, scratch, &mut ViaOrders::default())?;
-    (way.seconds() <= p.trip_limit_min() * 60).then(|| StreetPath::of(&way, o, d))
+    (way.seconds() <= p.trip_limit_min() * 60).then(|| StreetPath::of(&way))
 }
 
-/// The maneuvers of the path, its two ends included.
+/// The maneuvers of the path, its two ends included. Those between are of
+/// the steps driven alone, and so are the streets of the two ends.
 fn maneuvers(streets: &Streets, path: &StreetPath) -> Vec<Told> {
     let end = |kind, at, street| Told {
         kind,
@@ -368,12 +371,22 @@ fn maneuvers(streets: &Streets, path: &StreetPath) -> Vec<Told> {
         onto: street,
         named: street,
     };
-    let last = path.steps.len();
-    let told = classify::maneuvers(streets, path);
-    let told = collapse::junctions(streets, path, told);
-    let mut out = collapse::new_names(streets, path, told);
-    out.insert(0, end(ManeuverType::Depart, 0, 0));
-    out.push(end(ManeuverType::Arrive, last, last - 1));
+    let driven = path.driven(thresholds::AT_END_MM);
+    let part = StreetPath {
+        steps: path.steps[driven.clone()].to_vec(),
+        ..path.clone()
+    };
+    let told = classify::maneuvers(streets, &part);
+    let told = collapse::junctions(streets, &part, told);
+    let told = collapse::new_names(streets, &part, told);
+    let mut out = vec![end(ManeuverType::Depart, 0, driven.start)];
+    out.extend(told.into_iter().map(|t| Told {
+        at: driven.start + t.at,
+        onto: driven.start + t.onto,
+        named: driven.start + t.named,
+        ..t
+    }));
+    out.push(end(ManeuverType::Arrive, path.steps.len(), driven.end - 1));
     out
 }
 
@@ -402,14 +415,14 @@ fn table(
             let names = streets.names(path.edge(t.named));
             let before = (t.at > 0).then(|| {
                 if t.at == n {
-                    end_bearing(net, path, &lines[n - 1])
+                    end_bearing(net, path.edge(t.onto), &lines[t.onto])
                 } else {
                     compass(net.out_angle(path.edge(t.at - 1)))
                 }
             });
             let after = (t.at < n).then(|| {
                 if t.at == 0 {
-                    start_bearing(net, path, &lines[0])
+                    start_bearing(net, path.edge(t.onto), &lines[t.onto])
                 } else {
                     compass(net.in_angle(path.edge(t.onto)))
                 }
@@ -469,15 +482,14 @@ fn line_bearings(line: &[[f64; 2]]) -> Option<(i32, i32)> {
     Some((degrees(first), degrees(last)))
 }
 
-/// The bearing a path starts by along the `line` of its first step.
-fn start_bearing(net: &StreetNetwork, path: &StreetPath, line: &[[f64; 2]]) -> i32 {
-    line_bearings(line).map_or_else(|| compass(net.out_angle(path.edge(0))), |b| b.0)
+/// The bearing a path starts by, along the `line` driven of its edge `e`.
+fn start_bearing(net: &StreetNetwork, e: usize, line: &[[f64; 2]]) -> i32 {
+    line_bearings(line).map_or_else(|| compass(net.out_angle(e)), |b| b.0)
 }
 
-/// The bearing a path ends by along the `line` of its last step.
-fn end_bearing(net: &StreetNetwork, path: &StreetPath, line: &[[f64; 2]]) -> i32 {
-    let last = path.steps.len() - 1;
-    line_bearings(line).map_or_else(|| compass(net.in_angle(path.edge(last))), |b| b.1)
+/// The bearing a path ends by, along the `line` driven of its edge `e`.
+fn end_bearing(net: &StreetNetwork, e: usize, line: &[[f64; 2]]) -> i32 {
+    line_bearings(line).map_or_else(|| compass(net.in_angle(e)), |b| b.1)
 }
 
 /// The streets that meet at junction `at` of the path, whose bearings at

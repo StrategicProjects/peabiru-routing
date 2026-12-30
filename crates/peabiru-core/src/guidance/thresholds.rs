@@ -26,6 +26,10 @@ pub(super) const MERGE_MAX: i32 = SLIGHT_MAX;
 /// A new name is told when its street is followed at least this far.
 pub(super) const NEW_NAME_MIN_MM: i64 = 200_000;
 
+/// Nothing is told at a junction less than this along the path from where it
+/// starts or ends: the car is there already, or arrives there.
+pub(super) const AT_END_MM: i64 = 1_000;
+
 /// A slip lane is shorter than this.
 pub(super) const SLIP_LANE_MM: i64 = 60_000;
 

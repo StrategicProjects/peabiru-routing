@@ -85,8 +85,9 @@ pub enum Command {
     #[command(after_help = ITINERARIES_EXAMPLES)]
     Itineraries(ItinerariesArgs),
     /// Driving directions between pairs of points: one row per maneuver of
-    /// the fastest car trip, with its street, distance and duration, on a
-    /// network with street names (driving_directions() of the Rust crate)
+    /// the fastest car trip, with its street, the metres driven and the
+    /// seconds to the next one, on a network with street names
+    /// (driving_directions() of the Rust crate)
     #[command(after_help = DIRECTIONS_EXAMPLES)]
     Directions(DirectionsArgs),
     /// Travel time against fare at each fare cutoff (pareto_frontier())
@@ -1258,7 +1259,9 @@ pub struct DirectionsArgs {
         help_heading = "Limits"
     )]
     pub max_trip_duration: String,
-    /// Walking speed between the points and the streets, km/h
+    /// Walking speed between the points and the streets, km/h: these
+    /// seconds are in the durations of the first maneuver and of the last
+    /// one before the arrival, and the metres are not counted
     #[arg(
         long,
         value_name = "KMH",

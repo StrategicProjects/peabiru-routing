@@ -757,10 +757,11 @@ pub fn detailed_itineraries_noted(
 /// the duration of that itinerary. The distances and the lines are of what
 /// is driven, from the place where the origin meets the street to the one
 /// where the destination does, whereas an itinerary has the whole of its
-/// first and last street segments in its distance and line. A stretch
-/// between a point and its street counts as it does there, on foot at
-/// `p.walk_speed` in the duration and in metres in the distance of the first
-/// and of the last stretch, and is not in the lines.
+/// first and last street segments in its distance and line, and the metres
+/// between the points and the streets in its distance. The seconds of those
+/// two stretches, on foot at `p.walk_speed`, are in the durations of the
+/// first maneuver and of the last one before `arrive`; their metres are not
+/// counted.
 ///
 /// A junction gets a maneuver when there is something to say: not where
 /// there is no other way for a car to go, nor where the way goes on as
@@ -768,7 +769,10 @@ pub fn detailed_itineraries_noted(
 /// one (a slip lane, the two carriageways of a divided road, two side
 /// streets not quite in front of each other) get one maneuver or none. A
 /// street that changes name with no turn is told when the new one is
-/// followed for 200 m or more, and not when the road keeps its number. Turn
+/// followed for 200 m or more, and not when the road keeps its number.
+/// Nothing is told at a junction less than 1 m from where the drive starts
+/// or ends: the car departs along the street it drives away by, and arrives
+/// along the one it drives up by. Turn
 /// restrictions over a single junction count when looking for other ways to
 /// go; those through a street in between do not.
 ///
