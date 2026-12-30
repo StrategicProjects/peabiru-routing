@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 mod demand;
+mod directions;
 mod fares;
 mod inspect;
 mod itinerary;
@@ -1239,6 +1240,7 @@ fn _peabiru(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(street_edges, m)?)?;
     m.add_function(wrap_pyfunction!(isochrone_lines, m)?)?;
     m.add_function(wrap_pyfunction!(itinerary::itineraries, m)?)?;
+    m.add_function(wrap_pyfunction!(directions::driving_directions, m)?)?;
     m.add_function(wrap_pyfunction!(options::trip_options_py, m)?)?;
     m.add_function(wrap_pyfunction!(location::locate_facilities, m)?)?;
     m.add_function(wrap_pyfunction!(location::floating_catchment, m)?)?;

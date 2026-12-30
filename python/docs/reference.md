@@ -34,6 +34,8 @@ All functions are available at the top level of the package
 
 ::: peabiru.detailed_itineraries
 
+::: peabiru.driving_directions
+
 ## Fares
 
 ::: peabiru.setup_fare_structure

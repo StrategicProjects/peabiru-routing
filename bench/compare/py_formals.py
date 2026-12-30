@@ -51,7 +51,7 @@ OWN = {
     "Network", "UnsupportedError", "__version__", "core_version", "sample_data_path",
     "sample_points", "trip_options", "TripOptions",
     "locate_facilities", "FacilityLocation", "floating_catchment", "FloatingCatchment", "distance_matrix",
-    "allocate_budget", "BudgetAllocation", "transit_patterns", "street_edges",
+    "allocate_budget", "BudgetAllocation", "transit_patterns", "street_edges", "driving_directions",
     "transit_supply", "transit_vehicles", "assign_demand",
     "save_network", "load_network",
     "apply_transit_scenario", "transit_scenario_summary", "TransitModification",

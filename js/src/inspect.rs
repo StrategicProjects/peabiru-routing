@@ -22,7 +22,7 @@ fn bools(v: &[bool]) -> JsValue {
 }
 
 /// Strings, `null` where missing.
-fn opt_strings<S: AsRef<str>>(v: &[Option<S>]) -> JsValue {
+pub(crate) fn opt_strings<S: AsRef<str>>(v: &[Option<S>]) -> JsValue {
     v.iter()
         .map(|s| {
             s.as_ref()

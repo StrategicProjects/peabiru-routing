@@ -5,6 +5,7 @@
 - [Getting started](getting-started.md)
 - [Routing functions](routing.md)
 - [Detailed itineraries](itineraries.md)
+- [Driving directions](driving-directions.md)
 - [Fares](fares.md)
 - [Trip options](trip-options.md)
 - [Facility location](facility-location.md)

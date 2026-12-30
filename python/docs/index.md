@@ -33,6 +33,7 @@ arguments. See also [the comparison with r5r](coming-from-r5.md).
 | [`arrival_travel_time_matrix()`](expanded-arrival.md#arrival-matrices) | the latest trip that arrives by a given time |
 | [`isochrone()`](example-isochrones.md) | the areas or street segments reached within each cutoff |
 | [`detailed_itineraries()`](itineraries.md) | the legs of each trip, with their lines |
+| [`driving_directions()`](driving-directions.md) | what a driver is told along a car trip, maneuver by maneuver |
 | [`setup_fare_structure()`](fares.md), [`pareto_frontier()`](fares.md#the-pareto-frontier) | transit fares, and the trade-off between travel time and fare |
 | [`find_snap()`](network-inspection.md), [`street_network_to_sf()`](network-inspection.md#streets), ... | where points snap, the streets, stops and routes of a network |
 | [`street_edges()`](network-inspection.md#the-names-of-the-streets) | the names, numbers and destinations of the streets an itinerary goes along |

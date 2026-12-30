@@ -220,6 +220,17 @@ rs_gtfs_errors <- function(paths) .Call(wrap__rs_gtfs_errors, paths)
 #' @noRd
 rs_assign_demand <- function(ptr, olat, olon, dlat, dlon, from, to, trips, method, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, wait_factor, by_trip, capacity, capacity_route, capacity_direction, capacity_mode, capacity_value, capacity_limit) .Call(wrap__rs_assign_demand, ptr, olat, olon, dlat, dlon, from, to, trips, method, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, n_threads, wait_factor, by_trip, capacity, capacity_route, capacity_direction, capacity_mode, capacity_value, capacity_limit)
 
+#' The maneuvers of the car trip from `origins[i]` to `destinations[i]`, as
+#' `list(pair, step, type, modifier, exit, name, ref, destination,
+#' destination_ref, junction_ref, distance, duration, bearing_before,
+#' bearing_after, lon, lat, n_points, x, y)`: `pair` 1-based, `NA` where a
+#' maneuver has no value, and the line of each as `n_points` and flat `x`,
+#' `y` (these three empty with `drop_geometry`). With `osrm`
+#' (`c(geometry, driving_side)`, else `NULL`), instead, a character vector
+#' with the JSON text of every pair, those without a trip included.
+#' @noRd
+rs_driving_directions <- function(ptr, olat, olon, dlat, dlon, departure_time, max_car_time, max_trip_duration, walk_speed, n_threads, drop_geometry, scenario, osrm) .Call(wrap__rs_driving_directions, ptr, olat, olon, dlat, dlon, departure_time, max_car_time, max_trip_duration, walk_speed, n_threads, drop_geometry, scenario, osrm)
+
 #' Check a fare structure against the
 #' network's routes (`NULL` passes).
 #' @noRd

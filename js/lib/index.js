@@ -22,6 +22,7 @@ import wasmInit, {
   allocate_budget as rawAllocateBudget,
   apply_transit_scenario as rawApplyTransitScenario,
   distance_pairs as rawDistancePairs,
+  driving_directions as rawDrivingDirections,
   floating_catchment as rawFloatingCatchment,
   locate_facilities as rawLocateFacilities,
   pareto as rawPareto,
@@ -56,6 +57,7 @@ const RAW = {
   expanded: rawExpanded,
   assign_demand: rawAssignDemand,
   itineraries: rawItineraries,
+  driving_directions: rawDrivingDirections,
   trip_options: rawTripOptions,
   isochrone_polygons: rawIsochronePolygons,
   street_edges: rawStreetEdges,
@@ -2853,6 +2855,120 @@ export async function detailedItineraries(network, origins, destinations, option
         rows.push({ type: "Feature", properties: row, geometry: { type: "LineString", coordinates } });
       }
       at += n;
+    }
+  }
+  return opt.dropGeometry ? rows : { type: "FeatureCollection", features: rows };
+}
+
+// ---------------------------------------------------------------------------
+// Driving directions
+
+const OSRM_CHOICES = {
+  format: ["table", "osrm"],
+  geometry: ["polyline6", "polyline", "geojson"],
+  drivingSide: ["right", "left"],
+};
+
+/**
+ * The options of the two formats of drivingDirections(), checked: null for
+ * the table, `[geometry, drivingSide]` for the answers of OSRM.
+ */
+function osrmArg(opt) {
+  for (const [name, choices] of Object.entries(OSRM_CHOICES)) {
+    if (opt[name] === null && name !== "format") continue;
+    if (typeof opt[name] !== "string") fail(name, "Must be of type 'string'", TypeError);
+    if (!choices.includes(opt[name])) {
+      const last = choices.length - 1;
+      const listed = choices.slice(0, last).map((c) => `"${c}"`).join(", ");
+      throw new RangeError(`'${name}' must be ${listed} or "${choices[last]}", not "${opt[name]}".`);
+    }
+  }
+  if (opt.format === "table") {
+    for (const name of ["geometry", "drivingSide"]) {
+      if (opt[name] !== null) {
+        throw new RangeError(`'${name}' is an option of format "osrm": leave it out with format "table".`);
+      }
+    }
+    return null;
+  }
+  if (opt.dropGeometry) throw new RangeError("Format \"osrm\" needs the lines: 'dropGeometry' must be false.");
+  return [opt.geometry ?? "polyline6", opt.drivingSide ?? "right"];
+}
+
+/**
+ * The maneuvers of the fastest car trip of each pair, as GeoJSON features
+ * or, with `dropGeometry: true`, rows; with `format: "osrm"`, an object per
+ * pair with a route answer of OSRM. See index.d.ts.
+ */
+export async function drivingDirections(network, origins, destinations, options) {
+  const opt = withDefaults(
+    options,
+    { allToAll: false, dropGeometry: false, format: "table", geometry: null, drivingSide: null },
+    ["departureDatetime", "maxCarTime", "maxTripDuration", "walkSpeed", "newCarspeeds", "carspeedScale", "nThreads", "verbose", "progress"],
+  );
+  const warn = warner(opt);
+  assertNetwork(network);
+  const all = opt.allToAll === true;
+  let o = pointsInput(origins, "origins", warn, all);
+  let d = pointsInput(destinations, "destinations", warn, all);
+  const { oi, di } = expandOdPairs(o.length, d.length, opt.allToAll, warn);
+  o = pick(o, oi);
+  d = pick(d, di);
+  const departure = assignDeparture(opt.departureDatetime, assignMode("CAR", "WALK"));
+  const car = maxStreetTime(opt.maxCarTime, null, opt.maxTripDuration, "car");
+  const trip = Math.min(car, Math.round(opt.maxTripDuration));
+  checkSpeed(opt.walkSpeed, "walk");
+  assertFlag(opt.dropGeometry, "dropGeometry");
+  const osrm = osrmArg(opt);
+  checkThreads(opt.nThreads);
+  assertFlag(opt.verbose, "verbose");
+  assertFlag(opt.progress, "progress");
+  if (!network.info().street_names) {
+    throw new RangeError(
+      "drivingDirections() needs the names of the streets, and the network was built without them. Build it with buildNetwork({ ..., streetNames: true }).",
+    );
+  }
+  const scenario = scenarioSpec(opt, network, warn);
+  let start = 0;
+  const parts = await network._route(
+    "driving_directions", o,
+    (olat, olon) => {
+      const s = start;
+      start += olat.length;
+      return [
+        olat, olon, d.lat.slice(s, s + olat.length), d.lon.slice(s, s + olat.length), departure.seconds, car, trip,
+        opt.walkSpeed, opt.dropGeometry, scenario, osrm === null ? undefined : osrm[0], osrm === null ? "" : osrm[1],
+      ];
+    },
+    opt.nThreads, opt.signal,
+  );
+  const rows = [];
+  if (osrm !== null) {
+    for (const { offset, result } of parts) {
+      result.forEach((text, k) => rows.push({ from_id: o.ids[k + offset], to_id: d.ids[k + offset], osrm: JSON.parse(text) }));
+    }
+    return rows;
+  }
+  for (const { offset, result } of parts) {
+    const [pair, step, exit, distance, duration, before, after, nPoints, lon, lat, x, y,
+      type, modifier, name, ref, destination, destinationRef, junctionRef] = result;
+    let at = 0;
+    for (let k = 0; k < pair.length; k++) {
+      const i = pair[k] + offset;
+      const row = {
+        from_id: o.ids[i], to_id: d.ids[i], step: step[k], type: type[k], modifier: modifier[k],
+        exit: exit[k] > 0 ? exit[k] : null, name: name[k], ref: ref[k], destination: destination[k],
+        destination_ref: destinationRef[k], junction_ref: junctionRef[k], distance: distance[k], duration: duration[k],
+        bearing_before: before[k] >= 0 ? before[k] : null, bearing_after: after[k] >= 0 ? after[k] : null,
+        lon: lon[k], lat: lat[k],
+      };
+      if (opt.dropGeometry) {
+        rows.push(row);
+        continue;
+      }
+      const coordinates = [];
+      for (const end = at + nPoints[k]; at < end; at++) coordinates.push([x[at], y[at]]);
+      rows.push({ type: "Feature", properties: row, geometry: { type: "LineString", coordinates } });
     }
   }
   return opt.dropGeometry ? rows : { type: "FeatureCollection", features: rows };

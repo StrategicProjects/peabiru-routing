@@ -152,8 +152,8 @@ export interface BuildNetworkInput {
   elevation?: string;
   /**
    * Keep the names of the streets with the network, for `streetEdges()` to
-   * give (default false): of each OpenStreetMap way, its `name`, `ref`,
-   * `destination`, `destination:ref`, `junction:ref` and `highway` tags. It
+   * give and `drivingDirections()` to use (default false): of each
+   * OpenStreetMap way, its `name`, `ref`, `destination`, `destination:ref`, `junction:ref` and `highway` tags. It
    * takes a little more memory and changes no result of the other
    * functions.
    */
@@ -187,7 +187,7 @@ export interface NetworkInfo {
   edges: number;
   /** The slope cost function in use: `"TOBLER"`, `"MINETTI"` or `"NONE"`. */
   elevation: string;
-  /** Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()`. */
+  /** Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()` and `drivingDirections()`. */
   street_names: boolean;
   /** The GTFS feed ids, in loading order. */
   feeds: string[];
@@ -851,6 +851,227 @@ export declare function detailedItineraries(
   destinations: Points,
   options?: DetailedItinerariesOptions,
 ): Promise<{ type: "FeatureCollection"; features: ItineraryFeature[] } | ItineraryRow[]>;
+
+/** Options of `drivingDirections()`. */
+export interface DrivingDirectionsOptions {
+  /** The current time by default. The times of a car do not depend on it: it is checked and changes nothing else. */
+  departureDatetime?: DateTime | null;
+  /** Longest drive in minutes; `Infinity` (default) means the trip limit. */
+  maxCarTime?: number;
+  /** The longest trip, in whole minutes (default 120). */
+  maxTripDuration?: number;
+  /** Walking speed between the points and the streets, km/h (default 3.6). */
+  walkSpeed?: number;
+  /** Route from every origin to every destination (default false: pair them row by row, a single origin or destination repeated to match the other). */
+  allToAll?: boolean;
+  /** A scenario of car speeds (default null), as in `RoutingOptions`. */
+  newCarspeeds?: ScenarioTable | GeoJsonFeatureCollection | null;
+  /** The factor for the car speeds of the edges `newCarspeeds` leaves out, at least 0 (default 1). */
+  carspeedScale?: number;
+  /** Plain rows instead of GeoJSON features (default false). It must be false with `format: "osrm"`, which needs the lines. */
+  dropGeometry?: boolean;
+  /** `"table"` (default): one row per maneuver. `"osrm"`: one object per pair, with a route answer of OSRM. */
+  format?: "table" | "osrm";
+  /**
+   * With `format: "osrm"` only: how the lines are written, encoded with 6
+   * decimal places (`"polyline6"`, used when it is not given) or 5
+   * (`"polyline"`), or as GeoJSON.
+   */
+  geometry?: "polyline6" | "polyline" | "geojson" | null;
+  /**
+   * With `format: "osrm"` only: the side of the road the steps report,
+   * `"right"` when it is not given. It changes no maneuver.
+   */
+  drivingSide?: "right" | "left" | null;
+  /** Workers of the network this call uses, as in `RoutingOptions`. */
+  nThreads?: number | null;
+  /** Stops the call, as in `RoutingOptions`. */
+  signal?: AbortSignal | null;
+  /** Receives the warnings; by default `console.warn`. */
+  onWarning?: WarningHandler;
+  /** Must be a boolean; nothing is printed. */
+  verbose?: boolean;
+  /** Must be a boolean; nothing is printed. */
+  progress?: boolean;
+}
+
+/** One maneuver of a car trip, from `drivingDirections()`. */
+export interface ManeuverRow {
+  from_id: string | null;
+  to_id: string | null;
+  /** The number of the maneuver in its pair, from 1. */
+  step: number;
+  /**
+   * What happens: `"depart"`, `"turn"`, `"continue"` (a turn that stays on
+   * the same street), `"new name"`, `"merge"`, `"on ramp"`, `"off ramp"`,
+   * `"fork"`, `"end of road"`, `"roundabout"`, `"exit roundabout"` or
+   * `"arrive"`.
+   */
+  type: string;
+  /**
+   * Which way: `"straight"`, `"slight right"`, `"right"`, `"sharp right"`,
+   * `"uturn"`, `"sharp left"`, `"left"` or `"slight left"`; null at the two
+   * ends.
+   */
+  modifier: string | null;
+  /** Of a `"roundabout"`, the number of the exit taken; null for any other maneuver, and for a trip that ends on the ring. */
+  exit: number | null;
+  /** The name of the street after the maneuver (for a roundabout, of the street taken out of it); null without one. */
+  name: string | null;
+  /** The number of that street (`"BR-101"`). */
+  ref: string | null;
+  /** Where it leads, as signposted. */
+  destination: string | null;
+  /** The numbers of the roads it leads to. */
+  destination_ref: string | null;
+  /** The number of the exit. */
+  junction_ref: string | null;
+  /** Metres driven from this maneuver to the next, 0 for the last. */
+  distance: number;
+  /** Seconds from this maneuver to the next, 0 for the last. */
+  duration: number;
+  /** The bearing the junction is reached by, degrees from north (0 to 359); null before the first maneuver. */
+  bearing_before: number | null;
+  /** The bearing it is left by; null after the last maneuver. */
+  bearing_after: number | null;
+  /** Where it happens. */
+  lon: number;
+  lat: number;
+}
+
+/** A maneuver with the line driven from it to the next (longitude, latitude), as a GeoJSON feature; the line of the last is its place twice. */
+export interface ManeuverFeature {
+  type: "Feature";
+  properties: ManeuverRow;
+  geometry: { type: "LineString"; coordinates: [number, number][] };
+}
+
+/** A pair with its answer, from `drivingDirections()` with `format: "osrm"`. */
+export interface OsrmPair {
+  from_id: string | null;
+  to_id: string | null;
+  /** The answer as an object (`JSON.stringify()` gives the text the R and Python packages return). */
+  osrm: OsrmAnswer;
+}
+
+/** A route answer in the format of OSRM: with `code: "Ok"`, two `waypoints` and one route; with `code: "NoRoute"`, a `message` alone. */
+export interface OsrmAnswer {
+  code: "Ok" | "NoRoute";
+  message?: string;
+  waypoints?: { name: string; location: [number, number] }[];
+  routes?: OsrmRoute[];
+}
+
+/** The route of an `OsrmAnswer`, with one leg whose steps are the maneuvers. */
+export interface OsrmRoute {
+  /** Metres. */
+  distance: number;
+  /** Seconds. */
+  duration: number;
+  /** The seconds again. */
+  weight: number;
+  weight_name: "duration";
+  /** A string (`"polyline6"`, `"polyline"`) or a GeoJSON LineString, by the option `geometry`. */
+  geometry: string | { type: "LineString"; coordinates: [number, number][] };
+  /** `summary` has the two streets with the most metres. */
+  legs: { distance: number; duration: number; weight: number; summary: string; steps: OsrmStep[] }[];
+}
+
+/** A step of an `OsrmRoute`: one maneuver, and the street to the next. */
+export interface OsrmStep {
+  distance: number;
+  duration: number;
+  weight: number;
+  geometry: string | { type: "LineString"; coordinates: [number, number][] };
+  /** Empty for a street without a name. */
+  name: string;
+  /** Only when the street has them, as `destinations` (`"numbers: places"`) and `exits`. */
+  ref?: string;
+  destinations?: string;
+  exits?: string;
+  mode: "driving";
+  driving_side: "right" | "left";
+  /** `exit` is on both steps of a roundabout. */
+  maneuver: {
+    location: [number, number];
+    bearing_before: number;
+    bearing_after: number;
+    type: string;
+    modifier?: string;
+    exit?: number;
+  };
+  /** The junction of the maneuver alone, not those driven past. */
+  intersections: { location: [number, number]; bearings: number[]; entry: boolean[]; in?: number; out?: number }[];
+}
+
+/**
+ * What a driver is told along the fastest car trip of each pair: one row
+ * per maneuver (depart, turn, take a ramp, leave a roundabout by its second
+ * exit, arrive), with the street that follows, the metres and seconds to
+ * the next maneuver, and the line between the two. The rows are a GeoJSON
+ * `FeatureCollection` or, with `dropGeometry`, an array; pairs without a
+ * car trip have none. The network must be built with `streetNames: true`;
+ * any other is an error. Every option is in `DrivingDirectionsOptions`.
+ *
+ * The way is that of `detailedItineraries()` with `mode: "CAR"`, and the
+ * durations of a pair add up to the duration of that itinerary. The
+ * distances and the lines are of what is driven, from the place where the
+ * origin meets the street to the one where the destination does: an
+ * itinerary has the whole of its first and last street segments in its
+ * distance and line, and the metres between the points and the streets in
+ * its distance. The seconds of those two stretches, on foot at `walkSpeed`,
+ * are in the durations of the first maneuver and of the last one before
+ * `arrive`; their metres are not counted.
+ *
+ * A junction gets a maneuver when there is something to say: not at a bend
+ * where no other street meets, nor where the way goes on as anyone would
+ * expect, as along a road that a ramp leaves. Where other streets meet and a
+ * car may take none of them, only a turn of more than 40 degrees is told.
+ * The ramps are those of motorways and trunk roads (`motorway_link`,
+ * `trunk_link`); the links of lesser roads are streets like others.
+ * Junctions a few metres apart that a driver takes for one (a slip lane, the
+ * two carriageways of a divided road, two side streets not quite in front of
+ * each other) get one maneuver or none. A street that changes name with no
+ * turn is told when the new one is followed for 200 m or more, and not when
+ * the road keeps its number. Nothing is told at a junction less than 1 m
+ * from where the drive starts or ends.
+ *
+ * No text is given: `type` and `modifier` are words of a fixed list, those
+ * of the route steps of OSRM, to write the instructions from, in any
+ * language.
+ *
+ * ```js
+ * const named = await peabiru.buildNetwork({ pbf, streetNames: true });
+ * const point = (i) => ({ id: [points.id[i]], lon: [points.lon[i]], lat: [points.lat[i]] });
+ * const steps = await peabiru.drivingDirections(named, point(0), point(20), { dropGeometry: true });
+ * for (const s of steps) console.log(s.type, s.modifier ?? "", s.name ?? "(no name)", `${s.distance} m`);
+ * named.free();
+ * ```
+ *
+ * With `format: "osrm"` the result is an array with one `OsrmPair` per pair,
+ * those without a trip included: a route answer of OSRM whose steps are the
+ * maneuvers, for the programs that read those. It comes parsed, as an
+ * object, where the R and Python packages give the JSON text. A pair without
+ * a trip has the code `"NoRoute"`, whatever the reason: no way for a car, a
+ * point far from any street, or a trip over the time limit. There is no
+ * `distance` nor `hint` in the waypoints, and no voice or banner
+ * instructions, annotations or lanes; a bearing there is not (before
+ * `depart`, after `arrive`) is 0.
+ *
+ * The steps are not always those OSRM would give for the same way: every
+ * road that ends at another, to both sides, is an `end of road`; a
+ * `new name` is told only when both the name and the number change and the
+ * street is followed for 200 m; `rotary` and `roundabout turn` are not used;
+ * two turns to opposite sides less than 30 m apart that go straight on are
+ * one junction; the bearing of a ring is that at its junction; and every way
+ * out of a ring open to cars counts for `exit`, driveways too.
+ */
+export declare function drivingDirections(
+  network: Network,
+  origins: Points,
+  destinations: Points,
+  options?: DrivingDirectionsOptions,
+): Promise<{ type: "FeatureCollection"; features: ManeuverFeature[] } | ManeuverRow[] | OsrmPair[]>;
 
 /** A criterion of `tripOptions()`. */
 export type TripCriterion = "TIME" | "FARE" | "TRANSFERS" | "WALK";

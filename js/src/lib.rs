@@ -34,6 +34,7 @@ use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
 mod demand;
+mod directions;
 mod fares;
 mod inspect;
 mod itinerary;

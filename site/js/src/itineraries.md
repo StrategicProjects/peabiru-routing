@@ -128,7 +128,9 @@ for street legs).
 
 [`streetEdges()`](api.md#streetEdges) gives the names of the streets of an
 `edge_id_list`, on a network built with `streetNames: true`: see
-[Inspecting a network](network.md#the-names-of-the-streets).
+[Inspecting a network](network.md#the-names-of-the-streets). For what a
+driver is told along a trip by car, see
+[Driving directions](driving-directions.md).
 
 ## Fares
 

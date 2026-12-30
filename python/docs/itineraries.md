@@ -191,7 +191,9 @@ print(bike[["mode", "distance", "osm_id_list"]].to_string())
 
 [`street_edges()`][peabiru.street_edges] gives the names of the streets of an
 `edge_id_list`, on a network built with `street_names=True`: see
-[Inspecting a network](network-inspection.md#the-names-of-the-streets).
+[Inspecting a network](network-inspection.md#the-names-of-the-streets). For
+what a driver is told along a trip by car, see
+[Driving directions](driving-directions.md).
 
 ## Car egress and turn restrictions
 

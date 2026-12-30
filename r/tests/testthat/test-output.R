@@ -189,3 +189,14 @@ test_that("the default is tibble, and a bad value is an error naming the choices
                  "must be one of \"tibble\", \"data.frame\" or \"data.table\"", fixed = TRUE)
   }
 })
+
+test_that("driving_directions() follows the option", {
+  pts <- fixture_points()
+  way <- function(...) {
+    under_each(function() driving_directions(named_network(), pts[1, ], pts[21, ], n_threads = 2, ...))
+  }
+  expect_output_classes(way(drop_geometry = TRUE))
+  expect_output_classes(way(format = "osrm"))
+  skip_if_not_installed("sf")
+  expect_output_classes(way(), sf = "x", sf_dt = "x")
+})

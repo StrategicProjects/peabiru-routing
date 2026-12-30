@@ -39,7 +39,7 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - Without the option no result, array or file changes; with it, no result of
   any other function does.
 
-### Driving directions (core and command line)
+### Driving directions (all packages)
 
 - `driving_directions()` in the core and `peabiru directions` on the command
   line give what a driver is told along the car itinerary of each pair, one
@@ -66,7 +66,14 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   the durations of the first maneuver and of the last one before `arrive`.
 - The network must have street names (`BuildOptions::street_names`,
   `--street-names`); it is an error otherwise. The scenarios of car speeds
-  apply. The other packages do not have the function yet.
+  apply.
+- `driving_directions()` in R and Python and `drivingDirections()` in
+  JavaScript give the same table, with the line of each maneuver (`sf`,
+  GeoDataFrame, GeoJSON) unless `drop_geometry` is set, for pairs of points
+  or `all_to_all`. With `format = "osrm"` they give, per pair, the answer of
+  `osrm_route()` below: a column `osrm` of JSON texts in R and Python, parsed
+  objects in JavaScript; `geometry` and `driving_side` are arguments of that
+  format alone.
 - `osrm_route()` in the core and `peabiru directions --format osrm` write the
   maneuvers of a pair in JSON as the steps of OSRM's route answer, for the
   programs that read those: waypoints, one route with one leg, and per step

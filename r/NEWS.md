@@ -11,6 +11,16 @@
   class, whether it is a roundabout or a ramp, and its length. An id that
   is not an edge of the network is an error; a network built without street
   names gives the other columns, with a warning.
+* New function `driving_directions()`: what a driver is told along the
+  fastest car trip of each pair, one row per maneuver, with its type and
+  modifier (in the words of the route steps of 'OSRM'), the exit of a
+  roundabout, the name, number and destinations of the street that follows,
+  the metres driven and the seconds to the next maneuver, the bearings, and
+  the line between the two (an `sf`, or a table with
+  `drop_geometry = TRUE`). The way is that of `detailed_itineraries()` with
+  `mode = "CAR"`. With `format = "osrm"`, one JSON text per pair, in the
+  format of a route answer of 'OSRM'. The network must be built with
+  `street_names = TRUE`; any other is an error.
 * `save_network()` writes a network with street names in format 2 of the
   file, which peabiru 0.1.10 and earlier do not read; one without is
   written as before (format 1), and `load_network()` reads both. With

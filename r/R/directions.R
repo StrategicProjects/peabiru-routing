@@ -1,0 +1,231 @@
+#' Driving directions between origin-destination pairs
+#'
+#' What a driver is told along the fastest car trip of each pair: one row
+#' per maneuver (depart, turn, take a ramp, leave a roundabout by its
+#' second exit, arrive), with the street that follows, the metres and
+#' seconds to the next maneuver, and the line between the two. It needs a
+#' network built with `build_network(street_names = TRUE)`; any other is an
+#' error.
+#'
+#' The way is that of [detailed_itineraries()] with `mode = "CAR"` and the
+#' same arguments, and the durations of a pair add up to the duration of
+#' that itinerary. The distances and the lines are of what is driven, from
+#' the place where the origin meets the street to the one where the
+#' destination does: an itinerary has the whole of its first and last street
+#' segments in its distance and line, and the metres between the points and
+#' the streets in its distance. The seconds of those two stretches, on foot
+#' at `walk_speed`, are in the durations of the first maneuver and of the
+#' last one before `arrive`; their metres are not counted.
+#'
+#' A junction gets a maneuver when there is something to say: not at a bend
+#' where no other street meets, nor where the way goes on as anyone would
+#' expect, as along a road that a ramp leaves. Where other streets meet and
+#' a car may take none of them, only a turn of more than 40 degrees is told.
+#' The ramps are those of motorways and trunk roads (`motorway_link`,
+#' `trunk_link`); the links of lesser roads are streets like others.
+#' Junctions a few metres apart that a driver takes for one (a slip lane,
+#' the two carriageways of a divided road, two side streets not quite in
+#' front of each other) get one maneuver or none. A street that changes
+#' name with no turn is told when the new one is followed for 200 m or
+#' more, and not when the road keeps its number. Nothing is told at a
+#' junction less than 1 m from where the drive starts or ends.
+#'
+#' No text is given: `type` and `modifier` are words of a fixed list, those
+#' of the route steps of 'OSRM' (<https://project-osrm.org>), to write the
+#' instructions from, in any language.
+#'
+#' @section The format of 'OSRM':
+#' With `format = "osrm"` each pair has one text, the JSON of a route answer
+#' of 'OSRM' whose steps are the maneuvers, for the programs that read
+#' those: `code`, two `waypoints` and one route with one leg. Its metres and
+#' seconds are those of the table and `weight` is the seconds; `geometry`
+#' is in the format of the argument of that name; `summary` has the two
+#' streets with the most metres; `exit` is on both steps of a roundabout;
+#' `intersections` has the junction of the maneuver alone. A pair without a
+#' trip has `{"code":"NoRoute","message":"No route found between points"}`,
+#' whatever the reason: no way for a car, a point far from any street, or a
+#' trip over the time limit. There is no `distance` nor `hint` in the
+#' waypoints, and no voice or banner instructions, annotations or lanes.
+#'
+#' The steps are not always those 'OSRM' would give for the same way: every
+#' road that ends at another, to both sides, is an `end of road`; a
+#' `new name` is told only when both the name and the number change and the
+#' street is followed for 200 m; `rotary` and `roundabout turn` are not
+#' used; two turns to opposite sides less than 30 m apart that go straight
+#' on are one junction; the bearing of a ring is that at its junction; and
+#' every way out of a ring open to cars counts for `exit`, driveways too.
+#'
+#' @inheritParams travel_time_matrix
+#' @param network A network built with
+#'   `build_network(street_names = TRUE)`.
+#' @param departure_datetime A `POSIXct`, or `NULL` (the default) for the
+#'   current time. The times of a car do not depend on it: it is checked and
+#'   changes nothing else.
+#' @param walk_speed A number. Walking speed in km/h between the points and
+#'   the streets. Defaults to 3.6.
+#' @param all_to_all A logical. Whether to route from every origin to
+#'   every destination (`TRUE`) or pair them row by row (`FALSE`, the
+#'   default; a single origin or destination is repeated to match the
+#'   other).
+#' @param drop_geometry A logical. Whether to leave the lines out and
+#'   return a table without geometry. It must be `FALSE` with
+#'   `format = "osrm"`, which needs the lines.
+#' @param format A string: `"table"` (the default), one row per maneuver, or
+#'   `"osrm"`, one JSON text per pair (see "The format of 'OSRM'").
+#' @param geometry A string, for `format = "osrm"` only: how the lines are
+#'   written, `"polyline6"` (what `NULL`, the default, stands for) or
+#'   `"polyline"`, encoded with 6 or 5 decimal places, or `"geojson"`.
+#' @param driving_side A string, for `format = "osrm"` only: `"right"` (what
+#'   `NULL`, the default, stands for) or `"left"`, the side of the road the
+#'   steps report. It changes no maneuver.
+#'
+#' @return With `format = "table"`, an `sf` of `LINESTRING`s in EPSG:4326
+#'   or, with `drop_geometry = TRUE`, a table without geometry, with one row
+#'   per maneuver, in the order they are driven, and the columns:
+#'
+#'   * `from_id`, `to_id`: the pair;
+#'   * `step`: the number of the maneuver in its pair, from 1;
+#'   * `type`: `"depart"`, `"turn"`, `"continue"` (a turn that stays on the
+#'     same street), `"new name"`, `"merge"`, `"on ramp"`, `"off ramp"`,
+#'     `"fork"`, `"end of road"`, `"roundabout"`, `"exit roundabout"` or
+#'     `"arrive"`;
+#'   * `modifier`: which way: `"straight"`, `"slight right"`, `"right"`,
+#'     `"sharp right"`, `"uturn"`, `"sharp left"`, `"left"` or
+#'     `"slight left"`; `NA` at the two ends;
+#'   * `exit`: of a `"roundabout"`, the number of the exit taken; `NA` for
+#'     any other maneuver, and for a trip that ends on the ring;
+#'   * `name`, `ref`, `destination`, `destination_ref`, `junction_ref`: the
+#'     name of the street after the maneuver (for a roundabout, of the
+#'     street taken out of it), its number, where it leads, the numbers of
+#'     the roads it leads to and the number of the exit, as in
+#'     [street_edges()]; `NA` where it has none;
+#'   * `distance`, `duration`: the metres driven and the seconds from this
+#'     maneuver to the next, 0 for the last;
+#'   * `bearing_before`, `bearing_after`: the bearings the junction is
+#'     reached and left by, degrees from north (0 to 359); `NA` before the
+#'     first maneuver and after the last;
+#'   * `lon`, `lat`: where it happens;
+#'   * `geometry`: the line driven from this maneuver to the next (for the
+#'     last, its place twice).
+#'
+#'   Pairs without a car trip have no rows. With `format = "osrm"`, a table
+#'   with one row per pair, those without a trip included, and the columns
+#'   `from_id`, `to_id` and `osrm`, the JSON text.
+#'
+#'   `r doc_output_class(sf = TRUE)` With "data.table", both are
+#'   `data.table`s.
+#' @family routing functions
+#' @export
+#' @examples
+#' data_path <- system.file("extdata/spo", package = "peabiru")
+#' network <- build_network(data_path, n_threads = 2, street_names = TRUE)
+#' points <- read.csv(file.path(data_path, "spo_points.csv"))
+#'
+#' steps <- driving_directions(network, points[1, ], points[21, ],
+#'                             drop_geometry = TRUE, n_threads = 2)
+#' steps[, c("type", "modifier", "name", "destination", "distance")]
+#'
+#' # the same as a route answer of OSRM, in JSON
+#' answer <- driving_directions(network, points[1, ], points[21, ],
+#'                              format = "osrm", n_threads = 2)
+#' substr(answer$osrm, 1, 150)
+driving_directions <- function(network,
+                               origins,
+                               destinations,
+                               departure_datetime = NULL,
+                               max_car_time = Inf,
+                               max_trip_duration = 120L,
+                               walk_speed = 3.6,
+                               all_to_all = FALSE,
+                               new_carspeeds = NULL,
+                               carspeed_scale = 1,
+                               n_threads = Inf,
+                               verbose = FALSE,
+                               progress = TRUE,
+                               drop_geometry = FALSE,
+                               format = "table",
+                               geometry = NULL,
+                               driving_side = NULL) {
+  kind <- output_class()
+  assert_network(network)
+  origins <- assign_points_input(origins, "origins", unique_ids = all_to_all)
+  destinations <- assign_points_input(destinations, "destinations", unique_ids = all_to_all)
+  od <- expand_od_pairs(origins, destinations, all_to_all)
+  origins <- od$origins
+  destinations <- od$destinations
+
+  mode_list <- assign_mode("CAR", "WALK")
+  departure <- assign_departure(departure_datetime, mode_list)
+  max_car_time <- assign_max_street_time(max_car_time, NULL, max_trip_duration, "car")
+  max_trip_duration <- assign_max_trip_duration(
+    max_trip_duration, mode_list, max_trip_duration, max_trip_duration, max_car_time
+  )
+  check_speed(walk_speed, "walk")
+  assert_flag(drop_geometry, "drop_geometry")
+  osrm <- assign_osrm(format, geometry, driving_side, drop_geometry)
+  threads <- assign_n_threads(n_threads)
+  check_messages(verbose, progress)
+  if (!rs_network_info(network$ptr)$street_names) {
+    stop("driving_directions() needs the names of the streets, and the network ",
+         "was built without them. Build it with ",
+         "build_network(street_names = TRUE).", call. = FALSE)
+  }
+  scenario <- scenario_spec(new_carspeeds, carspeed_scale, NULL, network)
+  if (is.null(osrm) && !drop_geometry && !requireNamespace("sf", quietly = TRUE)) {
+    stop("Package 'sf' is needed for the geometry of driving directions; ",
+         "install it or use 'drop_geometry = TRUE'.", call. = FALSE)
+  }
+
+  res <- raise_if_stopped(rs_driving_directions(
+    network$ptr, origins$lat, origins$lon, destinations$lat, destinations$lon,
+    departure$seconds, max_car_time, max_trip_duration, as.double(walk_speed),
+    threads, drop_geometry, scenario, osrm
+  ))
+  if (!is.null(osrm)) {
+    return(as_output(new_df(list(
+      from_id = origins$id, to_id = destinations$id, osrm = res
+    )), kind))
+  }
+  i <- res$pair
+  columns <- setdiff(names(res), c("pair", "n_points", "x", "y"))
+  out <- new_df(c(
+    list(from_id = origins$id[i], to_id = destinations$id[i]), res[columns]
+  ))
+  if (drop_geometry) return(as_output(out, kind))
+  out$geometry <- if (nrow(out) > 0) {
+    linestring_sfc(res$n_points, res$x, res$y)
+  } else {
+    sf::st_sfc(sf::st_linestring(), crs = 4326)[0]
+  }
+  as_output_sf(sf::st_sf(out, crs = 4326), kind, data_table = TRUE)
+}
+
+# The arguments of the two formats of driving_directions(): NULL for the
+# table, c(geometry, driving_side) for the text of OSRM.
+assign_osrm <- function(format, geometry, driving_side, drop_geometry) {
+  one_of <- function(x, name, choices) {
+    assert_string(x, name)
+    if (!x %in% choices) {
+      stop("'", name, "' must be ",
+           paste0("\"", choices[-length(choices)], "\"", collapse = ", "),
+           " or \"", choices[length(choices)], "\", not \"", x, "\".", call. = FALSE)
+    }
+  }
+  one_of(format, "format", c("table", "osrm"))
+  if (!is.null(geometry)) one_of(geometry, "geometry", c("polyline6", "polyline", "geojson"))
+  if (!is.null(driving_side)) one_of(driving_side, "driving_side", c("right", "left"))
+  if (format == "table") {
+    for (name in c("geometry", "driving_side")) {
+      if (!is.null(get(name, inherits = FALSE))) {
+        stop("'", name, "' is an argument of format = \"osrm\": leave it out with ",
+             "format = \"table\".", call. = FALSE)
+      }
+    }
+    return(NULL)
+  }
+  if (drop_geometry) {
+    stop("format = \"osrm\" needs the lines: 'drop_geometry' must be FALSE.", call. = FALSE)
+  }
+  c(if (is.null(geometry)) "polyline6" else geometry,
+    if (is.null(driving_side)) "right" else driving_side)
+}

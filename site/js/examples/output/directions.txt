@@ -1,0 +1,39 @@
+depart: Viela dos Estudantes, 94 m
+turn right: Rua Helena Zerrener, 87 m
+turn right: Rua Conde de Sarzedas, 74 m
+turn right: Rua Glicério, 151 m
+on ramp right: Zona Sul;Av. 23 de Maio;Zona Oeste, 483 m
+new name straight: Avenida Radial Leste-Oeste, 678 m
+new name straight: Viaduto Júlio de Mesquita Filho, 406 m
+new name straight: Rua Quatorze de Julho, 225 m
+new name right: Rua São Domingos, 218 m
+turn left: Rua Major Quedinho, 178 m
+turn right: Rua Santo Antônio, 291 m
+arrive: Rua Santo Antônio, 0 m
+{
+  from_id: '89a8100c00fffff',
+  to_id: '89a8100c153ffff',
+  step: 2,
+  type: 'turn',
+  modifier: 'right',
+  exit: null,
+  name: 'Rua Helena Zerrener',
+  ref: null,
+  destination: null,
+  destination_ref: null,
+  junction_ref: null,
+  distance: 87,
+  duration: 57,
+  bearing_before: 317,
+  bearing_after: 53,
+  lon: -46.6295382,
+  lat: -23.555208
+}
+Ok 2885 488 Avenida Radial Leste-Oeste, Viaduto Júlio de Mesquita Filho
+{
+  location: [ -46.6295382, -23.555208 ],
+  bearing_before: 317,
+  bearing_after: 53,
+  type: 'turn',
+  modifier: 'right'
+}

@@ -9,7 +9,8 @@ OpenStreetMap extract and GTFS feeds, which
 [`arrival_travel_time_matrix()`][peabiru.arrival_travel_time_matrix] and
 [`isochrone()`][peabiru.isochrone] compute travel times
 by walking, cycling, driving and public transport;
-[`detailed_itineraries()`][peabiru.detailed_itineraries] gives the legs of each trip;
+[`detailed_itineraries()`][peabiru.detailed_itineraries] gives the legs of each trip,
+and [`driving_directions()`][peabiru.driving_directions] the maneuvers of a trip by car;
 [`setup_fare_structure()`][peabiru.setup_fare_structure],
 [`read_fare_structure()`][peabiru.read_fare_structure] and
 [`write_fare_structure()`][peabiru.write_fare_structure] describe transit fares, which
@@ -50,6 +51,7 @@ from ._checks import (
     UnsupportedError,
 )
 from ._data import sample_data_path, sample_points
+from ._directions import driving_directions
 from ._fares import (
     pareto_frontier,
     read_fare_structure,
@@ -135,6 +137,7 @@ __all__ = [
     "check_transit_availability",
     "core_version",
     "detailed_itineraries",
+    "driving_directions",
     "expanded_travel_time_matrix",
     "find_snap",
     "allocate_budget",

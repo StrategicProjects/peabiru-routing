@@ -287,6 +287,7 @@ Other routing functions:
 \code{\link[=arrival_travel_time_matrix]{arrival_travel_time_matrix()}},
 \code{\link[=assign_demand]{assign_demand()}},
 \code{\link[=detailed_itineraries]{detailed_itineraries()}},
+\code{\link[=driving_directions]{driving_directions()}},
 \code{\link[=expanded_travel_time_matrix]{expanded_travel_time_matrix()}},
 \code{\link[=isochrone]{isochrone()}}
 }

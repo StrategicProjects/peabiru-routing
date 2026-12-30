@@ -31,6 +31,10 @@ SECTIONS = [
         "ArrivalTravelTimeMatrixOptions", "ExpandedMatrix",
     ]),
     ("Detailed itineraries", ["detailedItineraries", "DetailedItinerariesOptions", "ItineraryRow", "ItineraryFeature"]),
+    ("Driving directions", [
+        "drivingDirections", "DrivingDirectionsOptions", "ManeuverRow", "ManeuverFeature",
+        "OsrmPair", "OsrmAnswer", "OsrmRoute", "OsrmStep",
+    ]),
     ("Fares", [
         "setupFareStructure", "SetupFareStructureOptions", "FareStructure", "readFareStructure",
         "writeFareStructure", "paretoFrontier", "ParetoFrontierOptions", "ParetoFrontierTable",

@@ -9,7 +9,8 @@
 #' detailed itineraries ([detailed_itineraries()]), with or without fares
 #' ([setup_fare_structure()], [read_fare_structure()],
 #' [write_fare_structure()], [pareto_frontier()]) and scenarios of car
-#' speeds and traffic stress. It inspects a network with [find_snap()],
+#' speeds and traffic stress; and driving directions
+#' ([driving_directions()]). It inspects a network with [find_snap()],
 #' [street_network_bbox()], [street_network_to_sf()], [street_edges()],
 #' [transit_network_to_sf()], [check_transit_availability()] and
 #' [get_gtfs_errors()]. The routing engine is written in 'Rust' and runs
@@ -35,7 +36,7 @@
 #'   `sf` data frames;
 #' * `options(peabiru.output = "data.table")` (needs 'data.table'):
 #'   `data.table`s: `sf` `data.table`s for isochrone polygons,
-#'   itineraries, the street edges and the transit routes, plain `sf` data
+#'   itineraries, driving directions, the street edges and the transit routes, plain `sf` data
 #'   frames for isochrone lines, street vertices and transit stops, and an
 #'   index on the column `found` of [find_snap()]. A good choice for large
 #'   matrices handled with 'data.table'.

@@ -1,0 +1,75 @@
+---
+title: "Driving directions"
+description: >
+  What a driver is told along a car trip: the maneuvers, the streets and
+  the distances between them, as a table or as a route answer of OSRM.
+---
+
+```{r setup, include = FALSE}
+source("setup.R")
+```
+
+`driving_directions()` gives what a driver is told along the fastest car
+trip of each pair of points: one row per maneuver, with the street that
+follows, the metres and seconds to the next one, and the line between the
+two. The names come from 'OpenStreetMap', so the network has to be built with
+`street_names = TRUE`; any other is an error.
+
+```{r steps, message = FALSE}
+library(peabiru)
+data_path <- system.file("extdata/spo", package = "peabiru")
+network <- build_network(data_path, n_threads = 2, street_names = TRUE)
+points <- read.csv(file.path(data_path, "spo_points.csv"))
+steps <- driving_directions(network, points[1, ], points[21, ],
+                            drop_geometry = TRUE, n_threads = 2)
+steps[, c("type", "modifier", "name", "destination", "distance", "duration")]
+```
+
+As in [Detailed itineraries](itineraries.html), points are paired row by row
+unless `all_to_all = TRUE`, and pairs without a car trip have no rows. Without
+`drop_geometry` the result is an `sf`, with the line driven from each maneuver
+to the next:
+
+```{r map, eval = requireNamespace("sf", quietly = TRUE), fig.alt = "The line of the trip, each stretch between two maneuvers in its own colour, with a point where each maneuver happens."}
+lines <- driving_directions(network, points[1, ], points[21, ], n_threads = 2)
+plot(sf::st_geometry(lines), col = seq_len(nrow(lines)), lwd = 3)
+points(lines$lon, lines$lat, pch = 19)
+```
+
+`type` and `modifier` are words of a fixed list, those of the route steps of
+[OSRM](https://project-osrm.org), to write the instructions from in any
+language. For instance:
+
+```{r say}
+way <- ifelse(is.na(steps$name), steps$destination, steps$name)
+said <- ifelse(steps$type == "depart", paste("Start on", way),
+        ifelse(steps$type == "arrive", "You have arrived",
+        ifelse(steps$modifier == "straight", paste("Go on along", way),
+               paste0("Take ", way, ", ", steps$modifier))))
+writeLines(paste0(said, " (", steps$distance, " m)"))
+```
+
+The way is that of `detailed_itineraries()` with `mode = "CAR"`, and the
+durations of a pair add up to the duration of that itinerary. The distances
+and the lines are of what is driven, from where the origin meets the street
+to where the destination does. What gets a maneuver and what does not is in
+the help of `driving_directions()`.
+
+## The format of OSRM
+
+With `format = "osrm"` each pair has one text: the JSON of a route answer in
+the format of OSRM's route service, whose steps are the maneuvers, for the
+programs that read those.
+
+```{r osrm}
+answer <- driving_directions(network, points[1, ], points[21, ],
+                             format = "osrm", n_threads = 2)
+answer
+substr(answer$osrm, 1, 220)
+```
+
+`geometry` is how the lines are written (`"polyline6"`, the default,
+`"polyline"` or `"geojson"`) and `driving_side` the side of the road the steps
+report. A pair without a trip has a row too, with the code `NoRoute`. The
+steps are not always those OSRM would give for the same way: the differences
+are listed in the help of `driving_directions()`.

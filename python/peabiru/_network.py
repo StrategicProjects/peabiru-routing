@@ -69,7 +69,8 @@ class Network:
             ``vertices`` and ``edges`` of the street network and its
             ``elevation`` model (``"TOBLER"``, ``"MINETTI"`` or ``"NONE"``);
             ``street_names`` (whether it keeps the names of the streets, for
-            [`street_edges()`][peabiru.street_edges]); ``feeds`` (the
+            [`street_edges()`][peabiru.street_edges] and
+            [`driving_directions()`][peabiru.driving_directions]); ``feeds`` (the
             GTFS feed ids), ``stops``, ``patterns``, ``services`` and
             ``frequencies`` (whether any trip is frequency-based) of the
             public transport layer.
@@ -356,7 +357,8 @@ def build_network(
         default nothing is read from or written to ``data_path``.
     street_names : bool, default False
         Whether to keep the names of the streets with the network, for
-        [`street_edges()`][peabiru.street_edges] to give: of each
+        [`street_edges()`][peabiru.street_edges] to give and
+        [`driving_directions()`][peabiru.driving_directions] to use: of each
         OpenStreetMap way, its ``name``, ``ref``, ``destination``,
         ``destination:ref``, ``junction:ref`` and ``highway`` tags. It
         takes a little more memory and changes no result of the other

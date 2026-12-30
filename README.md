@@ -117,6 +117,10 @@ crossed South America from the Atlantic to the Andes.
   `street_names = TRUE` keeps the names, numbers and destinations of its
   streets, and `street_edges()` gives them for the street edges of an
   itinerary, with the exits, roundabouts, ramps and lengths.
+- **Driving directions** (not yet in a release): `driving_directions()`
+  gives what a driver is told along the fastest car trip, one row per
+  maneuver, with the street, the metres and the seconds to the next, or as a
+  route answer in the format of OSRM.
 - **Saved networks** (since 0.1.8): `save_network()` and
   `load_network()` keep a built network in a file and read it back in a
   fraction of the time of building it, with the same results; the file is

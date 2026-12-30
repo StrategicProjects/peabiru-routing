@@ -95,6 +95,11 @@ def itineraries(
     suboptimal_minutes: int = 0, fare: Optional[Dict[str, Any]] = None,
     max_fare: float = ...,
 ) -> Dict[str, Any]: ...
+def driving_directions(
+    network: Network, olat: bytes, olon: bytes, dlat: bytes, dlon: bytes, departure_time: int,
+    max_car_time: int, max_trip_duration: int, walk_speed: float, n_threads: int,
+    drop_geometry: bool, scenario: Scenario, osrm: Optional[Tuple[str, str]],
+) -> Dict[str, Any]: ...
 def trip_options_py(
     network: Network, olat: bytes, olon: bytes, dlat: bytes, dlon: bytes, mode: str,
     transit_modes: str, egress_mode: str, date: int, departure_time: int, time_window: int,

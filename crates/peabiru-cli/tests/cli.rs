@@ -1630,6 +1630,60 @@ fn directions_of_a_car_trip() {
     );
 }
 
+/// The directions the tests of the R, Python and JavaScript packages compare
+/// theirs with (`spo_directions.csv` and `spo_directions.jsonl`, a copy in
+/// each package): four pairs of the sample's points, which between them have
+/// every kind of maneuver the sample has, the last to a place far from any
+/// street. After a deliberate change, `PEABIRU_UPDATE_FIXTURES=1 cargo test
+/// -p peabiru-cli` writes them again.
+#[test]
+fn directions_the_packages_compare_with() {
+    let text = std::fs::read_to_string(points()).unwrap();
+    let rows: Vec<Vec<&str>> = text
+        .lines()
+        .map(|l| l.trim().split(',').collect())
+        .collect();
+    let column = |name: &str| rows[0].iter().position(|c| *c == name).unwrap();
+    let (id, lon, lat) = (column("id"), column("lon"), column("lat"));
+    let csv = |name: &str, which: &[usize], more: &str| {
+        let mut out = String::from("id,lon,lat\n");
+        for &i in which {
+            out += &format!("{},{},{}\n", rows[i][id], rows[i][lon], rows[i][lat]);
+        }
+        file(name, &(out + more))
+    };
+    let o = csv("fixture-o.csv", &[22, 14, 1, 1], "");
+    let d = csv("fixture-d.csv", &[16, 5, 21], "far,-46.9,-23.9\n");
+    let call = |extra: &[&str]| {
+        let mut a = vec!["directions", SPO, "--street-names", "-q"];
+        a.extend(["--origins", &o, "--destinations", &d]);
+        a.extend(DEP);
+        a.extend(extra);
+        ok(&run(&a))
+    };
+    let table = call(&[]);
+    let osrm = call(&["--format", "osrm"]);
+    assert_eq!(osrm.lines().count(), 4);
+    assert!(osrm.lines().last().unwrap().contains("NoRoute"));
+    for dir in [
+        "r/tests/testthat/fixtures",
+        "python/tests/data",
+        "js/tests/data",
+    ] {
+        for (name, now) in [
+            ("spo_directions.csv", &table),
+            ("spo_directions.jsonl", &osrm),
+        ] {
+            let path = format!("{}/../../{dir}/{name}", env!("CARGO_MANIFEST_DIR"));
+            if std::env::var_os("PEABIRU_UPDATE_FIXTURES").is_some() {
+                std::fs::write(&path, now).unwrap();
+            }
+            let kept = std::fs::read_to_string(&path).unwrap();
+            assert!(kept.replace('\r', "") == *now, "{path} differs");
+        }
+    }
+}
+
 /// The streets of a car itinerary, from the ids it writes: with their
 /// names on a network that keeps them, saved or not, and a warning on one
 /// that does not.

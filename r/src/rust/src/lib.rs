@@ -27,6 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 mod demand;
+mod directions;
 mod fares;
 mod inspect;
 mod itinerary;
@@ -1313,6 +1314,7 @@ extendr_module! {
     fn rs_isochrone_lines;
     use inspect;
     use demand;
+    use directions;
     use fares;
     use itinerary;
     use options;

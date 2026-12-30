@@ -1,0 +1,122 @@
+# Driving directions
+
+[`driving_directions()`][peabiru.driving_directions] gives what a driver is
+told along the fastest car trip of each pair of points: one row per
+maneuver, with the street that follows, the metres and seconds to the next
+one, and the line between the two. The names come from OpenStreetMap, so the
+network has to be built with `street_names=True`; any other is an error.
+
+```python
+import peabiru
+
+network = peabiru.build_network(
+    peabiru.sample_data_path(), n_threads=2, street_names=True
+)
+points = peabiru.sample_points()
+steps = peabiru.driving_directions(
+    network, points.iloc[[0]], points.iloc[[20]], drop_geometry=True, n_threads=2
+)
+print(steps[["type", "modifier", "name", "destination", "distance", "duration"]].to_string())
+```
+
+```text
+        type  modifier                             name                         destination  distance  duration
+0     depart      None             Viela dos Estudantes                                None        94        87
+1       turn     right              Rua Helena Zerrener                                None        87        57
+2       turn     right            Rua Conde de Sarzedas                                None        74        17
+3       turn     right                     Rua Glicério                                None       151        24
+4    on ramp     right                             None  Zona Sul;Av. 23 de Maio;Zona Oeste       483        43
+5   new name  straight       Avenida Radial Leste-Oeste                                None       678        52
+6   new name  straight  Viaduto Júlio de Mesquita Filho                                None       406        30
+7   new name  straight            Rua Quatorze de Julho                                None       225        21
+8   new name     right                 Rua São Domingos                                None       218        31
+9       turn      left               Rua Major Quedinho                                None       178        46
+10      turn     right                Rua Santo Antônio                                None       291        81
+11    arrive      None                Rua Santo Antônio                                None         0         0
+```
+
+As in [Detailed itineraries](itineraries.md), points are paired row by row
+unless `all_to_all=True`, and pairs without a car trip have no rows. Without
+`drop_geometry` the result is a GeoDataFrame, with the line driven from each
+maneuver to the next.
+
+`type` and `modifier` are words of a fixed list, those of the route steps of
+[OSRM](https://project-osrm.org), to write the instructions from in any
+language. For instance:
+
+```python
+def say(step):
+    way = step["name"] or step["destination"] or "the road"
+    if step["type"] == "depart":
+        return f"Start on {way}"
+    if step["type"] == "arrive":
+        return "You have arrived"
+    if step["modifier"] == "straight":
+        return f"Go on along {way}"
+    return f"Take {way}, {step['modifier']}"
+
+
+for _, step in steps.iloc[:6].iterrows():
+    print(f"{say(step)} ({step['distance']} m)")
+```
+
+```text
+Start on Viela dos Estudantes (94 m)
+Take Rua Helena Zerrener, right (87 m)
+Take Rua Conde de Sarzedas, right (74 m)
+Take Rua Glicério, right (151 m)
+Take Zona Sul;Av. 23 de Maio;Zona Oeste, right (483 m)
+Go on along Avenida Radial Leste-Oeste (678 m)
+```
+
+The way is that of `detailed_itineraries()` with `mode="CAR"`, and the
+durations of a pair add up to the duration of that itinerary. The distances
+and the lines are of what is driven, from where the origin meets the street
+to where the destination does. What gets a maneuver and what does not is in
+the notes of [`driving_directions()`][peabiru.driving_directions].
+
+## The format of OSRM
+
+With `format="osrm"` each pair has one text: the JSON of a route answer in
+the format of OSRM's route service, whose steps are the maneuvers, for the
+programs that read those.
+
+```python
+import json
+
+answers = peabiru.driving_directions(
+    network, points.iloc[[0]], points.iloc[[20]], format="osrm", n_threads=2
+)
+answer = json.loads(answers["osrm"].iloc[0])
+route = answer["routes"][0]
+print(answer["code"], route["distance"], route["duration"], route["legs"][0]["summary"])
+print(json.dumps(route["legs"][0]["steps"][1]["maneuver"], indent=2))
+```
+
+```text
+Ok 2885 489 Avenida Radial Leste-Oeste, Viaduto Júlio de Mesquita Filho
+{
+  "location": [
+    -46.6295382,
+    -23.555208
+  ],
+  "bearing_before": 317,
+  "bearing_after": 53,
+  "type": "turn",
+  "modifier": "right"
+}
+```
+
+`geometry` is how the lines are written (`"polyline6"`, the default,
+`"polyline"` or `"geojson"`) and `driving_side` the side of the road the
+steps report. A pair without a trip has a row too, with the code `NoRoute`.
+
+### Differences from OSRM's steps
+
+The steps are not always those OSRM would give for the same way: every road
+that ends at another, to both sides, is an `end of road`; a `new name` is
+told only when both the name and the number change and the street is followed
+for 200 m; `rotary` and `roundabout turn` are not used; two turns to opposite
+sides less than 30 m apart that go straight on are one junction; the bearing
+of a ring is that at its junction; and every way out of a ring open to cars
+counts for `exit`, driveways too.
