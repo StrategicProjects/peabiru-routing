@@ -68,12 +68,19 @@ fn by_angle_or_side(j: &Junction) -> Modifier {
 /// priority beside it and none of a higher one that a driver could follow
 /// instead. A street of higher priority that only crosses is no such way:
 /// one that does not go ahead, unless it is the street the car comes by and
-/// `way` is not.
+/// `way` is not. Nor is a way that leaves the street the car comes by, when
+/// `way` is that street: a ramp or slip lane, whatever its priority, or a
+/// street of the same priority that `way` goes straighter on than.
 fn obvious<'a>(way: &WayOn, mut others: impl Iterator<Item = &'a WayOn>) -> bool {
+    let stays = |o: &WayOn| way.same_street && !o.same_street;
+    let straighter = |o: &WayOn| way.angle.abs() < o.angle.abs();
     way.angle.abs() <= OBVIOUS_MAX
         && others.all(|o| match o.priority.cmp(&way.priority) {
             std::cmp::Ordering::Less => true,
-            std::cmp::Ordering::Equal => fold(o.angle - way.angle).abs() >= OBVIOUS_GAP,
+            _ if o.is_link && !way.is_link && stays(o) => true,
+            std::cmp::Ordering::Equal => {
+                fold(o.angle - way.angle).abs() >= OBVIOUS_GAP || (stays(o) && straighter(o))
+            }
             std::cmp::Ordering::Greater => !o.is_ahead() && (way.same_street || !o.same_street),
         })
 }
@@ -124,11 +131,16 @@ pub(super) fn at_junction(streets: &Streets, a: usize, b: usize) -> Option<(Type
     }
     let j = streets.junction(a, b);
     let angle = j.taken.angle;
-    let (from_link, onto_link) = (streets.is_link(a), streets.is_link(b));
-    // a ramp that joins a road has no other way on, and is told
-    if from_link && streets.is_expressway(b) && angle.abs() <= MERGE_MAX {
-        if let Some(road) = streets.joined_road(a, b) {
-            // the ramp comes in by the right of the road when it heads
+    let same = streets.same_street(a, b);
+    let (from_ramp, onto_ramp) = (streets.is_ramp(a), streets.is_ramp(b));
+    // a ramp that joins a road has no other way on, and is told; so is a
+    // road that ends in another, which goes on
+    if streets.is_expressway(b) && angle.abs() <= MERGE_MAX {
+        let joined = streets.joined_road(a, b).filter(|&road| {
+            from_ramp || (!same && j.others.is_empty() && streets.same_street(road, b))
+        });
+        if let Some(road) = joined {
+            // the car comes in by the right of the road when it heads
             // more to the left than the road, and the car moves left
             let heading = match fold(streets.net.out_angle(a) - streets.net.out_angle(road)) {
                 0 => angle,
@@ -143,12 +155,14 @@ pub(super) fn at_junction(streets: &Streets, a: usize, b: usize) -> Option<(Type
         }
     }
     if j.others.is_empty() {
-        return None;
+        // the only way for a car, but a driver sees the other streets
+        let told = angle.abs() > SLIGHT_MAX && streets.others_meet(a, b);
+        return told.then(|| (turn(same), by_angle(angle)));
     }
     if by_angle(angle) == Modifier::Uturn {
-        return Some((turn(streets.same_street(a, b)), Modifier::Uturn));
+        return Some((turn(same), Modifier::Uturn));
     }
-    match (from_link, onto_link) {
+    match (from_ramp, onto_ramp) {
         (false, true) => {
             let kind = if streets.is_expressway(a) {
                 Type::OffRamp
@@ -174,7 +188,7 @@ pub(super) fn at_junction(streets: &Streets, a: usize, b: usize) -> Option<(Type
         };
         return Some((Type::EndOfRoad, side));
     }
-    Some((turn(streets.same_street(a, b)), by_angle_or_side(&j)))
+    Some((turn(same), by_angle_or_side(&j)))
 }
 
 /// What is told at every junction of the path, each on its own, the two

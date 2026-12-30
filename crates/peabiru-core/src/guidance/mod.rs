@@ -107,10 +107,11 @@ pub enum ManeuverType {
     /// The street changes its name, and its number if it has one, with
     /// nothing else to do.
     NewName,
-    /// A ramp joins a motorway or trunk road.
+    /// A ramp joins a motorway or trunk road, or another road becomes part
+    /// of it.
     Merge,
-    /// Onto a ramp or slip lane from a street that is no motorway or trunk
-    /// road.
+    /// Onto a ramp of a motorway or trunk road from a street that is
+    /// neither.
     OnRamp,
     /// Off a motorway or trunk road by a ramp.
     OffRamp,

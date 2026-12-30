@@ -22,6 +22,8 @@ pub(super) struct WayOn {
     pub(super) priority: u8,
     /// Whether it is the street the car comes by ([`Streets::same_street`]).
     pub(super) same_street: bool,
+    /// See [`Streets::is_link`].
+    pub(super) is_link: bool,
 }
 
 impl WayOn {
@@ -66,8 +68,13 @@ impl<'a> Streets<'a> {
         self.names.edge(e)
     }
 
-    /// Whether the edge is a ramp or slip lane: a `highway` that ends in
-    /// `_link`.
+    /// Whether the edge is a ramp of a motorway or trunk road.
+    pub(super) fn is_ramp(&self, e: usize) -> bool {
+        matches!(self.names(e).highway, Some("motorway_link" | "trunk_link"))
+    }
+
+    /// Whether the edge is a lane between two roads, of any class: a
+    /// `highway` that ends in `_link`, ramps and the slip lanes of streets.
     pub(super) fn is_link(&self, e: usize) -> bool {
         self.names(e).highway.is_some_and(|h| h.ends_with("_link"))
     }
@@ -144,6 +151,18 @@ impl<'a> Streets<'a> {
             .filter(move |&e| self.may_turn(a, e))
     }
 
+    /// Whether streets of cars other than those of `a` and `b` meet between
+    /// the two, whichever way they are driven.
+    pub(super) fn others_meet(&self, a: usize, b: usize) -> bool {
+        let at = self.net.edge_to(a);
+        let mut edges = self.net.out_edges(at).iter().chain(self.net.in_edges(at));
+        edges.any(|&e| {
+            let e = e as usize;
+            let of_path = e / 2 == a / 2 || e / 2 == b / 2;
+            !of_path && (self.open_to_cars(e) || self.open_to_cars(e ^ 1))
+        })
+    }
+
     /// Degrees from straight on of the turn from `a` onto `b`, -180 to
     /// 180, positive to the right.
     pub(super) fn angle(&self, a: usize, b: usize) -> i32 {
@@ -155,6 +174,7 @@ impl<'a> Streets<'a> {
             angle: self.angle(a, e),
             priority: self.priority(e),
             same_street: self.same_street(a, e),
+            is_link: self.is_link(e),
         };
         Junction {
             taken: way(b),
@@ -163,8 +183,8 @@ impl<'a> Streets<'a> {
     }
 
     /// The edge of the road a car that comes by `a` joins as it takes `b`:
-    /// of the other edges into that junction that are no ramps, the one
-    /// that `b` carries on straightest.
+    /// of the other edges into that junction that are no ramps nor slip
+    /// lanes, the one that `b` carries on straightest.
     pub(super) fn joined_road(&self, a: usize, b: usize) -> Option<usize> {
         self.net
             .in_edges(self.net.edge_to(a))

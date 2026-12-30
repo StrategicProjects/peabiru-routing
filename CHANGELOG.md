@@ -51,7 +51,9 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   seconds and line to the next one; the bearings before and after it, and
   where it happens. The core also gives the streets that meet there and
   which of them a car may take (`ManeuverJunction`).
-- A bend with no other way to go is not told, nor is going straight on;
+- A bend where no other street meets is not told, nor is going straight on,
+  nor staying on a road that a ramp leaves; ramps are the links of motorways
+  and trunk roads, and those of lesser roads are streets to turn onto;
   slip lanes, divided roads and staggered crossings are one maneuver or
   none; a new street name is told when the street is followed for 200 m or
   more and does not keep its number. Nothing is told at a junction less than
@@ -73,7 +75,9 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   reported. A pair without a trip gives the code `NoRoute`. The command
   writes one JSON object per line and pair, with the ids. Not written: text
   or voice instructions, annotations, lanes, the types `rotary` and
-  `roundabout turn`, and the distance from a point to its street.
+  `roundabout turn`, and the distance from a point to its street. Where the
+  steps differ from those OSRM gives is in the documentation of
+  `osrm_route()`.
 
 ## 0.1.10
 

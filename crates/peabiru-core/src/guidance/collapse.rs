@@ -93,8 +93,8 @@ impl Collapse<'_> {
 
     /// `first` as a slip lane taken to its end, and whether `next`, the
     /// maneuver after it, goes with it: nothing may be told on the way, and
-    /// at the end nothing either or a slight turn that goes on to the same
-    /// side, as a lane meets a street with two directions.
+    /// at the end nothing either or a turn that goes on to the same side,
+    /// not a large one where the street can be taken the other way too.
     fn slip_lane(&self, first: &Told, next: Option<&Told>) -> Option<(Together, bool)> {
         if !is_turn(first) && !matches!(first.kind, Type::OnRamp | Type::OffRamp) {
             return None;
@@ -103,11 +103,10 @@ impl Collapse<'_> {
         let with_next = match next {
             Some(n) if n.at < end => return None,
             Some(n) if n.at == end => {
-                let slight = matches!(
-                    n.modifier,
-                    Some(Modifier::SlightRight | Modifier::SlightLeft)
-                );
-                if !(is_turn(n) && slight && side(n) == side(first)) {
+                let (lane, street) = (self.path.edge(end - 1), self.path.edge(end));
+                let goes_on = self.streets.angle(lane, street).abs() <= SLIP_LANE_END_MAX
+                    || self.streets.alternatives(lane, street).next().is_none();
+                if !(is_turn(n) && goes_on && side(n) == side(first)) {
                     return None;
                 }
                 true

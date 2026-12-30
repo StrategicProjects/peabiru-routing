@@ -155,6 +155,14 @@ The other commands:
 | `fares setup`, `fares read`, `fares write` | fare structures (`.zip` files of five CSV tables) | `setup_fare_structure()`, `read_fare_structure()`, `write_fare_structure()` |
 | `completions` | shell completions (bash, zsh, fish, elvish, PowerShell) | |
 
+The steps of `directions --format osrm` are not always those OSRM would give
+for the same way: every road that ends at another, to both sides, is an
+`end of road`; a `new name` is told only when both the name and the number
+change and the street is followed for 200 m; `rotary` and `roundabout turn`
+are not used; two turns to opposite sides less than 30 m apart that go
+straight on are one junction; the bearing of a ring is that at its junction;
+and every way out of a ring open to cars counts for `exit`, driveways too.
+
 Every command has `--help` with its options and an example, for instance:
 
 ```console

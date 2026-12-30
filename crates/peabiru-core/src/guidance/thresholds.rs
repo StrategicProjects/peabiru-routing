@@ -5,8 +5,8 @@
 /// Up to this angle a turn is `straight`; up to the next ones `slight`,
 /// plain (`left`, `right`) and `sharp`; beyond the last a `uturn`.
 pub(super) const STRAIGHT_MAX: i32 = 20;
-pub(super) const SLIGHT_MAX: i32 = 50;
-pub(super) const PLAIN_MAX: i32 = 130;
+pub(super) const SLIGHT_MAX: i32 = 40;
+pub(super) const PLAIN_MAX: i32 = 120;
 pub(super) const SHARP_MAX: i32 = 170;
 
 /// A street goes straight on, as the obvious way, up to this angle.
@@ -19,9 +19,9 @@ pub(super) const OBVIOUS_GAP: i32 = 35;
 /// are up to this angle.
 pub(super) const AHEAD_MAX: i32 = 45;
 
-/// A ramp joins a road it runs into up to this angle; beyond it the end of
-/// the ramp is a turn.
-pub(super) const MERGE_MAX: i32 = SLIGHT_MAX;
+/// A ramp or a road joins the road it runs into up to this angle; beyond it
+/// its end is a turn.
+pub(super) const MERGE_MAX: i32 = 50;
 
 /// A new name is told when its street is followed at least this far.
 pub(super) const NEW_NAME_MIN_MM: i64 = 200_000;
@@ -32,6 +32,9 @@ pub(super) const AT_END_MM: i64 = 1_000;
 
 /// A slip lane is shorter than this.
 pub(super) const SLIP_LANE_MM: i64 = 60_000;
+/// A turn at the end of a slip lane, to the side of the lane, is part of it
+/// up to this angle where a car could also go another way.
+pub(super) const SLIP_LANE_END_MAX: i32 = 50;
 
 /// Two turns less than this apart are one junction.
 pub(super) const ONE_JUNCTION_MM: i64 = 30_000;

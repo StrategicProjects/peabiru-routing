@@ -763,9 +763,13 @@ pub fn detailed_itineraries_noted(
 /// first maneuver and of the last one before `arrive`; their metres are not
 /// counted.
 ///
-/// A junction gets a maneuver when there is something to say: not where
-/// there is no other way for a car to go, nor where the way goes on as
-/// anyone would expect. Junctions a few metres apart that a driver takes for
+/// A junction gets a maneuver when there is something to say: not at a bend
+/// where no other street meets, nor where the way goes on as anyone would
+/// expect, as along a road that a ramp leaves. Where other streets meet and
+/// a car may take none of them, only a turn of more than 40 degrees is told.
+/// The ramps are those of motorways and trunk roads (`motorway_link`,
+/// `trunk_link`); the links of lesser roads are streets like others.
+/// Junctions a few metres apart that a driver takes for
 /// one (a slip lane, the two carriageways of a divided road, two side
 /// streets not quite in front of each other) get one maneuver or none. A
 /// street that changes name with no turn is told when the new one is
@@ -841,6 +845,16 @@ pub fn driving_directions(
 /// lanes, pronunciations or `rotary` and `roundabout turn` types: every ring
 /// is a `roundabout`. The text of the instructions, in any language, is left
 /// to the program that reads the answer.
+///
+/// The steps are not always those OSRM would give for the same way. Here
+/// every road that ends at another, to both sides, is an `end of road`,
+/// which there is often a `turn`; a `new name` is told only when both the
+/// name and the number change and the street is followed for 200 m, and
+/// never for a street without either; two turns to opposite sides less than
+/// 30 m apart that go straight on are one junction, not two steps; the
+/// bearing of a ring is that at its junction, not further round it, so that
+/// a `right` there can be a `slight right` here; and every way out of a ring
+/// open to cars counts for `exit`, those to car parks and driveways too.
 ///
 /// [`RouteError::Invalid`] when the maneuvers are not all those of one pair,
 /// or have no lines ([`DrivingParams::drop_geometry`]).

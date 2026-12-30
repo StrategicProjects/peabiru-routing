@@ -312,8 +312,9 @@ fn a_bend_with_no_other_way_is_not_told() {
     assert_eq!(t.told((-200.0, 0.0), (10.0, -100.0)), [""; 0]);
 }
 
-/// Another way there that a car may not take is no way: a path, a one-way
-/// street against its direction, a turn that is forbidden.
+/// A way that a car may not take is no other way to go: a path, a one-way
+/// street against its direction, a turn that is forbidden. But a turn where
+/// other streets meet is told, unless it is slight.
 #[test]
 fn ways_closed_to_cars_are_no_alternative() {
     let bend = |t: &mut Town| {
@@ -333,17 +334,34 @@ fn ways_closed_to_cars_are_no_alternative() {
     bend(&mut t);
     let against = [(300.0, 0.0), (0.0, 0.0)];
     t.way(&format!("{RES}Rua B|oneway=yes"), &against);
-    assert_eq!(t.told(from, to), [""; 0]);
+    assert_eq!(t.told(from, to), ["continue left: Rua A"]);
+    // from 35 degrees off straight on, nothing; from 45, a turn
+    for (end, told) in [
+        ((164.0, 115.0), vec![]),
+        ((141.0, 141.0), vec!["continue left: Rua A"]),
+    ] {
+        let mut t = Town::default();
+        t.way(&format!("{RES}Rua A"), &[(-200.0, 0.0), (0.0, 0.0)]);
+        t.way(&format!("{RES}Rua A"), &[(0.0, 0.0), end]);
+        t.way(&format!("{RES}Rua B|oneway=yes"), &against);
+        let way = [(-200.0, 0.0), (0.0, 0.0), end];
+        assert_eq!(inner(&t.follow(&way)), told);
+    }
 
     let mut t = Town::default();
     let a = t.way(&format!("{RES}Rua A"), &[(-300.0, 0.0), (0.0, 0.0)]);
     let north = t.way(&format!("{RES}Rua A"), &[(0.0, 0.0), (0.0, 300.0)]);
     let b = t.way(&format!("{RES}Rua B"), &on);
     assert_eq!(t.told(from, to), ["continue left: Rua A"]);
-    t.restrictions = vec![("no_straight_on", a, (0.0, 0.0), b)];
-    assert_eq!(t.told(from, to), [""; 0]);
-    t.restrictions = vec![("only_left_turn", a, (0.0, 0.0), north)];
-    assert_eq!(t.told(from, to), [""; 0]);
+    let rows = t.drive(from, to);
+    let open = |rows: &[Maneuver]| rows[1].junction.entry.iter().filter(|&&e| e).count();
+    assert_eq!(open(&rows), 2);
+    for (kind, onto) in [("no_straight_on", b), ("only_left_turn", north)] {
+        t.restrictions = vec![(kind, a, (0.0, 0.0), onto)];
+        let rows = t.drive(from, to);
+        assert_eq!(inner(&rows), ["continue left: Rua A"]);
+        assert_eq!(open(&rows), 1);
+    }
 }
 
 #[test]
@@ -550,13 +568,99 @@ fn where_a_ramp_ends() {
     assert_eq!(inner(&t.follow(&way)), ["merge slight right: Via"]);
     t.ways[ramp - 1].1 = vec![(0.0, 300.0), (0.0, 0.0)];
     let way = [(0.0, 300.0), (0.0, 0.0), (300.0, 0.0)];
-    assert_eq!(inner(&t.follow(&way)), ["new name left: Via"]);
+    assert_eq!(inner(&t.follow(&way)), ["turn left: Via"]);
 
     let mut t = Town::default();
     t.way(trunk, &[(0.0, 0.0), (300.0, 0.0)]);
     t.way(link, &[(-300.0, 80.0), (0.0, 0.0)]);
     let way = [(-300.0, 80.0), (0.0, 0.0), (300.0, 0.0)];
     assert_eq!(inner(&t.follow(&way)), ["new name straight: Via"]);
+}
+
+/// The slip lanes of streets that are no motorway nor trunk road are streets
+/// to turn onto, not ramps.
+#[test]
+fn the_links_of_lesser_roads_are_streets() {
+    for (class, ramp) in [("trunk", true), ("primary", false), ("tertiary", false)] {
+        let mut t = Town::default();
+        let road = format!("highway={class}|name=Via");
+        t.way(&road, &[(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0)]);
+        let link = format!("highway={class}_link|oneway=yes");
+        let end = (200.0, -170.0);
+        t.way(&link, &[(0.0, 0.0), end]);
+        t.way(&format!("{RES}Rua"), &[(200.0, -400.0), end, (200.0, 0.0)]);
+        t.way(&link, &[end, (400.0, -170.0)]);
+        let west = (-300.0, 0.0);
+        let told = inner(&t.follow(&[west, (0.0, 0.0), end, (400.0, -170.0)]));
+        let first = if ramp {
+            "off ramp slight right: -"
+        } else {
+            "turn slight right: -"
+        };
+        assert_eq!(told[0], first, "{class}");
+        let told = inner(&t.follow(&[(200.0, -400.0), end, (400.0, -170.0)]));
+        let kind = if ramp { "on ramp" } else { "turn" };
+        assert_eq!(told, [format!("{kind} right: -")], "{class}");
+    }
+}
+
+/// Going on along a street is nothing to say where another way leaves it
+/// beside: a ramp, whatever its class, or a street of the same class that is
+/// not the straighter of the two.
+#[test]
+fn staying_on_the_street_is_the_obvious_way() {
+    let (west, o) = ((-300.0, 0.0), (0.0, 0.0));
+    let split = |side: &str, on: At, off: At| {
+        let mut t = Town::default();
+        let road = "highway=trunk|name=Anel|ref=101|oneway=yes";
+        t.way(road, &[west, o]);
+        t.way(road, &[o, on]);
+        t.way(&format!("highway={side}|oneway=yes"), &[o, off]);
+        [on, off].map(|to| inner(&t.follow(&[west, o, to])))
+    };
+    let (straight, bent) = ((300.0, 0.0), (300.0, -60.0));
+    // the ramp of a motorway, a class above the road it leaves
+    let [on, off] = split("motorway_link", straight, bent);
+    assert_eq!((on, off), (vec![], vec!["off ramp slight right: -".into()]));
+    // even one that goes on straighter than the road
+    let [on, off] = split("motorway_link", bent, straight);
+    assert_eq!(on, [""; 0]);
+    assert_eq!(off, ["off ramp slight left: -"]);
+    // another road of the same class
+    let [on, off] = split("trunk|name=Via", straight, bent);
+    assert_eq!((on, off), (vec![], vec!["turn slight right: Via".into()]));
+    let [on, off] = split("trunk|name=Via", bent, straight);
+    assert_eq!(on, ["fork slight right: Anel"]);
+    assert_eq!(off, ["fork slight left: Via"]);
+    // one of a higher class
+    let [on, _] = split("motorway|name=Via", straight, bent);
+    assert_eq!(on, ["continue slight left: Anel"]);
+}
+
+/// A road that is no ramp ends in another, which goes on.
+#[test]
+fn two_roads_that_become_one() {
+    let (o, east) = ((0.0, 0.0), (300.0, 0.0));
+    let joins = |class: &str, name: &str, other: &str, from: At| {
+        let mut t = Town::default();
+        let road = |name: &str| format!("highway={class}|name={name}|oneway=yes");
+        t.way(&road("Anel"), &[(-300.0, 0.0), o]);
+        t.way(&road(other), &[o, east]);
+        t.way(&road(name), &[from, o]);
+        inner(&t.follow(&[from, o, east]))
+    };
+    let (right, left) = ((-300.0, -80.0), (-300.0, 80.0));
+    let told = joins("trunk", "Via", "Anel", right);
+    assert_eq!(told, ["merge slight left: Anel"]);
+    let told = joins("motorway", "Via", "Anel", left);
+    assert_eq!(told, ["merge slight right: Anel"]);
+    // the two parts of one road, a road that ends there with the car's, and
+    // streets
+    assert_eq!(joins("trunk", "Anel", "Anel", right), [""; 0]);
+    let told = joins("trunk", "Via", "Outra", right);
+    assert_eq!(told, ["new name straight: Outra"]);
+    let told = joins("primary", "Via", "Anel", right);
+    assert_eq!(told, ["new name straight: Anel"]);
 }
 
 /// A ramp that splits in two, and one with a street out of its side.
@@ -689,12 +793,9 @@ fn a_slip_lane_is_one_turn() {
             assert_eq!((turn.lon, turn.lat), (degrees((-30.0, 0.0)).1, 0.0));
         }
     }
-    // a longer one is a ramp
+    // a longer one is a street of its own
     let told = inner(&slip_lane(link, "|oneway=yes", 50.0));
-    assert_eq!(
-        told,
-        ["on ramp slight right: -", "new name slight right: Rua B"]
-    );
+    assert_eq!(told, ["turn right: -", "turn right: Rua B"]);
 }
 
 /// Rua L comes to Rua M from the west and goes on to the east 20 m further
@@ -941,9 +1042,9 @@ fn the_modifier_of_an_angle() {
     use ManeuverModifier::*;
     for (from, to, right, left) in [
         (0, 20, Straight, Straight),
-        (21, 50, SlightRight, SlightLeft),
-        (51, 130, Right, Left),
-        (131, 170, SharpRight, SharpLeft),
+        (21, 40, SlightRight, SlightLeft),
+        (41, 120, Right, Left),
+        (121, 170, SharpRight, SharpLeft),
         (171, 180, Uturn, Uturn),
     ] {
         for angle in [from, to] {
@@ -1152,6 +1253,10 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
                     | ManeuverType::NewName
                     | ManeuverType::Merge
             ) || j.from == j.to;
+            // or a turn where other streets meet that a car may not take
+            let angle = m.bearing_after.unwrap() - m.bearing_before.unwrap();
+            let bent = junction::fold(angle).abs() > thresholds::SLIGHT_MAX;
+            let told_anyway = told_anyway || (j.bearings.len() > 2 && bent);
             assert!(others > 0 || told_anyway, "pair {i}: {m:?}");
         }
 
