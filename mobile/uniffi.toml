@@ -1,0 +1,13 @@
+# How the Swift code is generated (build-ios.sh). The C functions are the
+# module PeabiruFFI of the XCFramework; the Swift code is compiled into the
+# module Peabiru, next to the files written by hand (swift/Sources/Peabiru).
+[bindings.swift]
+module_name = "Peabiru"
+ffi_module_name = "PeabiruFFI"
+ffi_module_filename = "PeabiruFFI"
+# results are values that do not change; what a caller fills in is mutable
+generate_immutable_records = true
+mutable_records = ["Bearing", "Coordinate", "MatchOptions", "RouteOptions"]
+generate_case_iterable_conformance = true
+# PeabiruError says its own message (swift/Sources/Peabiru/PeabiruError.swift)
+omit_localized_error_conformance = true

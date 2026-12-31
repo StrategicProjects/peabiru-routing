@@ -265,6 +265,21 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   a country is in their documentation.
 - Without these no result changes.
 
+### Swift package for car navigation on iOS
+
+- `mobile/` has a new crate, `peabiru-mobile`, and the Swift package `Peabiru`
+  over it (UniFFI): a `Network` opened from a file that
+  `peabiru build ... --save-network FILE --mappable` wrote, with
+  `route(from:to:bearing:options:)`, `matchTrace(points:options:)`,
+  `snap(point:bearing:)` and `verify(path:)`, as typed values and errors. The
+  calls that take time are `async` and stop when their task is cancelled.
+- The memory of every call is bounded whatever the size of the network: a route
+  and the matching of a trace need the car hierarchy and are an error without
+  it, and a trace has at most 10,000 points and 5,000 km.
+- `mobile/build-ios.sh` builds the package, with an XCFramework for iOS, its
+  simulator and macOS, and `mobile/ios-example` is an app that draws a route.
+  Neither is published yet.
+
 ## 0.1.10
 
 ### Isochrones: a ring inscribed in another no longer stops the polygons (all packages)

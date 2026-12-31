@@ -46,6 +46,15 @@ memoria/
 /js/node_modules/
 /js/*.tgz
 
+# Swift package build products (mobile/build-ios.sh, mobile/make-networks.sh)
+/mobile/target/
+/mobile/swift/PeabiruFFI.xcframework/
+/mobile/swift/Sources/Peabiru/Generated/
+/mobile/swift/Tests/Networks/
+/mobile/swift/.build/
+/mobile/swift/.swiftpm/
+xcuserdata/
+
 # Documentation sites (site/build.sh)
 /_site/
 /site/rust/theme/favicon.svg

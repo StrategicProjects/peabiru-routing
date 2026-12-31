@@ -1,0 +1,197 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+		/* The files of PeabiruExample/ are those of the app: Xcode reads the
+		   folder, and none is listed here. */
+		EA0000000000000000000001 /* PeabiruExample */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PeabiruExample;
+			sourceTree = "<group>";
+		};
+		EA0000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				EA0000000000000000000001 /* PeabiruExample */,
+				EA0000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		EA0000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				EA0000000000000000000004 /* PeabiruExample.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		EA0000000000000000000004 /* PeabiruExample.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = PeabiruExample.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+
+		/* The package of ../swift */
+		EA0000000000000000000005 /* ../swift */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../swift;
+		};
+		EA0000000000000000000006 /* Peabiru */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Peabiru;
+		};
+		EA0000000000000000000007 /* Peabiru in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = EA0000000000000000000006 /* Peabiru */;
+		};
+
+		EA0000000000000000000008 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA0000000000000000000009 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EA0000000000000000000007 /* Peabiru in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA000000000000000000000A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA000000000000000000000B /* PeabiruExample */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EA000000000000000000000C /* Configurations of the target */;
+			buildPhases = (
+				EA0000000000000000000008 /* Sources */,
+				EA0000000000000000000009 /* Frameworks */,
+				EA000000000000000000000A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				EA0000000000000000000001 /* PeabiruExample */,
+			);
+			name = PeabiruExample;
+			packageProductDependencies = (
+				EA0000000000000000000006 /* Peabiru */,
+			);
+			productName = PeabiruExample;
+			productReference = EA0000000000000000000004 /* PeabiruExample.app */;
+			productType = "com.apple.product-type.application";
+		};
+		EA000000000000000000000D /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+			};
+			buildConfigurationList = EA000000000000000000000E /* Configurations of the project */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = EA0000000000000000000002;
+			packageReferences = (
+				EA0000000000000000000005 /* ../swift */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = EA0000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				EA000000000000000000000B /* PeabiruExample */,
+			);
+		};
+
+		EA000000000000000000000F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		EA0000000000000000000010 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		EA000000000000000000000E /* Configurations of the project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EA000000000000000000000F /* Debug */,
+				EA0000000000000000000010 /* Release */,
+			);
+			defaultConfigurationName = Release;
+		};
+		EA0000000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				/* the library has no Intel simulator */
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "org.strategicprojects.peabiru.example";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		EA0000000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "org.strategicprojects.peabiru.example";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		EA000000000000000000000C /* Configurations of the target */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EA0000000000000000000011 /* Debug */,
+				EA0000000000000000000012 /* Release */,
+			);
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = EA000000000000000000000D /* Project object */;
+}

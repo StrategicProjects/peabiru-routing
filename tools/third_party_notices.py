@@ -2,8 +2,9 @@
 """Licence notices of the Rust crates compiled into peabiru's binaries.
 
 The Python extension module, the R package's shared library, the npm
-package's WebAssembly module and the command-line tool link code from other
-crates (pyo3, extendr, wasm-bindgen, miniz_oxide, ...). Their licences ask for their copyright notices and licence texts to
+package's WebAssembly module, the library of the Swift package and the
+command-line tool link code from other crates (pyo3, extendr, wasm-bindgen,
+UniFFI, miniz_oxide, ...). Their licences ask for their copyright notices and licence texts to
 travel with the binaries, so this script writes, for each binary, a file
 with every crate linked into it: name, version, licence expression,
 authors, repository and the licence files the crate itself ships. It also
@@ -21,7 +22,8 @@ It needs only Python 3.8+ and cargo; `cargo metadata --locked` reads the
 lockfiles as they are and fetches the crates' sources if they are missing.
 
 Which crates count as linked: starting from the package, follow its normal
-dependencies (not build or dev dependencies) on any target platform. A
+dependencies (not build or dev dependencies) on any target platform, or on
+the one named for a binary that is built for that alone. A
 procedural-macro crate is included, because the code it expands to is
 compiled into the binary, but its own dependencies (syn, quote, ...) run
 only inside the compiler and are not followed. The crates of this
@@ -42,31 +44,43 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# (output file, manifest, package, what the binary is)
+# (output file, manifest, package, what the binary is, target platform if it
+# is not any)
 NOTICES = [
     (
         "python/LICENSE-RUST-CRATES",
         "Cargo.toml",
         "peabiru-python",
         "the Python package's extension module (peabiru/_peabiru)",
+        None,
     ),
     (
         "r/inst/LICENSE-RUST-CRATES",
         "r/src/rust/Cargo.toml",
         "peabiru",
         "the R package's shared library (libs/peabiru)",
+        None,
     ),
     (
         "crates/peabiru-cli/LICENSE-RUST-CRATES",
         "Cargo.toml",
         "peabiru-cli",
         "the peabiru command-line tool",
+        None,
     ),
     (
         "js/LICENSE-RUST-CRATES",
         "js/Cargo.toml",
         "peabiru-js",
         "the npm package's WebAssembly module (pkg/peabiru_bg.wasm)",
+        None,
+    ),
+    (
+        "mobile/LICENSE-RUST-CRATES",
+        "mobile/Cargo.toml",
+        "peabiru-mobile",
+        "the library of the Swift package (PeabiruFFI.xcframework)",
+        "aarch64-apple-ios",
     ),
 ]
 
@@ -82,12 +96,13 @@ COPIES = {
         "python",
         "r/inst",
         "js",
+        "mobile",
     ],
 }
 
 # Root licence files copied under another name: {copy: root file}. npm
-# packages conventionally carry their licence as LICENSE.
-RENAMED_COPIES = {"js/LICENSE": "LICENSE-MIT"}
+# packages conventionally carry their licence as LICENSE, and Swift packages.
+RENAMED_COPIES = {"js/LICENSE": "LICENSE-MIT", "mobile/LICENSE": "LICENSE-MIT"}
 
 # Crates whose published package ships no licence file. The text below was
 # taken from the crate's repository at the tag of the version named; when
@@ -115,12 +130,34 @@ NO_LICENSE_FILE = {
     for name in ("extendr-api", "extendr-ffi", "extendr-macros")
 }
 
+# UniFFI is under the MPL-2.0: whoever gets a binary with it must be told
+# where its source is, which the entries of the crates do (their versions,
+# unmodified, from its repository).
+UNIFFI_SOURCE = "https://github.com/mozilla/uniffi-rs/blob/v0.33.0/LICENSE"
+UNIFFI_LICENSE = (ROOT / "tools/licenses/MPL-2.0.txt").read_text(encoding="utf-8")
+UNIFFI_AUTHORS = [
+    "The UniFFI contributors (not stated in the crate's Cargo.toml); source of this "
+    "version: https://github.com/mozilla/uniffi-rs/tree/v0.33.0"
+]
+NO_LICENSE_FILE.update(
+    {
+        (name, "0.33.0"): (UNIFFI_SOURCE, UNIFFI_LICENSE, UNIFFI_AUTHORS)
+        for name in (
+            "uniffi",
+            "uniffi_core",
+            "uniffi_internal_macros",
+            "uniffi_macros",
+            "uniffi_pipeline",
+        )
+    }
+)
+
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense)", re.I)
 RULE = "=" * 78
 THIN = "-" * 78
 
 
-def metadata(manifest: str) -> dict:
+def metadata(manifest: str, platform: str | None = None) -> dict:
     out = subprocess.run(
         [
             "cargo",
@@ -130,6 +167,7 @@ def metadata(manifest: str) -> dict:
             "--locked",
             "--manifest-path",
             str(ROOT / manifest),
+            *(["--filter-platform", platform] if platform else []),
         ],
         check=True,
         stdout=subprocess.PIPE,
@@ -203,8 +241,8 @@ def normalise(text: str) -> str:
     return text.replace("\r\n", "\n").strip("\n") + "\n"
 
 
-def notices(manifest: str, package: str, what: str, lockfile: str) -> str:
-    meta = metadata(manifest)
+def notices(manifest: str, package: str, what: str, platform: str | None, lockfile: str) -> str:
+    meta = metadata(manifest, platform)
     crates = closure(meta, package, linked_only=True)
     # every distinct licence text once, in order of first use
     texts: dict = {}
@@ -282,8 +320,8 @@ def lockfile_of(manifest: str) -> str:
 
 def expected() -> dict:
     files = {}
-    for out, manifest, package, what in NOTICES:
-        files[out] = notices(manifest, package, what, lockfile_of(manifest))
+    for out, manifest, package, what, platform in NOTICES:
+        files[out] = notices(manifest, package, what, platform, lockfile_of(manifest))
     out, manifest, package = AUTHORS
     files[out] = authors_file(manifest, package, lockfile_of(manifest))
     for name, dirs in COPIES.items():

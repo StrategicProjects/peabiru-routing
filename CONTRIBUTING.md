@@ -44,7 +44,7 @@ here. A suspected vulnerability is reported privately, as
 CI runs these; run the ones your change touches before you push.
 
 ```sh
-cargo fmt --all --check                       # also in js/ and r/src/rust, which are outside the workspace
+cargo fmt --all --check                       # also in js/, mobile/ and r/src/rust, which are outside the workspace
 cargo clippy --all-targets -- -D warnings
 cargo test --release
 python3 tools/third_party_notices.py --check  # licence notices of the linked crates
@@ -54,6 +54,7 @@ bash tools/public_api.sh                      # public API of peabiru-core (need
 R CMD INSTALL r && Rscript -e 'testthat::test_local("r")'
 (cd python && maturin develop --release && python -m pytest)
 sh js/build.sh && node --test js/tests/*.test.mjs
+bash mobile/build-ios.sh && bash mobile/make-networks.sh && swift test --package-path mobile/swift  # needs Xcode
 ```
 
 The comparison with r5r needs Java 21 and the r5r package:

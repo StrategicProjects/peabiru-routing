@@ -1,0 +1,48 @@
+[package]
+name = "peabiru-mobile"
+description = "Swift bindings of the peabiru routing core: offline car navigation on iOS, for the Swift package Peabiru"
+version = "0.1.10"
+authors = [
+    "André Leite <leite@castlab.org>",
+    "Marcos Wasiliew <marcos.wasiliew@gmail.com>",
+    "Hugo Vasconcelos <hugo.vasconcelos@ufpe.br>",
+    "Carlos Amorim <carlos.agaf@ufpe.br>",
+    "Diogo Bezerra <diogo.bezerra@ufpe.br>",
+    "Júlia Nascimento Barreto <juliabarreto@gd.seplag.pe.gov.br>",
+]
+edition = "2021"
+rust-version = "1.96"
+license = "MIT AND Apache-2.0 AND BSD-3-Clause"
+repository = "https://github.com/StrategicProjects/peabiru-routing"
+publish = false
+
+[lib]
+# staticlib: what the XCFramework holds. cdylib: what the Swift bindings are
+# generated from (and, later, what an Android app would load). lib: the tests.
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen-swift"
+path = "src/bin/uniffi-bindgen-swift.rs"
+required-features = ["bindgen"]
+
+[features]
+# The generator of the Swift code, run by build-ios.sh. Never part of the
+# library.
+bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
+
+[dependencies]
+peabiru-core = { path = "../crates/peabiru-core", version = "0.1.10" }
+# The C functions that Swift calls and the Swift code that calls them.
+uniffi = { version = "0.33.0", default-features = false, features = ["macro-scaffolding"] }
+
+# Like js/ and the R package's crate, this one is outside the root workspace:
+# it is built for iOS by build-ios.sh, has its own lockfile, and keeps UniFFI
+# out of the root's tests, clippy and minimum-Rust-version jobs.
+[workspace]
+
+[profile.release]
+lto = true
+codegen-units = 1
+# a panic of the core is caught and made an error (src/error.rs)
+panic = "unwind"

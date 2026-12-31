@@ -36,6 +36,10 @@ Checks before publishing: `python3 tools/third_party_notices.py --check`
 `cargo +1.81 check --locked -p peabiru-core -p peabiru-cli` (the minimum
 supported Rust), and the CI green on `main`.
 
+The crate of the Swift package names the core's version too, twice, in
+`mobile/Cargo.toml` (and its `Cargo.lock`): with another one there the check of
+the licences fails. The Swift package itself is not published yet.
+
 ## 2. The packages
 
 Then, as for 0.0.1: the GitHub release (tag `vX.Y.Z`, which runs

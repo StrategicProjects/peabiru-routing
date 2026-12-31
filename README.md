@@ -39,6 +39,7 @@ query and thread.
 | `peabiru` | R | [`r/`](r) (extendr) | CRAN, not published yet |
 | `peabiru` | Python | [`python/`](python) (PyO3, maturin) | [PyPI](https://pypi.org/project/peabiru/) |
 | `peabiru` | JavaScript (browsers, Node) | [`js/`](js) (WebAssembly, wasm-bindgen) | [npm](https://www.npmjs.com/package/peabiru) |
+| `Peabiru` | Swift (iOS, car navigation) | [`mobile/`](mobile) (UniFFI) | not published yet |
 | `peabiru-core` | Rust | [`crates/peabiru-core`](crates/peabiru-core) | [crates.io](https://crates.io/crates/peabiru-core) |
 | `peabiru` | command line | [`crates/peabiru-cli`](crates/peabiru-cli) | [crates.io](https://crates.io/crates/peabiru-cli) |
 
@@ -327,6 +328,9 @@ site/build.sh                                       # documentation sites, into 
   ordered as libstdc++ orders them, differently from macOS, and the file
   system lists the GTFS feeds of a directory in another order (the feeds
   load in that order).
+- [`mobile.yml`](.github/workflows/mobile.yml), on the changes that touch it:
+  the Swift package, tested on macOS, and its sample app, built for the
+  simulator.
 - `python-release.yml` and `npm-release.yml` build, test and publish the
   releases.
 
