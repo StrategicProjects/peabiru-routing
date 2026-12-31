@@ -110,7 +110,8 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   its own that say the file and the byte of what they cannot read;
   `traces_from_bytes()` does it from memory. GeoJSON whose `crs` names
   SIRGAS 2000, SAD69, Corrego Alegre 1970-72, a UTM zone of these or of WGS
-  84, Brazil Polyconic or Pseudo-Mercator is converted to WGS 84; any other
+  84, Brazil Polyconic or Pseudo-Mercator is converted to WGS 84 (SAD69 by
+  the shift of EPSG:15485, `-67.35, 3.88, -38.22`, as PROJ does in Brazil); any other
   `crs`, or one that is a link, is an error, and nothing that a file points
   to is opened. `peabiru match --trace` takes those and CSV points. Times are
   not read, nor are KMZ files.

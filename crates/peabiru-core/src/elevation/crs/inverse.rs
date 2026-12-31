@@ -20,15 +20,24 @@
 //! Against PROJ 9.8.1 with the same datum shifts, 20 thousand points per
 //! system are within 4 mm up to 6 degrees from the central meridian, 2 cm up
 //! to 9 and 8 cm up to 12, where the series of the projection itself ends
-//! ([`REACH_TM`]). The shifts are those of the table of the elevation: for
-//! SAD69 `-59, -11, -52`, up to 17 m from the places that others in use give
-//! (EPSG:15485, `-67.35, 3.88, -38.22`).
+//! ([`REACH_TM`]). The shifts are those of the table of the elevation, but for
+//! SAD69: the table has `-59, -11, -52`, which a raster is read with, and
+//! lines are moved by `-67.35, 3.88, -38.22` ([`SAD69_OF_LINES`]), the
+//! shift of EPSG:15485 that PROJ applies in Brazil, up to 17 m from the
+//! other: a line drawn over a map elsewhere then falls on the same streets
+//! here.
 
 use super::{
     e2, from_geocentric, mlfn, polyconic, pseudo_mercator, to_degrees, to_geocentric,
     transverse_mercator, Crs, Datum, Ellipsoid, Projection, WGS84,
 };
 use crate::fdlibm;
+
+/// SAD69 for the lines of files: the ellipsoid of the table and the
+/// geocentric translation of EPSG:15485 (SAD69 to SIRGAS 2000 (1), by IBGE;
+/// `TOWGS84[-67.35, 3.88, -38.22]`), from WGS 84 to SAD69 as the table
+/// writes its own.
+const SAD69_OF_LINES: [f64; 3] = [67.35, -3.88, 38.22];
 
 /// Times a place is moved by what it misses. The formulas alone leave up to
 /// 1.3e-7 degrees (14 mm) in the area of use of the systems, one round
@@ -75,6 +84,16 @@ impl Crs {
     /// there is no such place, or it is too far from where the projection is
     /// used.
     pub(crate) fn invert(&self, x: f64, y: f64) -> Option<(f64, f64)> {
+        let datum = match self.datum {
+            Datum::Shift(e, _) if self.datum == super::SAD69 => Datum::Shift(e, SAD69_OF_LINES),
+            datum => datum,
+        };
+        self.invert_by(datum, x, y)
+    }
+
+    /// [`Crs::invert`] with the datum given: with the system's own, what
+    /// [`Crs::apply`] takes to `x` and `y`.
+    fn invert_by(&self, datum: Datum, x: f64, y: f64) -> Option<(f64, f64)> {
         let e = self.datum.ellipsoid();
         let (lon, lat) = match self.projection {
             None => (x, y),
@@ -84,7 +103,7 @@ impl Crs {
         if !(lon.abs() <= 180.0 && lat.abs() <= 90.0) {
             return None;
         }
-        let (e, shift) = match self.datum {
+        let (e, shift) = match datum {
             Datum::Wgs84 => return Some((lon, lat)),
             Datum::Ellipsoid(e) => (e, [0.0; 3]),
             Datum::Shift(e, d) => (e, d),
@@ -250,7 +269,7 @@ mod tests {
         for _ in 0..n {
             let (lon, lat) = (roll(in_range(&mut rng, lon)), in_range(&mut rng, lat));
             let (x, y) = crs.apply(lon, lat);
-            let Some((blon, blat)) = crs.invert(x, y) else {
+            let Some((blon, blat)) = crs.invert_by(crs.datum, x, y) else {
                 panic!("EPSG:{code}: {lon},{lat} -> {x},{y} is no place");
             };
             worst = worst.max(roll(blon - lon).abs()).max((blat - lat).abs());
@@ -368,6 +387,57 @@ mod tests {
         // WGS 84 is as it is
         let w = lookup(4326).unwrap();
         assert_eq!(w.invert(-51.25, -30.01), Some((-51.25, -30.01)));
+    }
+
+    /// SAD69 by the shift of EPSG:15485, as PROJ 9.8.1 has these places (its
+    /// own choice for EPSG:4618 and EPSG:29193 in Brazil), and not by that of
+    /// the table, which is some metres away.
+    #[test]
+    fn sad69_of_lines() {
+        for (code, x, y, lon, lat) in [
+            (
+                4618,
+                -34.9,
+                -8.05,
+                -34.900_320_712_056_58,
+                -8.050_413_443_345_425,
+            ),
+            (
+                4618,
+                -46.63,
+                -23.55,
+                -46.630_453_415_381_01,
+                -23.550_489_452_293_395,
+            ),
+            (
+                29195,
+                290_000.0,
+                9_110_000.0,
+                -34.905_833_718_868_28,
+                -8.047_541_673_011_546,
+            ),
+            (
+                29193,
+                333_000.0,
+                7_394_000.0,
+                -46.636_632_179_931_425,
+                -23.556_190_543_658_442,
+            ),
+        ] {
+            let crs = lookup(code).unwrap();
+            let (blon, blat) = crs.invert(x, y).unwrap();
+            let missed = (blon - lon).abs().max((blat - lat).abs());
+            assert!(missed < 1e-7, "EPSG:{code}: {blon},{blat}");
+            let (tlon, tlat) = crs.invert_by(crs.datum, x, y).unwrap();
+            let apart = (tlon - lon).abs().max((tlat - lat).abs());
+            assert!(apart > 5e-5, "EPSG:{code}: the shift of the table");
+        }
+        // no other system is moved
+        for code in [4674, 4225, 31983, 22523, 32723, 5880, 3857] {
+            let crs = lookup(code).unwrap();
+            let (x, y) = crs.apply(-46.63, -23.55);
+            assert_eq!(crs.invert(x, y), crs.invert_by(crs.datum, x, y));
+        }
     }
 
     #[test]

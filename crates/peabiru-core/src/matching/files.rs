@@ -49,7 +49,9 @@ use std::path::Path;
 /// 32601-32660 and 32701-32760 (WGS 84), 31965-31985, 6210, 6211 and 5396
 /// (SIRGAS 2000), 29168-29172 and 29187-29195 (SAD69) and 22521-22525
 /// (Corrego Alegre), 5880 (SIRGAS 2000 / Brazil Polyconic) and 3857 (WGS 84 /
-/// Pseudo-Mercator).
+/// Pseudo-Mercator). The places of SAD69 are moved to WGS 84 by the
+/// geocentric translation of EPSG:15485 (`-67.35, 3.88, -38.22` metres), as
+/// PROJ moves them in Brazil.
 ///
 /// ```no_run
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {

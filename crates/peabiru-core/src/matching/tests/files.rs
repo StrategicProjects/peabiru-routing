@@ -592,7 +592,14 @@ fn geojson_of_other_systems() {
         assert_eq!(traces[0].points.len(), want.len());
         for (a, b) in traces[0].points.iter().zip(&want) {
             let missed = (a.0 - b.0).abs().max((a.1 - b.1).abs());
-            assert!(missed < 1e-9, "{name}: {a:?}, not {b:?}");
+            // the lines of SAD69 are moved by another shift than the one
+            // that made these coordinates, some metres away (the places
+            // themselves are tested in `elevation/crs/inverse.rs`)
+            let near = match code {
+                4618 | 29195 => 1e-5..2e-4,
+                _ => 0.0..1e-9,
+            };
+            assert!(near.contains(&missed), "{name}: {a:?}, not {b:?}");
         }
     }
     // coordinates of another system than the one named
