@@ -105,9 +105,9 @@ test_that("files that are not a saved network are refused", {
   expect_error(load_network(other), "damaged")
   # another version of the format
   newer <- bytes
-  newer[9] <- as.raw(4)
+  newer[9] <- as.raw(5)
   writeBin(newer, other)
-  expect_error(load_network(other), "saved in format 4 by peabiru .* reads formats 1 to 3 only: build the network again")
+  expect_error(load_network(other), "saved in format 5 by peabiru .* reads formats 1 to 4 only: build the network again")
   # something else altogether
   writeLines("stop_id,stop_name", other)
   expect_error(load_network(other), "not a saved peabiru network")

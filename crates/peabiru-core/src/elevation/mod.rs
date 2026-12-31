@@ -434,7 +434,7 @@ pub(crate) fn apply(
     let r = Raster::parse(raster)?;
     let (s, suspect) = sample(net, &r, threads)?;
     let n = s.vertex_dm.len() + s.profile_dm.iter().map(Vec::len).sum::<usize>();
-    net.edge_slope = edge_factors(net, &s, model);
+    net.edge_slope = edge_factors(net, &s, model).into();
     net.elevation = model;
     net.elevation_warnings = suspect_warnings(suspect, n, r.nodata, &r.crs.label());
     net.forget_kept();

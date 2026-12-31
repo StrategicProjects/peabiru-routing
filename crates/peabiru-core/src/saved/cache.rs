@@ -71,9 +71,8 @@ pub struct CachedNetwork {
 /// costs ([`BuildOptions::elevation`]), the `.tif` raster (and a `.prj`
 /// file beside it), each by its name, size and modification time;
 /// [`BuildOptions::elevation`], [`BuildOptions::ignore_gtfs_errors`],
-/// [`BuildOptions::street_names`], [`BuildOptions::car_hierarchy`] and
-/// [`CacheParams::notes`]. A network
-/// read from a valid cache gives the same results as the one built, in
+/// [`BuildOptions::street_names`], [`BuildOptions::car_hierarchy`],
+/// [`BuildOptions::car_only`] and [`CacheParams::notes`]. A network read from a valid cache gives the same results as the one built, in
 /// every function (it is the network that was saved, see
 /// [`Network::save`]). Size and modification time are what is compared,
 /// not the contents: a file replaced by another of the same size and
@@ -202,6 +201,10 @@ fn input_key(
     // the same for the car hierarchy
     if opts.car_hierarchy {
         let _ = writeln!(key, "option\tcar_hierarchy=true");
+    }
+    // and for a network for cars alone
+    if opts.car_only {
+        let _ = writeln!(key, "option\tcar_only=true");
     }
     let mut notes: Vec<_> = notes.iter().collect();
     notes.sort();

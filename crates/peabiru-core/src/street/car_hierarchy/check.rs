@@ -51,8 +51,8 @@ pub(crate) fn cost(net: &StreetNetwork, trip: &Trip, start: (u32, i32), to: &Spl
     }
     for (i, &e) in trip.edges.iter().enumerate() {
         for r in net.restrictions_starting_at(e) {
-            let r = &net.restrictions[r as usize];
-            let mut rule = r.via_edges.clone();
+            let r = net.restrictions.at(r as usize);
+            let mut rule = r.via_edges.to_vec();
             rule.push(r.to_edge);
             let after = &all[i + 1..];
             let same = after.iter().zip(&rule).take_while(|(a, b)| a == b).count();

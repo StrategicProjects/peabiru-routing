@@ -73,6 +73,23 @@ pub struct BuildOptions {
     /// changes the car speeds, and a network derived from this one with new
     /// stops, are searched without it.
     pub car_hierarchy: bool,
+    /// Keep only what a car needs (`false` by default): the street segments
+    /// open to cars, their names and the turn restrictions on them. The
+    /// network, in memory and saved, is then smaller, and
+    /// [`driving_directions`](crate::driving_directions),
+    /// [`match_trace`](crate::match_trace) and the other functions give for
+    /// [`Mode::Car`](crate::Mode::Car) what they give on the whole network:
+    /// a point is linked to the nearest street that a car may use in both,
+    /// and streets stay cut where paths met them. (Of several ways that take
+    /// the same time, a trip may be given another one.) The functions that route
+    /// on foot, by bicycle or by public transport give an error
+    /// ([`Network::is_car_only`](crate::Network::is_car_only)). Segments are
+    /// numbered again, so their ids are not those of the whole network.
+    ///
+    /// Building with a GTFS feed is an error, and
+    /// [`BuildOptions::elevation`] is not used: slopes change the times of
+    /// walking and cycling alone.
+    pub car_only: bool,
     /// Stops the making of the car hierarchy, the one long step of a build
     /// that can be stopped, from another thread: the build then fails with
     /// an error for which
@@ -134,6 +151,13 @@ pub(crate) fn build_network_from_bytes(
     // Connectors (park-and-ride links) are the only pairs that do not come
     // from a way, and splits only exist where a street pair does.
     if net.edge_flags.iter().step_by(2).all(|&f| f & LINK != 0) {
+        return Err(in_file(PbfError::NoStreets));
+    }
+    if !opts.car_only {
+        return Ok(net);
+    }
+    let net = super::car_only::keep_what_a_car_needs(net);
+    if net.n_edges() == 0 {
         return Err(in_file(PbfError::NoStreets));
     }
     Ok(net)
@@ -458,9 +482,9 @@ impl Builder<'_> {
         }
         let start = net.geom.len() as u32;
         for &i in &idx[1..idx.len() - 1] {
-            net.geom.push((self.node_lat[i], self.node_lon[i]));
+            net.geom.push([self.node_lat[i], self.node_lon[i]]);
         }
-        net.pair_geom.push((start, net.geom.len() as u32));
+        net.pair_geom.push([start, net.geom.len() as u32]);
 
         // Angles use the vertex coordinates at the ends and the node
         // coordinates in between (R5 getGeometry), as (lon, lat) degrees.
@@ -506,10 +530,10 @@ pub(crate) fn build_adjacency(net: &mut StreetNetwork) {
         in_edges[ic[t] as usize] = e as u32;
         ic[t] += 1;
     }
-    net.out_offsets = out_deg;
-    net.out_edges = out_edges;
-    net.in_offsets = in_deg;
-    net.in_edges = in_edges;
+    net.out_offsets = out_deg.into();
+    net.out_edges = out_edges.into();
+    net.in_offsets = in_deg.into();
+    net.in_edges = in_edges.into();
 }
 
 /// Spread the highest LTS at each unsignalled vertex to every edge touching

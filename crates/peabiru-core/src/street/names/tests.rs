@@ -142,7 +142,7 @@ fn ways_tagged_alike_share_a_record_and_texts_are_kept_once() {
     let other = record(&[("highway", "primary"), ("name", "B"), ("ref", "A")]);
     assert_eq!((first, same, other), (0, 0, 1));
     assert_eq!(b.tables.records.len(), 2);
-    let texts: Vec<&str> = b.tables.texts.iter().map(|t| &**t).collect();
+    let texts: Vec<&str> = (0..b.tables.n_texts()).map(|t| b.tables.text(t)).collect();
     assert_eq!(texts, ["A", "primary", "B"]);
 }
 

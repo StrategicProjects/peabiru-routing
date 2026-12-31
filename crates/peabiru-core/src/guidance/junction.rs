@@ -141,7 +141,7 @@ impl<'a> Streets<'a> {
     /// car go on by `b`.
     fn may_turn(&self, a: usize, b: usize) -> bool {
         self.net.restrictions_starting_at(a as u32).all(|r| {
-            let r = &self.net.restrictions[r as usize];
+            let r = self.net.restrictions.at(r as usize);
             !r.via_edges.is_empty() || (r.to_edge == b as u32) == r.only
         })
     }

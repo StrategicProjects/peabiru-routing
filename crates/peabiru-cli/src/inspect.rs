@@ -3,7 +3,7 @@
 
 use crate::app::{
     CheckNetwork, FaresCommand, Format, InfoArgs, Layer, NetworkArgs, NetworkExportArgs, SnapArgs,
-    StreetEdgesArgs,
+    StreetEdgesArgs, VerifyArgs,
 };
 use crate::common::*;
 use peabiru_core::{
@@ -77,6 +77,9 @@ pub fn info(a: InfoArgs) -> Res<()> {
         out.finish()?;
         ctx.progress(format!("{n} errors in {} feeds", feeds.len()));
         return Ok(());
+    }
+    if a.sections {
+        return sections(&a);
     }
     let built = build(&ctx, &a.net)?;
     let net = &built.net;
@@ -165,12 +168,57 @@ pub fn info(a: InfoArgs) -> Res<()> {
                 _ => text.push_str("service dates: none\n"),
             }
         }
+        None if net.is_car_only() => {
+            text.push_str("public transport: none (built with --car-only: modes but CAR refused)\n")
+        }
         None => text.push_str("public transport: none (no GTFS feed)\n"),
     }
     let w = net.build_warnings();
     text.push_str(&format!("warnings: {}\n", w.len()));
     out.write_str(&text)?;
     out.finish()
+}
+
+/// `info --sections`: the sections of a saved network, by their headers.
+fn sections(a: &InfoArgs) -> Res<()> {
+    let saved = peabiru_core::unstable::saved_sections(&a.net.network).map_err(runtime)?;
+    let all = std::fs::metadata(&a.net.network)
+        .map_err(|e| runtime(format!("{}: {e}", a.net.network.display())))?
+        .len();
+    let mut out = Out::open(a.out.output.as_deref())?;
+    out.row(&["section", "holds", "bytes", "share"])?;
+    let header = 64;
+    let mut row = |tag: &str, what: &str, bytes: u64| {
+        let share = format!("{:.4}", bytes as f64 / all as f64);
+        out.row(&[tag, what, &bytes.to_string(), &share])
+    };
+    row(
+        "HEAD",
+        &format!(
+            "format {}{}, by peabiru {}",
+            saved.format,
+            if saved.car_only {
+                " for cars alone"
+            } else {
+                ""
+            },
+            saved.version
+        ),
+        header,
+    )?;
+    for s in &saved.sections {
+        row(&s.tag, s.what, s.bytes)?;
+    }
+    out.finish()
+}
+
+pub fn verify(a: VerifyArgs) -> Res<()> {
+    let ctx = Ctx::new("verify", a.quiet);
+    let wrong = |e: &dyn std::fmt::Display| runtime(format!("{}: {e}", a.file.display()));
+    let net = peabiru_core::Network::open(&a.file).map_err(runtime)?;
+    net.verify().map_err(|e| wrong(&e))?;
+    ctx.progress(format!("{}: nothing wrong", a.file.display()));
+    Ok(())
 }
 
 pub fn snap(a: SnapArgs) -> Res<()> {
@@ -620,7 +668,9 @@ fn check_network(ctx: &Ctx, c: &CheckNetwork) -> Res<Option<peabiru_core::Networ
         ignore_gtfs_errors: false,
         street_names: false,
         car_hierarchy: false,
+        car_only: false,
         save_network: None,
+        mappable: false,
         cache: false,
         transit_scenario: None,
         threads: 0,

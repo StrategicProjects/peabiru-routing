@@ -43,6 +43,12 @@ pub enum Command {
     /// its service dates, or the GTFS errors of its feeds
     #[command(visible_alias = "build", after_help = INFO_EXAMPLES)]
     Info(InfoArgs),
+    /// Check a saved network whole: its checksum, every number in it and,
+    /// if it has one, that the hierarchy of its car trips follows its
+    /// streets. A network saved with --mappable is not checked when it is
+    /// used: check it once after copying or downloading it
+    #[command(after_help = VERIFY_EXAMPLES)]
+    Verify(VerifyArgs),
     /// Travel-time matrix between origins and destinations, by a street
     /// mode or by public transport (travel_time_matrix())
     #[command(after_help = MATRIX_EXAMPLES)]
@@ -161,9 +167,15 @@ Examples:
   peabiru info data/poa
   peabiru build data/poa --save-network poa.network
   peabiru info poa.network
+  peabiru build brazil.osm.pbf --street-names --car-hierarchy --car-only \\
+      --save-network brazil.network --mappable
+  peabiru info brazil.network --sections
   peabiru info data/poa --service-dates -o dates.csv
   peabiru info data/poa --dates 2019-05-13,2019-05-18
   peabiru info data/poa --gtfs-errors -o errors.csv";
+const VERIFY_EXAMPLES: &str = "\
+Example:
+  peabiru verify brazil.network";
 const MATRIX_EXAMPLES: &str = "\
 Examples:
   peabiru matrix data/poa --origins points.csv --mode WALK -o walk.csv
@@ -380,10 +392,23 @@ pub struct NetworkArgs {
     /// build takes longer, the network and its file more room)
     #[arg(long, help_heading = "Network")]
     pub car_hierarchy: bool,
+    /// Keep only what a car needs: the streets open to cars, their names
+    /// and turn restrictions. The network and its file are smaller, the
+    /// results of the mode CAR are the same, and the other modes are an
+    /// error; there is no public transport, so no GTFS feed may be given
+    #[arg(long, conflicts_with_all = ["gtfs", "tif", "elevation"], help_heading = "Network")]
+    pub car_only: bool,
     /// Save the network to this file once built, to give as NETWORK later
     /// and skip the build
     #[arg(long, value_name = "FILE", help_heading = "Network")]
     pub save_network: Option<PathBuf>,
+    /// With --save-network, save it so that it is used from the file
+    /// without being read whole: a command given it starts at once, whatever
+    /// its size, and takes the memory of the parts it uses. `peabiru
+    /// verify` checks such a file, which no other command does whole; it
+    /// must not be changed while in use
+    #[arg(long, requires = "save_network", help_heading = "Network")]
+    pub mappable: bool,
     /// Keep the network built from a directory in its file peabiru.network
     /// and read it from there next time, while the directory's files and
     /// the build options are the same (the file the packages'
@@ -426,7 +451,7 @@ pub struct TimesOrNetworkArgs {
         help_heading = "Points",
         conflicts_with_all = [
             "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "street_names",
-            "car_hierarchy", "save_network", "cache", "transit_scenario", "mode",
+            "car_hierarchy", "car_only", "save_network", "mappable", "cache", "transit_scenario", "mode",
             "mode_egress",
             "departure", "time_window", "max_rides", "max_walk_time", "max_bike_time",
             "max_car_time", "max_trip_duration", "walk_speed", "bike_speed", "max_lts",
@@ -461,10 +486,23 @@ pub struct TimesOrNetworkArgs {
     /// build takes longer, the network and its file more room)
     #[arg(long, help_heading = "Network")]
     pub car_hierarchy: bool,
+    /// Keep only what a car needs: the streets open to cars, their names
+    /// and turn restrictions. The network and its file are smaller, the
+    /// results of the mode CAR are the same, and the other modes are an
+    /// error; there is no public transport, so no GTFS feed may be given
+    #[arg(long, conflicts_with_all = ["gtfs", "tif", "elevation"], help_heading = "Network")]
+    pub car_only: bool,
     /// Save the network to this file once built, to give as NETWORK later
     /// and skip the build
     #[arg(long, value_name = "FILE", help_heading = "Network")]
     pub save_network: Option<PathBuf>,
+    /// With --save-network, save it so that it is used from the file
+    /// without being read whole: a command given it starts at once, whatever
+    /// its size, and takes the memory of the parts it uses. `peabiru
+    /// verify` checks such a file, which no other command does whole; it
+    /// must not be changed while in use
+    #[arg(long, requires = "save_network", help_heading = "Network")]
+    pub mappable: bool,
     /// Keep the network built from a directory in its file peabiru.network
     /// and read it from there next time, while the directory's files and
     /// the build options are the same (the file the packages'
@@ -496,7 +534,9 @@ impl TimesOrNetworkArgs {
             ignore_gtfs_errors: self.ignore_gtfs_errors,
             street_names: self.street_names,
             car_hierarchy: self.car_hierarchy,
+            car_only: self.car_only,
             save_network: self.save_network.clone(),
+            mappable: self.mappable,
             cache: self.cache,
             transit_scenario: self.transit_scenario.clone(),
             threads: self.threads,
@@ -764,8 +804,28 @@ pub struct InfoArgs {
     /// the network is not built, so feeds it refuses can be inspected
     #[arg(long, conflicts_with_all = ["service_dates", "dates", "start_date"])]
     pub gtfs_errors: bool,
+    /// What a saved network (NETWORK) is made of, without reading it: the
+    /// section, what it holds, its bytes and its share of the file
+    #[arg(
+        long,
+        conflicts_with_all = [
+            "service_dates", "dates", "start_date", "gtfs_errors", "save_network",
+            "transit_scenario",
+        ]
+    )]
+    pub sections: bool,
     #[command(flatten)]
     pub out: OutputArgs,
+}
+
+#[derive(Args)]
+pub struct VerifyArgs {
+    /// A network saved with --save-network, with or without --mappable
+    #[arg(value_name = "FILE")]
+    pub file: PathBuf,
+    /// No progress lines on standard error
+    #[arg(long, short)]
+    pub quiet: bool,
 }
 
 #[derive(Args)]

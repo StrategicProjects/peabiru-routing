@@ -29,7 +29,7 @@ mod saved;
 mod states;
 mod table;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use query::Scratch;
 
@@ -37,6 +37,7 @@ use super::labels::cms_to_ms;
 use super::link::Split;
 use super::router::{advance_restrictions, car_turn_cost};
 use super::StreetNetwork;
+use crate::flat::Flat;
 use crate::CancelToken;
 use contract::Side;
 use states::{plain_progress, Nodes, Progress};
@@ -49,16 +50,16 @@ const NONE: u32 = u32::MAX;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CarHierarchy {
     /// The plain node of each directed edge, `NONE` when no car may use it.
-    plain: Vec<u32>,
+    plain: Flat<u32>,
     /// The edge of each node.
-    edge: Vec<u32>,
+    edge: Flat<u32>,
     /// The extra nodes, by edge and progress: edge, node, and where the
     /// progress ends in `extra_progress` (it starts where the one before
     /// ends).
-    extra_edge: Vec<u32>,
-    extra_node: Vec<u32>,
-    extra_end: Vec<u32>,
-    extra_progress: Vec<[u32; 2]>,
+    extra_edge: Flat<u32>,
+    extra_node: Flat<u32>,
+    extra_end: Flat<u32>,
+    extra_progress: Flat<[u32; 2]>,
     /// The arcs from each node to higher ones, and into it from them.
     up: Side,
     down: Side,
@@ -90,6 +91,25 @@ pub(crate) struct Trip {
 }
 
 impl CarHierarchy {
+    /// Which of its arrays are used where a saved network is.
+    #[cfg(test)]
+    pub(crate) fn in_place(&self) -> Vec<(&'static str, bool)> {
+        vec![
+            ("plain", self.plain.is_in_place()),
+            ("edge", self.edge.is_in_place()),
+            ("extra_edge", self.extra_edge.is_in_place()),
+            ("extra_node", self.extra_node.is_in_place()),
+            ("extra_end", self.extra_end.is_in_place()),
+            ("extra_progress", self.extra_progress.is_in_place()),
+            ("up.off", self.up.off.is_in_place()),
+            ("up.arcs", self.up.arcs.is_in_place()),
+            ("up.mid", self.up.mid.is_in_place()),
+            ("down.off", self.down.off.is_in_place()),
+            ("down.arcs", self.down.arcs.is_in_place()),
+            ("down.mid", self.down.mid.is_in_place()),
+        ]
+    }
+
     /// The hierarchy of `net`, over up to `n_threads` threads (0 = all
     /// cores), the same for any number of them; `None` when `cancel` is
     /// cancelled. `progress(done, all)` is told the nodes contracted after
@@ -127,9 +147,9 @@ impl CarHierarchy {
         }
         let first_extra = edge_of.len() - extra.len();
         let mut h = CarHierarchy {
-            plain,
-            edge,
-            extra_node: c.rank[first_extra..].to_vec(),
+            plain: plain.into(),
+            edge: edge.into(),
+            extra_node: c.rank[first_extra..].to_vec().into(),
             up: c.up,
             down: c.down,
             ..CarHierarchy::default()

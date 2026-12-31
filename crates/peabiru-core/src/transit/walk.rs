@@ -78,7 +78,7 @@ pub(crate) fn walk_distance_tree_with(
                     continue;
                 }
             }
-            let mut d1 = d.saturating_add(net.pair_length_mm[f as usize / 2]);
+            let mut d1 = d.saturating_add(length_mm(net, f));
             if d1 == d {
                 d1 += 1;
             }
@@ -166,7 +166,7 @@ pub(crate) fn bike_distance_tree(
             if flags & (ALLOWS_BIKE | ALLOWS_PEDESTRIAN) == 0 || (e_link && flags & LINK != 0) {
                 continue;
             }
-            let mut d1 = d.saturating_add(net.pair_length_mm[f as usize / 2]);
+            let mut d1 = d.saturating_add(length_mm(net, f));
             if d1 == d {
                 d1 += 1;
             }
@@ -535,6 +535,12 @@ pub(crate) fn egress_cost(d0: i32, d1: i32, sp: &Split) -> Option<i32> {
     };
     let c = via(d0, sp.distance0_mm).min(via(d1, sp.distance1_mm));
     (c != i32::MAX).then_some(c)
+}
+
+/// The length of an edge, 0 for one less than that, which only a file used in
+/// place and never checked may have: a search would go round it for ever.
+fn length_mm(net: &StreetNetwork, f: u32) -> i32 {
+    net.pair_length_mm[f as usize / 2].max(0)
 }
 
 #[cfg(test)]

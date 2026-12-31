@@ -666,7 +666,8 @@ fn is_saved(path: &Path) -> bool {
         && start == *b"\x89PEABIRU"
 }
 
-/// The network saved in the file of `a`, which takes no build options.
+/// The network saved in the file of `a`, which takes no build options: used
+/// in the file if it was saved to be, read whole otherwise.
 fn load_saved(a: &NetworkArgs) -> Res<(Network, bool)> {
     let given = [
         (!a.gtfs.is_empty(), "--gtfs"),
@@ -675,6 +676,7 @@ fn load_saved(a: &NetworkArgs) -> Res<(Network, bool)> {
         (a.ignore_gtfs_errors, "--ignore-gtfs-errors"),
         (a.street_names, "--street-names"),
         (a.car_hierarchy, "--car-hierarchy"),
+        (a.car_only, "--car-only"),
     ];
     if let Some((_, option)) = given.iter().find(|g| g.0) {
         return Err(usage(format!(
@@ -682,7 +684,7 @@ fn load_saved(a: &NetworkArgs) -> Res<(Network, bool)> {
             a.network.display()
         )));
     }
-    let net = Network::load(&a.network).map_err(runtime)?;
+    let net = Network::open(&a.network).map_err(runtime)?;
     // as the build noted it; a file that does not say has a raster if it
     // has slope costs
     let has_tif = match net.note("has_tif") {
@@ -746,6 +748,7 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
     opts.n_threads = threads(a);
     opts.ignore_gtfs_errors = a.ignore_gtfs_errors;
     opts.street_names = a.street_names;
+    opts.car_only = a.car_only;
     // a cache is written by the build, so with everything in it; otherwise
     // the hierarchy comes after, with what it says on the way
     opts.car_hierarchy = a.car_hierarchy && a.cache;
@@ -906,7 +909,11 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
         ));
     }
     if let Some(to) = &a.save_network {
-        net.save(to).map_err(runtime)?;
+        let save = match a.mappable {
+            true => Network::save_mappable,
+            false => Network::save,
+        };
+        save(&net, to).map_err(runtime)?;
         ctx.progress(format!("network saved in {}", to.display()));
     }
     Ok(Built { net, has_tif })

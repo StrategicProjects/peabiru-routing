@@ -42,6 +42,7 @@ fn main() {
     });
     let (name, r) = match cli.command {
         Command::Info(a) => ("info", inspect::info(a)),
+        Command::Verify(a) => ("verify", inspect::verify(a)),
         Command::Matrix(a) => ("matrix", matrix::matrix(a)),
         Command::Expanded(a) => ("expanded", matrix::expanded(a)),
         Command::Arrival(a) => ("arrival", matrix::arrival(a)),

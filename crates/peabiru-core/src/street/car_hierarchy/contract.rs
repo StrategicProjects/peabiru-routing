@@ -14,6 +14,7 @@
 
 use super::table::Table;
 use super::NONE;
+use crate::flat::Flat;
 use crate::CancelToken;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -191,11 +192,11 @@ impl Lists {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Side {
     /// The arcs of node `x` are `arcs[off[x]..off[x + 1]]`.
-    pub(super) off: Vec<u32>,
+    pub(super) off: Flat<u32>,
     /// The node at the other end, which outranks `x`, and the seconds.
-    pub(super) arcs: Vec<[u32; 2]>,
+    pub(super) arcs: Flat<[u32; 2]>,
     /// The middle node of each arc, `NONE` when it is one of the graph's.
-    pub(super) mid: Vec<u32>,
+    pub(super) mid: Flat<u32>,
 }
 
 impl Side {
@@ -552,9 +553,9 @@ pub(super) fn contract(
         for m in side.mid.iter_mut().filter(|m| **m != NONE) {
             *m = rank[*m as usize];
         }
-        side.off.shrink_to_fit();
-        side.arcs.shrink_to_fit();
-        side.mid.shrink_to_fit();
+        side.off.own().shrink_to_fit();
+        side.arcs.own().shrink_to_fit();
+        side.mid.own().shrink_to_fit();
     }
     Some(Contracted {
         rank,

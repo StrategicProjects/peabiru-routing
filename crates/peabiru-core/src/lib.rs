@@ -31,6 +31,10 @@
 //! A network that was built can be kept in a file and read back in a
 //! fraction of the time of building it ([`Network::save`] and
 //! [`Network::load`], or [`Network::to_bytes`] and [`Network::from_bytes`]).
+//! One saved with [`Network::save_mappable`] can also be used from its file
+//! without reading it whole ([`Network::open`]), for large networks and
+//! devices with little memory; [`BuildOptions::car_only`] leaves out what a
+//! car does not need.
 //!
 //! This crate is the shared core: the R package (extendr), the Python
 //! package (PyO3) and the JavaScript package (wasm-bindgen) are thin
@@ -253,6 +257,7 @@ mod fares;
 mod fastmath;
 mod fastmath_trig;
 mod fdlibm;
+mod flat;
 mod gdal;
 mod gtfs;
 mod guidance;
@@ -532,6 +537,7 @@ pub mod unstable {
         scenario: &crate::Scenario,
     ) -> Result<Vec<Option<BicycleEnd>>, crate::RouteError> {
         use crate::street::router::{bicycle_end_mode, bicycle_mode_on};
+        network.has_streets_for(crate::Mode::Bicycle)?;
         use crate::street::Mode;
         crate::RouteParams {
             walk_speed,
@@ -618,6 +624,38 @@ pub mod unstable {
             kept: m.kept,
             rounds: m.rounds,
         })
+    }
+
+    /// What a saved network holds, as its headers say.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct SavedNetwork {
+        pub format: u32,
+        /// The version of peabiru-core that wrote it.
+        pub version: String,
+        /// Whether it was built with
+        /// [`BuildOptions::car_only`](crate::BuildOptions::car_only).
+        pub car_only: bool,
+        pub sections: Vec<SavedSection>,
+    }
+
+    /// A section of a saved network.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct SavedSection {
+        /// Its four letters, and what it holds.
+        pub tag: String,
+        pub what: &'static str,
+        /// Its size with its header: with the 64 bytes at the start, these
+        /// are all of the file.
+        pub bytes: u64,
+    }
+
+    /// The sections of a file that [`Network::save`](crate::Network::save)
+    /// or [`Network::save_mappable`](crate::Network::save_mappable) wrote,
+    /// reading none of them.
+    pub fn saved_sections(
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<SavedNetwork, crate::NetworkError> {
+        crate::saved::contents(path.as_ref())
     }
 
     /// Whether the arcs of the network's car hierarchy are steps that the

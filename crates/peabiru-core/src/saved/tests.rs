@@ -16,6 +16,8 @@ use crate::{
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
+mod in_place;
+
 /// The corner of the tiny network's 8 by 8 grid of streets (a smaller one
 /// is an island, which the build removes) and the side of its blocks.
 const LAT0: f64 = -30.0;
@@ -52,9 +54,9 @@ fn tiny_with(frequencies: bool, street_names: bool) -> Network {
         via_edges: vec![],
         to_edge,
     };
-    street.restrictions.push(r.clone());
-    street.reverse_restrictions.push(r);
-    street.restriction_starts = vec![(0, 0)];
+    street.restrictions.push(r.rule());
+    street.reverse_restrictions.push(r.rule());
+    street.restriction_starts = vec![[0, 0]].into();
     street.edge_flags[0] |= crate::street::flags::RESTRICTION_START;
 
     let stop = |name: &str, r: f64, c: f64| {
@@ -367,15 +369,15 @@ fn resealed(mut bytes: Vec<u8>) -> Vec<u8> {
 #[test]
 fn another_format_version_is_refused_by_name() {
     let mut bytes = tiny(false).to_bytes();
-    bytes[8] = 4;
+    bytes[8] = 5;
     bytes[16..21].copy_from_slice(b"9.8.7");
     let e = Network::from_bytes(&resealed(bytes))
         .unwrap_err()
         .to_string();
     assert!(
-        e.contains("format 4 by peabiru 9.8.7")
+        e.contains("format 5 by peabiru 9.8.7")
             && e.contains(&format!(
-                "this peabiru ({}) reads formats 1 to 3 only",
+                "this peabiru ({}) reads formats 1 to 4 only",
                 crate::VERSION
             ))
             && e.contains("build the network again"),
@@ -494,7 +496,7 @@ fn sections_and_format_must_go_together() {
     twice.extend_from_slice(&named[at..]);
     assert!(refused(&sealed(twice)).contains("incomplete"));
     // no other version
-    for format in [0, 4] {
+    for format in [0, 5] {
         let e = refused(&as_format(&plain, format));
         assert!(e.contains(&format!("saved in format {format} by")), "{e}");
     }
@@ -1052,7 +1054,25 @@ fn the_sample_network_comes_back_whole() {
     opts.elevation = crate::Elevation::Minetti;
     let feeds: [(&str, &[u8]); 1] = [("spo_gtfs.zip", &gtfs)];
     let hilly = crate::build_from_bytes_with_elevation(&pbf, &feeds, &raster, &opts).unwrap();
-    for net in [&plain, &hilly] {
+    // and with all there is for a car
+    opts.street_names = true;
+    opts.car_hierarchy = true;
+    let named = crate::build_from_bytes(&pbf, &feeds, &opts).unwrap();
+    let path = std::env::temp_dir().join(format!("peabiru-sample-{}", std::process::id()));
+    for net in [&plain, &hilly, &named] {
+        // used where it is, in a file
+        net.save_mappable(&path).unwrap();
+        let open = Network::open(&path).unwrap();
+        let read = Network::load(&path).unwrap();
+        same(&read, &open);
+        assert_eq!(
+            probe(&open, &pts, 20190513, 14 * 3600, false),
+            probe(&read, &pts, 20190513, 14 * 3600, false)
+        );
+        assert_eq!(in_place::drives(&open, &pts), in_place::drives(&read, &pts));
+        open.verify().unwrap();
+        std::fs::remove_file(&path).unwrap();
+
         let back = round_trip(net);
         assert_eq!(
             probe(&back, &pts, 20190513, 14 * 3600, false),
@@ -1086,3 +1106,48 @@ fn a_failed_save_keeps_the_file_that_was_there() {
     assert_eq!(left, ["net.pbnet", "taken"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The bytes of formats 1 to 3 are those that peabiru wrote before there
+/// was a format 4: made-up networks of every table that the streets have,
+/// in whole numbers alone, and the checksum of what was then written after
+/// the header (which has the version).
+#[test]
+fn the_first_three_formats_are_written_as_they_were() {
+    use crate::street::car_hierarchy::tests::random_network;
+    let mut written = Vec::new();
+    for seed in 1..=6u64 {
+        let mut street = random_network(&mut Rng(seed));
+        street.reverse_restrictions = street.restrictions.clone();
+        street.edge_slope = (0..street.n_edges()).map(|e| e as f32 * 0.25).collect();
+        street.envelope = Some((-1, 2, -3, seed as i32));
+        if seed % 2 == 0 {
+            let mut names = crate::street::names::NamesBuilder::default();
+            for k in 0..street.pair_from.len() {
+                let tags = [("name".to_string(), format!("Praça {}", k % 5))];
+                let r = names.record(&tags, (0, 0));
+                names.push(r);
+            }
+            street.names = Some(names.finish());
+        }
+        let mut net = Network::new(street, TransitLayer::default());
+        if seed % 3 == 0 {
+            net.make_car_hierarchy(1, &crate::CancelToken::new(), |_, _| ());
+        }
+        let bytes = net.to_bytes();
+        let mut sum = Checksum::new();
+        sum.update(&bytes[HEADER..]);
+        written.push((bytes[8], bytes.len(), sum.value()));
+    }
+    assert_eq!(written, WRITTEN);
+}
+
+/// The format, the bytes and the checksum of each, from peabiru as it was
+/// before format 4 (commit fbab8ae5).
+const WRITTEN: [(u8, usize, u64); 6] = [
+    (1, 2560, 12_262_148_573_307_802_466),
+    (2, 3376, 544_560_560_883_158_609),
+    (3, 4944, 13_600_328_199_671_983_516),
+    (2, 2896, 6_702_155_188_878_385_533),
+    (1, 2544, 13_620_775_344_780_084_693),
+    (3, 4008, 8_127_333_313_710_014_678),
+];

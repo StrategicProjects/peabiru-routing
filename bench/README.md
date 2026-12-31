@@ -21,3 +21,7 @@ the parity scripts will run.
 `bench/car-hierarchy/` is apart from these: the time, memory and file size of
 the car hierarchy of whole countries, and its trips against those of the
 search, with its results.
+
+`bench/mapped-network/` is apart too: the size of the saved networks of whole
+countries, all streets and those for cars alone, and the time and memory of the first
+driving directions of a process that uses the file where it is or reads it whole.

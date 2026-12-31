@@ -10,6 +10,7 @@
 use super::contract::Side;
 use super::states::step_seconds;
 use super::{CarHierarchy, NONE};
+use crate::flat::Flat;
 use crate::saved::io::{all_below, Read, Sink, Source};
 use crate::street::flags::ALLOWS_CAR;
 use crate::street::StreetNetwork;
@@ -28,13 +29,24 @@ impl Side {
     /// by one before it.
     fn load(from: &mut Source, n: usize) -> Read<Side> {
         let what = "car hierarchy arcs";
-        let off: Vec<u32> = from.vec_of(n + 1, what)?;
-        let arcs: Vec<[u32; 2]> = from.vec()?;
-        let mid: Vec<u32> = from.vec_of(arcs.len(), what)?;
+        let off: Flat<u32> = from.flat_of(n + 1, what)?;
+        let arcs: Flat<[u32; 2]> = from.flat()?;
+        let mid: Flat<u32> = from.flat_of(arcs.len(), what)?;
+        let side = Side { off, arcs, mid };
+        if from.checks() {
+            side.check(n)?;
+        }
+        Ok(side)
+    }
+
+    /// What [`Side::load`] says of the values.
+    fn check(&self, n: usize) -> Read<()> {
+        let what = "car hierarchy arcs";
+        let Side { off, arcs, .. } = self;
         if off[0] != 0 || off.windows(2).any(|w| w[0] > w[1]) || off[n] as usize != arcs.len() {
             return Err(format!("{what}: offsets out of order"));
         }
-        let side = Side { off, arcs, mid };
+        let side = self;
         for (x, w) in (0..n as u32).zip(side.off.windows(2)) {
             let range = w[0] as usize..w[1] as usize;
             for (&[y, secs], &mid) in side.arcs[range.clone()].iter().zip(&side.mid[range]) {
@@ -43,7 +55,7 @@ impl Side {
                 }
             }
         }
-        Ok(side)
+        Ok(())
     }
 }
 
@@ -75,6 +87,9 @@ impl CarHierarchy {
     /// - every shortcut goes round by a node before both its ends, where it
     ///   stands for two arcs that are there and take its seconds together.
     ///
+    /// (Of a file used in place, only the lengths are looked at:
+    /// [`Source::checks`].)
+    ///
     /// So every query ends and every way it finds can be unpacked, in its
     /// seconds. That the arcs of the graph are those of the streets, with
     /// their restrictions, is not checked here: a trip that a car may not
@@ -84,10 +99,44 @@ impl CarHierarchy {
     pub(crate) fn load_nodes(from: &mut Source, net: &StreetNetwork) -> Read<CarHierarchy> {
         let n_edges = net.n_edges();
         let what = "car hierarchy nodes";
-        let plain: Vec<u32> = from.vec_of(n_edges, what)?;
-        let edge: Vec<u32> = from.vec()?;
+        let plain: Flat<u32> = from.flat_of(n_edges, what)?;
+        let edge: Flat<u32> = from.flat()?;
+        let what = "car hierarchy restrictions";
+        let extra_edge: Flat<u32> = from.flat()?;
+        let extra_node: Flat<u32> = from.flat_of(extra_edge.len(), what)?;
+        let extra_end: Flat<u32> = from.flat_of(extra_edge.len(), what)?;
+        let extra_progress: Flat<[u32; 2]> = from.flat()?;
+        from.end()?;
+        let h = CarHierarchy {
+            plain,
+            edge,
+            extra_edge,
+            extra_node,
+            extra_end,
+            extra_progress,
+            ..CarHierarchy::default()
+        };
+        if from.checks() {
+            h.check_nodes(net)?;
+        }
+        Ok(h)
+    }
+
+    /// The first two points of [`CarHierarchy::load_nodes`].
+    fn check_nodes(&self, net: &StreetNetwork) -> Read<()> {
+        let CarHierarchy {
+            plain,
+            edge,
+            extra_edge,
+            extra_node,
+            extra_end,
+            extra_progress,
+            ..
+        } = self;
+        let n_edges = net.n_edges();
         let n = edge.len();
-        all_below(&edge, n_edges, what)?;
+        let what = "car hierarchy nodes";
+        all_below(edge, n_edges, what)?;
         if plain
             .iter()
             .enumerate()
@@ -106,12 +155,8 @@ impl CarHierarchy {
             ));
         }
         let what = "car hierarchy restrictions";
-        let extra_edge: Vec<u32> = from.vec()?;
-        let extra_node: Vec<u32> = from.vec_of(extra_edge.len(), what)?;
-        let extra_end: Vec<u32> = from.vec_of(extra_edge.len(), what)?;
-        let extra_progress: Vec<[u32; 2]> = from.vec()?;
-        all_below(&extra_edge, n_edges, what)?;
-        all_below(&extra_node, n, what)?;
+        all_below(extra_edge, n_edges, what)?;
+        all_below(extra_node, n, what)?;
         if extra_edge.windows(2).any(|w| w[0] > w[1])
             || extra_end.windows(2).any(|w| w[0] > w[1])
             || extra_end.last().map_or(0, |&end| end as usize) != extra_progress.len()
@@ -119,34 +164,27 @@ impl CarHierarchy {
             return Err(format!("{what}: out of order"));
         }
         if extra_progress.iter().any(|&[r, pos]| {
-            let via = net.restrictions.get(r as usize).map(|r| r.via_edges.len());
-            via.map_or(true, |via| pos == 0 || pos as usize > via + 1)
+            let rules = &net.restrictions;
+            r as usize >= rules.len()
+                || pos == 0
+                || pos as usize > rules.at(r as usize).via_edges.len() + 1
         }) {
             return Err(format!("{what}: a place that is not in one"));
         }
         // every node once: the plain ones are of different edges, so those
         // that are left must be the extra ones
-        let mut others = extra_node.clone();
+        let mut others = extra_node.to_vec();
         others.sort_unstable();
         others.dedup();
         let n_plain = plain.iter().filter(|&&x| x != NONE).count();
         let own = |(&x, &e): (&u32, &u32)| edge[x as usize] == e && plain[e as usize] != x;
         if n_plain + others.len() != n
             || others.len() != extra_node.len()
-            || !extra_node.iter().zip(&extra_edge).all(own)
+            || !extra_node.iter().zip(extra_edge).all(own)
         {
             return Err(format!("{what}: a node that is not that of one edge"));
         }
-        from.end()?;
-        Ok(CarHierarchy {
-            plain,
-            edge,
-            extra_edge,
-            extra_node,
-            extra_end,
-            extra_progress,
-            ..CarHierarchy::default()
-        })
+        Ok(())
     }
 
     pub(crate) fn load_up(&mut self, from: &mut Source) -> Read<()> {
@@ -158,7 +196,10 @@ impl CarHierarchy {
     pub(crate) fn load_down(&mut self, from: &mut Source) -> Read<()> {
         self.down = Side::load(from, self.edge.len())?;
         from.end()?;
-        self.check_shortcuts()
+        if from.checks() {
+            self.check_shortcuts()?;
+        }
+        Ok(())
     }
 
     /// The last point of [`CarHierarchy::load_nodes`], for a hierarchy that keeps

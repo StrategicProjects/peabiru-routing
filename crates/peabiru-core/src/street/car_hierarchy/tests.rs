@@ -6,7 +6,8 @@ use super::*;
 use crate::street::flags::{ALLOWS_CAR, LINK, LINKABLE, RESTRICTION_START};
 use crate::street::link::tests::{jittered_grid, Rng};
 use crate::street::p2p::{Req, Router};
-use crate::street::{Mode, TurnRestriction};
+use crate::street::restrictions::Rule;
+use crate::street::Mode;
 use crate::Network;
 
 fn below(rng: &mut Rng, n: usize) -> usize {
@@ -24,13 +25,13 @@ fn chance(rng: &mut Rng, one_in: usize) -> bool {
 /// overlap, repeat edges and start on connectors and closed edges. Nothing
 /// of it has a place on the map: only the edges and their costs matter to
 /// the searches.
-fn random_network(rng: &mut Rng) -> StreetNetwork {
+pub(crate) fn random_network(rng: &mut Rng) -> StreetNetwork {
     let nv = 2 + below(rng, 7);
     let np = nv + below(rng, 2 * nv);
     let mut net = StreetNetwork {
-        v_lat: vec![0; nv],
-        v_lon: vec![0; nv],
-        v_flags: vec![0; nv],
+        v_lat: vec![0; nv].into(),
+        v_lon: vec![0; nv].into(),
+        v_flags: vec![0; nv].into(),
         ..StreetNetwork::default()
     };
     // few different lengths and one speed most of the time make ties
@@ -48,7 +49,7 @@ fn random_network(rng: &mut Rng) -> StreetNetwork {
         });
         net.pair_way.push(k as i64);
         net.pair_class.push(4);
-        net.pair_geom.push((0, 0));
+        net.pair_geom.push([0, 0]);
         let bearing = |rng: &mut Rng| {
             if plain {
                 (64 * below(rng, 4)) as u8 as i8
@@ -96,22 +97,16 @@ fn random_network(rng: &mut Rng) -> StreetNetwork {
         if walk.len() < 2 {
             continue;
         }
-        net.restrictions.push(TurnRestriction {
+        net.restrictions.push(Rule {
             relation: i as i64,
             only: chance(rng, 3),
             from_edge: walk[0],
-            via_edges: walk[1..walk.len() - 1].to_vec(),
+            via_edges: &walk[1..walk.len() - 1],
             to_edge: walk[walk.len() - 1],
         });
     }
-    net.restriction_starts = net
-        .restrictions
-        .iter()
-        .enumerate()
-        .map(|(i, r)| (r.from_edge, i as u32))
-        .collect();
-    net.restriction_starts.sort_unstable();
-    for r in &net.restrictions {
+    net.restriction_starts = net.restrictions.starts().into();
+    for r in net.restrictions.iter() {
         net.edge_flags[r.from_edge as usize] |= RESTRICTION_START;
     }
     net
@@ -302,7 +297,7 @@ fn a_network_without_cars_has_an_empty_hierarchy() {
         let n = net.n_edges();
         let net = with_hierarchy(net, 0);
         let h = net.street().car_hierarchy.as_ref().unwrap();
-        assert!(h.edge.is_empty() && h.plain == vec![NONE; n]);
+        assert!(h.edge.is_empty() && h.plain[..] == vec![NONE; n]);
         assert_eq!((h.up.len(), h.down.len()), (0, 0));
         let back = Network::from_bytes(&net.to_bytes()).unwrap();
         assert!(back.street().car_hierarchy == net.street().car_hierarchy);

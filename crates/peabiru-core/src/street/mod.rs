@@ -9,6 +9,7 @@
 mod bicycle_ends_tests;
 pub(crate) mod build;
 pub(crate) mod car_hierarchy;
+pub(crate) mod car_only;
 mod ch;
 pub(crate) mod geom;
 pub(crate) mod labels;
@@ -22,7 +23,10 @@ pub(crate) mod router;
 pub(crate) mod saved;
 pub(crate) mod scenario;
 
+use crate::flat::Flat;
 pub use build::BuildOptions;
+use restrictions::Restrictions;
+#[cfg(test)]
 pub(crate) use restrictions::TurnRestriction;
 pub use router::{Mode, RouteParams, StreetEngine, StreetMatrix};
 pub use scenario::{CarSpeeds, LtsChange, LtsLine, Scenario, SpeedPolygon};
@@ -91,21 +95,21 @@ pub struct StreetNetwork {
     // arrays of a network that may have been routed on must drop them too
     // (`forget_kept`).
     /// Vertex latitude, fixed-point 1e-7 degrees.
-    pub(crate) v_lat: Vec<i32>,
+    pub(crate) v_lat: Flat<i32>,
     /// Vertex longitude, fixed-point 1e-7 degrees.
-    pub(crate) v_lon: Vec<i32>,
-    pub(crate) v_flags: Vec<u8>,
+    pub(crate) v_lon: Flat<i32>,
+    pub(crate) v_flags: Flat<u8>,
 
     /// Per pair: from and to vertex of the forward edge.
-    pub(crate) pair_from: Vec<u32>,
-    pub(crate) pair_to: Vec<u32>,
+    pub(crate) pair_from: Flat<u32>,
+    pub(crate) pair_to: Flat<u32>,
     /// Per pair: length in millimetres (haversine over the OSM nodes).
-    pub(crate) pair_length_mm: Vec<i32>,
+    pub(crate) pair_length_mm: Flat<i32>,
     /// Per pair: OSM way id.
-    pub(crate) pair_way: Vec<i64>,
+    pub(crate) pair_way: Flat<i64>,
     /// Per pair: R5 street class code (`StreetClass.forWay`: 0 motorway,
     /// 1 primary, 2 secondary, 3 tertiary, 4 other), copied by splits.
-    pub(crate) pair_class: Vec<u8>,
+    pub(crate) pair_class: Flat<u8>,
     /// Per pair: the names of its way, when the network was built with
     /// them ([`BuildOptions::street_names`]), copied by splits.
     pub(crate) names: Option<names::StreetNames>,
@@ -113,44 +117,44 @@ pub struct StreetNetwork {
     /// was attempted for, as `(min_lat, max_lat, min_lon, max_lon)` in node
     /// fixed-point degrees; `None` when no node was seen.
     pub(crate) envelope: Option<(i32, i32, i32, i32)>,
-    /// Per pair: intermediate geometry `geom[a..b]` for `pair_geom[k] = (a, b)`,
-    /// as `(lat, lon)` fixed-point, in forward order. A split appends the new
+    /// Per pair: intermediate geometry `geom[a..b]` for `pair_geom[k] = [a, b]`,
+    /// as `[lat, lon]` fixed-point, in forward order. A split appends the new
     /// geometry and moves the range.
-    pub(crate) pair_geom: Vec<(u32, u32)>,
-    pub(crate) geom: Vec<(i32, i32)>,
+    pub(crate) pair_geom: Flat<[u32; 2]>,
+    pub(crate) geom: Flat<[i32; 2]>,
     /// Per pair: bearing leaving the first point and entering the last one,
     /// in binary radians (R5 brads).
-    pub(crate) pair_in_brad: Vec<i8>,
-    pub(crate) pair_out_brad: Vec<i8>,
+    pub(crate) pair_in_brad: Flat<i8>,
+    pub(crate) pair_out_brad: Flat<i8>,
 
     /// Per directed edge: flags and car speed in cm/s.
-    pub(crate) edge_flags: Vec<u32>,
-    pub(crate) edge_speed_cms: Vec<i16>,
+    pub(crate) edge_flags: Flat<u32>,
+    pub(crate) edge_speed_cms: Flat<i16>,
 
     /// Outgoing edges of each vertex: `out_edges[out_offsets[v]..out_offsets[v + 1]]`.
-    pub(crate) out_offsets: Vec<u32>,
-    pub(crate) out_edges: Vec<u32>,
+    pub(crate) out_offsets: Flat<u32>,
+    pub(crate) out_edges: Flat<u32>,
     /// Incoming edges of each vertex.
-    pub(crate) in_offsets: Vec<u32>,
-    pub(crate) in_edges: Vec<u32>,
+    pub(crate) in_offsets: Flat<u32>,
+    pub(crate) in_edges: Flat<u32>,
 
     /// Spatial index over the forward edges, for linking.
     pub(crate) index: link::EdgeIndex,
 
     /// Car turn restrictions.
-    pub(crate) restrictions: Vec<TurnRestriction>,
+    pub(crate) restrictions: Restrictions,
     /// The restrictions of reverse car searches: R5 turns each `only_`
     /// restriction into `no_` ones for them (`addReverseTurnRestriction`).
-    pub(crate) reverse_restrictions: Vec<TurnRestriction>,
-    /// `(from_edge, restriction index)`, sorted: restrictions that start when
+    pub(crate) reverse_restrictions: Restrictions,
+    /// `[from_edge, restriction index]`, sorted: restrictions that start when
     /// a car enters an edge.
-    pub(crate) restriction_starts: Vec<(u32, u32)>,
+    pub(crate) restriction_starts: Flat<[u32; 2]>,
 
     /// The slope cost function the network was built with, and per
     /// directed edge its slope factor (empty without elevation): see
     /// [`crate::Elevation`].
     pub(crate) elevation: crate::Elevation,
-    pub(crate) edge_slope: Vec<f32>,
+    pub(crate) edge_slope: Flat<f32>,
     /// What looked wrong in the elevation raster (see
     /// [`StreetNetwork::elevation_warnings`]).
     pub(crate) elevation_warnings: Vec<String>,
@@ -169,6 +173,9 @@ pub struct StreetNetwork {
     /// network was built with it ([`BuildOptions::car_hierarchy`]); a clone
     /// shares it.
     pub(crate) car_hierarchy: Option<std::sync::Arc<car_hierarchy::CarHierarchy>>,
+    /// Whether it has only what a car needs
+    /// ([`BuildOptions::car_only`]; see [`car_only`]).
+    pub(crate) car_only: bool,
 }
 
 /// The name of a street class code (`StreetNetwork::pair_class`).
@@ -242,11 +249,11 @@ impl StreetNetwork {
     /// Indices of the restrictions that start on edge `e`.
     #[inline]
     pub(crate) fn restrictions_starting_at(&self, e: u32) -> impl Iterator<Item = u32> + '_ {
-        let lo = self.restriction_starts.partition_point(|&(f, _)| f < e);
+        let lo = self.restriction_starts.partition_point(|&[f, _]| f < e);
         self.restriction_starts[lo..]
             .iter()
-            .take_while(move |&&(f, _)| f == e)
-            .map(|&(_, r)| r)
+            .take_while(move |&&[f, _]| f == e)
+            .map(|&[_, r]| r)
     }
 
     #[inline]
@@ -284,10 +291,10 @@ impl StreetNetwork {
     pub(crate) fn pair_points(&self, k: usize) -> impl Iterator<Item = (i32, i32)> + '_ {
         let v0 = self.pair_from[k] as usize;
         let v1 = self.pair_to[k] as usize;
-        let (a, b) = self.pair_geom[k];
+        let [a, b] = self.pair_geom[k];
         let mid = &self.geom[a as usize..b as usize];
         std::iter::once((self.v_lat[v0], self.v_lon[v0]))
-            .chain(mid.iter().copied())
+            .chain(mid.iter().map(|&[lat, lon]| (lat, lon)))
             .chain(std::iter::once((self.v_lat[v1], self.v_lon[v1])))
     }
 

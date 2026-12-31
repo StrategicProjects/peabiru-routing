@@ -140,7 +140,7 @@ impl CarBound {
             .v_lat
             .iter()
             .copied()
-            .chain(net.geom.iter().map(|&(lat, _)| lat))
+            .chain(net.geom.iter().map(|&[lat, _]| lat))
             .map(|l| i64::from(l).abs())
             .max()
             .unwrap_or(0);
@@ -658,11 +658,11 @@ impl<'a> Router<'a> {
         let mut out = RMap::new();
         for &(r, pos) in &self.maps[s0.tr as usize] {
             let rest = if self.reverse {
-                &self.net.reverse_restrictions[r as usize]
+                self.net.reverse_restrictions.at(r as usize)
             } else {
-                &self.net.restrictions[r as usize]
+                self.net.restrictions.at(r as usize)
             };
-            let via = &rest.via_edges;
+            let via = rest.via_edges;
             let k = via.len();
             let to_edge = if self.reverse {
                 rest.from_edge
@@ -740,10 +740,10 @@ impl<'a> Router<'a> {
         r: u32,
     ) -> Option<u64> {
         if !reverse {
-            let rest = &net.restrictions[r as usize];
+            let rest = net.restrictions.at(r as usize);
             return (!rest.only).then_some(rest.relation as u64);
         }
-        let rest = &net.reverse_restrictions[r as usize];
+        let rest = net.reverse_restrictions.at(r as usize);
         let shared = shared.get_or_insert_with(|| {
             net.restrictions
                 .iter()
@@ -822,6 +822,10 @@ impl<'a> Router<'a> {
                 trav = crate::elevation::sloped_seconds(trav, k);
             }
         }
+        // Never less than 0 for the lengths and speeds of a network. Those of
+        // a file used in place may be anything, and going round a loop that
+        // takes less than no time would never end.
+        let trav = trav.max(0);
         let turn = if s0.back_edge >= 0 && mode == Mode::Car {
             let (from, to) = if self.reverse {
                 (e, s0.back_edge as usize)

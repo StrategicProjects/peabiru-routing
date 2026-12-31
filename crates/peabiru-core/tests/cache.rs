@@ -238,6 +238,21 @@ fn a_changed_input_or_option_builds_again() {
     assert!(c.loaded && c.network.has_car_hierarchy());
     let c = cached(d, &opts, &cache);
     assert!(!c.loaded && !c.network.has_car_hierarchy());
+    // and one for cars alone for none but that
+    let streets = copy_of(spo, &["spo_osm.pbf"], "cars");
+    let mut o = opts.clone();
+    o.car_only = true;
+    assert!(!cached(&streets.0, &opts, &cache).network.is_car_only());
+    let c = cached(&streets.0, &o, &cache);
+    assert!(!c.loaded && c.network.is_car_only());
+    assert_eq!(
+        c.reason.as_deref(),
+        Some("the cache was built with other options (now car_only=true)")
+    );
+    let c = cached(&streets.0, &o, &cache);
+    assert!(c.loaded && c.network.is_car_only());
+    let c = cached(&streets.0, &opts, &cache);
+    assert!(!c.loaded && !c.network.is_car_only());
     // a cache without street names does not stand for a network with them,
     // nor the other way round
     let mut o = opts.clone();
@@ -317,9 +332,9 @@ fn a_cache_that_cannot_be_used_is_replaced() {
     std::fs::write(&file, &other).unwrap();
     rebuilt("the cache was written by another version of peabiru (0.0.1)");
     let mut format = bytes.clone();
-    format[8] = 4;
+    format[8] = 5;
     std::fs::write(&file, &format).unwrap();
-    rebuilt("the cache was written by another version of peabiru (format 4, ");
+    rebuilt("the cache was written by another version of peabiru (format 5, ");
 
     // a network saved there by hand, and a scenario network
     let plain = build_from_dir(d, &opts).unwrap();

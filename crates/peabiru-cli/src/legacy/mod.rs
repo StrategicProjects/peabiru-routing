@@ -3,11 +3,12 @@
 //! benchmark and comparison scripts (and its reference outputs) run these
 //! spellings, so they stay, undocumented: `peabiru ttm|transit|osm-stats|
 //! dump-edges|bicycle-ends|dump-elevation|sample-raster|crs-transform|
-//! car-trips ...` and the old
+//! car-trips|car-directions ...` and the old
 //! positional forms of `accessibility`, `expanded`, `isochrone`,
 //! `itineraries` and `options`, also as `peabiru dev <command> ...`.
 
 mod accessibility;
+mod car_directions;
 mod car_trips;
 mod cli;
 mod expanded;
@@ -20,7 +21,7 @@ use peabiru_core::unstable::{read_pbf_file, tag, ReadOptions};
 use std::time::Instant;
 
 /// The commands only the old tool has.
-const OLD_ONLY: [&str; 9] = [
+const OLD_ONLY: [&str; 10] = [
     "ttm",
     "transit",
     "osm-stats",
@@ -30,6 +31,7 @@ const OLD_ONLY: [&str; 9] = [
     "sample-raster",
     "crs-transform",
     "car-trips",
+    "car-directions",
 ];
 
 /// Whether `args` (without the program name) is an old spelling: a command
@@ -63,8 +65,9 @@ fn usage_text() -> String {
          peabiru sample-raster <file.tif> <points> <out>   (the elevation read at points)\n       \
          peabiru crs-transform <epsg code> <points> <out>   (the transform of a raster CRS)\n       \
          (PEABIRU_ELEVATION=TOBLER|MINETTI|NONE: elevation of the networks built from a\n        directory; without it .tif rasters are ignored)\n       \
-         {}\n       {}\n       {}\n       {}\n       {}",
+         {}\n       {}\n       {}\n       {}\n       {}\n       {}",
         car_trips::USAGE,
+        car_directions::USAGE,
         expanded::USAGE,
         isochrone::USAGE,
         itineraries::USAGE,
@@ -121,6 +124,7 @@ pub fn run(args: &[String]) {
         }
         Some("transit") => transit(&args[1..]),
         Some("car-trips") => car_trips::run(&args[1..]),
+        Some("car-directions") => car_directions::run(&args[1..]),
         Some("accessibility") => accessibility::run(&args[1..]),
         Some("expanded") => expanded::run(&args[1..]),
         Some("isochrone") => isochrone::run(&args[1..]),

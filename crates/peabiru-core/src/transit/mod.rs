@@ -183,6 +183,16 @@ fn build<'a, F>(
 where
     F: Iterator<Item = Result<(PathBuf, Cow<'a, [u8]>), GtfsError>>,
 {
+    if opts.car_only {
+        // no stops, and no slopes: they change nothing for a car
+        return match feeds()?.next() {
+            Some(feed) => Err(NetworkError::car_only(&feed.map_err(NetworkError::gtfs)?.0)),
+            None => Ok((
+                build_network_from_bytes(pbf_name, &pbf, opts)?,
+                TransitLayer::default(),
+            )),
+        };
+    }
     let mut net = build_network_from_bytes(pbf_name, &pbf, opts)?;
     drop(pbf);
     let check = if opts.ignore_gtfs_errors {

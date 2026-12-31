@@ -1435,7 +1435,7 @@ mod tests {
         assert!(share(Mode::Walk, 10.0) < share(Mode::Bicycle, 10.0));
         // cars on a network with turn restrictions always search
         let mut net = spo_network(spo);
-        net.restriction_starts.push((0, 0));
+        net.restriction_starts.push([0, 0]);
         let p = with(&RouteParams::default(), Hierarchy);
         let g = ModeGraph::new(&net, Mode::Car, Speeds::new(&p, Mode::Car), p.max_lts);
         assert!(g.java_order);

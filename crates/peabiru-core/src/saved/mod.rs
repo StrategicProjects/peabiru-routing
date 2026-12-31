@@ -1,7 +1,10 @@
 //! Saving a built network and reading it back ([`Network::save`],
-//! [`Network::load`], [`Network::to_bytes`], [`Network::from_bytes`]).
+//! [`Network::load`], [`Network::to_bytes`], [`Network::from_bytes`]), or
+//! using it where it is ([`Network::save_mappable`], [`Network::open`],
+//! [`Network::to_mappable_bytes`], [`Network::open_bytes`],
+//! [`Network::verify`]).
 //!
-//! # The format (versions 1 to 3)
+//! # The format (versions 1 to 4)
 //!
 //! Little-endian throughout. A header of 64 bytes:
 //!
@@ -9,7 +12,7 @@
 //! |---|---|
 //! | 0..8 | the signature `\x89PEABIRU` |
 //! | 8..12 | the format version, `u32` |
-//! | 12..16 | zero |
+//! | 12..16 | flags, `u32`: zero in versions 1 and 2; from 3 on, bit 0 is a network for cars alone |
 //! | 16..48 | the version of peabiru-core that wrote the file, UTF-8, padded with zeros |
 //! | 48..56 | the length of everything after the header, `u64` |
 //! | 56..64 | the checksum, `u64` |
@@ -21,32 +24,39 @@
 //! header's first 56 bytes, so it covers every byte of the file but
 //! itself. The sections, in this order:
 //!
-//! | tag | |
-//! |---|---|
-//! | `STRT` | street vertices and edges |
-//! | `SIDX` | the spatial index of the street edges |
-//! | `RULE` | turn restrictions, the elevation model, slope factors |
-//! | `FEED` | the GTFS feeds and what loading them found |
-//! | `STOP` | transit stops |
-//! | `SERV` | services (calendars) |
-//! | `PATT` | routes, trip patterns, trips and their times |
-//! | `SHAP` | shapes and the stops' places along them |
-//! | `XFER` | transfers between stops |
-//! | `TREE` | the streets reached on foot from each stop |
-//! | `NOTE` | the caller's notes ([`Network::set_note`]) |
-//! | `SCEN` | the summary of the scenarios the network was derived with |
-//! | `NAME` | version 2, and version 3 when it has them: the names of the streets |
-//! | `CARH`, `CARU`, `CARD` | version 3 only: the hierarchy of the car trips: its nodes, and the arcs up and down |
+//! | versions 1 to 3 | version 4 | |
+//! |---|---|---|
+//! | `STRT` | `VERT` | street vertices, and in `STRT` the edges and their lines |
+//! | | `EDGE` | street edges |
+//! | | `GEOM` | their lines |
+//! | | `ADJC` | the edges that leave and enter each vertex |
+//! | `SIDX` | `SIDX` | the spatial index of the street edges |
+//! | `RULE` | `TURN` | turn restrictions, and in `TURN` the edges they start on |
+//! | | `SLOP` | the elevation model and slope factors (in `RULE` before) |
+//! | `FEED` | `FEED` | the GTFS feeds and what loading them found |
+//! | `STOP` | `STOP` | transit stops |
+//! | `SERV` | `SERV` | services (calendars) |
+//! | `PATT` | `PATT` | routes, trip patterns, trips and their times |
+//! | `SHAP` | `SHAP` | shapes and the stops' places along them |
+//! | `XFER` | `XFER` | transfers between stops |
+//! | `TREE` | `TREE` | the streets reached on foot from each stop |
+//! | `NOTE` | `NOTE` | the caller's notes ([`Network::set_note`]) |
+//! | `SCEN` | `SCEN` | the summary of the scenarios the network was derived with |
+//! | `NAME` | `NAME` | the names of the streets, in a network that has them |
+//! | `CARH`, `CARU`, `CARD` | the same | the hierarchy of the car trips, in a network that has it: its nodes, and the arcs up and down |
 //!
 //! A network built with neither street names
 //! ([`BuildOptions::street_names`](crate::BuildOptions::street_names)) nor
 //! a car hierarchy
 //! ([`BuildOptions::car_hierarchy`](crate::BuildOptions::car_hierarchy)) is
 //! written in version 1, the first twelve sections; one with names alone in
-//! version 2, the same twelve and `NAME`; and one with a car hierarchy in
-//! version 3, the twelve, `NAME` if the network has names, and the last
-//! three. All are read; a file with other sections than those of its version is
-//! refused.
+//! version 2, the same twelve and `NAME`; and one with a car hierarchy, or
+//! for cars alone
+//! ([`BuildOptions::car_only`](crate::BuildOptions::car_only)), in version
+//! 3, the twelve and those of the others that it has (without a hierarchy
+//! only when it is for cars alone). Any network is written in version 4
+//! when it is to be used where it is. All are read; a file with other
+//! sections than those of its version is refused.
 //!
 //! A table of numbers is its length (`u64`) and its values in bulk,
 //! padded with zeros to a multiple of 8 bytes; lists of lists are a table
@@ -55,6 +65,12 @@
 //! `street/saved.rs`, `street/names.rs`, `street/car_hierarchy/saved.rs`
 //! and `transit/saved.rs`.
 //!
+//! So every table starts at a multiple of 8 bytes, in every version. What
+//! version 4 adds is that the tables of the streets, of their names and of
+//! the car hierarchy are the arrays the network has in memory, all of them
+//! (the lists by vertex and by edge that versions 1 to 3 leave to be made
+//! again) and each value whole (the two coordinates of a point together).
+//!
 //! # Reading
 //!
 //! Reading trusts nothing: the signature, the version, the lengths and
@@ -62,10 +78,27 @@
 //! there before anything is allocated from it, and every index against
 //! the table it points into, so that a file that is cut short, damaged or
 //! made up gives an error and never a network that fails later.
+//!
+//! # Using a file where it is
+//!
+//! [`Network::open`] and [`Network::open_bytes`] make the arrays of the
+//! streets, the names and the hierarchy slices of the bytes
+//! (`crate::flat`), and check of them what takes no time by their size: the
+//! header, the kinds and lengths of the sections, that the tables fill
+//! them, and that those that go together are of the same length. The split
+//! pairs of `SIDX` (the streets that stops and park-and-rides cut), which
+//! are few, and all of public transport are read into memory and checked as
+//! above. So an index out of range in a street array is found when it is
+//! used, by the checks of every slice of Rust: the call panics. No query
+//! counts on a file being right for more than that: loops end whatever the
+//! numbers are, and no unchecked access is made. [`Network::verify`] makes
+//! the checks that were left out.
 
 pub(crate) mod cache;
 pub(crate) mod io;
+mod map;
 
+use crate::flat::{Held, Owner};
 use crate::street::car_hierarchy::CarHierarchy;
 use crate::street::names::StreetNames;
 use crate::street::saved as street;
@@ -74,27 +107,39 @@ use crate::{Network, NetworkError};
 use io::{Bad, Checksum, Sink, Source};
 use std::io::{Read as _, Seek as _, Write as _};
 use std::path::Path;
+use std::sync::Arc;
 
 const MAGIC: [u8; 8] = *b"\x89PEABIRU";
 /// The versions of the format this crate writes and reads: of a network
-/// without street names, of one with them, and of one with a car
-/// hierarchy, with names or without.
+/// without street names, of one with them, of one with a car hierarchy or
+/// for cars alone, with names or without, and of any network saved to be
+/// used in place.
 const FORMAT: u32 = 1;
 const FORMAT_NAMES: u32 = 2;
 const FORMAT_CAR: u32 = 3;
+const FORMAT_IN_PLACE: u32 = 4;
+const IN_PLACE_BYTES: [u8; 4] = FORMAT_IN_PLACE.to_le_bytes();
+/// The flag of the header, from version [`FORMAT_CAR`] on, of a network
+/// built with [`BuildOptions::car_only`](crate::BuildOptions::car_only).
+const CAR_ONLY: u32 = 1;
 const HEADER: usize = 64;
 const SECTION_HEADER: usize = 16;
 /// Bytes of the header kept for the version of the crate.
 const VERSION_BYTES: usize = 32;
 
-/// The sections, in the order of the file.
+/// The sections of versions 1 to 3, in the order of the file.
 const TAGS: [[u8; 4]; 16] = [
     *b"STRT", *b"SIDX", *b"RULE", *b"FEED", *b"STOP", *b"SERV", *b"PATT", *b"SHAP", *b"XFER",
     *b"TREE", *b"NOTE", *b"SCEN", *b"NAME", *b"CARH", *b"CARU", *b"CARD",
 ];
-/// The place of `NAME` in [`TAGS`]: the one section a file of version
-/// [`FORMAT_CAR`] may not have.
+/// The place of `NAME` in [`TAGS`].
 const NAMES: usize = 12;
+/// The sections of version [`FORMAT_IN_PLACE`].
+const TAGS_IN_PLACE: [[u8; 4]; 20] = [
+    *b"VERT", *b"EDGE", *b"GEOM", *b"ADJC", *b"SIDX", *b"TURN", *b"SLOP", *b"FEED", *b"STOP",
+    *b"SERV", *b"PATT", *b"SHAP", *b"XFER", *b"TREE", *b"NOTE", *b"SCEN", *b"NAME", *b"CARH",
+    *b"CARU", *b"CARD",
+];
 
 /// The sections of a file of version `format`, `None` for a version this
 /// crate does not read.
@@ -103,16 +148,58 @@ fn sections_of(format: u32) -> Option<&'static [[u8; 4]]> {
         FORMAT => Some(&TAGS[..NAMES]),
         FORMAT_NAMES => Some(&TAGS[..=NAMES]),
         FORMAT_CAR => Some(&TAGS),
+        FORMAT_IN_PLACE => Some(&TAGS_IN_PLACE),
         _ => None,
     }
 }
 
-/// The header of a file of version `format` whose sections take `payload`
-/// bytes, without its checksum (the last 8 bytes, zero here).
-fn header(format: u32, payload: u64) -> [u8; HEADER] {
+/// How many sections, from `tag` on, a file of version `format` may be
+/// without, all of them or none: the names in versions 3 and 4, and the
+/// three of the car hierarchy in version 4 and in version 3 for cars alone.
+fn may_lack(format: u32, car_only: bool, tag: &[u8; 4]) -> usize {
+    match tag {
+        b"NAME" if format >= FORMAT_CAR => 1,
+        b"CARH" if format == FORMAT_IN_PLACE || (format == FORMAT_CAR && car_only) => 3,
+        _ => 0,
+    }
+}
+
+/// What section `tag` holds, for people.
+fn what_is(tag: &[u8; 4]) -> &'static str {
+    match tag {
+        b"STRT" => "street vertices and edges",
+        b"VERT" => "street vertices",
+        b"EDGE" => "street edges",
+        b"GEOM" => "lines of the streets",
+        b"ADJC" => "edges by vertex",
+        b"SIDX" => "spatial index of the streets",
+        b"RULE" => "turn restrictions, slopes",
+        b"TURN" => "turn restrictions",
+        b"SLOP" => "slopes",
+        b"FEED" => "GTFS feeds",
+        b"STOP" => "stops",
+        b"SERV" => "services",
+        b"PATT" => "routes, patterns and trips",
+        b"SHAP" => "shapes",
+        b"XFER" => "transfers",
+        b"TREE" => "walks from the stops",
+        b"NOTE" => "notes",
+        b"SCEN" => "scenarios",
+        b"NAME" => "street names",
+        b"CARH" => "car hierarchy: nodes",
+        b"CARU" => "car hierarchy: arcs up",
+        b"CARD" => "car hierarchy: arcs down",
+        _ => "",
+    }
+}
+
+/// The header of a file of version `format`, with `flags`, whose sections
+/// take `payload` bytes, without its checksum (the last 8 bytes, zero here).
+fn header(format: u32, flags: u32, payload: u64) -> [u8; HEADER] {
     let mut h = [0u8; HEADER];
     h[..8].copy_from_slice(&MAGIC);
     h[8..12].copy_from_slice(&format.to_le_bytes());
+    h[12..16].copy_from_slice(&flags.to_le_bytes());
     // a version too long for its place (none so far) is cut at a
     // character boundary
     let mut v = crate::VERSION;
@@ -135,55 +222,67 @@ fn section_header(tag: [u8; 4], len: u64) -> [u8; SECTION_HEADER] {
     h
 }
 
-/// Write the body of section `i` of `net` to `to`.
-fn section(net: &Network, i: usize, to: &mut Sink) {
-    let (layer, data) = (net.layer(), net.transit_pair().map(|p| p.1));
-    match i {
-        0 => street::save_arrays(net.street(), to),
-        1 => street::save_index(net.street(), to),
-        2 => street::save_rules(net.street(), to),
-        3 => transit::save_feeds(layer, to),
-        4 => transit::save_stops(layer, to),
-        5 => transit::save_services(layer, to),
-        6 => transit::save_patterns(layer, to),
-        7 => transit::save_shapes(layer, to),
-        8 => transit::save_transfers(data, to),
-        9 => transit::save_trees(data, to),
-        10 => {
+/// Write the body of section `tag` of `net` to `to`.
+fn section(net: &Network, tag: &[u8; 4], to: &mut Sink) {
+    let (streets, layer, data) = (net.street(), net.layer(), net.transit_pair().map(|p| p.1));
+    let car = || {
+        let h = streets.car_hierarchy.as_ref();
+        h.expect("a file with a car hierarchy")
+    };
+    match tag {
+        b"STRT" => street::save_arrays(streets, to),
+        b"SIDX" => street::save_index(streets, to),
+        b"RULE" => street::save_rules(streets, to),
+        b"VERT" => street::save_vertices(streets, to),
+        b"EDGE" => street::save_edges(streets, to),
+        b"GEOM" => street::save_geometry(streets, to),
+        b"ADJC" => street::save_adjacency(streets, to),
+        b"TURN" => street::save_turns(streets, to),
+        b"SLOP" => street::save_slopes(streets, to),
+        b"FEED" => transit::save_feeds(layer, to),
+        b"STOP" => transit::save_stops(layer, to),
+        b"SERV" => transit::save_services(layer, to),
+        b"PATT" => transit::save_patterns(layer, to),
+        b"SHAP" => transit::save_shapes(layer, to),
+        b"XFER" => transit::save_transfers(data, to),
+        b"TREE" => transit::save_trees(data, to),
+        b"NOTE" => {
             let notes = net.notes();
             to.strings(notes.len(), notes.iter().map(|n| n.0.as_str()));
             to.strings(notes.len(), notes.iter().map(|n| n.1.as_str()));
         }
-        11 => transit::save_scenario(net.scenario(), to),
-        NAMES => {
-            let names = net.street().names.as_ref();
-            names.expect("a version with names").save(to);
+        b"SCEN" => transit::save_scenario(net.scenario(), to),
+        b"NAME" => {
+            let names = streets.names.as_ref();
+            names.expect("a file with names").save(to);
         }
-        13..=15 => {
-            let h = net.street().car_hierarchy.as_ref();
-            let h = h.expect("a version with a car hierarchy");
-            match i {
-                13 => h.save_nodes(to),
-                _ => h.sides()[i - 14].save(to),
-            }
-        }
-        _ => unreachable!("sixteen sections"),
+        b"CARH" => car().save_nodes(to),
+        b"CARU" => car().sides()[0].save(to),
+        b"CARD" => car().sides()[1].save(to),
+        _ => unreachable!("a section of no version"),
     }
 }
 
 /// Write the sections of `net` to `out`, a block at a time (each section
 /// is gone through twice, first for its length, so that none is ever held
-/// whole as bytes), and return the header to put before them.
+/// whole as bytes), and return the header to put before them. `in_place`:
+/// in version [`FORMAT_IN_PLACE`].
 fn write_sections(
     net: &Network,
+    in_place: bool,
     mut out: impl FnMut(&[u8]) -> std::io::Result<()>,
 ) -> std::io::Result<[u8; HEADER]> {
-    let names = net.street().names.is_some();
-    let format = match (&net.street().car_hierarchy, names) {
-        (None, false) => FORMAT,
-        (None, true) => FORMAT_NAMES,
-        (Some(_), _) => FORMAT_CAR,
+    let streets = net.street();
+    let (names, car) = (streets.names.is_some(), streets.car_hierarchy.is_some());
+    let format = match in_place {
+        true => FORMAT_IN_PLACE,
+        // (the earlier versions, which peabiru 0.1.10 reads one of, have no
+        // place to say that a network is for cars alone)
+        false if car || streets.car_only => FORMAT_CAR,
+        false if names => FORMAT_NAMES,
+        false => FORMAT,
     };
+    let flags = if streets.car_only { CAR_ONLY } else { 0 };
     let tags = sections_of(format).expect("a version this crate reads");
     let mut sum = Checksum::new();
     let mut payload = 0u64;
@@ -192,24 +291,37 @@ fn write_sections(
         payload += part.len() as u64;
         out(part)
     };
-    for (i, &tag) in tags.iter().enumerate() {
-        if i == NAMES && !names {
+    for tag in tags {
+        let there = match tag {
+            b"NAME" => names,
+            b"CARH" | b"CARU" | b"CARD" => car,
+            _ => true,
+        };
+        if !there {
             continue;
         }
         let mut count = |_: &[u8]| Ok(());
         let mut to = Sink::to(&mut count);
-        section(net, i, &mut to);
+        section(net, tag, &mut to);
         let len = to.finish()?;
-        pass(&section_header(tag, len))?;
+        pass(&section_header(*tag, len))?;
         let mut to = Sink::to(&mut pass);
-        section(net, i, &mut to);
+        section(net, tag, &mut to);
         let written = to.finish()?;
         assert_eq!(written, len, "a section that changed while it was written");
     }
-    let mut h = header(format, payload);
+    let mut h = header(format, flags, payload);
     sum.update(&h[..56]);
     h[56..].copy_from_slice(&sum.value().to_le_bytes());
     Ok(h)
+}
+
+/// The version of peabiru-core that a header says wrote the file, if it is
+/// one.
+fn written_by(h: &[u8]) -> Option<&str> {
+    let by = h[16..16 + VERSION_BYTES].split(|&b| b == 0).next()?;
+    let by = std::str::from_utf8(by).ok()?;
+    (!by.is_empty() && by.chars().all(|c| c.is_ascii_graphic())).then_some(by)
 }
 
 /// The header's fields, checked: a loader of the sections of the file's
@@ -223,23 +335,22 @@ fn read_header(h: &[u8]) -> Result<(Loader, u64, u64), Bad> {
     let word = |at: usize| u64::from_le_bytes(h[at..at + 8].try_into().expect("8 bytes"));
     let format = word(8) as u32;
     let Some(tags) = sections_of(format) else {
-        let by = &h[16..16 + VERSION_BYTES];
-        let by = &by[..by.iter().position(|&b| b == 0).unwrap_or(by.len())];
-        let by = match std::str::from_utf8(by) {
-            Ok(v) if !v.is_empty() && v.chars().all(|c| c.is_ascii_graphic()) => v,
-            _ => "of an unknown version",
-        };
+        let by = written_by(h).unwrap_or("of an unknown version");
         return Err(format!(
             "the network was saved in format {format} by peabiru {by}, and this peabiru ({}) \
-             reads formats {FORMAT} to {FORMAT_CAR} only: build the network again and save it \
+             reads formats {FORMAT} to {FORMAT_IN_PLACE} only: build the network again and save it \
              with this version",
             crate::VERSION
         ));
     };
-    if word(8) >> 32 != 0 {
+    let flags = (word(8) >> 32) as u32;
+    let known = if format >= FORMAT_CAR { CAR_ONLY } else { 0 };
+    if flags & !known != 0 {
         return Err(damaged());
     }
     let loader = Loader {
+        format,
+        car_only: flags & CAR_ONLY != 0,
         tags,
         ..Loader::default()
     };
@@ -253,8 +364,8 @@ pub(crate) fn header_version(h: &[u8]) -> Option<String> {
     if h.len() < 16 + VERSION_BYTES || h[..8] != MAGIC {
         return None;
     }
-    let format = u64::from_le_bytes(h[8..16].try_into().expect("8 bytes"));
-    if !u32::try_from(format).is_ok_and(|f| sections_of(f).is_some()) {
+    let format = u32::from_le_bytes(h[8..12].try_into().expect("4 bytes"));
+    if sections_of(format).is_none() {
         let by = &h[16..16 + VERSION_BYTES];
         let by = &by[..by.iter().position(|&b| b == 0).unwrap_or(by.len())];
         return Some(format!(
@@ -282,11 +393,15 @@ fn cut_short() -> Bad {
 /// A network being read, section by section.
 #[derive(Default)]
 struct Loader {
+    format: u32,
+    car_only: bool,
     /// The sections of the file's version.
     tags: &'static [[u8; 4]],
     /// Sections read so far.
     done: usize,
     arrays: Option<street::Arrays>,
+    adjacency: Option<street::Adjacency>,
+    turns: Option<street::Turns>,
     index: Option<crate::street::link::EdgeIndex>,
     street: Option<crate::StreetNetwork>,
     car: Option<CarHierarchy>,
@@ -302,15 +417,27 @@ struct Loader {
 }
 
 impl Loader {
+    /// Go past the next sections if the file may be without them.
+    fn go_past(&mut self) -> bool {
+        let next = self.tags.get(self.done);
+        let n = next.map_or(0, |tag| may_lack(self.format, self.car_only, tag));
+        self.done += n;
+        n > 0
+    }
+
     /// The length of the body of the next section, from its header.
     fn expect(&mut self, head: &[u8]) -> Result<u64, Bad> {
-        let car = TAGS[NAMES + 1];
-        if self.done == NAMES && self.tags.get(NAMES + 1) == Some(&car) && head.starts_with(&car) {
-            self.done += 1; // a car hierarchy and no names
-        }
-        let tag = self.tags.get(self.done).ok_or_else(cut_short)?;
+        let not_expected = || inconsistent("a section that is not the one expected");
+        let first = self.done;
+        let other = |tag: &[u8; 4]| !head.starts_with(tag);
+        while self.tags.get(self.done).is_some_and(other) && self.go_past() {}
+        let tag = match self.tags.get(self.done) {
+            Some(tag) => tag,
+            None if self.done > first => return Err(not_expected()),
+            None => return Err(cut_short()),
+        };
         if head.len() != SECTION_HEADER || head[..4] != tag[..] || head[4..8] != [0; 4] {
-            return Err(inconsistent("a section that is not the one expected"));
+            return Err(not_expected());
         }
         let len = u64::from_le_bytes(head[8..].try_into().expect("8 bytes"));
         if len % 8 != 0 {
@@ -321,35 +448,55 @@ impl Loader {
         Ok(len)
     }
 
-    /// Read the body of the next section.
-    fn section(&mut self, body: &[u8]) -> Result<(), Bad> {
-        let from = &mut Source::new(body);
+    /// Read the body of the next section, which `from` is.
+    fn section(&mut self, from: &mut Source) -> Result<(), Bad> {
         // the sections come in order, so what a section needs of the
         // earlier ones is there
         let missing = || inconsistent("a section out of order");
-        match self.done {
-            0 => self.arrays = Some(street::load_arrays(from)?),
-            1 => {
+        match self.tags.get(self.done).ok_or_else(cut_short)? {
+            b"STRT" => self.arrays = Some(street::load_arrays(from)?),
+            b"VERT" => self.arrays = Some(street::Arrays::load_vertices(from)?),
+            b"EDGE" => self.arrays.as_mut().ok_or_else(missing)?.load_edges(from)?,
+            b"GEOM" => self
+                .arrays
+                .as_mut()
+                .ok_or_else(missing)?
+                .load_geometry(from)?,
+            b"ADJC" => {
+                let arrays = self.arrays.as_ref().ok_or_else(missing)?;
+                self.adjacency = Some(street::Adjacency::load(from, arrays)?);
+            }
+            b"SIDX" => {
                 let n = self.arrays.as_ref().ok_or_else(missing)?.n_pairs();
                 self.index = Some(street::load_index(from, n)?);
             }
-            2 => {
+            b"TURN" => {
+                let n = self.arrays.as_ref().ok_or_else(missing)?.n_pairs();
+                self.turns = Some(street::load_turns(from, 2 * n)?);
+            }
+            b"RULE" => {
                 let (a, i) = (self.arrays.take(), self.index.take());
                 let (a, i) = a.zip(i).ok_or_else(missing)?;
-                self.street = Some(street::load_network(a, i, from)?);
+                self.street = Some(street::load_rules(a, i, from)?);
             }
-            3 => self.feeds = Some(transit::load_feeds(from)?),
-            4 => {
+            b"SLOP" => {
+                let (a, i) = (self.arrays.take(), self.index.take());
+                let (l, t) = (self.adjacency.take(), self.turns.take());
+                let ((a, i), (l, t)) = a.zip(i).zip(l.zip(t)).ok_or_else(missing)?;
+                self.street = Some(street::load_slopes(a, Some(l), i, t, from)?);
+            }
+            b"FEED" => self.feeds = Some(transit::load_feeds(from)?),
+            b"STOP" => {
                 let nv = self.street.as_ref().ok_or_else(missing)?.n_vertices();
                 self.stops = Some(transit::load_stops(from, nv)?);
             }
-            5 => self.services = Some(transit::load_services(from)?),
-            6 => {
+            b"SERV" => self.services = Some(transit::load_services(from)?),
+            b"PATT" => {
                 let stops = self.stops.as_ref().ok_or_else(missing)?.n();
                 let services = self.services.as_ref().ok_or_else(missing)?.n();
                 self.patterns = Some(transit::load_patterns(from, stops, services)?);
             }
-            7 => {
+            b"SHAP" => {
                 let parts = (
                     self.feeds.take().ok_or_else(missing)?,
                     self.stops.take().ok_or_else(missing)?,
@@ -360,18 +507,18 @@ impl Loader {
                     parts.0, parts.1, parts.2, parts.3, from,
                 )?);
             }
-            8 => {
+            b"XFER" => {
                 let n = self.layer.as_ref().ok_or_else(missing)?.n_stops();
                 self.transfers = Some(transit::load_transfers(from, n)?);
             }
-            9 => {
+            b"TREE" => {
                 let street = self.street.as_ref().ok_or_else(missing)?;
                 let layer = self.layer.as_ref().ok_or_else(missing)?;
                 let transfers = self.transfers.take().ok_or_else(missing)?;
                 let data = transit::load_data(transfers, layer, street.n_vertices(), from)?;
                 self.data = Some(data);
             }
-            10 => {
+            b"NOTE" => {
                 let keys = from.strings_any("notes")?;
                 let values = from.strings(keys.len(), "notes")?;
                 from.end()?;
@@ -380,21 +527,21 @@ impl Loader {
                 }
                 self.notes = Some(keys.into_iter().zip(values).collect());
             }
-            11 => self.scenario = Some(transit::load_scenario(from)?),
-            NAMES => {
+            b"SCEN" => self.scenario = Some(transit::load_scenario(from)?),
+            b"NAME" => {
                 let street = self.street.as_mut().ok_or_else(missing)?;
                 street.names = Some(StreetNames::load(from, street.pair_from.len())?);
             }
-            13 => {
+            b"CARH" => {
                 let street = self.street.as_mut().ok_or_else(missing)?;
                 self.car = Some(CarHierarchy::load_nodes(from, street)?);
             }
-            14 => self.car.as_mut().ok_or_else(missing)?.load_up(from)?,
-            15 => {
+            b"CARU" => self.car.as_mut().ok_or_else(missing)?.load_up(from)?,
+            b"CARD" => {
                 let mut car = self.car.take().ok_or_else(missing)?;
                 car.load_down(from)?;
                 let street = self.street.as_mut().ok_or_else(missing)?;
-                street.car_hierarchy = Some(std::sync::Arc::new(car));
+                street.car_hierarchy = Some(Arc::new(car));
             }
             _ => return Err(cut_short()),
         }
@@ -403,13 +550,20 @@ impl Loader {
     }
 
     /// The network, once every section of the file's version was read.
-    fn finish(self) -> Result<Network, Bad> {
+    fn finish(mut self) -> Result<Network, Bad> {
+        while self.go_past() {}
         if self.done != self.tags.len() {
             return Err(cut_short());
         }
+        let mut street = self.street.ok_or_else(cut_short)?;
+        let layer = self.layer.ok_or_else(cut_short)?;
+        street.car_only = self.car_only;
+        if self.car_only && !layer.feed_ids().is_empty() {
+            return Err(inconsistent("public transport in a network for cars alone"));
+        }
         Ok(Network::from_parts(
-            self.street.ok_or_else(cut_short)?,
-            self.layer.ok_or_else(cut_short)?,
+            street,
+            layer,
             self.data.ok_or_else(cut_short)?,
             self.notes.ok_or_else(cut_short)?,
             self.scenario.ok_or_else(cut_short)?,
@@ -431,29 +585,79 @@ fn in_section(e: Bad) -> Bad {
     }
 }
 
-fn from_bytes(bytes: &[u8]) -> Result<Network, Bad> {
-    let (mut loader, payload, checksum) = read_header(bytes)?;
-    let rest = &bytes[HEADER..];
-    if rest.len() as u64 != payload || payload % 8 != 0 {
+/// Whether the bytes are of the length that their header announces.
+fn check_length(bytes: &[u8], payload: u64) -> Result<(), Bad> {
+    if (bytes.len() - HEADER) as u64 != payload || payload % 8 != 0 {
         return Err(cut_short());
     }
+    Ok(())
+}
+
+/// Whether the bytes, of the right length, have this checksum.
+fn check_sum(bytes: &[u8], checksum: u64) -> Result<(), Bad> {
     let mut sum = Checksum::new();
-    sum.update(rest);
+    sum.update(&bytes[HEADER..]);
     sum.update(&bytes[..56]);
     if sum.value() != checksum {
         return Err(damaged());
     }
-    let mut at = 0usize;
-    while at < rest.len() {
-        let head = rest.get(at..at + SECTION_HEADER).ok_or_else(cut_short)?;
+    Ok(())
+}
+
+/// The network of `bytes`, whose header was read; `body` gives a section by
+/// where it is.
+fn from_sections<'a>(
+    bytes: &[u8],
+    mut loader: Loader,
+    body: impl Fn(std::ops::Range<usize>) -> Option<Source<'a>>,
+) -> Result<Network, Bad> {
+    let mut at = HEADER;
+    while at < bytes.len() {
+        let start = at + SECTION_HEADER;
+        let head = bytes.get(at..start).ok_or_else(cut_short)?;
         let len = usize::try_from(loader.expect(head)?).map_err(|_| cut_short())?;
-        at += SECTION_HEADER;
-        let end = at.checked_add(len).ok_or_else(cut_short)?;
-        let body = rest.get(at..end).ok_or_else(cut_short)?;
-        loader.section(body).map_err(in_section)?;
+        let end = start.checked_add(len).ok_or_else(cut_short)?;
+        let mut from = body(start..end).ok_or_else(cut_short)?;
+        loader.section(&mut from).map_err(in_section)?;
         at = end;
     }
     loader.finish()
+}
+
+fn from_bytes(bytes: &[u8]) -> Result<Network, Bad> {
+    let (loader, payload, checksum) = read_header(bytes)?;
+    check_length(bytes, payload)?;
+    check_sum(bytes, checksum)?;
+    from_sections(bytes, loader, |range| bytes.get(range).map(Source::new))
+}
+
+/// The network of the bytes of `owner`, of version [`FORMAT_IN_PLACE`],
+/// used where they are. Without `whole`, nothing is looked at that takes
+/// time by the size of the streets; with it, everything is.
+fn in_place(owner: &Owner, whole: bool) -> Result<Network, Bad> {
+    let all = Held::all(owner);
+    let bytes = all.bytes();
+    let (loader, payload, checksum) = read_header(bytes)?;
+    check_length(bytes, payload)?;
+    if whole {
+        check_sum(bytes, checksum)?;
+    }
+    let mut net = from_sections(bytes, loader, |range| {
+        all.get(range).map(|held| Source::held(held, whole))
+    })?;
+    if whole {
+        check_steps(&net)?;
+    }
+    net.owner = Some(owner.clone());
+    Ok(net)
+}
+
+/// The one thing that reading a network whole does not look at.
+fn check_steps(net: &Network) -> Result<(), Bad> {
+    match &net.street().car_hierarchy {
+        Some(h) => h.check_steps(net.street()).map_err(in_section),
+        None => Ok(()),
+    }
 }
 
 /// A stream that keeps the checksum and the count of what is read from
@@ -536,7 +740,7 @@ fn from_reader(
                 return Ok(Err(cut_short()));
             }
             left -= SECTION_HEADER as u64 + len;
-            if let Err(e) = loader.section(&body) {
+            if let Err(e) = loader.section(&mut Source::new(&body)) {
                 return Ok(Err(in_section(e)));
             }
         }
@@ -568,9 +772,12 @@ impl Network {
     /// in peabiru's own format. Saving the same network twice gives the
     /// same bytes.
     ///
-    /// A network with a car hierarchy is written in format 3, one with
-    /// street names alone in format 2, and any other in format 1, the only
-    /// one that peabiru 0.1.10 and earlier read.
+    /// A network with a car hierarchy, or for cars alone
+    /// ([`BuildOptions::car_only`](crate::BuildOptions::car_only)), is
+    /// written in format 3, one with street names alone in format 2, and any
+    /// other in format 1, the only one that peabiru 0.1.10 and earlier read.
+    /// [`Network::to_mappable_bytes`] writes format 4, which is used without
+    /// being read whole.
     ///
     /// The contraction hierarchies of the matrices and the grid links that earlier calls left
     /// in the network are not saved; a network read back makes them again
@@ -579,8 +786,20 @@ impl Network {
     /// [`Network::save`] writes the same bytes to a file without holding
     /// them all in memory.
     pub fn to_bytes(&self) -> Vec<u8> {
+        self.bytes(false)
+    }
+
+    /// The network as bytes that [`Network::open_bytes`] uses where they
+    /// are, without copying the streets, their names or the hierarchy of the
+    /// car trips: what [`Network::save_mappable`] writes to a file (format
+    /// 4). [`Network::from_bytes`] reads them too, as any saved network.
+    pub fn to_mappable_bytes(&self) -> Vec<u8> {
+        self.bytes(true)
+    }
+
+    fn bytes(&self, in_place: bool) -> Vec<u8> {
         let mut bytes = vec![0u8; HEADER];
-        let h = write_sections(self, |part| {
+        let h = write_sections(self, in_place, |part| {
             bytes.extend_from_slice(part);
             Ok(())
         })
@@ -599,7 +818,7 @@ impl Network {
     /// (the message names both versions and says to build the network
     /// again: the format may change from one release of peabiru to the
     /// next, and a file is read only by a version that knows its format:
-    /// this one reads formats 1 to 3), that are cut short, or whose
+    /// this one reads formats 1 to 4), that are cut short, or whose
     /// contents do not match their checksum or are not consistent.
     pub fn from_bytes(bytes: &[u8]) -> Result<Network, NetworkError> {
         from_bytes(bytes).map_err(|e| NetworkError::saved(None, e))
@@ -615,8 +834,24 @@ impl Network {
     /// that name, and a file that was there stays as it was. An error
     /// names the file.
     pub fn save(&self, path: impl AsRef<Path>) -> Result<(), NetworkError> {
+        self.save_as(path.as_ref(), false)
+    }
+
+    /// Write the network to a file that [`Network::open`] maps into memory
+    /// and uses where it is, in a time that does not grow with the streets:
+    /// for a device that opens the network of a whole country, of which a
+    /// trip needs a small part. The file is written as [`Network::save`]
+    /// writes its own, in format 4: the same data and some of what
+    /// [`Network::load`] otherwise works out (which edges leave and enter
+    /// each vertex, on which edges turn restrictions start), so it is
+    /// somewhat larger. [`Network::load`] reads it whole, as any saved
+    /// network.
+    pub fn save_mappable(&self, path: impl AsRef<Path>) -> Result<(), NetworkError> {
+        self.save_as(path.as_ref(), true)
+    }
+
+    fn save_as(&self, path: &Path, in_place: bool) -> Result<(), NetworkError> {
         static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let path = path.as_ref();
         // Beside the target, so that the rename stays within one file
         // system. The file is created only if nothing has that name (a
         // name already taken, link or file, is never written through):
@@ -648,7 +883,7 @@ impl Network {
         let (mut file, part) = create().map_err(|e| in_file(path, e))?;
         let mut write = || -> std::io::Result<()> {
             file.write_all(&[0u8; HEADER])?;
-            let h = write_sections(self, |part| file.write_all(part))?;
+            let h = write_sections(self, in_place, |part| file.write_all(part))?;
             file.seek(std::io::SeekFrom::Start(0))?;
             file.write_all(&h)?;
             file.sync_all()
@@ -671,12 +906,158 @@ impl Network {
         let path = path.as_ref();
         let file = std::fs::File::open(path).map_err(|e| in_file(path, e))?;
         let size = file.metadata().map_or(0, |m| m.len());
-        match from_reader(file, size) {
-            Ok(Ok(network)) => Ok(network),
-            Ok(Err(e)) => Err(NetworkError::saved(Some(path), e)),
-            Err(e) => Err(in_file(path, e)),
-        }
+        read_whole(path, file, size)
     }
+
+    /// Open a file that [`Network::save_mappable`] wrote without reading it
+    /// whole: the file is mapped into memory, and the streets, their names
+    /// and the hierarchy of the car trips are used where they are in it, so
+    /// that opening takes the same few milliseconds whatever their size, and
+    /// a call reads the parts of the file it needs. The system keeps these
+    /// in memory while there is room and drops them when there is not. The
+    /// network gives the same results as one read with [`Network::load`], in
+    /// every function. Its public transport, if it has any, is read into
+    /// memory and checked here, in a time that grows with it.
+    ///
+    /// Only the header, the kinds and lengths of the sections and the sizes
+    /// of their tables are checked. A file that was damaged may still open,
+    /// and calls on it may then give an error, a wrong answer or a panic
+    /// (never a read of memory outside of the file): [`Network::verify`]
+    /// checks it whole, and is worth calling once after a file is copied or
+    /// downloaded. **The file must not be written to or cut short while the
+    /// network, or any derived from it, is in use:** the results are then
+    /// anything, and on most systems reading a part that is gone ends the
+    /// process. To replace a file in use, write the new one beside it and
+    /// rename it over the old, as [`Network::save`] does.
+    ///
+    /// A function that changes a network works on a copy of the arrays it
+    /// changes, in memory, and never writes to the file.
+    ///
+    /// A file of another format is read as [`Network::load`] does, and so is
+    /// any file where files are not mapped: on Windows, in WebAssembly and
+    /// on 32-bit systems.
+    pub fn open(path: impl AsRef<Path>) -> Result<Network, NetworkError> {
+        let path = path.as_ref();
+        let io = |e| in_file(path, e);
+        let mut file = std::fs::File::open(path).map_err(io)?;
+        let meta = file.metadata().map_err(io)?;
+        // (a pipe has no length and is read from once)
+        if !meta.is_file() {
+            return read_whole(path, file, 0);
+        }
+        let size = meta.len();
+        let start = next(&mut file, 12).map_err(io)?;
+        if start.starts_with(&MAGIC) && start[8..] == IN_PLACE_BYTES {
+            if let Some(mapped) = map::map(&file, size) {
+                let owner = mapped.map_err(io)?;
+                return in_place(&owner, false).map_err(|e| NetworkError::saved(Some(path), e));
+            }
+        }
+        file.rewind().map_err(io)?;
+        read_whole(path, file, size)
+    }
+
+    /// [`Network::open`] for bytes that are in memory already, or that the
+    /// caller mapped: `bytes` is kept as long as the network, or any derived
+    /// from it, is, and the streets, their names and the hierarchy of the
+    /// car trips are used where they are in it. It is anything that gives
+    /// its bytes: a `Vec<u8>`, a `&'static [u8]`, a memory-mapped file of
+    /// another crate, or a type of the caller's own around memory that
+    /// another language holds.
+    ///
+    /// The bytes are those of [`Network::to_mappable_bytes`], and are
+    /// checked as [`Network::open`] checks a file. Its tables are aligned to
+    /// 8 bytes from their start: when `bytes` itself does not start at such
+    /// an address, a table whose numbers need more is copied, so the network
+    /// works all the same and takes the memory of one read whole. Bytes of
+    /// another format are read as [`Network::from_bytes`] does, and not kept.
+    pub fn open_bytes(
+        bytes: impl AsRef<[u8]> + Send + Sync + 'static,
+    ) -> Result<Network, NetworkError> {
+        let owner = Owner::new(bytes);
+        let b = owner.bytes();
+        let done = match b.starts_with(&MAGIC) && b.get(8..12) == Some(&IN_PLACE_BYTES) {
+            true => in_place(&owner, false),
+            false => from_bytes(b),
+        };
+        done.map_err(|e| NetworkError::saved(None, e))
+    }
+
+    /// Check whole the saved network that this one was opened from
+    /// ([`Network::open`], [`Network::open_bytes`]): that its checksum is
+    /// that of its bytes, that every number in it that stands for a street,
+    /// a vertex, a name or a place in a table is one that is there, that
+    /// what is worked out from the streets and saved with them (the edges of
+    /// each vertex, where turn restrictions start) is what they give, and
+    /// that the hierarchy of the car trips leads along the streets, in their
+    /// seconds. The error says what is wrong. It reads all of the file: some
+    /// seconds for a large country.
+    ///
+    /// A network that passes gives the results of the one that was saved.
+    /// Of a network derived from the opened one, the file is checked, not
+    /// what was changed. One that was built, or read whole, had all this
+    /// checked or made then, but for the last point, which is checked here.
+    pub fn verify(&self) -> Result<(), NetworkError> {
+        match &self.owner {
+            Some(owner) => in_place(owner, true).map(|_| ()),
+            None => check_steps(self),
+        }
+        .map_err(|e| NetworkError::saved(None, e))
+    }
+}
+
+/// The next `n` bytes of a file, or as many as it has.
+fn next(file: &mut std::fs::File, n: u64) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.take(n).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// The work of [`Network::load`], from the start of the file.
+fn read_whole(path: &Path, file: std::fs::File, size: u64) -> Result<Network, NetworkError> {
+    match from_reader(file, size) {
+        Ok(Ok(network)) => Ok(network),
+        Ok(Err(e)) => Err(NetworkError::saved(Some(path), e)),
+        Err(e) => Err(in_file(path, e)),
+    }
+}
+
+/// The sections of a file, by their headers alone.
+pub(crate) fn contents(path: &Path) -> Result<crate::unstable::SavedNetwork, NetworkError> {
+    use crate::unstable::{SavedNetwork, SavedSection};
+    let io = |e| in_file(path, e);
+    let bad = |e| NetworkError::saved(Some(path), e);
+    let mut file = std::fs::File::open(path).map_err(io)?;
+    let size = file.metadata().map_err(io)?.len();
+    let h = next(&mut file, HEADER as u64).map_err(io)?;
+    let (mut loader, payload, _) = read_header(&h).map_err(bad)?;
+    if size - HEADER as u64 != payload {
+        return Err(bad(cut_short()));
+    }
+    let mut sections = Vec::new();
+    let mut at = HEADER as u64;
+    while at < size {
+        file.seek(std::io::SeekFrom::Start(at)).map_err(io)?;
+        let n = SECTION_HEADER as u64;
+        let head = next(&mut file, n).map_err(io)?;
+        let len = loader.expect(&head).map_err(bad)?;
+        let bytes = len.checked_add(n).filter(|&b| b <= size - at);
+        let bytes = bytes.ok_or_else(|| bad(cut_short()))?;
+        let tag = &loader.tags[loader.done];
+        sections.push(SavedSection {
+            tag: tag.iter().map(|&b| b as char).collect(),
+            what: what_is(tag),
+            bytes,
+        });
+        loader.done += 1;
+        at += bytes;
+    }
+    Ok(SavedNetwork {
+        format: loader.format,
+        version: written_by(&h).unwrap_or("").to_string(),
+        car_only: loader.car_only,
+        sections,
+    })
 }
 
 fn in_file(path: &Path, e: std::io::Error) -> NetworkError {

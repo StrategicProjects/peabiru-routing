@@ -9,6 +9,8 @@
 //! and so, with the 64-byte header and the 16-byte section headers, of
 //! the file.
 
+use crate::flat::{Flat, Held, Plain};
+
 /// Why a saved network cannot be read, as a phrase for the error message.
 pub(crate) type Bad = String;
 /// The result of reading part of a saved network.
@@ -67,17 +69,22 @@ macro_rules! le {
 }
 le!(u8, i8, i16, u32, i32, u64, i64, f32, f64);
 
-/// Two numbers that are read together, one after the other.
-impl Le for [u32; 2] {
-    const SIZE: usize = 8;
+/// Numbers that are read together, one after the other.
+impl<T: Le + Default, const N: usize> Le for [T; N] {
+    const SIZE: usize = N * T::SIZE;
     #[inline]
     fn put(self, to: &mut [u8]) {
-        self[0].put(&mut to[..4]);
-        self[1].put(&mut to[4..]);
+        for (x, to) in self.into_iter().zip(to.chunks_exact_mut(T::SIZE)) {
+            x.put(to);
+        }
     }
     #[inline]
     fn get(from: &[u8]) -> Self {
-        [u32::get(&from[..4]), u32::get(&from[4..])]
+        let mut all = [T::default(); N];
+        for (x, from) in all.iter_mut().zip(from.chunks_exact(T::SIZE)) {
+            *x = T::get(from);
+        }
+        all
     }
 }
 
@@ -248,6 +255,9 @@ impl<'a> Sink<'a> {
 pub(crate) struct Source<'a> {
     buf: &'a [u8],
     pos: usize,
+    /// The same bytes, when the tables are to be used where they are.
+    held: Option<Held<'a>>,
+    checks: bool,
 }
 
 fn truncated() -> Bad {
@@ -255,8 +265,32 @@ fn truncated() -> Bad {
 }
 
 impl<'a> Source<'a> {
+    /// A section to be copied from, every value checked.
     pub(crate) fn new(buf: &'a [u8]) -> Self {
-        Source { buf, pos: 0 }
+        Source {
+            buf,
+            pos: 0,
+            held: None,
+            checks: true,
+        }
+    }
+
+    /// A section whose tables are used where they are ([`Source::flat`]).
+    /// Without `checks`, only what takes no time that grows with them is to
+    /// be looked at.
+    pub(crate) fn held(held: Held<'a>, checks: bool) -> Self {
+        Source {
+            buf: held.bytes(),
+            pos: 0,
+            held: Some(held),
+            checks,
+        }
+    }
+
+    /// Whether the values of the large tables are to be checked, and not
+    /// only how many they are.
+    pub(crate) fn checks(&self) -> bool {
+        self.checks
     }
 
     /// An error unless the whole section was read.
@@ -277,7 +311,8 @@ impl<'a> Source<'a> {
 
     fn skip_pad(&mut self) -> Read<()> {
         let n = self.pos.next_multiple_of(8) - self.pos;
-        if self.take(n)?.iter().any(|&b| b != 0) {
+        let pad = self.take(n)?;
+        if self.checks && pad.iter().any(|&b| b != 0) {
             return Err("padding that is not zero".to_string());
         }
         Ok(())
@@ -316,6 +351,48 @@ impl<'a> Source<'a> {
         let v = bytes.chunks_exact(T::SIZE).map(T::get).collect();
         self.skip_pad()?;
         Ok(v)
+    }
+
+    /// An array of the network: used where it is in a saved network opened
+    /// in place, a copy otherwise.
+    pub(crate) fn flat<T: Plain>(&mut self) -> Read<Flat<T>> {
+        let n = self.count(T::SIZE)?;
+        self.flat_bytes(n * T::SIZE)
+    }
+
+    /// An array of the network that must have `n` values; `what` names it
+    /// in the error.
+    pub(crate) fn flat_of<T: Plain>(&mut self, n: usize, what: &str) -> Read<Flat<T>> {
+        let v = self.flat()?;
+        if v.len() != n {
+            return Err(format!("{what}: {} values for {n}", v.len()));
+        }
+        Ok(v)
+    }
+
+    /// An array of the network whose length is given in numbers, `N` for
+    /// each of its values.
+    pub(crate) fn flat_rows<T: Le, const N: usize>(&mut self, what: &str) -> Read<Flat<[T; N]>>
+    where
+        [T; N]: Plain,
+    {
+        let n = self.count(T::SIZE)?;
+        if n % N != 0 {
+            return Err(format!("{what}: {n} values in records of {N}"));
+        }
+        self.flat_bytes(n * T::SIZE)
+    }
+
+    /// The array of the next `n` bytes, a whole number of its values.
+    fn flat_bytes<T: Plain>(&mut self, n: usize) -> Read<Flat<T>> {
+        let start = self.pos;
+        let bytes = self.take(n)?;
+        self.skip_pad()?;
+        let held = self.held.and_then(|h| h.get(start..start + n));
+        Ok(match held {
+            Some(held) => Flat::held(held),
+            None => Flat::copied(bytes),
+        })
     }
 
     /// A table of `n` numbers left where it is, to read one by one
@@ -375,7 +452,7 @@ impl<'a> Source<'a> {
         if v.is_empty() {
             return Err(format!("{what}: no offsets"));
         }
-        if v[0] != 0 || v.windows(2).any(|w| w[0] > w[1]) {
+        if !in_order(&v) {
             return Err(format!("{what}: offsets out of order"));
         }
         if usize::try_from(v[v.len() - 1]).is_err() {
@@ -403,18 +480,10 @@ impl<'a> Source<'a> {
         }
         let bytes = self.take(total)?;
         self.skip_pad()?;
-        // one check of the whole text, then of each cut
-        let text =
-            std::str::from_utf8(bytes).map_err(|_| format!("{what}: text that is not UTF-8"))?;
-        let mut out = Vec::with_capacity(off.n());
-        for i in 0..off.n() {
-            let r = off.range(i);
-            let s = text
-                .get(r)
-                .ok_or_else(|| format!("{what}: text cut inside a character"))?;
-            out.push(s.to_string());
-        }
-        Ok(out)
+        let text = text_of(&off.0, bytes, what)?;
+        Ok((0..off.n())
+            .map(|i| text[off.range(i)].to_string())
+            .collect())
     }
 
     pub(crate) fn opt_strings(&mut self, n: usize, what: &str) -> Read<Vec<Option<String>>> {
@@ -439,6 +508,35 @@ impl<'a> Source<'a> {
         self.pos -= (8 + n).next_multiple_of(8);
         self.opt_strings(n, what)
     }
+}
+
+/// Whether offsets start at 0 and never decrease.
+fn in_order(offsets: &[u64]) -> bool {
+    offsets[0] == 0 && offsets.windows(2).all(|w| w[0] <= w[1])
+}
+
+/// The text that `bytes` are, unless it is not UTF-8 or some of `offsets`,
+/// which are in order and end with it, cuts a character.
+fn text_of<'t>(offsets: &[u64], bytes: &'t [u8], what: &str) -> Read<&'t str> {
+    // one check of the whole text, then of each cut
+    let text = std::str::from_utf8(bytes).map_err(|_| format!("{what}: text that is not UTF-8"))?;
+    match offsets.iter().all(|&at| text.is_char_boundary(at as usize)) {
+        true => Ok(text),
+        false => Err(format!("{what}: text cut inside a character")),
+    }
+}
+
+/// An error unless `offsets`, one at least, cut `bytes` into texts, as
+/// [`Sink::strings`] writes them.
+pub(crate) fn check_texts(offsets: &[u64], bytes: &[u8], what: &str) -> Read<()> {
+    if !in_order(offsets) {
+        return Err(format!("{what}: offsets out of order"));
+    }
+    let total = offsets[offsets.len() - 1];
+    if total != bytes.len() as u64 {
+        return Err(format!("{what}: {} bytes of text for {total}", bytes.len()));
+    }
+    text_of(offsets, bytes, what).map(|_| ())
 }
 
 /// A table of numbers in the bytes of its section.

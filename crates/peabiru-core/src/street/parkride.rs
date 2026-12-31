@@ -56,7 +56,7 @@ fn add_pair(net: &mut StreetNetwork, from: u32, to: u32, length_mm: i32, way: i6
         names.push_unnamed();
     }
     let at = net.geom.len() as u32;
-    net.pair_geom.push((at, at));
+    net.pair_geom.push([at, at]);
     net.pair_in_brad.push(0);
     net.pair_out_brad.push(0);
     net.edge_flags.extend([0, 0]);
@@ -69,8 +69,9 @@ fn add_pair(net: &mut StreetNetwork, from: u32, to: u32, length_mm: i32, way: i6
 /// Replace the intermediate geometry of pair `k`.
 fn set_geometry(net: &mut StreetNetwork, k: usize, pts: &[(i32, i32)]) {
     let start = net.geom.len() as u32;
-    net.geom.extend_from_slice(pts);
-    net.pair_geom[k] = (start, net.geom.len() as u32);
+    net.geom.extend(pts.iter().map(|&(lat, lon)| [lat, lon]));
+    let end = net.geom.len() as u32;
+    net.pair_geom[k] = [start, end];
     compute_angles(net, k);
 }
 
@@ -137,8 +138,9 @@ pub(crate) fn get_or_create_vertex_near(
     }
     let v = add_vertex_fixed(net, s.fixed_lat, s.fixed_lon);
     let old_to = net.pair_to[k];
-    let (a, b) = net.pair_geom[k];
-    let mid: Vec<(i32, i32)> = net.geom[a as usize..b as usize].to_vec();
+    let inner = net.pair_points(k).skip(1);
+    let [a, b] = net.pair_geom[k];
+    let mid: Vec<(i32, i32)> = inner.take((b - a) as usize).collect();
     let seg = s.seg as usize;
     let (pre, post) = if mid.is_empty() {
         (Vec::new(), Vec::new())

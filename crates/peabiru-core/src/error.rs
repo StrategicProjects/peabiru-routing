@@ -25,6 +25,9 @@ enum Repr {
     Elevation(std::path::PathBuf, String),
     /// [`BuildOptions::cancel`](crate::BuildOptions::cancel) was cancelled.
     Cancelled,
+    /// The name of a GTFS feed given to a build with
+    /// [`BuildOptions::car_only`](crate::BuildOptions::car_only).
+    CarOnly(std::path::PathBuf),
     /// A saved network that cannot be read, and its file if it is one.
     Saved(Option<std::path::PathBuf>, String),
 }
@@ -44,6 +47,10 @@ impl NetworkError {
 
     pub(crate) fn saved(file: Option<&std::path::Path>, msg: String) -> Self {
         NetworkError(Repr::Saved(file.map(std::path::Path::to_path_buf), msg))
+    }
+
+    pub(crate) fn car_only(feed: &std::path::Path) -> Self {
+        NetworkError(Repr::CarOnly(feed.to_path_buf()))
     }
 
     pub(crate) fn cancelled() -> Self {
@@ -90,6 +97,12 @@ impl fmt::Display for NetworkError {
             Repr::Elevation(file, msg) => write!(f, "{}: {msg}", file.display()),
             Repr::Saved(Some(file), msg) => write!(f, "{}: {msg}", file.display()),
             Repr::Saved(None, msg) => write!(f, "{msg}"),
+            Repr::CarOnly(feed) => write!(
+                f,
+                "{}: a network for cars alone (car_only) has no public transport: leave the \
+                 GTFS feeds out, or build it without car_only",
+                feed.display()
+            ),
             Repr::Cancelled => write!(f, "the build was cancelled"),
             Repr::NoPbf(dir) => {
                 write!(f, "{}: the directory has no .pbf file", dir.display())

@@ -3,6 +3,7 @@
 use super::flags::*;
 use super::geom::{java_int, segment_fraction, FIXED_FACTOR};
 use super::StreetNetwork;
+use crate::flat::Flat;
 use std::collections::HashMap;
 
 /// First and fallback search radii in metres (R5 `INITIAL_LINK_RADIUS_METERS`,
@@ -41,13 +42,34 @@ pub struct EdgeIndex {
     n_rows: usize,
     n_cols: usize,
     /// Occupied cells, as `row * n_cols + col`, ascending.
-    cells: Vec<u64>,
+    cells: Flat<u64>,
     /// Pairs in `cells[i]`: `pairs[offsets[i]..offsets[i + 1]]`.
-    offsets: Vec<u32>,
-    pairs: Vec<u32>,
+    offsets: Flat<u32>,
+    pairs: Flat<u32>,
     /// Pairs added after the grid was built (edge splits), by cell (row and
     /// column on the same grid, unbounded).
     extra: HashMap<(i64, i64), Vec<u32>>,
+}
+
+/// An error unless the `cells` of an index of `n_cells` are in order and in
+/// the grid, and their lists are of the `n_pairs` pairs there are.
+fn check_grid(
+    n_cells: u64,
+    cells: &[u64],
+    offsets: &[u32],
+    pairs: &[u32],
+    n_pairs: usize,
+) -> crate::saved::io::Read<()> {
+    if cells.windows(2).any(|w| w[0] >= w[1]) || cells.last().is_some_and(|&c| c >= n_cells) {
+        return Err("street index: cells out of order or out of the grid".to_string());
+    }
+    if offsets.first().is_some_and(|&first| first != 0)
+        || offsets.windows(2).any(|w| w[0] > w[1])
+        || offsets.last().map_or(0, |&end| end as usize) != pairs.len()
+    {
+        return Err("street index: offsets out of order".to_string());
+    }
+    crate::saved::io::all_below(pairs, n_pairs, "street index")
 }
 
 /// Cell side in fixed-point degrees (0.005 degrees, about 550 m).
@@ -101,9 +123,9 @@ impl EdgeIndex {
             min_lon,
             n_rows,
             n_cols,
-            cells: Vec::new(),
-            offsets: Vec::new(),
-            pairs: Vec::with_capacity(members.len()),
+            cells: Flat::default(),
+            offsets: Flat::default(),
+            pairs: Vec::with_capacity(members.len()).into(),
             extra: HashMap::new(),
         };
         for (c, k) in members {
@@ -140,7 +162,7 @@ impl EdgeIndex {
     /// Read the index [`EdgeIndex::save`] wrote, of a network of `n_pairs`
     /// edge pairs: an error for a grid larger than fixed-point degrees
     /// allow, cells out of order or out of the grid, or a pair that does
-    /// not exist.
+    /// not exist (looked at when `from` says so: [`Source::checks`](crate::saved::io::Source::checks)).
     pub(crate) fn load(
         from: &mut crate::saved::io::Source,
         n_pairs: usize,
@@ -157,26 +179,19 @@ impl EdgeIndex {
                 "street index: a grid of {n_rows} by {n_cols} cells"
             ));
         }
-        let cells: Vec<u64> = from.vec()?;
-        if cells.windows(2).any(|w| w[0] >= w[1])
-            || cells.last().is_some_and(|&c| c >= n_rows * n_cols)
-        {
-            return Err("street index: cells out of order or out of the grid".to_string());
-        }
+        let cells: Flat<u64> = from.flat()?;
         // an index of nothing has no offsets at all
-        let offsets: Vec<u32> = from.vec()?;
-        let pairs: Vec<u32> = from.vec()?;
+        let offsets: Flat<u32> = from.flat()?;
+        let pairs: Flat<u32> = from.flat()?;
         let none = n_rows == 0 && cells.is_empty() && offsets.is_empty() && pairs.is_empty();
-        if !none
-            && (n_rows == 0
-                || offsets.len() != cells.len() + 1
-                || offsets[0] != 0
-                || offsets.windows(2).any(|w| w[0] > w[1])
-                || offsets[cells.len()] as usize != pairs.len())
-        {
+        if !none && (n_rows == 0 || offsets.len() != cells.len() + 1) {
             return Err("street index: offsets out of order".to_string());
         }
-        all_below(&pairs, n_pairs, "street index")?;
+        if from.checks() {
+            check_grid(n_rows * n_cols, &cells, &offsets, &pairs, n_pairs)?;
+        }
+        // The split pairs are few (those that park-and-rides and transit
+        // stops cut) and are put in a map, so they are always looked at.
         let rows: Vec<i64> = from.vec()?;
         let cols: Vec<i64> = from.vec_of(rows.len(), "street index split cells")?;
         let keys: Vec<(i64, i64)> = rows.into_iter().zip(cols).collect();
@@ -201,6 +216,16 @@ impl EdgeIndex {
             pairs,
             extra,
         })
+    }
+
+    /// Which of its arrays are used where a saved network is.
+    #[cfg(test)]
+    pub(crate) fn in_place(&self) -> Vec<(&'static str, bool)> {
+        vec![
+            ("cells", self.cells.is_in_place()),
+            ("offsets", self.offsets.is_in_place()),
+            ("pairs", self.pairs.is_in_place()),
+        ]
     }
 
     /// Grid row and column of a fixed-point position (unbounded).

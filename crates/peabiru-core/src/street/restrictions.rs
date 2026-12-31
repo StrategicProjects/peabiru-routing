@@ -2,6 +2,7 @@
 //! `StreetLayer.applyTurnRestriction`). Restrictions apply to cars only.
 
 use super::StreetNetwork;
+use crate::flat::Flat;
 use crate::osm::pbf::{tag, Extract, MemberKind, Way};
 use std::collections::HashMap;
 
@@ -16,6 +17,114 @@ pub struct TurnRestriction {
     pub from_edge: u32,
     pub via_edges: Vec<u32>,
     pub to_edge: u32,
+}
+
+/// The turn restrictions of a network, a column for each thing kept of
+/// them and their via edges end to end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Restrictions {
+    pub(super) relation: Flat<i64>,
+    /// 0 or 1.
+    pub(super) only: Flat<u8>,
+    pub(super) from_edge: Flat<u32>,
+    pub(super) to_edge: Flat<u32>,
+    /// The via edges of restriction `i` are
+    /// `via[via_offsets[i]..via_offsets[i + 1]]`.
+    pub(super) via_offsets: Flat<u32>,
+    pub(super) via: Flat<u32>,
+}
+
+/// One of [`Restrictions`]: a [`TurnRestriction`] read where it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Rule<'a> {
+    pub(crate) relation: i64,
+    pub(crate) only: bool,
+    pub(crate) from_edge: u32,
+    pub(crate) via_edges: &'a [u32],
+    pub(crate) to_edge: u32,
+}
+
+impl Default for Restrictions {
+    fn default() -> Self {
+        Restrictions {
+            relation: Flat::default(),
+            only: Flat::default(),
+            from_edge: Flat::default(),
+            to_edge: Flat::default(),
+            via_offsets: vec![0].into(),
+            via: Flat::default(),
+        }
+    }
+}
+
+impl Restrictions {
+    pub(crate) fn len(&self) -> usize {
+        self.relation.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Which of its arrays are used where a saved network is.
+    #[cfg(test)]
+    pub(crate) fn in_place(&self) -> Vec<(&'static str, bool)> {
+        vec![
+            ("relation", self.relation.is_in_place()),
+            ("only", self.only.is_in_place()),
+            ("from_edge", self.from_edge.is_in_place()),
+            ("to_edge", self.to_edge.is_in_place()),
+            ("via_offsets", self.via_offsets.is_in_place()),
+            ("via", self.via.is_in_place()),
+        ]
+    }
+
+    /// Restriction `i`, which is one of them.
+    #[inline]
+    pub(crate) fn at(&self, i: usize) -> Rule<'_> {
+        let (start, end) = (self.via_offsets[i], self.via_offsets[i + 1]);
+        Rule {
+            relation: self.relation[i],
+            only: self.only[i] != 0,
+            from_edge: self.from_edge[i],
+            via_edges: &self.via[start as usize..end as usize],
+            to_edge: self.to_edge[i],
+        }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Rule<'_>> + Clone {
+        (0..self.len()).map(|i| self.at(i))
+    }
+
+    pub(crate) fn push(&mut self, r: Rule) {
+        self.relation.push(r.relation);
+        self.only.push(u8::from(r.only));
+        self.from_edge.push(r.from_edge);
+        self.to_edge.push(r.to_edge);
+        self.via.extend_from_slice(r.via_edges);
+        self.via_offsets.push(self.via.len() as u32);
+    }
+
+    /// The list of [`StreetNetwork::restriction_starts`]: the edge each
+    /// starts from and its number, sorted.
+    pub(crate) fn starts(&self) -> Vec<[u32; 2]> {
+        let mut starts: Vec<[u32; 2]> = (0..).zip(&self.from_edge).map(|(i, &e)| [e, i]).collect();
+        starts.sort_unstable();
+        starts
+    }
+}
+
+impl TurnRestriction {
+    pub(crate) fn rule(&self) -> Rule<'_> {
+        Rule {
+            relation: self.relation,
+            only: self.only,
+            from_edge: self.from_edge,
+            via_edges: &self.via_edges,
+            to_edge: self.to_edge,
+        }
+    }
 }
 
 /// Most partial paths the via-way search keeps. R5 enumerates every
@@ -39,22 +148,17 @@ pub(crate) fn apply_turn_restrictions(
         if let Some(r) = restriction_from_relation(net, ex, &ways, vertex_of, rel) {
             // StreetLayer.addReverseTurnRestriction
             if r.only {
-                let remapped = remap(net, &r);
-                net.reverse_restrictions.extend(remapped);
+                for r in remap(net, &r) {
+                    net.reverse_restrictions.push(r.rule());
+                }
             } else {
-                net.reverse_restrictions.push(r.clone());
+                net.reverse_restrictions.push(r.rule());
             }
-            net.restrictions.push(r);
+            net.restrictions.push(r.rule());
         }
     }
-    net.restriction_starts = net
-        .restrictions
-        .iter()
-        .enumerate()
-        .map(|(i, r)| (r.from_edge, i as u32))
-        .collect();
-    net.restriction_starts.sort_unstable();
-    for &(e, _) in &net.restriction_starts {
+    net.restriction_starts = net.restrictions.starts().into();
+    for &[e, _] in &net.restriction_starts {
         net.edge_flags[e as usize] |= super::flags::RESTRICTION_START;
     }
 }
@@ -397,15 +501,16 @@ mod tests {
             restriction("no_left_turn", 1003, node(C, C), 2103),
         ]));
         assert_eq!(net.restrictions.len(), 2);
-        let only = &net.restrictions[0];
+        let only = net.restrictions.at(0);
         assert!(only.only);
         // from 1003 into the centre: every other way out (back along 1003,
         // 2003, 2103), as no_ restrictions with no via edge; then the no_
         // restriction itself
         let rev = &net.reverse_restrictions;
         assert_eq!(rev.len(), 4);
-        let mut ways: Vec<i64> = rev[..3]
+        let mut ways: Vec<i64> = rev
             .iter()
+            .take(3)
             .map(|r| {
                 assert!(!r.only && r.via_edges.is_empty() && r.from_edge == only.from_edge);
                 net.pair_way[r.to_edge as usize / 2]
@@ -413,7 +518,7 @@ mod tests {
             .collect();
         ways.sort_unstable();
         assert_eq!(ways, vec![1003, 2003, 2103]);
-        assert_eq!(rev[3], net.restrictions[1]);
+        assert_eq!(rev.at(3), net.restrictions.at(1));
     }
 
     #[test]
@@ -425,7 +530,7 @@ mod tests {
             2003,
         )]));
         assert_eq!(net.restrictions.len(), 1);
-        let r = &net.restrictions[0];
+        let r = net.restrictions.at(0);
         assert!(!r.only && r.via_edges.is_empty());
         assert_eq!(net.pair_way[r.from_edge as usize / 2], 1003);
         assert_eq!(net.pair_way[r.to_edge as usize / 2], 2003);
@@ -507,9 +612,9 @@ mod tests {
             via_edges: vec![e[1], e[2]],
             to_edge: e[3],
         };
-        net.restrictions.push(r.clone());
-        net.reverse_restrictions.push(r);
-        net.restriction_starts = vec![(e[0], 0)];
+        net.restrictions.push(r.rule());
+        net.reverse_restrictions.push(r.rule());
+        net.restriction_starts = vec![[e[0], 0]].into();
         net.edge_flags[e[0] as usize] |= crate::street::flags::RESTRICTION_START;
         let mut scratch = Vec::new();
         let on = |c: f64| (C as f64 * 1e-3, c * 1e-3);
@@ -552,7 +657,7 @@ mod tests {
             via_way_restriction(2, 1003, &[2103, 2003], 1103),
         ]));
         assert_eq!(net.restrictions.len(), 1);
-        let r = &net.restrictions[0];
+        let r = net.restrictions.at(0);
         let ways: Vec<i64> = std::iter::once(r.from_edge)
             .chain(r.via_edges.iter().copied())
             .chain([r.to_edge])

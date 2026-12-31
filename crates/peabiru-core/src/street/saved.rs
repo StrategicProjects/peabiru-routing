@@ -1,23 +1,30 @@
-//! The street network in a saved network: three sections (the arrays of
-//! vertices and edges, the spatial index, and the turn restrictions with
-//! the slope factors), written and read here.
+//! The street network in a saved network, written and read here.
 //!
-//! Saved as they are: the vertices, the edge pairs with their geometry,
-//! the spatial index (its cells keep the order in which edges were split
-//! while building, which the arrays alone do not give back), the turn
-//! restrictions, the slope factors and the warnings of the elevation
-//! raster. Made again when reading, from the saved arrays and exactly as
-//! the build makes them: the lists of edges leaving and entering each
-//! vertex and the list of the edges on which a restriction starts. Not
-//! saved: the contraction hierarchies and grid links kept by earlier
-//! calls, which a loaded network makes again when it first needs them. The
-//! names of the streets, when the network keeps them, are a section of
-//! their own at the end of the file (`street/names.rs`).
+//! In formats 1 to 3 it is three sections: the arrays of vertices and edges,
+//! the spatial index, and the turn restrictions with the slope factors.
+//! Made again when reading, from the saved arrays and exactly as the build
+//! makes them: the lists of edges leaving and entering each vertex and the
+//! list of the edges on which a restriction starts.
+//!
+//! Format 4 has everything as it is in memory, those lists too, so that
+//! nothing is made when it is opened: `VERT`, `EDGE`, `GEOM`, `ADJC`, `SIDX`
+//! (the same as in the others), `TURN` and `SLOP`.
+//!
+//! In both, the spatial index is saved because its cells keep the order in
+//! which edges were split while building, which the arrays alone do not give
+//! back. Not saved: the contraction hierarchies and grid links kept by
+//! earlier calls, which a network read back makes again when it first needs
+//! them. The names of the streets and the car hierarchy, when the network
+//! has them, are sections of their own at the end of the file
+//! (`street/names.rs`, `street/car_hierarchy/saved.rs`).
 
-use super::{StreetNetwork, TurnRestriction};
+use super::link::EdgeIndex;
+use super::restrictions::Restrictions;
+use super::StreetNetwork;
+use crate::flat::Flat;
 use crate::saved::io::{all_below, Read, Sink, Source};
 
-/// The section of vertices and edges.
+/// The section of vertices and edges of formats 1 to 3.
 pub(crate) fn save_arrays(net: &StreetNetwork, to: &mut Sink) {
     to.vec(&net.v_lat);
     to.vec(&net.v_lon);
@@ -27,194 +34,432 @@ pub(crate) fn save_arrays(net: &StreetNetwork, to: &mut Sink) {
     to.vec(&net.pair_length_mm);
     to.vec(&net.pair_way);
     to.vec(&net.pair_class);
-    to.bool(net.envelope.is_some());
-    let (a, b, c, d) = net.envelope.unwrap_or_default();
-    to.vec(&[a, b, c, d]);
-    to.column(net.pair_geom.len(), net.pair_geom.iter().map(|g| g.0));
-    to.column(net.pair_geom.len(), net.pair_geom.iter().map(|g| g.1));
-    to.column(net.geom.len(), net.geom.iter().map(|g| g.0));
-    to.column(net.geom.len(), net.geom.iter().map(|g| g.1));
+    save_envelope(net, to);
+    to.column(net.pair_geom.len(), net.pair_geom.iter().map(|g| g[0]));
+    to.column(net.pair_geom.len(), net.pair_geom.iter().map(|g| g[1]));
+    to.column(net.geom.len(), net.geom.iter().map(|g| g[0]));
+    to.column(net.geom.len(), net.geom.iter().map(|g| g[1]));
     to.vec(&net.pair_in_brad);
     to.vec(&net.pair_out_brad);
     to.vec(&net.edge_flags);
     to.vec(&net.edge_speed_cms);
 }
 
-/// The section of the spatial index.
+fn save_envelope(net: &StreetNetwork, to: &mut Sink) {
+    to.bool(net.envelope.is_some());
+    let (a, b, c, d) = net.envelope.unwrap_or_default();
+    to.vec(&[a, b, c, d]);
+}
+
+/// The section of the spatial index, in every format.
 pub(crate) fn save_index(net: &StreetNetwork, to: &mut Sink) {
     net.index.save(to);
 }
 
-/// The section of turn restrictions and elevation.
+/// The section of turn restrictions and elevation of formats 1 to 3.
 pub(crate) fn save_rules(net: &StreetNetwork, to: &mut Sink) {
     for list in [&net.restrictions, &net.reverse_restrictions] {
-        let n = list.len();
-        to.column(n, list.iter().map(|r| r.relation));
-        to.bools(n, list.iter().map(|r| r.only));
-        to.column(n, list.iter().map(|r| r.from_edge));
-        to.column(n, list.iter().map(|r| r.to_edge));
-        to.offsets(n, list.iter().map(|r| r.via_edges.len()));
-        let via = list.iter().map(|r| r.via_edges.len()).sum();
-        to.column(via, list.iter().flat_map(|r| r.via_edges.iter().copied()));
+        to.vec(&list.relation);
+        to.vec(&list.only);
+        to.vec(&list.from_edge);
+        to.vec(&list.to_edge);
+        to.offsets(list.len(), list.iter().map(|r| r.via_edges.len()));
+        to.vec(&list.via);
     }
+    save_slopes(net, to);
+}
+
+/// `VERT`: the vertices, and the box of the streets.
+pub(crate) fn save_vertices(net: &StreetNetwork, to: &mut Sink) {
+    to.vec(&net.v_lat);
+    to.vec(&net.v_lon);
+    to.vec(&net.v_flags);
+    save_envelope(net, to);
+}
+
+/// `EDGE`: the edges, but for their geometry.
+pub(crate) fn save_edges(net: &StreetNetwork, to: &mut Sink) {
+    to.vec(&net.pair_from);
+    to.vec(&net.pair_to);
+    to.vec(&net.pair_length_mm);
+    to.vec(&net.pair_way);
+    to.vec(&net.pair_class);
+    to.vec(&net.pair_in_brad);
+    to.vec(&net.pair_out_brad);
+    to.vec(&net.edge_flags);
+    to.vec(&net.edge_speed_cms);
+}
+
+/// `GEOM`: the points of the edges between their ends.
+pub(crate) fn save_geometry(net: &StreetNetwork, to: &mut Sink) {
+    to.vec(&net.pair_geom);
+    to.vec(&net.geom);
+}
+
+/// `ADJC`: the edges leaving and entering each vertex.
+pub(crate) fn save_adjacency(net: &StreetNetwork, to: &mut Sink) {
+    to.vec(&net.out_offsets);
+    to.vec(&net.out_edges);
+    to.vec(&net.in_offsets);
+    to.vec(&net.in_edges);
+}
+
+/// `TURN`: the turn restrictions, and on which edges they start.
+pub(crate) fn save_turns(net: &StreetNetwork, to: &mut Sink) {
+    for list in [&net.restrictions, &net.reverse_restrictions] {
+        to.vec(&list.relation);
+        to.vec(&list.only);
+        to.vec(&list.from_edge);
+        to.vec(&list.to_edge);
+        to.vec(&list.via_offsets);
+        to.vec(&list.via);
+    }
+    to.vec(&net.restriction_starts);
+}
+
+/// `SLOP`: the elevation model, the slope factors and the warnings of the
+/// elevation raster.
+pub(crate) fn save_slopes(net: &StreetNetwork, to: &mut Sink) {
     to.vec(net.elevation.name().as_bytes());
     to.vec(&net.edge_slope);
     let w = &net.elevation_warnings;
     to.strings(w.len(), w.iter().map(String::as_str));
 }
 
-/// What the first section holds, until the other two are read.
+/// The vertices and edges, until the rest of the streets is read.
+#[derive(Default)]
 pub(crate) struct Arrays {
-    v_lat: Vec<i32>,
-    v_lon: Vec<i32>,
-    v_flags: Vec<u8>,
-    pair_from: Vec<u32>,
-    pair_to: Vec<u32>,
-    pair_length_mm: Vec<i32>,
-    pair_way: Vec<i64>,
-    pair_class: Vec<u8>,
+    v_lat: Flat<i32>,
+    v_lon: Flat<i32>,
+    v_flags: Flat<u8>,
+    pair_from: Flat<u32>,
+    pair_to: Flat<u32>,
+    pair_length_mm: Flat<i32>,
+    pair_way: Flat<i64>,
+    pair_class: Flat<u8>,
     envelope: Option<(i32, i32, i32, i32)>,
-    pair_geom: Vec<(u32, u32)>,
-    geom: Vec<(i32, i32)>,
-    pair_in_brad: Vec<i8>,
-    pair_out_brad: Vec<i8>,
-    edge_flags: Vec<u32>,
-    edge_speed_cms: Vec<i16>,
+    pair_geom: Flat<[u32; 2]>,
+    geom: Flat<[i32; 2]>,
+    pair_in_brad: Flat<i8>,
+    pair_out_brad: Flat<i8>,
+    edge_flags: Flat<u32>,
+    edge_speed_cms: Flat<i16>,
+}
+
+fn load_envelope(from: &mut Source) -> Read<Option<(i32, i32, i32, i32)>> {
+    let there = from.bool()?;
+    let e: Vec<i32> = from.vec_of(4, "envelope")?;
+    Ok(there.then_some((e[0], e[1], e[2], e[3])))
+}
+
+/// Read the section of vertices and edges of formats 1 to 3: an error
+/// unless [`Arrays::check`] finds none.
+pub(crate) fn load_arrays(from: &mut Source) -> Read<Arrays> {
+    let mut a = Arrays {
+        v_lat: from.flat()?,
+        ..Arrays::default()
+    };
+    let nv = a.v_lat.len();
+    a.v_lon = from.flat_of(nv, "vertex longitudes")?;
+    a.v_flags = from.flat_of(nv, "vertex flags")?;
+    a.pair_from = from.flat()?;
+    let np = a.pair_from.len();
+    a.pair_to = from.flat_of(np, "edge ends")?;
+    a.pair_length_mm = from.flat_of(np, "edge lengths")?;
+    a.pair_way = from.flat_of(np, "edge ways")?;
+    a.pair_class = from.flat_of(np, "edge classes")?;
+    a.envelope = load_envelope(from)?;
+    let starts: Vec<u32> = from.vec_of(np, "edge geometry")?;
+    let ends: Vec<u32> = from.vec_of(np, "edge geometry")?;
+    a.pair_geom = starts.iter().zip(&ends).map(|(&a, &b)| [a, b]).collect();
+    drop((starts, ends));
+    let lats: Vec<i32> = from.vec()?;
+    let lons: Vec<i32> = from.vec_of(lats.len(), "edge geometry points")?;
+    a.geom = lats.iter().zip(&lons).map(|(&a, &b)| [a, b]).collect();
+    drop((lats, lons));
+    a.pair_in_brad = from.flat_of(np, "edge bearings")?;
+    a.pair_out_brad = from.flat_of(np, "edge bearings")?;
+    a.load_edge_columns(from)?;
+    from.end()?;
+    a.check_counts()?;
+    a.check()?;
+    Ok(a)
 }
 
 impl Arrays {
     pub(crate) fn n_pairs(&self) -> usize {
         self.pair_from.len()
     }
-}
 
-/// Read the section of vertices and edges: an error unless the arrays
-/// have the lengths that go together and every edge joins two vertices
-/// that exist and has its geometry inside the saved points.
-pub(crate) fn load_arrays(from: &mut Source) -> Read<Arrays> {
-    let v_lat: Vec<i32> = from.vec()?;
-    let nv = v_lat.len();
-    // vertices are also held as `i32` (the vertex of a stop) and `u32`
-    if nv > i32::MAX as usize {
-        return Err(format!("streets: {nv} vertices"));
+    pub(crate) fn load_vertices(from: &mut Source) -> Read<Arrays> {
+        let v_lat: Flat<i32> = from.flat()?;
+        let nv = v_lat.len();
+        let a = Arrays {
+            v_lat,
+            v_lon: from.flat_of(nv, "vertex longitudes")?,
+            v_flags: from.flat_of(nv, "vertex flags")?,
+            envelope: load_envelope(from)?,
+            ..Arrays::default()
+        };
+        from.end()?;
+        Ok(a)
     }
-    let v_lon = from.vec_of(nv, "vertex longitudes")?;
-    let v_flags = from.vec_of(nv, "vertex flags")?;
-    let pair_from: Vec<u32> = from.vec()?;
-    let np = pair_from.len();
-    if np > (u32::MAX / 2) as usize {
-        return Err(format!("streets: {np} edge pairs"));
+
+    pub(crate) fn load_edges(&mut self, from: &mut Source) -> Read<()> {
+        self.pair_from = from.flat()?;
+        let np = self.pair_from.len();
+        self.pair_to = from.flat_of(np, "edge ends")?;
+        self.pair_length_mm = from.flat_of(np, "edge lengths")?;
+        self.pair_way = from.flat_of(np, "edge ways")?;
+        self.pair_class = from.flat_of(np, "edge classes")?;
+        self.pair_in_brad = from.flat_of(np, "edge bearings")?;
+        self.pair_out_brad = from.flat_of(np, "edge bearings")?;
+        self.load_edge_columns(from)?;
+        from.end()?;
+        self.check_counts()
     }
-    let pair_to: Vec<u32> = from.vec_of(np, "edge ends")?;
-    all_below(&pair_from, nv, "edge starts")?;
-    all_below(&pair_to, nv, "edge ends")?;
-    let pair_length_mm: Vec<i32> = from.vec_of(np, "edge lengths")?;
-    if pair_length_mm.iter().any(|&l| l < 0) {
-        return Err("edge lengths: a negative length".to_string());
+
+    fn load_edge_columns(&mut self, from: &mut Source) -> Read<()> {
+        let n_edges = self.n_pairs().checked_mul(2).ok_or("too many edges")?;
+        self.edge_flags = from.flat_of(n_edges, "edge flags")?;
+        self.edge_speed_cms = from.flat_of(n_edges, "edge speeds")?;
+        Ok(())
     }
-    let pair_way = from.vec_of(np, "edge ways")?;
-    let pair_class = from.vec_of(np, "edge classes")?;
-    let has_envelope = from.bool()?;
-    let e: Vec<i32> = from.vec_of(4, "envelope")?;
-    let envelope = has_envelope.then_some((e[0], e[1], e[2], e[3]));
-    let starts: Vec<u32> = from.vec_of(np, "edge geometry")?;
-    let ends: Vec<u32> = from.vec_of(np, "edge geometry")?;
-    let lats: Vec<i32> = from.vec()?;
-    let lons: Vec<i32> = from.vec_of(lats.len(), "edge geometry points")?;
-    if starts.iter().zip(&ends).any(|(a, b)| a > b) {
-        return Err("edge geometry: a range that ends before it starts".to_string());
+
+    /// The last of the three sections of the arrays in format 4.
+    pub(crate) fn load_geometry(&mut self, from: &mut Source) -> Read<()> {
+        self.pair_geom = from.flat_of(self.n_pairs(), "edge geometry")?;
+        self.geom = from.flat()?;
+        from.end()?;
+        if from.checks() {
+            self.check()?;
+        }
+        Ok(())
     }
-    all_below(&ends, lats.len() + 1, "edge geometry")?;
-    // differences of coordinates are taken in 32 bits: no two points of
-    // the network may be 2^31 units (214.7 degrees) apart or more
-    for (what, [a, b]) in [
-        ("latitudes", [&v_lat, &lats]),
-        ("longitudes", [&v_lon, &lons]),
-    ] {
-        let all = || a.iter().chain(b.iter()).map(|&x| i64::from(x));
-        if let (Some(lo), Some(hi)) = (all().min(), all().max()) {
-            if hi - lo > i64::from(i32::MAX) {
-                return Err(format!("streets: {what} more than 2^31 units apart"));
+
+    /// An error unless the vertices and edges can be numbered.
+    fn check_counts(&self) -> Read<()> {
+        // vertices are also held as `i32` (the vertex of a stop) and `u32`
+        let nv = self.v_lat.len();
+        if nv > i32::MAX as usize {
+            return Err(format!("streets: {nv} vertices"));
+        }
+        let np = self.n_pairs();
+        if np > (u32::MAX / 2) as usize {
+            return Err(format!("streets: {np} edge pairs"));
+        }
+        Ok(())
+    }
+
+    /// An error unless every edge joins two vertices that exist, has its
+    /// geometry inside the saved points and takes a time that makes sense.
+    fn check(&self) -> Read<()> {
+        let nv = self.v_lat.len();
+        all_below(&self.pair_from, nv, "edge starts")?;
+        all_below(&self.pair_to, nv, "edge ends")?;
+        if self.pair_length_mm.iter().any(|&l| l < 0) {
+            return Err("edge lengths: a negative length".to_string());
+        }
+        if self.pair_geom.iter().any(|[a, b]| a > b) {
+            return Err("edge geometry: a range that ends before it starts".to_string());
+        }
+        let n = self.geom.len();
+        if let Some([_, end]) = self.pair_geom.iter().find(|g| g[1] as usize > n) {
+            return Err(format!("edge geometry: index {end} of {}", n + 1));
+        }
+        // differences of coordinates are taken in 32 bits: no two points of
+        // the network may be 2^31 units (214.7 degrees) apart or more
+        for (what, ends, i) in [
+            ("latitudes", &self.v_lat, 0),
+            ("longitudes", &self.v_lon, 1),
+        ] {
+            let inner = self.geom.iter().map(|g| g[i]);
+            let all = || ends.iter().copied().chain(inner.clone()).map(i64::from);
+            if let (Some(lo), Some(hi)) = (all().min(), all().max()) {
+                if hi - lo > i64::from(i32::MAX) {
+                    return Err(format!("streets: {what} more than 2^31 units apart"));
+                }
             }
         }
+        // a car's time on an edge is its length over its speed
+        let mut edges = self.edge_flags.iter().zip(&self.edge_speed_cms);
+        if edges.any(|(flags, &speed)| flags & super::flags::ALLOWS_CAR != 0 && speed <= 0) {
+            return Err("edge speeds: a speed of 0 or less on an edge open to cars".to_string());
+        }
+        Ok(())
     }
-    let pair_geom = starts.into_iter().zip(ends).collect();
-    let geom = lats.into_iter().zip(lons).collect();
-    let pair_in_brad = from.vec_of(np, "edge bearings")?;
-    let pair_out_brad = from.vec_of(np, "edge bearings")?;
-    let edge_flags: Vec<u32> = from.vec_of(2 * np, "edge flags")?;
-    let edge_speed_cms: Vec<i16> = from.vec_of(2 * np, "edge speeds")?;
-    // a car's time on an edge is its length over its speed
-    let open_to_cars = |e: usize| edge_flags[e] & super::flags::ALLOWS_CAR != 0;
-    if (0..2 * np).any(|e| open_to_cars(e) && edge_speed_cms[e] <= 0) {
-        return Err("edge speeds: a speed of 0 or less on an edge open to cars".to_string());
-    }
-    from.end()?;
-    Ok(Arrays {
-        v_lat,
-        v_lon,
-        v_flags,
-        pair_from,
-        pair_to,
-        pair_length_mm,
-        pair_way,
-        pair_class,
-        envelope,
-        pair_geom,
-        geom,
-        pair_in_brad,
-        pair_out_brad,
-        edge_flags,
-        edge_speed_cms,
-    })
 }
 
 /// Read the section of the spatial index of a network of `n_pairs` pairs.
-pub(crate) fn load_index(from: &mut Source, n_pairs: usize) -> Read<super::link::EdgeIndex> {
-    let index = super::link::EdgeIndex::load(from, n_pairs)?;
+pub(crate) fn load_index(from: &mut Source, n_pairs: usize) -> Read<EdgeIndex> {
+    let index = EdgeIndex::load(from, n_pairs)?;
     from.end()?;
     Ok(index)
 }
 
-fn load_restrictions(from: &mut Source, n_edges: usize) -> Read<Vec<TurnRestriction>> {
-    let relation: Vec<i64> = from.vec()?;
-    let n = relation.len();
-    let only = from.bools(n, "turn restrictions")?;
-    let from_edge: Vec<u32> = from.vec_of(n, "turn restrictions")?;
-    let to_edge: Vec<u32> = from.vec_of(n, "turn restrictions")?;
-    let off = from.offsets(n, "turn restrictions")?;
-    let via: Vec<u32> = from.vec_of(off.total(), "turn restrictions")?;
-    for edges in [&from_edge, &to_edge, &via] {
-        all_below(edges, n_edges, "turn restrictions")?;
-    }
-    Ok((0..n)
-        .map(|i| TurnRestriction {
-            relation: relation[i],
-            only: only[i],
-            from_edge: from_edge[i],
-            via_edges: via[off.range(i)].to_vec(),
-            to_edge: to_edge[i],
-        })
-        .collect())
+/// The edges leaving and entering each vertex: of each, where the edges of
+/// each vertex start and the edges.
+pub(crate) struct Adjacency {
+    out_offsets: Flat<u32>,
+    out_edges: Flat<u32>,
+    in_offsets: Flat<u32>,
+    in_edges: Flat<u32>,
 }
 
-/// Read the section of turn restrictions and elevation and put the
-/// street network together.
-pub(crate) fn load_network(
+impl Adjacency {
+    /// Read the lists of the streets of `arrays`: an error unless they are
+    /// those that `build::build_adjacency` makes.
+    pub(crate) fn load(from: &mut Source, arrays: &Arrays) -> Read<Adjacency> {
+        let what = "edges by vertex";
+        // (a network of nothing has no lists at all)
+        let n_offsets = match arrays.v_lat.len() {
+            0 => 0,
+            nv => nv + 1,
+        };
+        let n_edges = 2 * arrays.n_pairs();
+        let lists = Adjacency {
+            out_offsets: from.flat_of(n_offsets, what)?,
+            out_edges: from.flat_of(n_edges, what)?,
+            in_offsets: from.flat_of(n_offsets, what)?,
+            in_edges: from.flat_of(n_edges, what)?,
+        };
+        from.end()?;
+        if from.checks() && n_offsets > 0 {
+            // which vertex an edge is listed at
+            let end_of = |e: usize, other: bool| match (e % 2 == 0) != other {
+                true => arrays.pair_from[e / 2],
+                false => arrays.pair_to[e / 2],
+            };
+            for (offsets, edges, other) in [
+                (&lists.out_offsets, &lists.out_edges, false),
+                (&lists.in_offsets, &lists.in_edges, true),
+            ] {
+                all_below(edges, n_edges, what)?;
+                if offsets[0] != 0
+                    || offsets.windows(2).any(|w| w[0] > w[1])
+                    || offsets[n_offsets - 1] as usize != n_edges
+                {
+                    return Err(format!("{what}: offsets out of order"));
+                }
+                // As many edges as there are, each at its own vertex and
+                // none twice there: every edge once.
+                for (v, w) in (0..).zip(offsets.windows(2)) {
+                    let list = &edges[w[0] as usize..w[1] as usize];
+                    if list.iter().any(|&e| end_of(e as usize, other) != v)
+                        || list.windows(2).any(|w| w[0] >= w[1])
+                    {
+                        return Err(format!("{what}: an edge that is not one of its vertex"));
+                    }
+                }
+            }
+        }
+        Ok(lists)
+    }
+}
+
+/// The turn restrictions and where they start, until the last section of
+/// the streets is read.
+pub(crate) struct Turns {
+    restrictions: Restrictions,
+    reverse_restrictions: Restrictions,
+    restriction_starts: Flat<[u32; 2]>,
+}
+
+const TURNS: &str = "turn restrictions";
+
+/// A list of restrictions, whose offsets are read by `offsets`, given how
+/// many restrictions there are.
+fn load_restrictions<'a>(
+    from: &mut Source<'a>,
+    n_edges: usize,
+    offsets: impl Fn(&mut Source<'a>, usize) -> Read<Flat<u32>>,
+) -> Read<Restrictions> {
+    let relation: Flat<i64> = from.flat()?;
+    let n = relation.len();
+    let list = Restrictions {
+        relation,
+        only: from.flat_of(n, TURNS)?,
+        from_edge: from.flat_of(n, TURNS)?,
+        to_edge: from.flat_of(n, TURNS)?,
+        via_offsets: offsets(from, n)?,
+        via: from.flat()?,
+    };
+    if from.checks() {
+        if list.only.iter().any(|&b| b > 1) {
+            return Err(format!("{TURNS}: a flag that is neither 0 nor 1"));
+        }
+        let off = &list.via_offsets;
+        if off[0] != 0 || off.windows(2).any(|w| w[0] > w[1]) || off[n] as usize != list.via.len() {
+            return Err(format!("{TURNS}: offsets out of order"));
+        }
+        for edges in [&list.from_edge, &list.to_edge, &list.via] {
+            all_below(edges, n_edges, TURNS)?;
+        }
+    }
+    Ok(list)
+}
+
+/// `TURN`, of a network of `n_edges` directed edges.
+pub(crate) fn load_turns(from: &mut Source, n_edges: usize) -> Read<Turns> {
+    let mut list = || {
+        load_restrictions(from, n_edges, |from, n| {
+            from.flat_of(n.saturating_add(1), TURNS)
+        })
+    };
+    let (restrictions, reverse_restrictions) = (list()?, list()?);
+    let restriction_starts: Flat<[u32; 2]> = from.flat_of(restrictions.len(), TURNS)?;
+    from.end()?;
+    if from.checks() && restriction_starts[..] != restrictions.starts() {
+        return Err(format!("{TURNS}: not listed by the edge they start on"));
+    }
+    Ok(Turns {
+        restrictions,
+        reverse_restrictions,
+        restriction_starts,
+    })
+}
+
+/// Read the section of turn restrictions and elevation of formats 1 to 3
+/// and put the street network together.
+pub(crate) fn load_rules(
     arrays: Arrays,
-    index: super::link::EdgeIndex,
+    index: EdgeIndex,
     from: &mut Source,
 ) -> Read<StreetNetwork> {
     let n_edges = 2 * arrays.n_pairs();
-    let restrictions = load_restrictions(from, n_edges)?;
-    let reverse_restrictions = load_restrictions(from, n_edges)?;
+    let mut list = || {
+        load_restrictions(from, n_edges, |from, n| {
+            let offsets: Vec<u64> = from.vec_of(n.saturating_add(1), TURNS)?;
+            let small = |x| u32::try_from(x).map_err(|_| format!("{TURNS}: offsets out of order"));
+            offsets.into_iter().map(small).collect()
+        })
+    };
+    let (restrictions, reverse_restrictions) = (list()?, list()?);
+    let turns = Turns {
+        restriction_starts: restrictions.starts().into(),
+        restrictions,
+        reverse_restrictions,
+    };
+    load_slopes(arrays, None, index, turns, from)
+}
+
+/// Read what is left of the streets, the elevation, and put the street
+/// network together; `adjacency` is made when it is not given.
+pub(crate) fn load_slopes(
+    arrays: Arrays,
+    adjacency: Option<Adjacency>,
+    index: EdgeIndex,
+    turns: Turns,
+    from: &mut Source,
+) -> Read<StreetNetwork> {
+    let n_edges = 2 * arrays.n_pairs();
     let name: Vec<u8> = from.vec()?;
     let elevation = std::str::from_utf8(&name)
         .ok()
         // the names as written, not in any case
         .and_then(|n| crate::Elevation::from_name(n).filter(|e| e.name() == n))
         .ok_or("an elevation model this version does not know")?;
-    let edge_slope: Vec<f32> = from.vec()?;
+    let edge_slope: Flat<f32> = from.flat()?;
     if !edge_slope.is_empty() && edge_slope.len() != n_edges {
         return Err(format!(
             "slope factors: {} values for {n_edges} edges",
@@ -223,13 +468,23 @@ pub(crate) fn load_network(
     }
     let elevation_warnings = from.strings_any("elevation warnings")?;
     from.end()?;
-    // as `restrictions::apply_turn_restrictions` lists them
-    let mut restriction_starts: Vec<(u32, u32)> = restrictions
-        .iter()
-        .enumerate()
-        .map(|(i, r)| (r.from_edge, i as u32))
-        .collect();
-    restriction_starts.sort_unstable();
+    let make_lists = adjacency.is_none();
+    let Adjacency {
+        out_offsets,
+        out_edges,
+        in_offsets,
+        in_edges,
+    } = adjacency.unwrap_or_else(|| Adjacency {
+        out_offsets: Flat::default(),
+        out_edges: Flat::default(),
+        in_offsets: Flat::default(),
+        in_edges: Flat::default(),
+    });
+    let Turns {
+        restrictions,
+        reverse_restrictions,
+        restriction_starts,
+    } = turns;
     let Arrays {
         v_lat,
         v_lon,
@@ -265,12 +520,12 @@ pub(crate) fn load_network(
         pair_out_brad,
         edge_flags,
         edge_speed_cms,
-        out_offsets: Vec::new(),
-        out_edges: Vec::new(),
+        out_offsets,
+        out_edges,
         // read from its own section, at the end of the files that have it
         names: None,
-        in_offsets: Vec::new(),
-        in_edges: Vec::new(),
+        in_offsets,
+        in_edges,
         index,
         restrictions,
         reverse_restrictions,
@@ -284,9 +539,11 @@ pub(crate) fn load_network(
         car_bound: Default::default(),
         // read from its own section, like the names
         car_hierarchy: None,
+        // in the header of the file
+        car_only: false,
     };
     // (a network of nothing, which no build gives, has no lists at all)
-    if net.n_vertices() > 0 {
+    if make_lists && net.n_vertices() > 0 {
         super::build::build_adjacency(&mut net);
     }
     Ok(net)
@@ -329,7 +586,8 @@ pub(crate) fn same(a: &StreetNetwork, b: &StreetNetwork) -> Result<(), &'static 
         restriction_starts,
         elevation,
         elevation_warnings,
-        car_hierarchy
+        car_hierarchy,
+        car_only
     );
     if a.edge_slope.len() != b.edge_slope.len()
         || a.edge_slope

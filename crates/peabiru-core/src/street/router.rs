@@ -652,7 +652,7 @@ impl Search {
 pub(super) fn advance_restrictions(net: &StreetNetwork, map: &RMap, f: u32) -> Option<RMap> {
     let mut out = Vec::with_capacity(map.len());
     for &(r, pos) in map {
-        let rest = &net.restrictions[r as usize];
+        let rest = net.restrictions.at(r as usize);
         let p = (pos - 1) as usize;
         if p < rest.via_edges.len() {
             if f != rest.via_edges[p] {

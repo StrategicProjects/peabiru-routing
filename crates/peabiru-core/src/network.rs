@@ -60,7 +60,13 @@ pub struct Network {
     /// What the modifications of the scenarios it was derived with did
     /// (see `crate::transit_scenario`); no rows for a network as built.
     scenario: TransitScenarioSummary,
+    /// The saved network it was opened from, or that the one it was derived
+    /// from was, when that is used in place (see `crate::flat`).
+    pub(crate) owner: Option<crate::flat::Owner>,
 }
+
+/// Why a network for cars alone refuses the other modes.
+const CAR_ONLY: &str = "it was built for cars alone (car_only)";
 
 impl std::fmt::Debug for Network {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -86,6 +92,7 @@ impl Network {
             data,
             notes: Vec::new(),
             scenario: TransitScenarioSummary::default(),
+            owner: None,
         }
     }
 
@@ -139,6 +146,7 @@ impl Network {
             data: data.map(Arc::new),
             notes,
             scenario,
+            owner: None,
         }
     }
 
@@ -154,6 +162,7 @@ impl Network {
             data: self.data.clone(),
             notes: self.notes.clone(),
             scenario,
+            owner: self.owner.clone(),
         }
     }
 
@@ -174,7 +183,14 @@ impl Network {
             data: Some(Arc::new(data)),
             notes: self.notes.clone(),
             scenario,
+            owner: self.owner.clone(),
         }
+    }
+
+    /// Change the streets of a network that is not shared.
+    #[cfg(test)]
+    pub(crate) fn edit_streets(&mut self, change: impl FnOnce(&mut StreetNetwork)) {
+        change(Arc::get_mut(&mut self.street).expect("streets of one network"));
     }
 
     /// The streets, held by reference count.
@@ -262,6 +278,14 @@ impl Network {
         self.street.car_hierarchy.is_some()
     }
 
+    /// Whether the network has only what a car needs: whether it was built
+    /// with [`BuildOptions::car_only`], or read from the file of one that
+    /// was. The functions that route on foot, by bicycle or by public
+    /// transport then return [`RouteError::Invalid`].
+    pub fn is_car_only(&self) -> bool {
+        self.street.car_only
+    }
+
     /// The public transport layer, `None` when the network was built
     /// without GTFS feeds (then the functions that route by public
     /// transport return [`RouteError::Invalid`]).
@@ -296,8 +320,37 @@ impl Network {
     /// The layer and its data, an error without feeds.
     pub(crate) fn transit_parts(&self) -> Result<(&TransitLayer, &TransitData), RouteError> {
         self.transit_pair().ok_or_else(|| {
-            RouteError::Invalid("the network has no public transport (no GTFS feed)".into())
+            RouteError::Invalid(match self.is_car_only() {
+                true => format!("the network has no public transport: {CAR_ONLY}"),
+                false => "the network has no public transport (no GTFS feed)".into(),
+            })
         })
+    }
+
+    /// An error if the network does not have the streets of `mode`.
+    pub(crate) fn has_streets_for(&self, mode: Mode) -> Result<(), RouteError> {
+        if !self.is_car_only() || mode == Mode::Car {
+            return Ok(());
+        }
+        Err(RouteError::Invalid(format!(
+            "the network has no streets for {}: {CAR_ONLY}",
+            mode.r5_name()
+        )))
+    }
+
+    /// [`Network::has_streets_for`], and an error too for a trip that may be
+    /// by public transport on a network that can have none. (One that could
+    /// and was given no feed goes on by its streets alone.)
+    pub(crate) fn has_streets_and_transit(
+        &self,
+        mode: Mode,
+        transit: bool,
+    ) -> Result<(), RouteError> {
+        self.has_streets_for(mode)?;
+        match transit && self.is_car_only() {
+            true => self.transit_parts().map(|_| ()),
+            false => Ok(()),
+        }
     }
 }
 
@@ -447,6 +500,7 @@ pub fn street_travel_time_matrix(
     mode: Mode,
     params: &RouteParams,
 ) -> Result<StreetMatrix, RouteError> {
+    network.has_streets_for(mode)?;
     crate::street::router::street_travel_time_matrix(
         &network.street,
         origins,
@@ -530,6 +584,7 @@ pub fn street_accessibility(
     percentiles: &[i32],
     a: &AccessibilityParams,
 ) -> Result<Accessibility, RouteError> {
+    network.has_streets_for(mode)?;
     crate::transit::accessibility::street_accessibility(
         &network.street,
         origins,
@@ -625,6 +680,7 @@ pub fn street_travel_time_surface(
     percentiles: &[i32],
     zoom: i32,
 ) -> Result<TravelTimeSurface, RouteError> {
+    network.has_streets_for(mode)?;
     crate::isochrone::street_travel_time_surface(
         &network.street,
         origins,
@@ -777,6 +833,7 @@ pub fn detailed_itineraries_noted(
     destinations: &[(f64, f64)],
     p: &ItineraryParams,
 ) -> Result<(Vec<Vec<Itinerary>>, ItineraryNotes), RouteError> {
+    network.has_streets_and_transit(p.mode, !p.transit_modes.is_empty())?;
     crate::itinerary::detailed_itineraries_noted(
         &network.street,
         network.transit_pair(),
@@ -1053,6 +1110,7 @@ pub fn pareto_frontier(
     p: &TransitParams,
     fare_cutoffs: &[f64],
 ) -> Result<ParetoFrontier, RouteError> {
+    network.has_streets_for(p.mode)?;
     let transit = if p.transit_modes.is_empty() {
         None
     } else {
@@ -1079,6 +1137,7 @@ pub fn find_snap(
     radius_m: f64,
     mode: Mode,
 ) -> Result<Vec<Option<Snap>>, RouteError> {
+    network.has_streets_for(mode)?;
     crate::inspect::find_snap(&network.street, points, radius_m, mode)
 }
 

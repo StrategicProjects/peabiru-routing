@@ -180,7 +180,7 @@ fn open(cmd: &str, path: &str, threads: usize) -> Network {
     } else if path.ends_with(".pbf") {
         peabiru_core::build_network(path, &opts)
     } else {
-        Network::load(path)
+        Network::open(path)
     };
     net.unwrap_or_else(|e| runtime_error(cmd, e))
 }

@@ -55,6 +55,7 @@ fn help_and_version() {
     let h = ok(&run(&["--help"]));
     for c in [
         "info",
+        "verify",
         "matrix",
         "expanded",
         "arrival",
@@ -1506,12 +1507,12 @@ fn a_saved_network_stands_for_its_directory() {
         "the saved network is incomplete",
     );
     let mut newer = bytes.clone();
-    newer[8] = 4;
+    newer[8] = 5;
     std::fs::write(&cut, &newer).unwrap();
     fails(
         &run(&["info", cut.to_str().unwrap()]),
         1,
-        "reads formats 1 to 3 only: build the network again",
+        "reads formats 1 to 4 only: build the network again",
     );
     fails(
         &run(&["info", SPO, "--save-network", "/no/such/dir/x.network"]),
@@ -2159,6 +2160,169 @@ fn car_hierarchy_of_a_network() {
     let (there, said) = info(&["--car-hierarchy"]);
     assert!(there && said.contains("network read"), "{said}");
     assert!(!info(&[]).0);
+}
+
+/// A network saved to be used from its file: the same output of every kind
+/// of command, `verify`, and what `info --sections` says of it.
+#[test]
+fn a_mappable_network() {
+    let file = |name: &str| tmp(name).to_str().unwrap().to_string();
+    let (whole, mapped) = (file("whole.network"), file("mapped.network"));
+    let options = ["--street-names", "--car-hierarchy", "--save-network"];
+    let build = |file: &str, extra: &[&str]| {
+        let mut a = vec!["build", SPO];
+        a.extend(options);
+        a.push(file);
+        a.extend(extra);
+        ok(&run(&a));
+    };
+    build(&whole, &[]);
+    build(&mapped, &["--mappable"]);
+    let bytes = std::fs::read(&mapped).unwrap();
+    assert_eq!((bytes[8], std::fs::read(&whole).unwrap()[8]), (4, 3));
+    let pts = points();
+    let street: &[&str] = &["--mode", "CAR", "--all-to-all", "-q"];
+    let transit: &[&str] = &["--mode", "WALK,TRANSIT", "--seed", "7", "-q"];
+    for (command, extra) in [
+        ("directions", &["--all-to-all", "-q"][..]),
+        ("itineraries", street),
+        ("matrix", &["--mode", "WALK", "-q"]),
+        ("matrix", transit),
+    ] {
+        let of = |net: &str| {
+            let mut a = vec![command, net, "--origins", &pts];
+            a.extend(extra);
+            if command != "directions" {
+                a.extend(DEP);
+            }
+            ok(&run(&a))
+        };
+        let expected = of(&whole);
+        assert!(expected.lines().count() > 100);
+        assert_eq!(of(&mapped), expected, "{command}");
+    }
+    assert!(ok(&run(&["info", &mapped])).contains("\ncar hierarchy: yes\n"));
+    // saved again from the file, in each way
+    let again = file("again.network");
+    for (extra, expected) in [(&["--mappable"][..], &mapped), (&[], &whole)] {
+        let mut a = vec!["info", &mapped, "--save-network", &again];
+        a.extend(extra);
+        ok(&run(&a));
+        assert!(std::fs::read(&again).unwrap() == std::fs::read(expected).unwrap());
+    }
+    fails(&run(&["info", SPO, "--mappable"]), 2, "--save-network");
+
+    for net in [&whole, &mapped] {
+        let done = run(&["verify", net]);
+        ok(&done);
+        let said = String::from_utf8_lossy(&done.stderr);
+        assert!(
+            said.contains("mapped.network") == (net == &mapped),
+            "{said}"
+        );
+        assert!(said.contains("nothing wrong"), "{said}");
+        assert!(ok(&run(&["verify", net, "-q"])).is_empty());
+    }
+    let wrong = file("wrong.network");
+    let mut flipped = bytes.clone();
+    // a latitude, which opening does not look at
+    flipped[200] ^= 4;
+    std::fs::write(&wrong, &flipped).unwrap();
+    ok(&run(&["info", &wrong]));
+    let e = run(&["verify", &wrong]);
+    fails(&e, 1, "wrong.network: the saved network is damaged");
+    std::fs::write(&wrong, &bytes[..bytes.len() - 8]).unwrap();
+    fails(&run(&["verify", &wrong]), 1, "incomplete");
+    fails(&run(&["verify", &pts]), 1, "not a saved peabiru network");
+    fails(&run(&["verify", "/no/such.network"]), 1, "/no/such.network");
+
+    // the sections: all of the file, in the order they come
+    for (net, format, first) in [(&whole, 3, "STRT"), (&mapped, 4, "VERT")] {
+        let table = ok(&run(&["info", net, "--sections"]));
+        let rows: Vec<Vec<&str>> = table
+            .lines()
+            .map(|l| {
+                // (some of what they hold is quoted, with commas)
+                let (tag, rest) = l.split_once(',').unwrap();
+                let mut last = rest.rsplitn(3, ',');
+                let (share, bytes) = (last.next().unwrap(), last.next().unwrap());
+                vec![tag, last.next().unwrap(), bytes, share]
+            })
+            .collect();
+        assert_eq!(rows[0], ["section", "holds", "bytes", "share"]);
+        assert_eq!((rows[1][0], rows[2][0]), ("HEAD", first));
+        assert!(rows[1][1].contains(&format!("format {format}, by peabiru")));
+        assert_eq!(rows.last().unwrap()[0], "CARD");
+        let sum: u64 = rows[1..].iter().map(|r| r[2].parse::<u64>().unwrap()).sum();
+        assert_eq!(sum, std::fs::metadata(net).unwrap().len());
+        let share: f64 = rows[1..].iter().map(|r| r[3].parse::<f64>().unwrap()).sum();
+        assert!((share - 1.0).abs() < 0.002, "{share}");
+    }
+    fails(&run(&["info", SPO, "--sections"]), 1, "spo");
+    fails(
+        &run(&["info", &pts, "--sections"]),
+        1,
+        "not a saved peabiru network",
+    );
+    // nothing wrote to the file
+    assert!(std::fs::read(&mapped).unwrap() == bytes);
+}
+
+/// A network for cars alone: smaller, the same for a car, and nothing for
+/// the others.
+#[test]
+fn a_network_for_cars_alone() {
+    let pbf = format!("{SPO}/spo_osm.pbf");
+    let pts = points();
+    let file = |name: &str| tmp(name).to_str().unwrap().to_string();
+    let nets = [file("car-only.network"), file("car-only-mapped.network")];
+    let whole = file("streets.network");
+    let build = |file: &str, extra: &[&str]| {
+        let mut a = vec!["build", &pbf, "--street-names", "--save-network", file];
+        a.extend(extra);
+        ok(&run(&a))
+    };
+    assert!(!build(&whole, &[]).contains("--car-only"));
+    let info = build(&nets[0], &["--car-only"]);
+    assert!(
+        info.contains("public transport: none (built with --car-only"),
+        "{info}"
+    );
+    build(&nets[1], &["--car-only", "--mappable"]);
+    let size = |f: &str| std::fs::metadata(f).unwrap().len();
+    assert!(size(&nets[0]) < size(&whole) && size(&nets[1]) < size(&whole) * 5 / 4);
+    let directions = |net: &str| {
+        let a = ["directions", net, "--origins", &pts, "--all-to-all", "-q"];
+        ok(&run(&a))
+    };
+    let expected = directions(&whole);
+    assert!(expected.lines().count() > 1000);
+    for net in &nets {
+        assert_eq!(directions(net), expected);
+        let walk = ["matrix", net, "--origins", &pts, "--mode", "WALK"];
+        fails(
+            &run(&walk),
+            2,
+            "no streets for WALK: it was built for cars alone",
+        );
+        let mut bus = vec!["matrix", net, "--origins", &pts, "--mode", "CAR,BUS"];
+        bus.extend(DEP);
+        assert_ne!(run(&bus).status.code(), Some(0));
+        fails(
+            &run(&["info", net, "--car-only"]),
+            2,
+            "--car-only goes with a network that is built",
+        );
+        ok(&run(&["verify", net]));
+        assert!(ok(&run(&["info", net, "--sections"])).contains("for cars alone"));
+    }
+    fails(&run(&["info", SPO, "--car-only"]), 1, "spo_gtfs.zip");
+    let gtfs = format!("{SPO}/spo_gtfs.zip");
+    fails(
+        &run(&["info", &pbf, "--car-only", "--gtfs", &gtfs]),
+        2,
+        "--gtfs",
+    );
 }
 
 #[test]
