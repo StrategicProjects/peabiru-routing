@@ -26,7 +26,8 @@ removed <- c("r5r_core", "sample_size")
 
 # arguments peabiru adds, with their default: function -> list(argument = default)
 added <- list(
-  build_network = list(n_threads = "Inf", cache = "FALSE", street_names = "FALSE"),
+  build_network = list(n_threads = "Inf", cache = "FALSE", street_names = "FALSE",
+                       car_hierarchy = "FALSE"),
   detailed_itineraries = list(ride_details = "FALSE")
 )
 

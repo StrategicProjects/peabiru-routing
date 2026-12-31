@@ -1187,8 +1187,8 @@ async function spawnWorker() {
 class Pool {
   constructor(size, module, input) {
     this.module = module;
-    // { pbf, feeds, tif, elevation, streetNames }, what every worker builds its network
-    // from, or { saved }, the bytes of a saved network that each reads
+    // { pbf, feeds, tif, elevation, streetNames, carHierarchy }, what every
+    // worker builds its network from, or { saved }, the bytes of a saved network that each reads
     this.input = input;
     this.queue = [];
     // key -> the slot that last ran a task with that key (see pump())
@@ -1225,8 +1225,8 @@ class Pool {
           (e) => this.crash(slot, e),
         );
         this.refs();
-        const { saved, pbf, feeds, tif, elevation, streetNames } = this.input;
-        worker.post({ type: "build", module: this.module, saved, pbf, feeds, tif, elevation, streetNames }, []);
+        const { saved, pbf, feeds, tif, elevation, streetNames, carHierarchy } = this.input;
+        worker.post({ type: "build", module: this.module, saved, pbf, feeds, tif, elevation, streetNames, carHierarchy }, []);
       },
       (e) => this.failed(slot, e),
     );
@@ -1455,7 +1455,7 @@ export class Network {
     if (raw) {
       this.#raw = raw;
       const [stops, patterns, services, frequencies] = raw.transit_sizes();
-      this.#info = { vertices: raw.n_vertices(), edges: raw.n_edges(), elevation: raw.elevation(), street_names: raw.has_street_names(), feeds: Array.from(raw.feed_ids()), stops, patterns, services, frequencies: frequencies === 1 };
+      this.#info = { vertices: raw.n_vertices(), edges: raw.n_edges(), elevation: raw.elevation(), street_names: raw.has_street_names(), car_hierarchy: raw.has_car_hierarchy(), feeds: Array.from(raw.feed_ids()), stops, patterns, services, frequencies: frequencies === 1 };
       this.#warnings = Array.from(raw.build_warnings());
     } else {
       this.#pool = pool;
@@ -1674,13 +1674,14 @@ async function buildThreads(o) {
 /**
  * Build a transport network from an OpenStreetMap extract (`pbf`), zero
  * or more GTFS feeds and an optional elevation raster (`tif`);
- * `streetNames` keeps the names of the streets, for `streetEdges()`.
+ * `streetNames` keeps the names of the streets, for `streetEdges()`, and
+ * `carHierarchy` a hierarchy of the car trips, which makes them faster.
  */
 export async function buildNetwork(input) {
   if (input === null || typeof input !== "object") fail("input", "Must be an object {pbf, gtfs}", TypeError);
   const o = optionsObject(input, "input");
   for (const k of Object.keys(o)) {
-    if (!["pbf", "gtfs", "tif", "elevation", "streetNames", "onWarning", "nThreads", "useWorkers"].includes(k)) throw new TypeError(`unknown option '${k}'`);
+    if (!["pbf", "gtfs", "tif", "elevation", "streetNames", "carHierarchy", "onWarning", "nThreads", "useWorkers"].includes(k)) throw new TypeError(`unknown option '${k}'`);
   }
   const warn = warner(o);
   const pbf = bytesOf(o.pbf, "pbf");
@@ -1705,6 +1706,8 @@ export async function buildNetwork(input) {
   if (tif === undefined) elevation = "NONE";
   const streetNames = o.streetNames === undefined ? false : o.streetNames;
   assertFlag(streetNames, "streetNames");
+  const carHierarchy = o.carHierarchy === undefined ? false : o.carHierarchy;
+  assertFlag(carHierarchy, "carHierarchy");
   const threads = await buildThreads(o);
   const useWorkers = o.useWorkers === undefined ? o.nThreads !== undefined && o.nThreads !== 1 : o.useWorkers;
   assertFlag(useWorkers, "useWorkers");
@@ -1712,7 +1715,7 @@ export async function buildNetwork(input) {
   await init();
   let network;
   if (!useWorkers) {
-    network = new Network(PRIVATE, RawNetwork.build(pbf, feeds, tif, elevation, scalar(streetNames)), null, tif !== undefined);
+    network = new Network(PRIVATE, RawNetwork.build(pbf, feeds, tif, elevation, scalar(streetNames), scalar(carHierarchy)), null, tif !== undefined);
   } else {
     const pool = new Pool(threads, wasmModule, {
       pbf: shareBytes(pbf),
@@ -1720,6 +1723,7 @@ export async function buildNetwork(input) {
       tif: tif === undefined ? undefined : shareBytes(tif),
       elevation,
       streetNames: scalar(streetNames),
+      carHierarchy: scalar(carHierarchy),
     });
     try {
       await pool.ready;

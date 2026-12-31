@@ -115,7 +115,9 @@ sf::st_drop_geometry(ids)[, c("segment", "mode", "osm_id_list",
 network built with `street_names = TRUE`: see
 [Inspecting a network](network-inspection.html#the-names-of-the-streets).
 For what a driver is told along a trip by car, see
-[Driving directions](driving-directions.html).
+[Driving directions](driving-directions.html). On a network as large as a
+country, build it with `car_hierarchy = TRUE` for car trips that take
+milliseconds: see [Large networks](driving-directions.html#large-networks).
 
 ## Every origin to every destination
 

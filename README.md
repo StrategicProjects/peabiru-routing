@@ -121,6 +121,9 @@ crossed South America from the Atlantic to the Andes.
   gives what a driver is told along the fastest car trip, one row per
   maneuver, with the street, the metres and the seconds to the next, or as a
   route answer in the format of OSRM.
+- **Car trips across a country** (not yet in a release): a network built with
+  `car_hierarchy = TRUE` finds the way of a car itinerary or of driving
+  directions in milliseconds instead of seconds, with the same travel times.
 - **Map matching** (not yet in a release): `match_trace()` finds the
   streets that lines and GPS traces (GPX, KML, GeoJSON, CSV or tables of
   points) follow by car, as a route with every street edge driven, point by

@@ -39,6 +39,45 @@ and the lines are of what is driven, from where the origin meets the street
 to where the destination does. For the directions along a GPS trace or a
 line, see [Map matching](map-matching.md).
 
+## Large networks
+
+The search for a car trip goes over much of the network when the trip is long.
+A network built with `carHierarchy: true` has its car trips prepared, and finds
+them by looking at some hundreds of places:
+
+```js
+{{#include ../examples/directions.mjs:hierarchy}}
+```
+
+```text
+{{#include ../examples/output/directions.txt:40}}
+```
+
+The travel times are the same, to the second. Where several ways take the same
+time another of them may be given, so that streets and metres can differ. The
+price is paid when the network is built, and in its memory. Measured on the
+streets of Helsinki (634,008 vertices, with street names), in Node 24 on an
+Apple M2 Pro, with 400 trips between random points:
+
+| | Without | With `carHierarchy` |
+|---|---|---|
+| Build | 5.1 s | 8.4 s |
+| Memory of the network, read with `loadNetwork()` | 136 MB | 218 MB |
+| Bytes of `toBytes()` | 56 MB | 98 MB |
+| First trip | 0.5 s | 2 ms |
+| Mean of the next | 13 ms | 0.4 ms |
+
+With workers, each builds the hierarchy and holds its own copy of it, as of the
+rest of the network. A larger region is better built and saved in R, in Python
+or with the command line, which use every core, and read here with
+`loadNetwork()`: the streets of Chile with their hierarchy (513 MB saved) are
+read in about a second and take 1.1 GB.
+
+`detailedItineraries()` and `tripOptions()` use it too, for their direct car
+trips. `matchTrace()` does not, nor do travel time matrices, `accessibility()`,
+`isochrone()` and car trips to and from public transport. A call that changes
+the speeds of cars (`newCarspeeds`, `carspeedScale`) searches without it.
+
 ## The format of OSRM
 
 With `format: "osrm"` each pair gets a route answer in the format of OSRM's

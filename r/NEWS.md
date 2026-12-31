@@ -33,13 +33,26 @@
   be from the streets.
 * New function `read_trace()`: the points of the traces of such a file, as a
   table that `match_trace()` takes.
+* A network can be built with its car trips prepared: `build_network()`
+  gains `car_hierarchy` (`FALSE` by default). `driving_directions()` and the
+  direct car trips of `detailed_itineraries()` and `trip_options()` then take
+  milliseconds on a network as large as a country, with the same travel
+  times to the second (of several ways that take the same time, another may
+  be given). For Brazil the build takes 4.6 minutes instead of 1.4 and the
+  saved network 4.8 GB instead of 1.8, and a trip across the country is found
+  in 1.5 milliseconds on average instead of 9 seconds. Travel time matrices,
+  `accessibility()`, `isochrone()`, `match_trace()`, car trips to and from
+  public transport and calls that change the speeds of cars do not use it.
+  Printing the network says that it has it. An interrupt stops the build
+  while the hierarchy is made.
 * `save_network()` writes a network with street names in format 2 of the
   file, which peabiru 0.1.10 and earlier do not read; one without is
-  written as before (format 1), and `load_network()` reads both. With
-  `cache = TRUE`, the cache of a build with street names is not taken for
-  one without, nor the other way round.
-* Without `street_names = TRUE` no result changes; with it, no result of
-  any other function does.
+  written as before (format 1), and one with the car hierarchy is in
+  format 3; `load_network()` reads all of them. With `cache = TRUE`, the
+  cache of a build with street names, or with the hierarchy, is not taken
+  for one without, nor the other way round.
+* Without `street_names = TRUE` and `car_hierarchy = TRUE` no result changes;
+  with the first, no result of any other function does.
 
 # peabiru 0.1.10
 

@@ -132,11 +132,12 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   of a file as a table.
 - No other result changes.
 
-### Car hierarchy: car trips across a country in milliseconds (core and command line)
+### Car hierarchy: car trips across a country in milliseconds (all packages)
 
-- A network can be built with a hierarchy of its car trips
-  (`BuildOptions::car_hierarchy`, `--car-hierarchy` on the command line; off
-  by default), a contraction hierarchy with the turn costs and turn
+- A network can be built with a hierarchy of its car trips:
+  `build_network(car_hierarchy = TRUE)` (`carHierarchy: true` in JavaScript,
+  `BuildOptions::car_hierarchy` in the core, `--car-hierarchy` on the command
+  line; off by default), a contraction hierarchy with the turn costs and turn
   restrictions inside. `driving_directions()`, `osrm_route()` and the direct
   car trips of `detailed_itineraries()` and `trip_options()` then look at some hundreds
   of places instead of up to the whole network, and do without the tables
@@ -148,9 +149,17 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   car legs to and from public transport; matrices, accessibility, isochrones
   and `match_trace()` do not use the hierarchy. A transit scenario that adds
   stops to the streets gives a network without it.
-- `Network::has_car_hierarchy()` and the line `car hierarchy` of
-  `peabiru info` say whether it is there. `BuildOptions::cancel` stops a
-  build while it makes it (`NetworkError::is_cancelled()`).
+- Whether a network has it: `info()` gains `car_hierarchy` in Python and
+  JavaScript, printing a network says so in R and Python, and there are
+  `Network::has_car_hierarchy()` in the core and the line `car hierarchy` of
+  `peabiru info`.
+- `BuildOptions::cancel` stops a build while it makes the hierarchy
+  (`NetworkError::is_cancelled()`), as do an interrupt in R and Ctrl-C in
+  Python and on the command line. In JavaScript `buildNetwork()` has no
+  `signal`, and cannot be given up.
+- In WebAssembly the streets of Helsinki take 8.4 s to build instead of 5.1,
+  and 218 MB of memory instead of 136 in each worker; a trip takes 0.4 ms on
+  average instead of 13.
 - **Saved networks**: a network with the hierarchy is saved in format 3, with
   three more sections; earlier versions refuse it. Without it, the file is the
   same as before, and all formats are read. The cache of a build with it

@@ -50,8 +50,9 @@ network has to be built again and saved with the version in use. Keep
 the \code{.pbf} and 'GTFS' files: they remain the source of the network.
 
 A network built with \code{street_names = TRUE} keeps its names in the file,
-which is then in format 2; one without is in format 1. peabiru 0.1.10
-and earlier read format 1 only.
+which is then in format 2; one built with \code{car_hierarchy = TRUE} keeps the
+hierarchy, in format 3, with or without names; any other is in format 1.
+peabiru 0.1.10 and earlier read format 1 only.
 
 The file is about as large as the network is in memory (tens of
 megabytes for a city with public transport). What the routing functions

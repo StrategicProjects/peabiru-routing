@@ -107,16 +107,29 @@ impl Drop for Wake<'_> {
     }
 }
 
-/// Run `work` on a thread of its own and wait for it with the GIL
-/// released, running Python's signal handlers every [`POLL`]. When they
-/// raise (`KeyboardInterrupt` on Ctrl-C), `cancel` is cancelled, the
-/// workers are waited for, and that exception is raised. `work` must hand
-/// `cancel` to the core.
+/// Run `work` as [`run_interruptible`] does, its error raised as
+/// `ValueError` for invalid input and as `RuntimeError` otherwise.
 fn interruptible<T: Send>(
     py: Python<'_>,
     cancel: &CancelToken,
     work: impl FnOnce() -> Result<T, RouteError> + Send,
 ) -> PyResult<T> {
+    run_interruptible(py, cancel, work)?.map_err(|e| match e {
+        RouteError::Invalid(msg) => value_err(msg),
+        e => runtime_err(e),
+    })
+}
+
+/// Run `work` on a thread of its own and wait for it with the GIL
+/// released, running Python's signal handlers every [`POLL`]. When they
+/// raise (`KeyboardInterrupt` on Ctrl-C), `cancel` is cancelled, the
+/// workers are waited for, and that exception is raised. `work` must hand
+/// `cancel` to the core.
+fn run_interruptible<T: Send, E: Send>(
+    py: Python<'_>,
+    cancel: &CancelToken,
+    work: impl FnOnce() -> Result<T, E> + Send,
+) -> PyResult<Result<T, E>> {
     let done = AtomicBool::new(false);
     let wake = Wake {
         done: &done,
@@ -142,9 +155,7 @@ fn interruptible<T: Send>(
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         match (raised, r) {
             (Some(e), _) => Err(e),
-            (None, Ok(v)) => Ok(v),
-            (None, Err(RouteError::Invalid(msg))) => Err(value_err(msg)),
-            (None, Err(e)) => Err(runtime_err(e)),
+            (None, r) => Ok(r),
         }
     })
 }
@@ -216,13 +227,15 @@ fn f64_bytes<'py>(py: Python<'py>, v: &[f64]) -> PyResult<Bound<'py, PyBytes>> {
 impl Network {
     /// Sizes of the network: vertices, edges, feeds, stops, patterns,
     /// services, whether any trip is frequency-based and whether the
-    /// network keeps the names of its streets.
+    /// network keeps the names of its streets and the hierarchy of its car
+    /// trips.
     fn info<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
         d.set_item("vertices", self.net.street().n_vertices())?;
         d.set_item("edges", self.net.street().n_edges())?;
         d.set_item("elevation", self.net.street().elevation().name())?;
         d.set_item("street_names", self.net.has_street_names())?;
+        d.set_item("car_hierarchy", self.net.has_car_hierarchy())?;
         match self.net.transit() {
             Some(t) => {
                 d.set_item("feeds", t.feed_ids().to_vec())?;
@@ -311,7 +324,8 @@ fn core_version() -> &'static str {
 /// `has_tif` (whether the directory holds a raster, as the package finds
 /// it) and the directory are kept with the network as notes, so that a
 /// saved network carries them. `street_names` keeps the names of the
-/// streets, for `street_edges()`.
+/// streets, for `street_edges()`; `car_hierarchy` makes the hierarchy of
+/// the car trips, which Ctrl-C stops.
 #[pyfunction]
 fn build_network(
     py: Python<'_>,
@@ -320,21 +334,21 @@ fn build_network(
     elevation: String,
     has_tif: bool,
     street_names: bool,
+    car_hierarchy: bool,
 ) -> PyResult<Network> {
     let elevation = peabiru_core::Elevation::from_name(&elevation)
         .ok_or_else(|| value_err(format!("unknown elevation model {elevation:?}")))?;
-    py.detach(move || {
-        let mut opts = BuildOptions::default();
-        opts.n_threads = n_threads;
-        opts.elevation = elevation;
-        opts.street_names = street_names;
-        let lister = format!("peabiru.get_gtfs_errors({data_path:?})");
-        let mut net =
-            build_from_dir(&data_path, &opts).map_err(|e| runtime_err(build_error(&e, &lister)))?;
-        net.set_note("data_path", &data_path);
-        net.set_note("has_tif", if has_tif { "true" } else { "false" });
-        Ok(Network { net })
-    })
+    let mut opts = BuildOptions::default();
+    opts.n_threads = n_threads;
+    opts.elevation = elevation;
+    opts.street_names = street_names;
+    opts.car_hierarchy = car_hierarchy;
+    let lister = format!("peabiru.get_gtfs_errors({data_path:?})");
+    let mut net = run_interruptible(py, &opts.cancel, || build_from_dir(&data_path, &opts))?
+        .map_err(|e| runtime_err(build_error(&e, &lister)))?;
+    net.set_note("data_path", &data_path);
+    net.set_note("has_tif", if has_tif { "true" } else { "false" });
+    Ok(Network { net })
 }
 
 /// `build_network()` through the cache file of the directory: the
@@ -343,7 +357,7 @@ fn build_network(
 /// not be saved there (or `None`). `rebuild` builds and replaces a valid
 /// cache too.
 #[pyfunction]
-#[allow(clippy::type_complexity)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn build_network_cached(
     py: Python<'_>,
     data_path: String,
@@ -351,32 +365,34 @@ fn build_network_cached(
     elevation: String,
     has_tif: bool,
     street_names: bool,
+    car_hierarchy: bool,
     rebuild: bool,
 ) -> PyResult<(Network, bool, String, Option<String>, Option<String>)> {
     let elevation = peabiru_core::Elevation::from_name(&elevation)
         .ok_or_else(|| value_err(format!("unknown elevation model {elevation:?}")))?;
-    py.detach(move || {
-        let mut opts = BuildOptions::default();
-        opts.n_threads = n_threads;
-        opts.elevation = elevation;
-        opts.street_names = street_names;
-        let mut cache = peabiru_core::CacheParams::default();
-        cache.rebuild = rebuild;
-        cache.notes = vec![(
-            "has_tif".to_string(),
-            if has_tif { "true" } else { "false" }.to_string(),
-        )];
-        let lister = format!("peabiru.get_gtfs_errors({data_path:?})");
-        let c = peabiru_core::build_from_dir_cached(&data_path, &opts, &cache)
-            .map_err(|e| runtime_err(build_error(&e, &lister)))?;
-        Ok((
-            Network { net: c.network },
-            c.loaded,
-            c.path.to_string_lossy().into_owned(),
-            c.reason,
-            c.save_error,
-        ))
-    })
+    let mut opts = BuildOptions::default();
+    opts.n_threads = n_threads;
+    opts.elevation = elevation;
+    opts.street_names = street_names;
+    opts.car_hierarchy = car_hierarchy;
+    let mut cache = peabiru_core::CacheParams::default();
+    cache.rebuild = rebuild;
+    cache.notes = vec![(
+        "has_tif".to_string(),
+        if has_tif { "true" } else { "false" }.to_string(),
+    )];
+    let lister = format!("peabiru.get_gtfs_errors({data_path:?})");
+    let c = run_interruptible(py, &opts.cancel, || {
+        peabiru_core::build_from_dir_cached(&data_path, &opts, &cache)
+    })?
+    .map_err(|e| runtime_err(build_error(&e, &lister)))?;
+    Ok((
+        Network { net: c.network },
+        c.loaded,
+        c.path.to_string_lossy().into_owned(),
+        c.reason,
+        c.save_error,
+    ))
 }
 
 fn street_mode(mode: &str) -> PyResult<Mode> {

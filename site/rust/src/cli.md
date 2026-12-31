@@ -28,7 +28,9 @@ peabiru matrix --help                # a command's options, with examples
   while the directory's files and the build options are the same (the
   core's `build_from_dir_cached`, the packages' `build_network(cache =
   TRUE)`). `--street-names` keeps the names, numbers and destinations of the
-  streets with the network, for `peabiru street-edges`.
+  streets with the network, for `peabiru street-edges`. `--car-hierarchy`
+  prepares the car trips of `peabiru directions` and `peabiru itineraries`,
+  for networks as large as a country that are saved or cached.
 - **Points**: CSV with a header and the columns `id`, `lon`, `lat` (WGS 84),
   RFC 4180 quoting; `--origins` and `--destinations` (by default the
   origins). Points with a missing coordinate are not routed (a warning);

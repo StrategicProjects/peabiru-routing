@@ -58,7 +58,7 @@ access = peabiru.accessibility(
 
 | Function | What it computes |
 |---|---|
-| `build_network(data_path)` | a network from a directory with one `.pbf` and any GTFS `.zip`; with `cache=True`, kept in the directory and read from there next time; with `street_names=True`, with the names of the streets |
+| `build_network(data_path)` | a network from a directory with one `.pbf` and any GTFS `.zip`; with `cache=True`, kept in the directory and read from there next time; with `street_names=True`, with the names of the streets; with `car_hierarchy=True`, with the car trips prepared, for networks as large as a country |
 | `save_network(network, path)`, `load_network(path)` | a built network kept in a file, and read back in a fraction of the time of building it (a `Network` can also be pickled) |
 | `travel_time_matrix(...)` | travel times between every origin and destination |
 | `accessibility(...)` | cumulative or decay-weighted access to opportunities |

@@ -56,6 +56,43 @@ to where the destination does. What gets a maneuver and what does not is in
 the help of `driving_directions()`. For the directions along a GPS trace or a
 line, see [Map matching](map-matching.html).
 
+## Large networks
+
+Across a city a car trip is found in milliseconds. Across a country it can take
+seconds, as the search goes over much of the network. A network built with
+`car_hierarchy = TRUE` has its car trips prepared, and finds them by looking
+at some hundreds of places:
+
+```{r hierarchy}
+prepared <- build_network(data_path, n_threads = 2, street_names = TRUE,
+                          car_hierarchy = TRUE)
+prepared
+again <- driving_directions(prepared, points[1, ], points[21, ],
+                            drop_geometry = TRUE, n_threads = 2)
+sum(again$duration) == sum(steps$duration)
+```
+
+The travel times are the same, to the second. Where several ways take the same
+time another of them may be given, so that streets and metres can differ.
+
+The price is paid when the network is built, and in the size of the network, so
+that it is worth it for large ones that are kept, with `save_network()` or
+`cache = TRUE`. Measured on the whole of three countries, with random trips
+between their streets, on a laptop with 16 GB of memory:
+
+| | Chile | Argentina | Brazil |
+|---|---|---|---|
+| Build, without and with | 10 s, 20 s | 12 s, 81 s | 86 s, 274 s |
+| Saved network, without and with | 0.26 GB, 0.50 GB | 0.40 GB, 1.2 GB | 1.8 GB, 4.8 GB |
+| Finding the way of a trip, without and with | 0.4 s, 0.2 ms | 0.6 s, 0.6 ms | 9 s, 1.5 ms |
+| First trip after starting, reading the file included | 0.7 s, 0.6 s | 6.7 s, 2.2 s | 36 s, 13 s |
+
+`detailed_itineraries()` and `trip_options()` use it too, for their direct car
+trips. `match_trace()` does not, nor do travel time matrices,
+`accessibility()`, `isochrone()` and car trips to and from public transport. A
+call that changes the speeds of cars (`new_carspeeds`, `carspeed_scale`)
+searches without it.
+
 ## The format of OSRM
 
 With `format = "osrm"` each pair has one text: the JSON of a route answer in

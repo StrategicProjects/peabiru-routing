@@ -27,6 +27,14 @@ console.log(osrm.code, route.distance, route.duration, route.legs[0].summary);
 console.log(route.legs[0].steps[1].maneuver);
 // ANCHOR_END: osrm
 
+// ANCHOR: hierarchy
+const prepared = await peabiru.buildNetwork({ pbf: await readFile("spo_osm.pbf"), streetNames: true, carHierarchy: true });
+const again = await peabiru.drivingDirections(prepared, point(0), point(20), { dropGeometry: true });
+const seconds = (rows) => rows.reduce((sum, s) => sum + s.duration, 0);
+console.log(prepared.info().car_hierarchy, seconds(again) === seconds(steps));
+prepared.free();
+// ANCHOR_END: hierarchy
+
 network.free();
 
 // checks, not shown in the documentation

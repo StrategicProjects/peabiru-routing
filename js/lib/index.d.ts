@@ -159,6 +159,23 @@ export interface BuildNetworkInput {
    * functions.
    */
   streetNames?: boolean;
+  /**
+   * Prepare the car trips of `drivingDirections()`, `detailedItineraries()`
+   * and `tripOptions()` when the network is built, for them to take
+   * milliseconds on a large network (default false): the network then holds
+   * a hierarchy of its streets for cars, with the turn costs and the turn
+   * restrictions inside. The travel times are the same with and without it,
+   * to the second; where several ways take the same time another of them
+   * may be given, so that streets and metres can differ. Everything else
+   * searches without it: travel time matrices, `accessibility()`,
+   * `isochrone()`, car trips to and from public transport, `matchTrace()`,
+   * and any call that changes the speeds of cars (`newCarspeeds`,
+   * `carspeedScale`). A network to which a scenario adds stops has none.
+   * The build takes longer (8.4 s instead of 5.1 for the streets of
+   * Helsinki) and the network more memory (218 MB instead of 136), in
+   * each worker that holds a copy of it.
+   */
+  carHierarchy?: boolean;
   /** Receives the warnings of the build (about the raster); by default `console.warn`. */
   onWarning?: WarningHandler;
   /**
@@ -190,6 +207,8 @@ export interface NetworkInfo {
   elevation: string;
   /** Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()`, `drivingDirections()` and the directions of `matchTrace()`. */
   street_names: boolean;
+  /** Whether the car trips of the network were prepared when it was built (`carHierarchy` of `buildNetwork()`). */
+  car_hierarchy: boolean;
   /** The GTFS feed ids, in loading order. */
   feeds: string[];
   /** Transit stops. */
@@ -252,8 +271,9 @@ export declare class Network {
    * in memory, and the same each time for the same network. What the
    * routing functions keep in a network to make later calls faster is
    * not among them. A network with street names is saved in format 2 of
-   * the bytes, one without in format 1; peabiru 0.1.10 and earlier read
-   * format 1 only. `signal` gives the call up.
+   * the bytes, one built with `carHierarchy` in format 3 (with or without
+   * names, and with the hierarchy), any other in format 1; peabiru 0.1.10
+   * and earlier read format 1 only. `signal` gives the call up.
    *
    * ```js
    * const bytes = await network.toBytes();

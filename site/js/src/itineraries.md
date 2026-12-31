@@ -130,7 +130,9 @@ for street legs).
 `edge_id_list`, on a network built with `streetNames: true`: see
 [Inspecting a network](network.md#the-names-of-the-streets). For what a
 driver is told along a trip by car, see
-[Driving directions](driving-directions.md).
+[Driving directions](driving-directions.md). On a large network, build it
+with `carHierarchy: true` for car trips that take milliseconds: see
+[Large networks](driving-directions.md#large-networks).
 
 ## Fares
 

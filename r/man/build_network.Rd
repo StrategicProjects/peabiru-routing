@@ -12,7 +12,8 @@ build_network(
   overwrite = FALSE,
   n_threads = Inf,
   cache = FALSE,
-  street_names = FALSE
+  street_names = FALSE,
+  car_hierarchy = FALSE
 )
 }
 \arguments{
@@ -50,6 +51,12 @@ each 'OpenStreetMap' way, its \code{name}, \code{ref}, \code{destination},
 \code{destination:ref}, \code{junction:ref} and \code{highway} tags. It takes a
 little more memory and changes no result of the other functions.
 Defaults to \code{FALSE}.}
+
+\item{car_hierarchy}{A logical. Whether to prepare the car trips of
+\code{\link[=driving_directions]{driving_directions()}}, \code{\link[=detailed_itineraries]{detailed_itineraries()}} and \code{\link[=trip_options]{trip_options()}}
+when the network is built, for them to take milliseconds on a network
+as large as a country (see the section "Car hierarchy"). The build takes
+longer, and the network more memory. Defaults to \code{FALSE}.}
 }
 \value{
 A \code{peabiru_network} object to pass to the routing functions
@@ -134,6 +141,33 @@ fraction of the time of building it, or build it with \code{cache = TRUE}.
 More than one \code{.pbf} file in \code{data_path} is an error.
 }
 
+\section{Car hierarchy}{
+
+With \code{car_hierarchy = TRUE} the car trips are prepared when the network is
+built: it then holds a hierarchy of its streets for cars, with the turn
+costs and the turn restrictions inside, and a trip is found by looking at
+some hundreds of places instead of up to the whole network. It is used by
+\code{\link[=driving_directions]{driving_directions()}} and by the direct car trips of
+\code{\link[=detailed_itineraries]{detailed_itineraries()}} and \code{\link[=trip_options]{trip_options()}}. The travel times are the
+same with and without it, to the second; where several ways take the
+same time another of them may be given, so that streets and metres can
+differ.
+
+Everything else searches without it: \code{\link[=travel_time_matrix]{travel_time_matrix()}} and the
+functions like it, \code{\link[=accessibility]{accessibility()}}, \code{\link[=isochrone]{isochrone()}}, car trips to and
+from public transport, \code{\link[=match_trace]{match_trace()}}, and any call that changes the
+speeds of cars (\code{new_carspeeds}, \code{carspeed_scale}). A network to which
+\code{\link[=add_stops]{add_stops()}} adds stops has no hierarchy.
+
+It is worth it on large networks that are kept, with \code{\link[=save_network]{save_network()}} or
+\code{cache = TRUE}. The hierarchy takes about a second more to build for a city
+such as Helsinki. For Brazil the build takes 4.6 minutes instead of 1.4,
+in no more memory, and the file has 4.8 GB instead of 1.8; the way of a
+trip across the country is then found in 1.5 milliseconds on average
+instead of 9 seconds. An interrupt (Ctrl-C) stops the build while the
+hierarchy is made.
+}
+
 \section{Cache}{
 
 With \code{cache = TRUE} the network is kept in the file \code{peabiru.network}
@@ -147,8 +181,8 @@ The cache is used only when it was written by this version of peabiru
 from the same files with the same options: the \code{.pbf} file, the 'GTFS'
 feeds in the order the directory lists them and, with slope costs, the
 \code{.tif} raster, each compared by its name, size and modification time;
-\code{elevation}, \code{street_names}, and whether \code{data_path} holds a raster.
-Otherwise the network is built and the cache replaced; so is a cache that
+\code{elevation}, \code{street_names}, \code{car_hierarchy}, and whether \code{data_path}
+holds a raster. Otherwise the network is built and the cache replaced; so is a cache that
 is cut short or damaged, which is never an error. A file replaced by another of the
 same size and the same modification time (copied with its times kept)
 is not noticed: then use \code{overwrite = TRUE}, or delete the file. A
@@ -162,7 +196,8 @@ the network is built and returned, with a warning of class
 whole file: each writes to a temporary file and renames it into place.
 Like \code{\link[=save_network]{save_network()}}, the cache leaves out what the routing functions
 keep in a network to make later calls faster (the contraction
-hierarchies of the street searches, for instance); a network read from
+hierarchies of the travel time matrices, for instance, but not that of
+\code{car_hierarchy}, which is part of the network); a network read from
 it makes them again when first needed. The file is peabiru's own: keep
 nothing else under that name in \code{data_path}.
 }

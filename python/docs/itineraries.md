@@ -193,7 +193,9 @@ print(bike[["mode", "distance", "osm_id_list"]].to_string())
 `edge_id_list`, on a network built with `street_names=True`: see
 [Inspecting a network](network-inspection.md#the-names-of-the-streets). For
 what a driver is told along a trip by car, see
-[Driving directions](driving-directions.md).
+[Driving directions](driving-directions.md). On a network as large as a
+country, build it with `car_hierarchy=True` for car trips that take
+milliseconds: see [Large networks](driving-directions.md#large-networks).
 
 ## Car egress and turn restrictions
 

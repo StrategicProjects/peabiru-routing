@@ -204,12 +204,20 @@ impl Drop for Wake<'_> {
     }
 }
 
-/// Run `work` on a thread of its own and wait for it, checking for an R
-/// interrupt every [`POLL`]. On one, `cancel` is cancelled and the workers
-/// are waited for. `work` must hand `cancel` to the core.
+/// Run `work`, a computation of the core, as [`run_interruptible`] does.
 fn interruptible<T: Send>(
     cancel: &CancelToken,
     work: impl FnOnce() -> std::result::Result<T, RouteError> + Send,
+) -> Result<Outcome<T>> {
+    run_interruptible(cancel, work)
+}
+
+/// Run `work` on a thread of its own and wait for it, checking for an R
+/// interrupt every [`POLL`]. On one, `cancel` is cancelled and the workers
+/// are waited for. `work` must hand `cancel` to the core.
+fn run_interruptible<T: Send, E: std::fmt::Display + Send>(
+    cancel: &CancelToken,
+    work: impl FnOnce() -> std::result::Result<T, E> + Send,
 ) -> Result<Outcome<T>> {
     let done = AtomicBool::new(false);
     let wake = Wake {
@@ -362,7 +370,8 @@ fn rs_core_version() -> &'static str {
 /// `has_tif` (whether the directory holds a raster, as the package finds
 /// it) and the directory are kept with the network as notes, so that a
 /// saved network carries them. `street_names` keeps the names of the
-/// streets, for `street_edges()`.
+/// streets, for `street_edges()`; `car_hierarchy` makes the hierarchy of
+/// the car trips, which an interrupt stops.
 /// @noRd
 #[extendr]
 fn rs_build_network(
@@ -371,14 +380,18 @@ fn rs_build_network(
     elevation: &str,
     has_tif: bool,
     street_names: bool,
+    car_hierarchy: bool,
 ) -> Result<Robj> {
     let mut opts = BuildOptions::default();
     opts.n_threads = threads(n_threads);
     opts.street_names = street_names;
+    opts.car_hierarchy = car_hierarchy;
     opts.elevation = peabiru_core::Elevation::from_name(elevation)
         .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
     let lister = format!("get_gtfs_errors({data_path:?})");
-    let mut net = build_from_dir(data_path, &opts).map_err(|e| err(build_error(&e, &lister)))?;
+    let mut net = done!(run_interruptible(&opts.cancel, || {
+        build_from_dir(data_path, &opts).map_err(|e| build_error(&e, &lister))
+    })?);
     net.set_note("data_path", data_path);
     net.set_note("has_tif", if has_tif { "true" } else { "false" });
     let ptr = ExternalPtr::new(Network { net });
@@ -398,11 +411,13 @@ fn rs_build_network_cached(
     elevation: &str,
     has_tif: bool,
     street_names: bool,
+    car_hierarchy: bool,
     rebuild: bool,
 ) -> Result<Robj> {
     let mut opts = BuildOptions::default();
     opts.n_threads = threads(n_threads);
     opts.street_names = street_names;
+    opts.car_hierarchy = car_hierarchy;
     opts.elevation = peabiru_core::Elevation::from_name(elevation)
         .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
     let mut cache = peabiru_core::CacheParams::default();
@@ -412,8 +427,10 @@ fn rs_build_network_cached(
         if has_tif { "true" } else { "false" }.to_string(),
     )];
     let lister = format!("get_gtfs_errors({data_path:?})");
-    let c = peabiru_core::build_from_dir_cached(data_path, &opts, &cache)
-        .map_err(|e| err(build_error(&e, &lister)))?;
+    let c = done!(run_interruptible(&opts.cancel, || {
+        peabiru_core::build_from_dir_cached(data_path, &opts, &cache)
+            .map_err(|e| build_error(&e, &lister))
+    })?);
     let text = |s: Option<String>| -> Robj {
         match s {
             Some(s) => s.into(),
@@ -475,7 +492,8 @@ fn rs_network_build_warnings(ptr: Robj) -> Result<Vec<String>> {
 }
 
 /// Sizes of the network, for `print()`, and whether it keeps the names of
-/// its streets (`street_names`).
+/// its streets (`street_names`) and the hierarchy of its car trips
+/// (`car_hierarchy`).
 /// @noRd
 #[extendr]
 fn rs_network_info(ptr: Robj) -> Result<Robj> {
@@ -499,7 +517,8 @@ fn rs_network_info(ptr: Robj) -> Result<Robj> {
         services = services as f64,
         frequencies = freq,
         elevation = n.net.street().elevation().name(),
-        street_names = n.net.has_street_names()
+        street_names = n.net.has_street_names(),
+        car_hierarchy = n.net.has_car_hierarchy()
     )
     .into())
 }

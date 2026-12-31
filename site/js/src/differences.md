@@ -111,7 +111,9 @@ three packages; they are listed here as they apply to JavaScript.
   takes `streetNames`, which keeps the names of the streets for
   [`streetEdges()`](api.md#streetEdges),
   [`drivingDirections()`](api.md#drivingDirections) and the directions of
-  [`matchTrace()`](api.md#matchTrace).
+  [`matchTrace()`](api.md#matchTrace), and `carHierarchy`, which prepares
+  the car trips of `detailedItineraries()`, `tripOptions()` and
+  `drivingDirections()` for large networks.
 
 <!-- diff:verbose-progress -->
 - `verbose` and `progress` are checked, but nothing is printed: no

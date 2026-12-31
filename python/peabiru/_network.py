@@ -71,7 +71,10 @@ class Network:
             ``street_names`` (whether it keeps the names of the streets, for
             [`street_edges()`][peabiru.street_edges],
             [`driving_directions()`][peabiru.driving_directions] and the
-            directions of [`match_trace()`][peabiru.match_trace]); ``feeds`` (the
+            directions of [`match_trace()`][peabiru.match_trace]);
+            ``car_hierarchy`` (whether its car trips were prepared when it
+            was built, with the ``car_hierarchy`` of
+            [`build_network()`][peabiru.build_network]); ``feeds`` (the
             GTFS feed ids), ``stops``, ``patterns``, ``services`` and
             ``frequencies`` (whether any trip is frequency-based) of the
             public transport layer.
@@ -88,11 +91,16 @@ class Network:
 
     def __repr__(self) -> str:
         i = self.info()
+        kept = [
+            what
+            for key, what in (("street_names", "street names"), ("car_hierarchy", "the car hierarchy"))
+            if i[key]
+        ]
         lines = [
             "<peabiru.Network>",
             f"  data path: {self.data_path}",
             f"  streets:   {i['vertices']:,} vertices, {i['edges']:,} edges"
-            + (", with street names" if i["street_names"] else ""),
+            + (f", with {' and '.join(kept)}" if kept else ""),
         ]
         if not i["feeds"]:
             lines.append("  transit:   none (no GTFS feed)")
@@ -155,8 +163,10 @@ def save_network(network: Network, path: PathLike) -> str:
     they remain the source of the network.
 
     A network built with ``street_names=True`` keeps its names in the
-    file, which is then in format 2; one without is in format 1. peabiru
-    0.1.10 and earlier read format 1 only.
+    file, which is then in format 2; one built with
+    ``car_hierarchy=True`` keeps the hierarchy, in format 3, with or
+    without names; any other is in format 1. peabiru 0.1.10 and earlier
+    read format 1 only.
 
     The file is about as large as the network is in memory (tens of
     megabytes for a city with public transport). What the routing
@@ -272,6 +282,7 @@ def build_network(
     n_threads: Optional[Union[int, float]] = math.inf,
     cache: bool = False,
     street_names: bool = False,
+    car_hierarchy: bool = False,
 ) -> Network:
     """Build a transport network.
 
@@ -365,6 +376,14 @@ def build_network(
         ``destination:ref``, ``junction:ref`` and ``highway`` tags. It
         takes a little more memory and changes no result of the other
         functions.
+    car_hierarchy : bool, default False
+        Whether to prepare the car trips of
+        [`driving_directions()`][peabiru.driving_directions],
+        [`detailed_itineraries()`][peabiru.detailed_itineraries] and
+        [`trip_options()`][peabiru.trip_options] when the network is
+        built, for them to take milliseconds on a network as large as a
+        country (see the Notes). The build takes longer, and the network
+        more memory.
 
     Returns
     -------
@@ -388,6 +407,32 @@ def build_network(
     pixel boundary is the same on every machine, with a warning that
     counts such points.
 
+    With ``car_hierarchy=True`` the network holds a hierarchy of its
+    streets for cars, with the turn costs and the turn restrictions
+    inside, and a car trip is found by looking at some hundreds of places
+    instead of up to the whole network. It is used by
+    [`driving_directions()`][peabiru.driving_directions] and by the direct
+    car trips of [`detailed_itineraries()`][peabiru.detailed_itineraries]
+    and [`trip_options()`][peabiru.trip_options]. The travel times are the
+    same with and without it, to the second; where several ways take the
+    same time another of them may be given, so that streets and metres can
+    differ. Everything else searches without it:
+    [`travel_time_matrix()`][peabiru.travel_time_matrix] and the functions
+    like it, [`accessibility()`][peabiru.accessibility],
+    [`isochrone()`][peabiru.isochrone], car trips to and from public
+    transport, [`match_trace()`][peabiru.match_trace], and any call that
+    changes the speeds of cars (``new_carspeeds``, ``carspeed_scale``). A
+    network to which [`add_stops()`][peabiru.add_stops] adds stops has no
+    hierarchy.
+
+    The hierarchy is worth it on large networks that are kept, with
+    [`save_network()`][peabiru.save_network] or ``cache=True``. It takes
+    about a second more to build for a city such as Helsinki. For Brazil the
+    build takes 4.6 minutes instead of 1.4, in no more memory, and the
+    file has 4.8 GB instead of 1.8; the way of a trip across the country is
+    then found in 1.5 milliseconds on average instead of 9 seconds. Ctrl-C
+    stops the build while the hierarchy is made.
+
     With ``cache=True`` the network is kept in the file
     ``peabiru.network`` of ``data_path`` (written as
     [`save_network()`][peabiru.save_network] writes) and read from there
@@ -400,8 +445,8 @@ def build_network(
     from the same files with the same options: the ``.pbf`` file, the GTFS
     feeds in the order the directory lists them and, with slope costs, the
     ``.tif`` raster, each compared by its name, size and modification
-    time; ``elevation``, ``street_names``, and whether ``data_path`` holds
-    a raster. Otherwise the network is built and the cache replaced; so is a cache
+    time; ``elevation``, ``street_names``, ``car_hierarchy``, and whether
+    ``data_path`` holds a raster. Otherwise the network is built and the cache replaced; so is a cache
     that is cut short or damaged, which is never an error. A file replaced
     by another of the same size and the same modification time (copied
     with its times kept) is not noticed: then use ``overwrite=True``, or
@@ -416,8 +461,9 @@ def build_network(
     temporary file and renames it into place. Like
     [`save_network()`][peabiru.save_network], the cache leaves out what
     the routing functions keep in a network to make later calls faster
-    (the contraction hierarchies of the street searches, for instance); a
-    network read from it makes them again when first needed. The file is
+    (the contraction hierarchies of the travel time matrices, for
+    instance, but not that of ``car_hierarchy``, which is part of the
+    network); a network read from it makes them again when first needed. The file is
     peabiru's own: keep nothing else under that name in ``data_path``.
 
     Examples
@@ -447,6 +493,7 @@ def build_network(
     assert_flag(overwrite, "overwrite")
     assert_flag(cache, "cache")
     assert_flag(street_names, "street_names")
+    assert_flag(car_hierarchy, "car_hierarchy")
     threads = assign_n_threads(n_threads)
 
     # the elevation model
@@ -490,7 +537,8 @@ def build_network(
     if cache:
         # one rule for the validity of the cache, in the engine
         core, loaded, cache_file, reason, save_error = _peabiru.build_network_cached(
-            data_path, threads, elevation, any_tif, bool(scalar(street_names)), overwrite
+            data_path, threads, elevation, any_tif, bool(scalar(street_names)),
+            bool(scalar(car_hierarchy)), overwrite,
         )
         if verbose and not loaded:
             print(f"Not using the cache '{cache_file}': {reason}.", file=sys.stderr)
@@ -501,7 +549,8 @@ def build_network(
             )
     else:
         core = _peabiru.build_network(
-            data_path, threads, elevation, any_tif, bool(scalar(street_names))
+            data_path, threads, elevation, any_tif, bool(scalar(street_names)),
+            bool(scalar(car_hierarchy)),
         )
     # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
     network = Network(core, data_path, core.info()["elevation"], any_tif)

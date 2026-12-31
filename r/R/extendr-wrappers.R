@@ -19,9 +19,10 @@ rs_check_output_ids <- function(ids) .Call(wrap__rs_check_output_ids, ids)
 #' `has_tif` (whether the directory holds a raster, as the package finds
 #' it) and the directory are kept with the network as notes, so that a
 #' saved network carries them. `street_names` keeps the names of the
-#' streets, for `street_edges()`.
+#' streets, for `street_edges()`; `car_hierarchy` makes the hierarchy of
+#' the car trips, which an interrupt stops.
 #' @noRd
-rs_build_network <- function(data_path, n_threads, elevation, has_tif, street_names) .Call(wrap__rs_build_network, data_path, n_threads, elevation, has_tif, street_names)
+rs_build_network <- function(data_path, n_threads, elevation, has_tif, street_names, car_hierarchy) .Call(wrap__rs_build_network, data_path, n_threads, elevation, has_tif, street_names, car_hierarchy)
 
 #' `rs_build_network()` through the cache file of the directory: a list
 #' with the network (`ptr`), whether it was read from the cache
@@ -29,7 +30,7 @@ rs_build_network <- function(data_path, n_threads, elevation, has_tif, street_na
 #' and why the network built could not be saved there (`save_error`, or
 #' `NULL`). `rebuild` builds and replaces a valid cache too.
 #' @noRd
-rs_build_network_cached <- function(data_path, n_threads, elevation, has_tif, street_names, rebuild) .Call(wrap__rs_build_network_cached, data_path, n_threads, elevation, has_tif, street_names, rebuild)
+rs_build_network_cached <- function(data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, rebuild) .Call(wrap__rs_build_network_cached, data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, rebuild)
 
 #' Write the network to a file.
 #' @noRd
@@ -54,7 +55,8 @@ rs_network_valid <- function(ptr) .Call(wrap__rs_network_valid, ptr)
 rs_network_build_warnings <- function(ptr) .Call(wrap__rs_network_build_warnings, ptr)
 
 #' Sizes of the network, for `print()`, and whether it keeps the names of
-#' its streets (`street_names`).
+#' its streets (`street_names`) and the hierarchy of its car trips
+#' (`car_hierarchy`).
 #' @noRd
 rs_network_info <- function(ptr) .Call(wrap__rs_network_info, ptr)
 

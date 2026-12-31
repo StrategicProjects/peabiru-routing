@@ -38,6 +38,20 @@ for i in 0..table.edge_id.len() {
 On a network built without them the texts are `None` and `ramp` is false;
 `network.has_street_names()` says which it is.
 
+## The hierarchy of the car trips
+
+A network built with `BuildOptions::car_hierarchy = true` holds a hierarchy
+of its streets for cars, with the turn costs and the turn restrictions
+inside. `driving_directions`, `osrm_route` and the direct car trips of
+`detailed_itineraries` and `trip_options` then find a way by looking at some
+hundreds of places instead of up to the whole network, with the same times;
+the matrices, accessibility, isochrones and `match_trace` do not use it, nor
+do calls that change the speeds of cars. For Brazil the build takes 4.6
+minutes instead of 1.4 and the saved network 4.8 GB instead of 1.8, and a
+trip across the country is found in 1.5 milliseconds on average instead of 9
+seconds. `BuildOptions::cancel` stops the build while the hierarchy is made,
+and `network.has_car_hierarchy()` says whether a network has it.
+
 ## GTFS errors
 
 `gtfs_errors(name, zip_bytes)` lists the errors conveyal's gtfs-lib records

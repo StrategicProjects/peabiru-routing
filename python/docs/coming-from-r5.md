@@ -165,7 +165,11 @@ dtype: object
 
 <!-- diff:n-threads-build -->
 - **`build_network()` takes `n_threads`**, the threads used to read the
-  `.pbf`, and `street_names`, which keeps the names of the streets for
+  `.pbf`, `car_hierarchy`, which prepares the car trips of
+  [`detailed_itineraries()`][peabiru.detailed_itineraries],
+  [`trip_options()`][peabiru.trip_options] and
+  [`driving_directions()`][peabiru.driving_directions] for networks as large
+  as a country, and `street_names`, which keeps the names of the streets for
   [`street_edges()`][peabiru.street_edges],
   [`driving_directions()`][peabiru.driving_directions] and the directions of
   [`match_trace()`][peabiru.match_trace].

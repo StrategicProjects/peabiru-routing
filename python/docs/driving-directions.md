@@ -76,6 +76,50 @@ to where the destination does. What gets a maneuver and what does not is in
 the notes of [`driving_directions()`][peabiru.driving_directions]. For the
 directions along a GPS trace or a line, see [Map matching](map-matching.md).
 
+## Large networks
+
+Across a city a car trip is found in milliseconds. Across a country it can take
+seconds, as the search goes over much of the network. A network built with
+`car_hierarchy=True` has its car trips prepared, and finds them by looking at
+some hundreds of places:
+
+```python
+prepared = peabiru.build_network(
+    peabiru.sample_data_path(), n_threads=2, street_names=True, car_hierarchy=True
+)
+again = peabiru.driving_directions(
+    prepared, points.iloc[[0]], points.iloc[[20]], drop_geometry=True, n_threads=2
+)
+print(prepared.info()["car_hierarchy"], again["duration"].sum() == steps["duration"].sum())
+```
+
+```text
+True True
+```
+
+The travel times are the same, to the second. Where several ways take the same
+time another of them may be given, so that streets and metres can differ.
+
+The price is paid when the network is built, and in the size of the network, so
+that it is worth it for large ones that are kept, with
+[`save_network()`][peabiru.save_network] or `cache=True`. Measured on the whole
+of three countries, with random trips between their streets, on a laptop with
+16 GB of memory:
+
+| | Chile | Argentina | Brazil |
+|---|---|---|---|
+| Build, without and with | 10 s, 20 s | 12 s, 81 s | 86 s, 274 s |
+| Saved network, without and with | 0.26 GB, 0.50 GB | 0.40 GB, 1.2 GB | 1.8 GB, 4.8 GB |
+| Finding the way of a trip, without and with | 0.4 s, 0.2 ms | 0.6 s, 0.6 ms | 9 s, 1.5 ms |
+| First trip after starting, reading the file included | 0.7 s, 0.6 s | 6.7 s, 2.2 s | 36 s, 13 s |
+
+[`detailed_itineraries()`][peabiru.detailed_itineraries] and
+[`trip_options()`][peabiru.trip_options] use it too, for their direct car trips.
+[`match_trace()`][peabiru.match_trace] does not, nor do travel time matrices,
+[`accessibility()`][peabiru.accessibility], [`isochrone()`][peabiru.isochrone]
+and car trips to and from public transport. A call that changes the speeds of
+cars (`new_carspeeds`, `carspeed_scale`) searches without it.
+
 ## The format of OSRM
 
 With `format="osrm"` each pair has one text: the JSON of a route answer in
