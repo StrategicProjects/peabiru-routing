@@ -67,6 +67,20 @@ macro_rules! le {
 }
 le!(u8, i8, i16, u32, i32, u64, i64, f32, f64);
 
+/// Two numbers that are read together, one after the other.
+impl Le for [u32; 2] {
+    const SIZE: usize = 8;
+    #[inline]
+    fn put(self, to: &mut [u8]) {
+        self[0].put(&mut to[..4]);
+        self[1].put(&mut to[4..]);
+    }
+    #[inline]
+    fn get(from: &[u8]) -> Self {
+        [u32::get(&from[..4]), u32::get(&from[4..])]
+    }
+}
+
 /// Where the bytes of a section go: called with a whole number of
 /// words at a time.
 pub(crate) type Out<'a> = &'a mut dyn FnMut(&[u8]) -> std::io::Result<()>;

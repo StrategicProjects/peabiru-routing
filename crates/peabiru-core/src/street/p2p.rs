@@ -310,6 +310,8 @@ pub(crate) struct Router<'a> {
     /// of R5's `TIntIntHashMap` follows from it).
     pub(crate) stops_order: Vec<u32>,
     pub(crate) states: Vec<St>,
+    /// States taken from the queue and gone on from by `route()`.
+    pub(crate) settled: u64,
     maps: Vec<RMap>,
     /// `bestStatesAtEdge`: per edge, its live states in insertion order.
     at_edge: EdgeMap<Vec<u32>>,
@@ -392,6 +394,7 @@ impl<'a> Router<'a> {
             stops: HashMap::new(),
             stops_order: Vec::new(),
             states: Vec::new(),
+            settled: 0,
             maps: Vec::new(),
             at_edge: EdgeMap::default(),
             queue: JavaQueue::default(),
@@ -470,6 +473,14 @@ impl<'a> Router<'a> {
     /// that direction, walked where it may not (the start state's mode is
     /// then `Walk`). R5 rides both parts.
     pub(crate) fn set_origin_split(&mut self, split: Split) {
+        self.set_origin_heading(split, None);
+    }
+
+    /// [`Router::set_origin_split`] for a traveller who is on the directed
+    /// edge `heading`, one of the two of the split, and goes on along it:
+    /// the start state at that edge's end alone. Turning back there is a
+    /// turn like any other.
+    pub(crate) fn set_origin_heading(&mut self, split: Split, heading: Option<u32>) {
         self.origin_split = Some(split);
         let fwd = split.edge as usize;
         let off = split.distance_to_edge_mm / ((self.req.walk * 1000.0f32) as i32);
@@ -502,14 +513,15 @@ impl<'a> Router<'a> {
         let mut s1 = mk(v1, fwd, d1, split.distance1_mm + split.distance_to_edge_mm);
         s0.mode = m0;
         s1.mode = m1;
-        self.start_turn_restriction(self.mode, &mut s0);
-        self.start_turn_restriction(self.mode, &mut s1);
-        let a = self.push_state(s0);
-        let b = self.push_state(s1);
-        self.queue.offer((self.key(a), a));
-        self.queue.offer((self.key(b), b));
-        self.put_at_edge(fwd as u32 + 1, a);
-        self.put_at_edge(fwd as u32, b);
+        for mut s in [s0, s1] {
+            let edge = s.back_edge as u32;
+            if heading.map_or(true, |h| h == edge) {
+                self.start_turn_restriction(self.mode, &mut s);
+                let id = self.push_state(s);
+                self.queue.offer((self.key(id), id));
+                self.put_at_edge(edge, id);
+            }
+        }
         self.max_abs_origin_lat = split.fixed_lat;
     }
 
@@ -1046,6 +1058,7 @@ impl<'a> Router<'a> {
                     }
                 }
             }
+            self.settled += 1;
             let v = s0.vertex as usize;
             let edges = if self.reverse {
                 net.in_edges(v)
@@ -1120,41 +1133,92 @@ impl<'a> Router<'a> {
                     continue;
                 };
                 for id in list {
-                    let s = self.states[id as usize].clone();
-                    if self.can_turn_from(&s, edge).is_none() {
-                        continue;
-                    }
-                    let turn = if s.mode == Mode::Car && s.back_edge >= 0 {
-                        car_turn_cost(
-                            net.out_angle(s.back_edge as usize),
-                            net.in_angle(edge as usize),
-                        )
-                    } else {
-                        0
-                    };
-                    // a bicycle travels the part as the edge allows (R5:
-                    // by the mode of the state arriving at the vertex)
-                    let mode = if self.mode == Mode::Bicycle {
-                        self.end_mode(edge as usize)
-                    } else {
-                        s.mode
-                    };
-                    let speed = self.speed_on(edge as usize, mode);
-                    let trav = (f64::from(dist) / 1000.0 / f64::from(speed) + 0.5).floor() as i32;
-                    out.push(St {
-                        vertex: u32::MAX,
-                        back_edge: edge as i32,
-                        dur: s.dur.wrapping_add(turn + trav),
-                        dist: s.dist.wrapping_add(dist),
-                        mode,
-                        back: id,
-                        tr: NONE,
-                        heuristic: 0,
-                    });
+                    out.extend(self.onto_split(id, edge, dist));
                 }
             }
         }
         out
+    }
+
+    /// The state at a split, from the state `id` at the start of the
+    /// directed edge `edge` it is on, `dist` millimetres from it; `None`
+    /// when a turn restriction forbids the turn onto the edge.
+    fn onto_split(&mut self, id: u32, edge: u32, dist: i32) -> Option<St> {
+        let net = self.net;
+        let s = self.states[id as usize].clone();
+        self.can_turn_from(&s, edge)?;
+        let turn = if s.mode == Mode::Car && s.back_edge >= 0 {
+            car_turn_cost(
+                net.out_angle(s.back_edge as usize),
+                net.in_angle(edge as usize),
+            )
+        } else {
+            0
+        };
+        // a bicycle travels the part as the edge allows (R5: by the mode
+        // of the state arriving at the vertex)
+        let mode = if self.mode == Mode::Bicycle {
+            self.end_mode(edge as usize)
+        } else {
+            s.mode
+        };
+        let speed = self.speed_on(edge as usize, mode);
+        let trav = (f64::from(dist) / 1000.0 / f64::from(speed) + 0.5).floor() as i32;
+        Some(St {
+            vertex: u32::MAX,
+            back_edge: edge as i32,
+            dur: s.dur.wrapping_add(turn + trav),
+            dist: s.dist.wrapping_add(dist),
+            mode,
+            back: id,
+            tr: NONE,
+            heuristic: 0,
+        })
+    }
+
+    /// The start states, `(directed edge, seconds)`, of a router whose
+    /// origin has been set and that has not searched yet.
+    pub(crate) fn starts(&self) -> Vec<(u32, i32)> {
+        let start = |s: &St| (s.back_edge as u32, s.dur);
+        self.states.iter().map(start).collect()
+    }
+
+    /// Drive a trip found by other means (a car hierarchy) step by step, as
+    /// [`Router::route`] would, instead of searching: the states of its
+    /// path are kept, and the id of the one at `split` is returned, as
+    /// [`Router::final_state`] does. `None` when a step is not one that a
+    /// search may take (the edges do not follow each other, a permission, a
+    /// turn restriction) or the seconds are not the trip's: that would be
+    /// an error of whatever found it.
+    pub(crate) fn drive(
+        &mut self,
+        trip: &super::car_hierarchy::Trip,
+        split: &Split,
+    ) -> Option<u32> {
+        let net = self.net;
+        let (&first, rest) = trip.edges.split_first()?;
+        let mut at =
+            self.states
+                .iter()
+                .position(|s| s.back == NONE && s.back_edge == first as i32)? as u32;
+        for &e in rest {
+            let s = self.states[at as usize].clone();
+            if net.edge_from(e as usize) != s.vertex as usize {
+                return None;
+            }
+            let next = self.traverse_with(&s, at, e as usize, self.req)?;
+            at = self.push_state(next);
+        }
+        let (from, dist) = if trip.onto == split.edge {
+            (split.vertex0, split.distance0_mm)
+        } else {
+            (split.vertex1, split.distance1_mm)
+        };
+        if self.states[at as usize].vertex != from {
+            return None;
+        }
+        let last = self.onto_split(at, trip.onto, dist)?;
+        (last.dur == trip.secs).then(|| self.push_state(last))
     }
 
     /// `getState(split)` without keeping the state.
@@ -1256,4 +1320,4 @@ impl<'a> Router<'a> {
 
 #[cfg(test)]
 #[path = "p2p_tests.rs"]
-mod tests;
+pub(crate) mod tests;

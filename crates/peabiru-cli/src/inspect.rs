@@ -125,11 +125,12 @@ pub fn info(a: InfoArgs) -> Res<()> {
         }
         return out.finish();
     }
+    let yes = |x: bool| if x { "yes" } else { "no" };
     let s = net.street();
     let b = s.bbox();
     let mut text = format!(
         "network: {}\nstreet vertices: {}\nstreet edges: {}\nturn restrictions: {}\n\
-         bounding box: {} {} {} {} (xmin ymin xmax ymax)\nelevation: {}\n",
+         bounding box: {} {} {} {} (xmin ymin xmax ymax)\nelevation: {}\ncar hierarchy: {}\n",
         a.net.network.display(),
         s.n_vertices(),
         s.n_edges(),
@@ -138,7 +139,8 @@ pub fn info(a: InfoArgs) -> Res<()> {
         b[1],
         b[2],
         b[3],
-        s.elevation().name()
+        s.elevation().name(),
+        yes(net.has_car_hierarchy())
     );
     match net.transit() {
         Some(t) => {
@@ -151,7 +153,7 @@ pub fn info(a: InfoArgs) -> Res<()> {
                 t.n_linked_stops(),
                 t.n_patterns(),
                 t.n_services(),
-                if t.has_frequencies() { "yes" } else { "no" }
+                yes(t.has_frequencies())
             ));
             match (dates.first(), dates.last()) {
                 (Some(f), Some(l)) => text.push_str(&format!(
@@ -617,6 +619,7 @@ fn check_network(ctx: &Ctx, c: &CheckNetwork) -> Res<Option<peabiru_core::Networ
         elevation: Some(crate::app::ElevationArg::None),
         ignore_gtfs_errors: false,
         street_names: false,
+        car_hierarchy: false,
         save_network: None,
         cache: false,
         transit_scenario: None,

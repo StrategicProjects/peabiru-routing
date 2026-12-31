@@ -1,0 +1,557 @@
+{
+ "chile": {
+  "build": {
+   "seconds": 9.56,
+   "peak_mb": 2455,
+   "bytes": 255753000
+  },
+  "contraction": {
+   "seconds": 12.85,
+   "peak_mb": 1401,
+   "nodes": 2699219,
+   "restriction_nodes": 1616,
+   "arcs": 6989225,
+   "shortcuts": 9209857,
+   "kept": 16065692,
+   "rounds": 647
+  },
+  "streets": {
+   "vertices": 1690288,
+   "edges": 4327938,
+   "restrictions": 19649,
+   "with_via_ways": 1651
+  },
+  "build_with_hierarchy": {
+   "seconds": 20.02,
+   "peak_mb": 2456,
+   "bytes": 498279024
+  },
+  "section_bytes": 242526024,
+  "country": {
+   "hierarchy": {
+    "ms": {
+     "mean": 0.213,
+     "median": 0.197,
+     "p95": 0.43,
+     "max": 0.983
+    },
+    "nodes": {
+     "mean": 378.145,
+     "median": 380.0,
+     "p95": 548.0,
+     "max": 719.0
+    },
+    "minutes": {
+     "mean": 449.218,
+     "median": 318.75,
+     "p95": 1401.667,
+     "max": 2226.0
+    },
+    "pairs": 5000,
+    "trips": 4441,
+    "not_adding_up": 0
+   },
+   "search": {
+    "ms": {
+     "mean": 401.276,
+     "median": 240.779,
+     "p95": 1043.463,
+     "max": 1100.204
+    },
+    "nodes": {
+     "mean": 897906.15,
+     "median": 609982.0,
+     "p95": 2317399.0,
+     "max": 2517770.0
+    },
+    "minutes": {
+     "mean": 546.312,
+     "median": 367.333,
+     "p95": 1411.833,
+     "max": 1544.467
+    },
+    "pairs": 40,
+    "trips": 35,
+    "not_adding_up": 0
+   }
+  },
+  "within_20_km": {
+   "hierarchy": {
+    "ms": {
+     "mean": 0.076,
+     "median": 0.066,
+     "p95": 0.157,
+     "max": 0.295
+    },
+    "nodes": {
+     "mean": 201.201,
+     "median": 149.0,
+     "p95": 521.0,
+     "max": 735.0
+    },
+    "minutes": {
+     "mean": 31.854,
+     "median": 28.533,
+     "p95": 60.967,
+     "max": 204.567
+    },
+    "pairs": 5000,
+    "trips": 4952,
+    "not_adding_up": 0
+   },
+   "search": {
+    "ms": {
+     "mean": 24.867,
+     "median": 8.884,
+     "p95": 85.058,
+     "max": 177.93
+    },
+    "nodes": {
+     "mean": 64011.8,
+     "median": 27411.0,
+     "p95": 196666.0,
+     "max": 427012.0
+    },
+    "minutes": {
+     "mean": 29.228,
+     "median": 26.183,
+     "p95": 62.2,
+     "max": 112.55
+    },
+    "pairs": 40,
+    "trips": 39,
+    "not_adding_up": 0
+   }
+  },
+  "one_trip": {
+   "hierarchy": {
+    "seconds": 0.6,
+    "peak_mb": 1039
+   },
+   "search": {
+    "seconds": 0.74,
+    "peak_mb": 1177
+   }
+  },
+  "compared": [
+   {
+    "options": "",
+    "pairs": 3000,
+    "of_other_seconds": 0,
+    "by_another_way": 461,
+    "not_adding_up": 0,
+    "trips": 2671
+   },
+   {
+    "options": "--near 20",
+    "pairs": 3000,
+    "of_other_seconds": 0,
+    "by_another_way": 129,
+    "not_adding_up": 0,
+    "trips": 2968
+   },
+   {
+    "options": "--limit 240",
+    "pairs": 3000,
+    "of_other_seconds": 0,
+    "by_another_way": 50,
+    "not_adding_up": 0,
+    "trips": 966
+   },
+   {
+    "options": "--near 20 --limit 15",
+    "pairs": 3000,
+    "of_other_seconds": 0,
+    "by_another_way": 9,
+    "not_adding_up": 0,
+    "trips": 360
+   },
+   {
+    "options": "--near 50 --heading 1",
+    "pairs": 3000,
+    "of_other_seconds": 0,
+    "by_another_way": 161,
+    "not_adding_up": 0,
+    "trips": 2964
+   },
+   {
+    "options": "--near 1 --restrictions 1",
+    "pairs": 3000,
+    "of_other_seconds": 0,
+    "by_another_way": 41,
+    "not_adding_up": 0,
+    "trips": 2995
+   }
+  ]
+ },
+ "argentina": {
+  "build": {
+   "seconds": 11.62,
+   "peak_mb": 2885,
+   "bytes": 403488968
+  },
+  "contraction": {
+   "seconds": 86.11,
+   "peak_mb": 2751,
+   "nodes": 6532544,
+   "restriction_nodes": 1273,
+   "arcs": 18873035,
+   "shortcuts": 38914724,
+   "kept": 57217018,
+   "rounds": 1224
+  },
+  "streets": {
+   "vertices": 3073780,
+   "edges": 8620182,
+   "restrictions": 17106,
+   "with_via_ways": 1368
+  },
+  "build_with_hierarchy": {
+   "seconds": 80.63,
+   "peak_mb": 2883,
+   "bytes": 1202992512
+  },
+  "section_bytes": 799503544,
+  "country": {
+   "hierarchy": {
+    "ms": {
+     "mean": 0.586,
+     "median": 0.587,
+     "p95": 0.916,
+     "max": 1.478
+    },
+    "nodes": {
+     "mean": 910.307,
+     "median": 943.0,
+     "p95": 1217.0,
+     "max": 1518.0
+    },
+    "minutes": {
+     "mean": 640.502,
+     "median": 601.4,
+     "p95": 1380.8,
+     "max": 2425.117
+    },
+    "pairs": 5000,
+    "trips": 4911,
+    "not_adding_up": 0
+   },
+   "search": {
+    "ms": {
+     "mean": 637.379,
+     "median": 391.54,
+     "p95": 1887.467,
+     "max": 2334.418
+    },
+    "nodes": {
+     "mean": 1219173.725,
+     "median": 989281.0,
+     "p95": 3021276.0,
+     "max": 4439843.0
+    },
+    "minutes": {
+     "mean": 542.284,
+     "median": 540.6,
+     "p95": 1092.467,
+     "max": 1319.8
+    },
+    "pairs": 40,
+    "trips": 39,
+    "not_adding_up": 0
+   }
+  },
+  "within_20_km": {
+   "hierarchy": {
+    "ms": {
+     "mean": 0.118,
+     "median": 0.095,
+     "p95": 0.304,
+     "max": 0.789
+    },
+    "nodes": {
+     "mean": 267.805,
+     "median": 210.0,
+     "p95": 742.0,
+     "max": 1126.0
+    },
+    "minutes": {
+     "mean": 27.785,
+     "median": 26.217,
+     "p95": 49.533,
+     "max": 223.55
+    },
+    "pairs": 5000,
+    "trips": 4964,
+    "not_adding_up": 0
+   },
+   "search": {
+    "ms": {
+     "mean": 9.693,
+     "median": 2.141,
+     "p95": 38.249,
+     "max": 97.71
+    },
+    "nodes": {
+     "mean": 25118.3,
+     "median": 6678.0,
+     "p95": 74851.0,
+     "max": 222111.0
+    },
+    "minutes": {
+     "mean": 29.293,
+     "median": 25.5,
+     "p95": 48.783,
+     "max": 92.933
+    },
+    "pairs": 40,
+    "trips": 40,
+    "not_adding_up": 0
+   }
+  },
+  "one_trip": {
+   "hierarchy": {
+    "seconds": 2.22,
+    "peak_mb": 1889
+   },
+   "search": {
+    "seconds": 6.7,
+    "peak_mb": 2158
+   }
+  },
+  "compared": [
+   {
+    "options": "",
+    "pairs": 400,
+    "of_other_seconds": 0,
+    "by_another_way": 120,
+    "not_adding_up": 0,
+    "trips": 389
+   },
+   {
+    "options": "--near 20",
+    "pairs": 400,
+    "of_other_seconds": 0,
+    "by_another_way": 20,
+    "not_adding_up": 0,
+    "trips": 397
+   },
+   {
+    "options": "--limit 240",
+    "pairs": 400,
+    "of_other_seconds": 0,
+    "by_another_way": 11,
+    "not_adding_up": 0,
+    "trips": 57
+   },
+   {
+    "options": "--near 20 --limit 15",
+    "pairs": 400,
+    "of_other_seconds": 0,
+    "by_another_way": 3,
+    "not_adding_up": 0,
+    "trips": 84
+   },
+   {
+    "options": "--near 50 --heading 1",
+    "pairs": 400,
+    "of_other_seconds": 0,
+    "by_another_way": 31,
+    "not_adding_up": 0,
+    "trips": 398
+   },
+   {
+    "options": "--near 1 --restrictions 1",
+    "pairs": 400,
+    "of_other_seconds": 0,
+    "by_another_way": 8,
+    "not_adding_up": 0,
+    "trips": 399
+   }
+  ]
+ },
+ "brazil": {
+  "build": {
+   "seconds": 86.28,
+   "peak_mb": 12910,
+   "bytes": 1790715976
+  },
+  "contraction": {
+   "seconds": 210.93,
+   "peak_mb": 10692,
+   "nodes": 29282312,
+   "restriction_nodes": 2787,
+   "arcs": 81662781,
+   "shortcuts": 134208100,
+   "kept": 213750784,
+   "rounds": 1540
+  },
+  "streets": {
+   "vertices": 13077475,
+   "edges": 34887860,
+   "restrictions": 121274,
+   "with_via_ways": 4093
+  },
+  "build_with_hierarchy": {
+   "seconds": 273.58,
+   "peak_mb": 12052,
+   "bytes": 4846726720
+  },
+  "section_bytes": 3056010744,
+  "country": {
+   "hierarchy": {
+    "ms": {
+     "mean": 1.469,
+     "median": 1.206,
+     "p95": 2.557,
+     "max": 73.327
+    },
+    "nodes": {
+     "mean": 1008.64,
+     "median": 1040.0,
+     "p95": 1351.0,
+     "max": 1631.0
+    },
+    "minutes": {
+     "mean": 1232.89,
+     "median": 1119.283,
+     "p95": 2510.167,
+     "max": 4058.55
+    },
+    "pairs": 5000,
+    "trips": 4817,
+    "not_adding_up": 0
+   },
+   "search": {
+    "ms": {
+     "mean": 8982.719,
+     "median": 9050.262,
+     "p95": 17155.26,
+     "max": 19303.402
+    },
+    "nodes": {
+     "mean": 11693240.95,
+     "median": 11229960.0,
+     "p95": 22637300.0,
+     "max": 23717669.0
+    },
+    "minutes": {
+     "mean": 1383.415,
+     "median": 1211.6,
+     "p95": 2642.267,
+     "max": 2736.517
+    },
+    "pairs": 20,
+    "trips": 20,
+    "not_adding_up": 0
+   }
+  },
+  "within_20_km": {
+   "hierarchy": {
+    "ms": {
+     "mean": 0.125,
+     "median": 0.108,
+     "p95": 0.247,
+     "max": 2.253
+    },
+    "nodes": {
+     "mean": 185.739,
+     "median": 169.0,
+     "p95": 366.0,
+     "max": 1055.0
+    },
+    "minutes": {
+     "mean": 34.249,
+     "median": 30.05,
+     "p95": 57.467,
+     "max": 3158.417
+    },
+    "pairs": 5000,
+    "trips": 4988,
+    "not_adding_up": 0
+   },
+   "search": {
+    "ms": {
+     "mean": 15.018,
+     "median": 4.105,
+     "p95": 92.303,
+     "max": 94.453
+    },
+    "nodes": {
+     "mean": 30560.0,
+     "median": 10688.0,
+     "p95": 160342.0,
+     "max": 192251.0
+    },
+    "minutes": {
+     "mean": 30.23,
+     "median": 29.083,
+     "p95": 53.183,
+     "max": 61.917
+    },
+    "pairs": 20,
+    "trips": 20,
+    "not_adding_up": 0
+   }
+  },
+  "one_trip": {
+   "hierarchy": {
+    "seconds": 12.55,
+    "peak_mb": 7546
+   },
+   "search": {
+    "seconds": 35.86,
+    "peak_mb": 7890
+   }
+  },
+  "compared": [
+   {
+    "options": "",
+    "pairs": 200,
+    "of_other_seconds": 0,
+    "by_another_way": 119,
+    "not_adding_up": 0,
+    "trips": 191
+   },
+   {
+    "options": "--near 20",
+    "pairs": 200,
+    "of_other_seconds": 0,
+    "by_another_way": 10,
+    "not_adding_up": 0,
+    "trips": 200
+   },
+   {
+    "options": "--limit 240",
+    "pairs": 200,
+    "of_other_seconds": 0,
+    "by_another_way": 2,
+    "not_adding_up": 0,
+    "trips": 7
+   },
+   {
+    "options": "--near 20 --limit 15",
+    "pairs": 200,
+    "of_other_seconds": 0,
+    "by_another_way": 0,
+    "not_adding_up": 0,
+    "trips": 29
+   },
+   {
+    "options": "--near 50 --heading 1",
+    "pairs": 200,
+    "of_other_seconds": 0,
+    "by_another_way": 22,
+    "not_adding_up": 0,
+    "trips": 200
+   },
+   {
+    "options": "--near 1 --restrictions 1",
+    "pairs": 200,
+    "of_other_seconds": 0,
+    "by_another_way": 9,
+    "not_adding_up": 0,
+    "trips": 200
+   }
+  ]
+ }
+}

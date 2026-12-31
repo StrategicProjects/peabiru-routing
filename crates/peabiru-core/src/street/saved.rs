@@ -282,6 +282,8 @@ pub(crate) fn load_network(
         grid_links: Default::default(),
         // derived from the arrays on first use, as in a built network
         car_bound: Default::default(),
+        // read from its own section, like the names
+        car_hierarchy: None,
     };
     // (a network of nothing, which no build gives, has no lists at all)
     if net.n_vertices() > 0 {
@@ -326,7 +328,8 @@ pub(crate) fn same(a: &StreetNetwork, b: &StreetNetwork) -> Result<(), &'static 
         reverse_restrictions,
         restriction_starts,
         elevation,
-        elevation_warnings
+        elevation_warnings,
+        car_hierarchy
     );
     if a.edge_slope.len() != b.edge_slope.len()
         || a.edge_slope

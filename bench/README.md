@@ -17,3 +17,7 @@ lists the directory (peabiru does the same), so on a network with more than
 one feed, such as Porto Alegre, r5r's expanded and arrival matrices differ in
 a few rows between macOS and Linux. Run `bench/r5r/` on the platform where
 the parity scripts will run.
+
+`bench/car-hierarchy/` is apart from these: the time, memory and file size of
+the car hierarchy of whole countries, and its trips against those of the
+search, with its results.

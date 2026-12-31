@@ -8,6 +8,7 @@
 #[cfg(test)]
 mod bicycle_ends_tests;
 pub(crate) mod build;
+pub(crate) mod car_hierarchy;
 mod ch;
 pub(crate) mod geom;
 pub(crate) mod labels;
@@ -84,7 +85,8 @@ pub struct StreetNetwork {
     // `build::network_from_extract_with` and, in `build_from_dir`, by
     // `TransitLayer::link_stops`, both before any street matrix can have
     // run, so the hierarchies kept in `hierarchies` and the grid linkages
-    // kept in `grid_links` (built from these arrays) are never stale.
+    // kept in `grid_links` (built from these arrays), and the hierarchy
+    // of `car_hierarchy`, made after both, are never stale.
     // `link_stops` drops them all the same. Any new code that changes the
     // arrays of a network that may have been routed on must drop them too
     // (`forget_kept`).
@@ -163,6 +165,10 @@ pub struct StreetNetwork {
     /// fastest car edge, the latitudes of the network), derived from the
     /// arrays on the first such search and kept; never saved.
     pub(crate) car_bound: std::sync::OnceLock<p2p::CarBound>,
+    /// The hierarchy of the car trips from a place to another, when the
+    /// network was built with it ([`BuildOptions::car_hierarchy`]); a clone
+    /// shares it.
+    pub(crate) car_hierarchy: Option<std::sync::Arc<car_hierarchy::CarHierarchy>>,
 }
 
 /// The name of a street class code (`StreetNetwork::pair_class`).
@@ -224,6 +230,7 @@ impl StreetNetwork {
         self.hierarchies = ch::Cache::default();
         self.grid_links = Default::default();
         self.car_bound = Default::default();
+        self.car_hierarchy = None;
     }
 
     /// The bound the estimate of a car search toward a destination uses,

@@ -374,6 +374,12 @@ pub struct NetworkArgs {
     /// more room; no other result changes)
     #[arg(long, help_heading = "Network")]
     pub street_names: bool,
+    /// Build the hierarchy of the car trips and keep it with the network:
+    /// `peabiru directions` and the car trips of `peabiru itineraries` then
+    /// take milliseconds whatever the distance, with the same times (the
+    /// build takes longer, the network and its file more room)
+    #[arg(long, help_heading = "Network")]
+    pub car_hierarchy: bool,
     /// Save the network to this file once built, to give as NETWORK later
     /// and skip the build
     #[arg(long, value_name = "FILE", help_heading = "Network")]
@@ -420,7 +426,7 @@ pub struct TimesOrNetworkArgs {
         help_heading = "Points",
         conflicts_with_all = [
             "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "street_names",
-            "save_network", "cache", "transit_scenario", "mode",
+            "car_hierarchy", "save_network", "cache", "transit_scenario", "mode",
             "mode_egress",
             "departure", "time_window", "max_rides", "max_walk_time", "max_bike_time",
             "max_car_time", "max_trip_duration", "walk_speed", "bike_speed", "max_lts",
@@ -449,6 +455,12 @@ pub struct TimesOrNetworkArgs {
     /// more room; no other result changes)
     #[arg(long, help_heading = "Network")]
     pub street_names: bool,
+    /// Build the hierarchy of the car trips and keep it with the network:
+    /// `peabiru directions` and the car trips of `peabiru itineraries` then
+    /// take milliseconds whatever the distance, with the same times (the
+    /// build takes longer, the network and its file more room)
+    #[arg(long, help_heading = "Network")]
+    pub car_hierarchy: bool,
     /// Save the network to this file once built, to give as NETWORK later
     /// and skip the build
     #[arg(long, value_name = "FILE", help_heading = "Network")]
@@ -483,6 +495,7 @@ impl TimesOrNetworkArgs {
             elevation: self.elevation,
             ignore_gtfs_errors: self.ignore_gtfs_errors,
             street_names: self.street_names,
+            car_hierarchy: self.car_hierarchy,
             save_network: self.save_network.clone(),
             cache: self.cache,
             transit_scenario: self.transit_scenario.clone(),

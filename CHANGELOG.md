@@ -132,6 +132,38 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   of a file as a table.
 - No other result changes.
 
+### Car hierarchy: car trips across a country in milliseconds (core and command line)
+
+- A network can be built with a hierarchy of its car trips
+  (`BuildOptions::car_hierarchy`, `--car-hierarchy` on the command line; off
+  by default), a contraction hierarchy with the turn costs and turn
+  restrictions inside. `driving_directions()`, `osrm_route()` and the direct
+  car trips of `detailed_itineraries()` and `trip_options()` then look at some hundreds
+  of places instead of up to the whole network, and do without the tables
+  the search makes on its first trip in a process.
+- The times are those of the search, to the second, with the same time
+  limits. Of several ways that take the same time, another one may be given,
+  so that streets and metres can differ.
+- Scenarios that change the speeds of cars are searched as before, as are
+  car legs to and from public transport; matrices, accessibility, isochrones
+  and `match_trace()` do not use the hierarchy. A transit scenario that adds
+  stops to the streets gives a network without it.
+- `Network::has_car_hierarchy()` and the line `car hierarchy` of
+  `peabiru info` say whether it is there. `BuildOptions::cancel` stops a
+  build while it makes it (`NetworkError::is_cancelled()`).
+- **Saved networks**: a network with the hierarchy is saved in format 3, with
+  three more sections; earlier versions refuse it. Without it, the file is the
+  same as before, and all formats are read. The cache of a build with it
+  does not stand for one without, nor the other way round.
+- The network of Brazil takes 4.6 minutes to build instead of 1.4, in no more
+  memory, and its file is of 4.8 GB instead of 1.8; a trip across the country
+  then takes 1.5 ms instead of 9 s, and the first one of a process 13 s
+  instead of 36, most of it reading the file. `bench/car-hierarchy/` has the
+  numbers of Chile, Argentina and Brazil.
+- Reading a saved network from a file takes less memory, with the hierarchy
+  or without (4.5 GB instead of 5.7 at the peak for Brazil without it).
+- Without the option no result, array or file changes.
+
 ## 0.1.10
 
 ### Isochrones: a ring inscribed in another no longer stops the polygons (all packages)

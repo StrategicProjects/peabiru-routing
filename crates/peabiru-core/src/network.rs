@@ -89,6 +89,37 @@ impl Network {
         }
     }
 
+    /// [`Network::new`], with what `opts` asks to be made once the rest of
+    /// the network is there (and what building it took is given back).
+    fn built(
+        street: StreetNetwork,
+        layer: TransitLayer,
+        opts: &BuildOptions,
+    ) -> Result<Self, NetworkError> {
+        let mut net = Network::new(street, layer);
+        if opts.car_hierarchy {
+            let made = net.make_car_hierarchy(opts.n_threads, &opts.cancel, |_, _| ());
+            made.ok_or_else(NetworkError::cancelled)?;
+        }
+        Ok(net)
+    }
+
+    /// Make the hierarchy of the car trips and keep it; `None`, and the
+    /// network as it was, when `cancel` is cancelled.
+    pub(crate) fn make_car_hierarchy(
+        &mut self,
+        n_threads: usize,
+        cancel: &crate::CancelToken,
+        progress: impl FnMut(usize, usize),
+    ) -> Option<crate::street::car_hierarchy::Made> {
+        use crate::street::car_hierarchy::CarHierarchy;
+        let (h, made) = CarHierarchy::of(&self.street, n_threads, cancel, progress)?;
+        // the streets of a network just built or read are held once, so
+        // they are not copied
+        Arc::make_mut(&mut self.street).car_hierarchy = Some(Arc::new(h));
+        Some(made)
+    }
+
     /// A network of parts read from a saved one (see `crate::saved`),
     /// with the walking tables, the notes (in the order of their keys,
     /// each key once) and the summary of its scenarios that were saved
@@ -223,6 +254,14 @@ impl Network {
         self.street.names.is_some()
     }
 
+    /// Whether the network has the hierarchy of the car trips, by which
+    /// car itineraries and driving directions are found: whether it was
+    /// built with [`BuildOptions::car_hierarchy`], or read from the file of
+    /// one that was.
+    pub fn has_car_hierarchy(&self) -> bool {
+        self.street.car_hierarchy.is_some()
+    }
+
     /// The public transport layer, `None` when the network was built
     /// without GTFS feeds (then the functions that route by public
     /// transport return [`RouteError::Invalid`]).
@@ -277,7 +316,7 @@ pub fn build_network(
     opts: &BuildOptions,
 ) -> Result<Network, NetworkError> {
     let street = crate::street::build::build_network(path, opts)?;
-    Ok(Network::new(street, TransitLayer::default()))
+    Network::built(street, TransitLayer::default(), opts)
 }
 
 /// Build a network from a directory holding one OpenStreetMap `.pbf` file
@@ -305,7 +344,7 @@ pub fn build_network(
 /// errors name the files by their path.
 pub fn build_from_dir(dir: impl AsRef<Path>, opts: &BuildOptions) -> Result<Network, NetworkError> {
     let (street, layer) = crate::transit::build_from_dir(dir, opts)?;
-    Ok(Network::new(street, layer))
+    Network::built(street, layer, opts)
 }
 
 /// Build a network from data held in memory: the bytes of an OpenStreetMap
@@ -352,7 +391,7 @@ pub fn build_from_bytes(
     opts: &BuildOptions,
 ) -> Result<Network, NetworkError> {
     let (street, layer) = crate::transit::build_from_bytes(pbf, feeds, opts)?;
-    Ok(Network::new(street, layer))
+    Network::built(street, layer, opts)
 }
 
 /// [`build_from_bytes`] with an elevation raster: the bytes of a GeoTIFF
@@ -387,7 +426,7 @@ pub fn build_from_bytes_with_elevation(
 ) -> Result<Network, NetworkError> {
     let (street, layer) =
         crate::transit::build_from_bytes_with_elevation(pbf, feeds, raster, opts)?;
-    Ok(Network::new(street, layer))
+    Network::built(street, layer, opts)
 }
 
 /// Street travel-time matrix in whole minutes by walking, cycling or

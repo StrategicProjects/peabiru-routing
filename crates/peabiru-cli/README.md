@@ -53,7 +53,15 @@ From a checkout of the repository: `cargo build --release -p peabiru-cli`
   `build_network(cache = TRUE)` use the same file. `--street-names` keeps
   the names, numbers and destinations of the streets with the network, for
   `peabiru directions` and `peabiru street-edges`; a network saved with them is in format 2 of the
-  file, which peabiru 0.1.10 and earlier do not read.
+  file, which peabiru 0.1.10 and earlier do not read. `--car-hierarchy`
+  prepares the car trips when the network is built and keeps the result with
+  it: `peabiru directions` and the car trips of `peabiru itineraries` then
+  take milliseconds each, across a country too, with the same times (of ways that
+  take the same time, another may be given). It is worth it on large
+  networks that are saved: building one takes longer (seconds for a state,
+  minutes for a country), and the file is in format 3 and two to
+  three times as large. The travel-time matrices do not use it, nor do car trips with
+  `--new-carspeeds` or `--carspeed-scale`.
 - **Points**: CSV files with a header and the columns `id`, `lon` and `lat`
   (WGS 84), found by name, quoted fields allowed (RFC 4180). Accessibility
   reads its opportunity columns from the destinations.
@@ -81,6 +89,7 @@ street edges: 5518
 turn restrictions: 0
 bounding box: -46.6477135 -23.5653412 -46.6113004 -23.5371085 (xmin ymin xmax ymax)
 elevation: NONE
+car hierarchy: no
 feeds: spo_gtfs
 stops: 654 (148 linked to the streets)
 trip patterns: 36

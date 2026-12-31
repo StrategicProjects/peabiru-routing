@@ -23,6 +23,8 @@ enum Repr {
     NoPbf(std::path::PathBuf),
     /// The elevation raster cannot be read or applied.
     Elevation(std::path::PathBuf, String),
+    /// [`BuildOptions::cancel`](crate::BuildOptions::cancel) was cancelled.
+    Cancelled,
     /// A saved network that cannot be read, and its file if it is one.
     Saved(Option<std::path::PathBuf>, String),
 }
@@ -42,6 +44,16 @@ impl NetworkError {
 
     pub(crate) fn saved(file: Option<&std::path::Path>, msg: String) -> Self {
         NetworkError(Repr::Saved(file.map(std::path::Path::to_path_buf), msg))
+    }
+
+    pub(crate) fn cancelled() -> Self {
+        NetworkError(Repr::Cancelled)
+    }
+
+    /// Whether the build was stopped by its
+    /// [`BuildOptions::cancel`](crate::BuildOptions::cancel).
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self.0, Repr::Cancelled)
     }
 
     // Constructors rather than `From` impls, which would show the internal
@@ -78,6 +90,7 @@ impl fmt::Display for NetworkError {
             Repr::Elevation(file, msg) => write!(f, "{}: {msg}", file.display()),
             Repr::Saved(Some(file), msg) => write!(f, "{}: {msg}", file.display()),
             Repr::Saved(None, msg) => write!(f, "{msg}"),
+            Repr::Cancelled => write!(f, "the build was cancelled"),
             Repr::NoPbf(dir) => {
                 write!(f, "{}: the directory has no .pbf file", dir.display())
             }

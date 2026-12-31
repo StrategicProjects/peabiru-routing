@@ -1076,7 +1076,7 @@ fn the_matrix_keeps_the_fastest_state_inside_turn_restrictions() {
 /// A 7 x 7 grid, 1e-3 degrees between intersections with up to 2e-4 of
 /// jitter, every block its own way at 20 to 100 km/h, with random turn
 /// restrictions (`no_` and `only_`, by a node and by a way).
-fn restricted_grid(seed: u64) -> StreetNetwork {
+pub(crate) fn restricted_grid(seed: u64) -> StreetNetwork {
     const N: i64 = 7;
     let mut rng = crate::street::link::tests::Rng(seed);
     let node = |r: i64, c: i64| 1 + r * N + c;

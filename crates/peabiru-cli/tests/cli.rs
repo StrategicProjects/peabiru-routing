@@ -1506,12 +1506,12 @@ fn a_saved_network_stands_for_its_directory() {
         "the saved network is incomplete",
     );
     let mut newer = bytes.clone();
-    newer[8] = 3;
+    newer[8] = 4;
     std::fs::write(&cut, &newer).unwrap();
     fails(
         &run(&["info", cut.to_str().unwrap()]),
         1,
-        "reads formats 1 and 2 only: build the network again",
+        "reads formats 1 to 3 only: build the network again",
     );
     fails(
         &run(&["info", SPO, "--save-network", "/no/such/dir/x.network"]),
@@ -2100,6 +2100,65 @@ fn street_edges_of_an_itinerary() {
         2,
         "--street-names goes with a network that is built",
     );
+}
+
+/// A network with the car hierarchy: built, saved, read and kept in a
+/// cache, with the car trips and driving directions of one without it.
+#[test]
+fn car_hierarchy_of_a_network() {
+    let points = format!("{SPO}/spo_points.csv");
+    let trips = |net: &str, extra: &[&str]| -> Vec<String> {
+        let mut a = vec!["itineraries", net, "--origins", &points];
+        a.extend(["--all-to-all", "--mode", "CAR", "--drop-geometry"]);
+        a.extend(["--departure", "2019-05-13T14:00", "-q"]);
+        a.extend(extra);
+        // the pair and its seconds: another way as fast may be another
+        let seconds = |l: &str| {
+            let cells: Vec<&str> = l.split(',').collect();
+            format!("{},{},{}", cells[0], cells[3], cells[8])
+        };
+        ok(&run(&a)).lines().map(seconds).collect()
+    };
+    let plain = trips(SPO, &[]);
+    assert_eq!(plain[0], "from_id,to_id,total_duration");
+    assert!(plain.len() > 600, "{}", plain.len());
+    assert_eq!(trips(SPO, &["--car-hierarchy"]), plain);
+
+    let net = tmp("car-hierarchy.network");
+    let net = net.to_str().unwrap();
+    let built = run(&["build", SPO, "--car-hierarchy", "--save-network", net]);
+    let said = String::from_utf8_lossy(&built.stderr).into_owned();
+    ok(&built);
+    assert!(said.contains("car hierarchy built: "), "{said}");
+    assert_eq!(std::fs::read(net).unwrap()[8], 3);
+    assert_eq!(trips(net, &[]), plain);
+    assert!(ok(&run(&["info", net])).contains("\ncar hierarchy: yes\n"));
+    assert!(ok(&run(&["info", SPO])).contains("\ncar hierarchy: no\n"));
+    fails(
+        &run(&["info", net, "--car-hierarchy"]),
+        2,
+        "--car-hierarchy goes with a network that is built",
+    );
+
+    // in a cache, which another build does not take
+    let dir = tmp("cached-car-hierarchy");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(format!("{SPO}/spo_osm.pbf"), dir.join("spo_osm.pbf")).unwrap();
+    let dir = dir.to_str().unwrap();
+    let info = |extra: &[&str]| {
+        let mut a = vec!["info", dir, "--cache"];
+        a.extend(extra);
+        let out = run(&a);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        (ok(&out).contains("\ncar hierarchy: yes\n"), said)
+    };
+    assert!(!info(&[]).0);
+    let (there, said) = info(&["--car-hierarchy"]);
+    assert!(there && said.contains("car_hierarchy=true"), "{said}");
+    let (there, said) = info(&["--car-hierarchy"]);
+    assert!(there && said.contains("network read"), "{said}");
+    assert!(!info(&[]).0);
 }
 
 #[test]

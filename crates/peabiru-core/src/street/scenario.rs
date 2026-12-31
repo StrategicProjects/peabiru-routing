@@ -254,7 +254,8 @@ impl Scenario {
     /// The scenario network: a copy of `base` with the car speeds and
     /// levels of traffic stress changed, or `None` when the scenario
     /// changes nothing. The copy keeps no contraction hierarchy or grid
-    /// linkage of `base`.
+    /// linkage of `base`, but for the hierarchy of the car trips when the
+    /// speeds of cars are the same.
     pub(crate) fn apply(&self, base: &StreetNetwork) -> Result<Option<StreetNetwork>, RouteError> {
         self.check().map_err(RouteError::Invalid)?;
         if self.is_unchanged() {
@@ -262,6 +263,10 @@ impl Scenario {
         }
         let mut net = base.clone();
         net.forget_kept();
+        if !self.changes_car_speeds() {
+            // levels of traffic stress are nothing to a car
+            net.car_hierarchy.clone_from(&base.car_hierarchy);
+        }
         // R5's scenario copy of the edges (`EdgeStore.extendOnlyCopy`, made
         // by `getTransportNetworkForScenario`) leaves out the cost
         // fields: walking and cycling lose their slope costs (the packages

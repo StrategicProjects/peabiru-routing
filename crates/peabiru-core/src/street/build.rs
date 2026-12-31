@@ -54,6 +54,31 @@ pub struct BuildOptions {
     /// 5 to 15 bytes per street segment, in memory and in the saved
     /// network ([`Network::save`](crate::Network::save)).
     pub street_names: bool,
+    /// Build the hierarchy of the car trips and keep it with the network
+    /// (`false` by default). [`driving_directions`](crate::driving_directions)
+    /// and the direct car trips of
+    /// [`detailed_itineraries`](crate::detailed_itineraries) and
+    /// [`trip_options`](crate::trip_options) then take a few
+    /// milliseconds at most whatever the distance, from the first call on, where
+    /// they otherwise search a part of the network that grows with the
+    /// trip, after some preparation in every process that is long on the
+    /// network of a large country. They take the same seconds either way;
+    /// among ways of equal time, another one may be given. No other
+    /// function uses it or changes.
+    ///
+    /// It takes time and memory when the network is built, and space in the
+    /// saved network ([`Network::save`](crate::Network::save)): for the
+    /// streets of a city, a second and tens of megabytes; for those of a
+    /// large country, minutes and gigabytes. A scenario that
+    /// changes the car speeds, and a network derived from this one with new
+    /// stops, are searched without it.
+    pub car_hierarchy: bool,
+    /// Stops the making of the car hierarchy, the one long step of a build
+    /// that can be stopped, from another thread: the build then fails with
+    /// an error for which
+    /// [`NetworkError::is_cancelled`](crate::NetworkError::is_cancelled) is
+    /// true.
+    pub cancel: crate::CancelToken,
 }
 
 /// The work of [`crate::build_network`].

@@ -604,10 +604,16 @@ pub(crate) fn direct_way<'a>(
     let os = find_split(net, o.0, o.1, mode, scratch)?;
     router.set_origin_split(os);
     let ds = find_split(net, d.0, d.1, mode, scratch)?;
-    router.set_destination(ds);
-    router.route();
-    let last = router.final_state(&ds);
-    via.collect(&mut router);
+    let last = match by_hierarchy(&mut router, via, &ds) {
+        Some(last) => last,
+        None => {
+            router.set_destination(ds);
+            router.route();
+            let last = router.final_state(&ds);
+            via.collect(&mut router);
+            last
+        }
+    };
     // Both points on the same street segment: straight along it, when the
     // mode may go that way and it is faster than the search's route, which
     // reaches the destination only from an end of the segment (to a corner
@@ -631,6 +637,29 @@ pub(crate) fn direct_way<'a>(
         destination: ds,
         route,
     })
+}
+
+/// The search of `router`, whose origin is set, by the network's car
+/// hierarchy: the state at `to`, `Some(None)` when the car does not get
+/// there within the limit. The seconds are those the search would find.
+/// `None` when the search is to be made: another mode, a network without a
+/// hierarchy, or a plan that asks in which order the via ways of the
+/// restrictions are read, which the hierarchy has as they were built. Also
+/// when the trip found cannot be driven: a hierarchy made here has none
+/// (the tests look for them), and one from a file made up to have some gets
+/// the search's answer.
+fn by_hierarchy(router: &mut Router, via: &via::ViaOrders, to: &Split) -> Option<Option<u32>> {
+    let net = router.net;
+    let h = net.car_hierarchy.as_ref()?;
+    if router.mode != Mode::Car || !via.as_built() {
+        return None;
+    }
+    let mut scratch = crate::street::car_hierarchy::Scratch::new();
+    let trip = h.trip(net, &router.starts(), to, router.time_limit, &mut scratch);
+    let Some(trip) = trip else {
+        return Some(None);
+    };
+    router.drive(&trip, to).map(Some)
 }
 
 /// The direct trip by the street mode ([`direct_way`]) as a trip of one

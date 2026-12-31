@@ -5,6 +5,7 @@
 use crate::app::{
     DrawArgs, ElevationArg, FareArgs, ModeArgs, NetworkArgs, ScenarioArgs, StreetArgs, TransitArgs,
 };
+use peabiru_core::unstable::make_car_hierarchy;
 use peabiru_core::{
     build_from_bytes, build_from_bytes_with_elevation, build_from_dir, build_network, BuildOptions,
     CancelToken, Elevation, FareStructure, Mode, Network, NetworkError, RouteError, RouteParams,
@@ -627,6 +628,9 @@ fn elevation(a: &NetworkArgs, has_tif: bool) -> Elevation {
 /// The error of a failed build; for feeds with errors of priority `HIGH`,
 /// which feeds, and how to see the errors.
 fn build_error(e: &NetworkError, a: &NetworkArgs) -> Fail {
+    if e.is_cancelled() {
+        return RouteError::Cancelled.into();
+    }
     match e.high_priority_gtfs_errors() {
         None => runtime(e),
         Some(feeds) => {
@@ -670,6 +674,7 @@ fn load_saved(a: &NetworkArgs) -> Res<(Network, bool)> {
         (a.elevation.is_some(), "--elevation"),
         (a.ignore_gtfs_errors, "--ignore-gtfs-errors"),
         (a.street_names, "--street-names"),
+        (a.car_hierarchy, "--car-hierarchy"),
     ];
     if let Some((_, option)) = given.iter().find(|g| g.0) {
         return Err(usage(format!(
@@ -710,6 +715,28 @@ pub fn feed_paths(a: &NetworkArgs) -> Res<Vec<PathBuf>> {
     }
 }
 
+/// Give the network just built its car hierarchy, with a line at every
+/// quarter of a long one.
+fn car_hierarchy(ctx: &Ctx, net: &mut Network, n_threads: usize) -> Res<()> {
+    let start = Instant::now();
+    let mut told = 0;
+    let made = make_car_hierarchy(net, n_threads, cancel_token(), |done, all| {
+        let quarter = 4 * done / all.max(1);
+        if quarter > told && quarter < 4 && start.elapsed().as_secs() >= 5 {
+            ctx.progress(format!("car hierarchy: {} % of the edges", 25 * quarter));
+        }
+        told = quarter;
+    });
+    let Some(made) = made else {
+        return Err(RouteError::Cancelled.into());
+    };
+    ctx.progress(format!(
+        "car hierarchy built: {} nodes, {} arcs",
+        made.nodes, made.kept
+    ));
+    Ok(())
+}
+
 /// Build the network of `a`, with its warnings on standard error.
 pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
     let read = |p: &Path| {
@@ -719,6 +746,10 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
     opts.n_threads = threads(a);
     opts.ignore_gtfs_errors = a.ignore_gtfs_errors;
     opts.street_names = a.street_names;
+    // a cache is written by the build, so with everything in it; otherwise
+    // the hierarchy comes after, with what it says on the way
+    opts.car_hierarchy = a.car_hierarchy && a.cache;
+    opts.cancel = cancel_token().clone();
     let saved = is_saved(&a.network);
     if a.cache && !a.network.is_dir() {
         return Err(usage(
@@ -852,6 +883,9 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
             "network {done}: {} street vertices, no public transport",
             streets.n_vertices()
         )),
+    }
+    if a.car_hierarchy && !net.has_car_hierarchy() {
+        car_hierarchy(ctx, &mut net, opts.n_threads)?;
     }
     if let Some(file) = &a.transit_scenario {
         let modifications = crate::scenario::read(file)?;

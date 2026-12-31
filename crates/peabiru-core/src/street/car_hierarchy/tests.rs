@@ -1,0 +1,542 @@
+//! The hierarchy against the search it stands in for, on thousands of
+//! small networks drawn at random, for every pair of places.
+
+use super::check::cost;
+use super::*;
+use crate::street::flags::{ALLOWS_CAR, LINK, LINKABLE, RESTRICTION_START};
+use crate::street::link::tests::{jittered_grid, Rng};
+use crate::street::p2p::{Req, Router};
+use crate::street::{Mode, TurnRestriction};
+use crate::Network;
+
+fn below(rng: &mut Rng, n: usize) -> usize {
+    (rng.next() % n as u64) as usize
+}
+
+fn chance(rng: &mut Rng, one_in: usize) -> bool {
+    below(rng, one_in) == 0
+}
+
+/// A network of a few vertices and streets between them, drawn at random:
+/// parallel streets, streets that end where they start, streets of no
+/// length, one-way streets, connectors, turns of every cost, and turn
+/// restrictions of both kinds along walks of up to five edges, which
+/// overlap, repeat edges and start on connectors and closed edges. Nothing
+/// of it has a place on the map: only the edges and their costs matter to
+/// the searches.
+fn random_network(rng: &mut Rng) -> StreetNetwork {
+    let nv = 2 + below(rng, 7);
+    let np = nv + below(rng, 2 * nv);
+    let mut net = StreetNetwork {
+        v_lat: vec![0; nv],
+        v_lon: vec![0; nv],
+        v_flags: vec![0; nv],
+        ..StreetNetwork::default()
+    };
+    // few different lengths and one speed most of the time make ties
+    let plain = chance(rng, 2);
+    for k in 0..np {
+        // a street from each vertex, so that most of it hangs together
+        let from = if k < nv { k } else { below(rng, nv) };
+        net.pair_from.push(from as u32);
+        net.pair_to.push(below(rng, nv) as u32);
+        net.pair_length_mm.push(match below(rng, 8) {
+            0 => 0,
+            1 => 1,
+            _ if plain => 10_000 * (1 + below(rng, 3) as i32),
+            _ => below(rng, 400_000) as i32,
+        });
+        net.pair_way.push(k as i64);
+        net.pair_class.push(4);
+        net.pair_geom.push((0, 0));
+        let bearing = |rng: &mut Rng| {
+            if plain {
+                (64 * below(rng, 4)) as u8 as i8
+            } else {
+                rng.next() as i8
+            }
+        };
+        net.pair_in_brad.push(bearing(rng));
+        net.pair_out_brad.push(bearing(rng));
+        let link = chance(rng, 6);
+        let open = if link {
+            [true, true]
+        } else {
+            match below(rng, 6) {
+                0 => [true, false],
+                1 => [false, true],
+                _ => [true, true],
+            }
+        };
+        for open in open {
+            let mut f = if link { LINK } else { LINKABLE };
+            if open {
+                f |= ALLOWS_CAR;
+            }
+            net.edge_flags.push(f);
+            net.edge_speed_cms.push(if plain {
+                1000
+            } else {
+                100 + below(rng, 3000) as i16
+            });
+        }
+    }
+    crate::street::build::build_adjacency(&mut net);
+    for i in 0..below(rng, 7) {
+        // a walk over the edges, whatever a car may do on them
+        let mut walk = vec![below(rng, 2 * np) as u32];
+        let steps = [1, 1, 2, 2, 3, 4][below(rng, 6)];
+        while walk.len() <= steps {
+            let out = net.out_edges(net.edge_to(*walk.last().unwrap() as usize));
+            if out.is_empty() {
+                break;
+            }
+            walk.push(out[below(rng, out.len())]);
+        }
+        if walk.len() < 2 {
+            continue;
+        }
+        net.restrictions.push(TurnRestriction {
+            relation: i as i64,
+            only: chance(rng, 3),
+            from_edge: walk[0],
+            via_edges: walk[1..walk.len() - 1].to_vec(),
+            to_edge: walk[walk.len() - 1],
+        });
+    }
+    net.restriction_starts = net
+        .restrictions
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.from_edge, i as u32))
+        .collect();
+    net.restriction_starts.sort_unstable();
+    for r in &net.restrictions {
+        net.edge_flags[r.from_edge as usize] |= RESTRICTION_START;
+    }
+    net
+}
+
+/// A place on every pair a car may be on both ways, as points are linked,
+/// or at least one way (`any`), for the starts with a heading.
+fn places(net: &StreetNetwork, rng: &mut Rng, any: bool) -> Vec<Split> {
+    let mut out = Vec::new();
+    for k in 0..net.pair_from.len() {
+        let (a, b) = (net.edge_flags[2 * k], net.edge_flags[2 * k + 1]);
+        let open = if any { a | b } else { a & b };
+        if open & ALLOWS_CAR == 0 || a & LINK != 0 {
+            continue;
+        }
+        let mm = net.pair_length_mm[k];
+        let at = match below(rng, 4) {
+            0 => 0,
+            1 => mm,
+            _ => below(rng, mm as usize + 1) as i32,
+        };
+        out.push(Split {
+            edge: 2 * k as u32,
+            vertex0: net.pair_from[k],
+            vertex1: net.pair_to[k],
+            distance0_mm: at,
+            distance1_mm: mm - at,
+            distance_to_edge_mm: below(rng, 30_000) as i32,
+            seg: 0,
+            fixed_lat: 0,
+            fixed_lon: 0,
+        });
+    }
+    out
+}
+
+fn router<'a>(net: &'a StreetNetwork, o: &Split, heading: Option<u32>, limit: i32) -> Router<'a> {
+    let mut r = Router::new(net, Mode::Car, Req::new(3.6, 12.0, 2), false);
+    r.time_limit = limit;
+    // the lengths are not those of any map, so no distance on one bounds
+    // them
+    r.no_estimate = true;
+    r.set_origin_heading(*o, heading);
+    r
+}
+
+/// What the comparisons met, to see that they are about something.
+#[derive(Default, Debug)]
+struct Seen {
+    trips: usize,
+    none: usize,
+    /// Trips a limit makes slower than with none.
+    slowed: usize,
+    extra_nodes: usize,
+    shortcuts: usize,
+}
+
+fn compare(net: &StreetNetwork, rng: &mut Rng, seen: &mut Seen, seed: u64) {
+    let never = CancelToken::new();
+    let (h, made) = CarHierarchy::of(net, 1, &never, |_, _| ()).unwrap();
+    seen.extra_nodes += made.extra_nodes;
+    seen.shortcuts += made.shortcuts;
+    let mut s = Scratch::new();
+    let to = places(net, rng, false);
+    let mut from: Vec<(Split, Option<u32>)> = to.iter().map(|&o| (o, None)).collect();
+    for o in places(net, rng, true) {
+        for e in [o.edge, o.edge + 1] {
+            if net.edge_flags[e as usize] & ALLOWS_CAR != 0 {
+                from.push((o, Some(e)));
+            }
+        }
+    }
+    for (o, heading) in &from {
+        for d in &to {
+            let mut free = None;
+            // no limit, then one that cuts close to the trip
+            for _ in 0..4 {
+                let limit = free.map_or(0, |t: i32| 1 + below(rng, t as usize + 1) as i32);
+                let mut plain = router(net, o, *heading, limit);
+                plain.set_destination(*d);
+                plain.route();
+                let want = plain.final_state(d).map(|i| plain.states[i as usize].dur);
+                let mut replay = router(net, o, *heading, limit);
+                let starts = replay.starts();
+                let got = h.trip(net, &starts, d, limit, &mut s);
+                let about =
+                    || format!("seed {seed}, {o:?} {heading:?} to {d:?}, limit {limit}: {got:?}");
+                assert_eq!(got.as_ref().map(|t| t.secs), want, "{}", about());
+                let Some(trip) = &got else {
+                    seen.none += 1;
+                    continue;
+                };
+                seen.trips += 1;
+                seen.slowed += usize::from(free.is_some_and(|f| f < trip.secs));
+                if limit == 0 {
+                    free = Some(trip.secs);
+                }
+                let start = *starts.iter().find(|x| x.0 == trip.edges[0]).unwrap();
+                assert_eq!(cost(net, trip, start, d), want, "{}", about());
+                let last = replay.drive(trip, d).expect("a trip the search may take");
+                assert_eq!(Some(replay.states[last as usize].dur), want);
+                let on = replay.path(last);
+                assert_eq!(on.len(), trip.edges.len() + 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn trips_equal_the_search_on_random_networks() {
+    let n = std::env::var("PEABIRU_RANDOM_NETWORKS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(3_000);
+    let mut seen = Seen::default();
+    for seed in 1..=n {
+        let mut rng = Rng(u64::wrapping_mul(seed, 0x9e37_79b9_7f4a_7c15));
+        let net = random_network(&mut rng);
+        compare(&net, &mut rng, &mut seen, seed);
+    }
+    println!("{seen:?}");
+    assert!(seen.trips > 100_000 && seen.none > 1_000 && seen.slowed > 1_000);
+    assert!(seen.extra_nodes > 1_000 && seen.shortcuts > 10_000);
+}
+
+/// The network with its hierarchy, over so many threads.
+fn with_hierarchy(net: StreetNetwork, n_threads: usize) -> Network {
+    let mut net = Network::new(net, crate::TransitLayer::default());
+    let made = net.make_car_hierarchy(n_threads, &CancelToken::new(), |_, _| ());
+    assert!(made.is_some() && net.has_car_hierarchy());
+    net
+}
+
+/// A town of `n` by `n` blocks.
+fn town(n: usize, seed: u64) -> StreetNetwork {
+    let ex = jittered_grid(&mut Rng(seed), n, -8.0, -34.9, 0.001);
+    crate::street::build::network_from_extract(ex)
+}
+
+#[test]
+fn the_hierarchy_is_the_same_with_any_number_of_threads() {
+    let net = town(40, 3);
+    let one = with_hierarchy(net.clone(), 1);
+    for n in [2, 3, 0] {
+        let many = with_hierarchy(net.clone(), n);
+        assert!(one.street().car_hierarchy == many.street().car_hierarchy);
+        assert_eq!(one.to_bytes(), many.to_bytes());
+    }
+}
+
+#[test]
+fn a_cancelled_contraction_leaves_the_network_as_it_was() {
+    let mut net = Network::new(town(20, 5), crate::TransitLayer::default());
+    let stop = CancelToken::new();
+    let mut rounds = 0;
+    let made = net.make_car_hierarchy(1, &stop, |done, all| {
+        assert!(done <= all);
+        rounds += 1;
+        if rounds == 3 {
+            stop.cancel();
+        }
+    });
+    assert!(made.is_none() && rounds == 3 && !net.has_car_hierarchy());
+    // the same from the build
+    let Some(dir) = crate::sample_data::spo() else {
+        return;
+    };
+    let mut opts = crate::BuildOptions {
+        cancel: stop,
+        ..crate::BuildOptions::default()
+    };
+    // nothing else of a build looks at it
+    assert!(crate::build_from_dir(dir, &opts).is_ok());
+    opts.car_hierarchy = true;
+    let e = crate::build_from_dir(dir, &opts).expect_err("cancelled");
+    assert!(e.is_cancelled());
+    assert_eq!(e.to_string(), "the build was cancelled");
+}
+
+/// A network a car can go nowhere on, and one of nothing.
+#[test]
+fn a_network_without_cars_has_an_empty_hierarchy() {
+    let mut net = town(3, 1);
+    for f in &mut net.edge_flags {
+        *f &= !ALLOWS_CAR;
+    }
+    for net in [net, StreetNetwork::default()] {
+        let n = net.n_edges();
+        let net = with_hierarchy(net, 0);
+        let h = net.street().car_hierarchy.as_ref().unwrap();
+        assert!(h.edge.is_empty() && h.plain == vec![NONE; n]);
+        assert_eq!((h.up.len(), h.down.len()), (0, 0));
+        let back = Network::from_bytes(&net.to_bytes()).unwrap();
+        assert!(back.street().car_hierarchy == net.street().car_hierarchy);
+    }
+}
+
+type Pt = (f64, f64);
+
+/// Car itineraries and driving directions on a network with the hierarchy
+/// against the same without it: the same pairs have a trip, of the same
+/// seconds. Returns how many trips there were.
+fn same_trips(plain: &Network, fast: &Network, o: &[Pt], d: &[Pt], limits: &[i32]) -> usize {
+    assert!(!plain.has_car_hierarchy() && fast.has_car_hierarchy());
+    let mut n = 0;
+    for &limit in limits {
+        let p = crate::ItineraryParams {
+            mode: Mode::Car,
+            max_car_time: limit,
+            max_trip_duration: limit,
+            osm_link_ids: true,
+            ..crate::ItineraryParams::default()
+        };
+        let trips = |net: &Network| crate::detailed_itineraries(net, o, d, &p).unwrap();
+        for (i, (a, b)) in trips(plain).iter().zip(&trips(fast)).enumerate() {
+            let seconds = |t: &[crate::Itinerary]| -> Vec<i32> {
+                t.iter().map(|t| t.total_duration_s).collect()
+            };
+            assert_eq!(seconds(a), seconds(b), "pair {i}, {limit} min");
+            n += a.len();
+        }
+        if plain.has_street_names() {
+            let p = crate::DrivingParams {
+                max_car_time: limit,
+                max_trip_duration: limit,
+                ..crate::DrivingParams::default()
+            };
+            let told = |net: &Network| -> Vec<(bool, i32)> {
+                let told = crate::driving_directions(net, o, d, &p).unwrap();
+                let seconds = |m: &Vec<crate::Maneuver>| m.iter().map(|m| m.duration).sum();
+                told.iter().map(|m| (m.is_empty(), seconds(m))).collect()
+            };
+            assert_eq!(told(plain), told(fast), "{limit} min");
+        }
+    }
+    eprintln!("{n} trips of {} pairs, {} limits", o.len(), limits.len());
+    // the hierarchy answered: the tables of the search were never made
+    assert!(plain.street().car_bound.get().is_some());
+    assert!(fast.street().car_bound.get().is_none());
+    n
+}
+
+fn all_pairs(pts: &[Pt]) -> (Vec<Pt>, Vec<Pt>) {
+    pts.iter()
+        .flat_map(|&a| pts.iter().map(move |&b| (a, b)))
+        .unzip()
+}
+
+#[test]
+fn itineraries_and_directions_on_the_sample_take_the_same_seconds() {
+    let Some(dir) = crate::sample_data::spo() else {
+        return;
+    };
+    let mut opts = crate::BuildOptions {
+        street_names: true,
+        ..crate::BuildOptions::default()
+    };
+    let plain = crate::build_from_dir(dir, &opts).unwrap();
+    opts.car_hierarchy = true;
+    let fast = crate::build_from_dir(dir, &opts).unwrap();
+    let mut rng = Rng(14);
+    let pts: Vec<Pt> = (0..40)
+        .map(|_| (-23.565 + 0.027 * rng.unit(), -46.647 + 0.035 * rng.unit()))
+        .collect();
+    let (o, d) = all_pairs(&pts);
+    assert!(same_trips(&plain, &fast, &o, &d, &[5, 10, 60]) > 2_000);
+
+    // with public transport too, the direct trip has the time limit of the
+    // car alone
+    let p = crate::ItineraryParams {
+        mode: Mode::Car,
+        transit_modes: vec![crate::TransitMode::Bus],
+        date: 20190513,
+        departure_time: 14 * 3600,
+        max_car_time: 12,
+        max_trip_duration: 60,
+        ..crate::ItineraryParams::default()
+    };
+    let (o, d) = all_pairs(&pts[..20]);
+    let trips = |net: &Network| -> Vec<Vec<(i32, usize)>> {
+        let trips = crate::detailed_itineraries(net, &o, &d, &p).unwrap();
+        let what = |t: &crate::Itinerary| (t.total_duration_s, t.legs.len());
+        trips.iter().map(|t| t.iter().map(what).collect()).collect()
+    };
+    let (a, b) = (trips(&plain), trips(&fast));
+    assert_eq!(a, b);
+    let direct = a.iter().flatten().filter(|t| t.1 == 1).count();
+    eprintln!("{direct} direct of {}", a.iter().flatten().count());
+    assert!(direct > 100);
+}
+
+/// As the last, on grids with turn restrictions, through a saved network,
+/// and with a scenario: one that changes the speeds of cars is searched,
+/// on the same streets; one that changes levels of traffic stress alone
+/// keeps the hierarchy.
+#[test]
+fn itineraries_with_turn_restrictions_and_scenarios() {
+    let mut extra = 0;
+    for seed in 1..=30 {
+        let net = crate::street::p2p::tests::restricted_grid(seed);
+        let (_, made) = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
+        extra += made.extra_nodes;
+        let mut rng = Rng(seed + 100);
+        let pts: Vec<Pt> = (0..12)
+            .map(|_| (0.006 * rng.unit(), 0.006 * rng.unit()))
+            .collect();
+        let (o, d) = all_pairs(&pts);
+        let plain = Network::new(net.clone(), crate::TransitLayer::default());
+        let fast = with_hierarchy(net, 2);
+        let fast = Network::from_bytes(&fast.to_bytes()).unwrap();
+        same_trips(&plain, &fast, &o, &d, &[1, 2, 120]);
+
+        let lts = crate::Scenario {
+            lts: crate::LtsChange::ByWay(vec![(100, 4)]),
+            ..crate::Scenario::default()
+        };
+        let slower = crate::Scenario {
+            car_speed_scale: 0.5,
+            ..crate::Scenario::default()
+        };
+        for (scenario, kept) in [(lts, true), (slower, false)] {
+            let of = |net: &Network| scenario.apply(net.street()).unwrap().unwrap();
+            assert_eq!(of(&fast).car_hierarchy.is_some(), kept);
+            let p = crate::ItineraryParams {
+                mode: Mode::Car,
+                scenario: scenario.clone(),
+                ..crate::ItineraryParams::default()
+            };
+            let trips = |net: &Network| -> Vec<Option<i32>> {
+                let trips = crate::detailed_itineraries(net, &o, &d, &p).unwrap();
+                let seconds = |t: &Vec<crate::Itinerary>| t.first().map(|t| t.total_duration_s);
+                trips.iter().map(seconds).collect()
+            };
+            assert_eq!(trips(&plain), trips(&fast));
+        }
+    }
+    assert!(extra > 100, "{extra}");
+}
+
+/// On the Porto Alegre sample, every pair of 60 points (when it is there).
+#[test]
+fn itineraries_on_a_city_take_the_same_seconds() {
+    let Some(dir) = crate::sample_data::poa() else {
+        return;
+    };
+    let mut opts = crate::BuildOptions::default();
+    let plain = crate::build_from_dir(&dir, &opts).unwrap();
+    opts.car_hierarchy = true;
+    let fast = crate::build_from_dir(&dir, &opts).unwrap();
+    let mut rng = Rng(7);
+    let pts: Vec<Pt> = (0..60)
+        .map(|_| (-30.11 + 0.11 * rng.unit(), -51.24 + 0.11 * rng.unit()))
+        .collect();
+    let (o, d) = all_pairs(&pts);
+    assert!(same_trips(&plain, &fast, &o, &d, &[10, 60]) > 3_000);
+}
+
+/// Shortcuts that go round in circles, which reading a file refuses, put
+/// in a hierarchy all the same: a query ends, in a way without nodes, and
+/// the itinerary is the search's.
+#[test]
+fn unpacking_ends_whatever_the_shortcuts_are() {
+    let plain = Network::new(town(8, 2), crate::TransitLayer::default());
+    let good = with_hierarchy(town(8, 2), 1);
+    assert_eq!(
+        good.street()
+            .car_hierarchy
+            .as_ref()
+            .unwrap()
+            .check_steps(good.street()),
+        Ok(())
+    );
+    let mut rng = Rng(77);
+    let pts: Vec<Pt> = (0..8)
+        .map(|_| (-8.0 + 0.007 * rng.unit(), -34.9 + 0.007 * rng.unit()))
+        .collect();
+    let (o, d) = all_pairs(&pts);
+    let p = crate::ItineraryParams {
+        mode: Mode::Car,
+        ..crate::ItineraryParams::default()
+    };
+    let seconds = |net: &Network| -> Vec<Option<i32>> {
+        let trips = crate::detailed_itineraries(net, &o, &d, &p).unwrap();
+        let first = |t: &Vec<crate::Itinerary>| t.first().map(|t| t.total_duration_s);
+        trips.iter().map(first).collect()
+    };
+    let right = seconds(&plain);
+    let n = good.street().car_hierarchy.as_ref().unwrap().edge.len() as u32;
+    let mut lost = 0;
+    for round in 0..200 {
+        let mut net = good.street().clone();
+        let mut h = CarHierarchy::clone(net.car_hierarchy.as_ref().unwrap());
+        for side in [&mut h.up, &mut h.down] {
+            for x in 0..n {
+                for i in side.range(x) {
+                    match round % 4 {
+                        // round by the node itself, by the other end, by
+                        // any node, and by any for one arc in 20
+                        0 => side.mid[i] = x,
+                        1 => side.mid[i] = side.arcs[i][0],
+                        2 => side.mid[i] = (rng.next() % u64::from(n)) as u32,
+                        _ if rng.next() % 20 == 0 => {
+                            side.mid[i] = (rng.next() % u64::from(n)) as u32;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let (mut scratch, mut links) = (Scratch::new(), Vec::new());
+        for (&a, &b) in o.iter().zip(&d) {
+            let mut on = |p: Pt| {
+                crate::street::link::find_split(&net, p.0, p.1, Mode::Car, &mut links).unwrap()
+            };
+            let (a, b) = (on(a), on(b));
+            let starts = [(a.edge, 3), (a.edge + 1, 4)];
+            let trip = h.trip(&net, &starts, &b, 0, &mut scratch).unwrap();
+            assert!(trip.edges.len() <= n as usize);
+            lost += usize::from(trip.edges.is_empty());
+        }
+        net.car_hierarchy = Some(std::sync::Arc::new(h));
+        assert_eq!(
+            seconds(&Network::new(net, crate::TransitLayer::default())),
+            right
+        );
+    }
+    assert!(lost > 1_000, "{lost}");
+}

@@ -71,7 +71,8 @@ pub struct CachedNetwork {
 /// costs ([`BuildOptions::elevation`]), the `.tif` raster (and a `.prj`
 /// file beside it), each by its name, size and modification time;
 /// [`BuildOptions::elevation`], [`BuildOptions::ignore_gtfs_errors`],
-/// [`BuildOptions::street_names`] and [`CacheParams::notes`]. A network
+/// [`BuildOptions::street_names`], [`BuildOptions::car_hierarchy`] and
+/// [`CacheParams::notes`]. A network
 /// read from a valid cache gives the same results as the one built, in
 /// every function (it is the network that was saved, see
 /// [`Network::save`]). Size and modification time are what is compared,
@@ -87,7 +88,8 @@ pub struct CachedNetwork {
 /// that cannot be written is not an error either:
 /// [`CachedNetwork::save_error`] says why. Errors are those of the build.
 ///
-/// What [`Network::save`] leaves out (contraction hierarchies, grid links)
+/// What [`Network::save`] leaves out (the contraction hierarchies of street
+/// matrices, grid links)
 /// is not in the cache either; a network read from it makes them again
 /// when first needed.
 pub fn build_from_dir_cached(
@@ -196,6 +198,10 @@ fn input_key(
     // only when set: the caches of networks without names stay as they are
     if opts.street_names {
         let _ = writeln!(key, "option\tstreet_names=true");
+    }
+    // the same for the car hierarchy
+    if opts.car_hierarchy {
+        let _ = writeln!(key, "option\tcar_hierarchy=true");
     }
     let mut notes: Vec<_> = notes.iter().collect();
     notes.sort();

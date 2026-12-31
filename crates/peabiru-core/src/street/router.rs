@@ -713,7 +713,7 @@ pub(super) fn car_turn_cost(out: i32, inn: i32) -> i32 {
 
 /// `(int) ceil(lengthM / speed)` with R5's double/float mix.
 #[inline]
-fn traversal_seconds(length_mm: i32, speed: f32) -> i32 {
+pub(super) fn traversal_seconds(length_mm: i32, speed: f32) -> i32 {
     (f64::from(length_mm) / 1000.0 / f64::from(speed)).ceil() as i32
 }
 

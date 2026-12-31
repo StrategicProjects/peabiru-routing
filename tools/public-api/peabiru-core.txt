@@ -885,6 +885,8 @@ impl<'a> core::marker::UnsafeUnpin for peabiru_core::BudgetRules<'a>
 impl<'a> core::panic::unwind_safe::RefUnwindSafe for peabiru_core::BudgetRules<'a>
 impl<'a> core::panic::unwind_safe::UnwindSafe for peabiru_core::BudgetRules<'a>
 #[non_exhaustive] pub struct peabiru_core::BuildOptions
+pub peabiru_core::BuildOptions::cancel: peabiru_core::CancelToken
+pub peabiru_core::BuildOptions::car_hierarchy: bool
 pub peabiru_core::BuildOptions::elevation: peabiru_core::Elevation
 pub peabiru_core::BuildOptions::ignore_gtfs_errors: bool
 pub peabiru_core::BuildOptions::n_threads: usize
@@ -1806,6 +1808,7 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::MatchedTrace
 pub struct peabiru_core::Network
 impl peabiru_core::Network
 pub fn peabiru_core::Network::build_warnings(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn peabiru_core::Network::has_car_hierarchy(&self) -> bool
 pub fn peabiru_core::Network::has_street_names(&self) -> bool
 pub fn peabiru_core::Network::note(&self, &str) -> core::option::Option<&str>
 pub fn peabiru_core::Network::set_note(&mut self, &str, &str)
@@ -1831,6 +1834,7 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::Network
 pub struct peabiru_core::NetworkError(_)
 impl peabiru_core::NetworkError
 pub fn peabiru_core::NetworkError::high_priority_gtfs_errors(&self) -> core::option::Option<alloc::vec::Vec<(&std::path::Path, usize)>>
+pub fn peabiru_core::NetworkError::is_cancelled(&self) -> bool
 impl core::error::Error for peabiru_core::NetworkError
 impl core::fmt::Debug for peabiru_core::NetworkError
 pub fn peabiru_core::NetworkError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

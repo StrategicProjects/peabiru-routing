@@ -43,6 +43,8 @@ pub(crate) struct ViaOrders {
     /// (see `Router::via_fresh`).
     fresh: Option<HashMap<u64, bool>>,
     used: Vec<bool>,
+    /// Made by [`ViaOrders::as_stated`].
+    stated: bool,
     /// Set by the plan when the pair is to be planned again with McRAPTOR.
     pub(crate) mcraptor_fallback: bool,
 }
@@ -56,8 +58,15 @@ impl ViaOrders {
     pub(super) fn as_stated() -> Self {
         ViaOrders {
             choices: Some(Vec::new()),
+            stated: true,
             ..ViaOrders::default()
         }
+    }
+
+    /// Whether the forward searches read every restriction as it was built,
+    /// and nothing asks which orders they met.
+    pub(super) fn as_built(&self) -> bool {
+        self.stated || (self.choices.is_none() && self.fresh.is_none())
     }
 
     /// Give `r` the orders of the checks still to come.

@@ -367,15 +367,15 @@ fn resealed(mut bytes: Vec<u8>) -> Vec<u8> {
 #[test]
 fn another_format_version_is_refused_by_name() {
     let mut bytes = tiny(false).to_bytes();
-    bytes[8] = 3;
+    bytes[8] = 4;
     bytes[16..21].copy_from_slice(b"9.8.7");
     let e = Network::from_bytes(&resealed(bytes))
         .unwrap_err()
         .to_string();
     assert!(
-        e.contains("format 3 by peabiru 9.8.7")
+        e.contains("format 4 by peabiru 9.8.7")
             && e.contains(&format!(
-                "this peabiru ({}) reads formats 1 and 2 only",
+                "this peabiru ({}) reads formats 1 to 3 only",
                 crate::VERSION
             ))
             && e.contains("build the network again"),
@@ -410,7 +410,7 @@ fn sealed(mut bytes: Vec<u8>) -> Vec<u8> {
 fn refused(bytes: &[u8]) -> String {
     let said = |r: Result<Network, Bad>| r.map(|_| ()).expect_err("refused");
     let whole = said(from_bytes(bytes));
-    assert_eq!(said(from_reader(bytes).unwrap()), whole);
+    assert_eq!(said(from_reader(bytes, 0).unwrap()), whole);
     whole
 }
 
@@ -494,7 +494,7 @@ fn sections_and_format_must_go_together() {
     twice.extend_from_slice(&named[at..]);
     assert!(refused(&sealed(twice)).contains("incomplete"));
     // no other version
-    for format in [0, 3] {
+    for format in [0, 4] {
         let e = refused(&as_format(&plain, format));
         assert!(e.contains(&format!("saved in format {format} by")), "{e}");
     }
@@ -581,6 +581,306 @@ fn damaged_names_are_refused() {
     assert!(read > 100, "{read}");
 }
 
+/// The tiny network with the hierarchy of its car trips.
+fn tiny_with_hierarchy(street_names: bool) -> Network {
+    let mut net = tiny_with(false, street_names);
+    net.make_car_hierarchy(1, &crate::CancelToken::new(), |_, _| ());
+    assert!(net.has_car_hierarchy());
+    net
+}
+
+/// The car hierarchy is the last three sections of a file of format 3, which has
+/// names or not; the others are those of the network without it.
+#[test]
+fn a_car_hierarchy_is_three_more_sections_of_another_format() {
+    for names in [false, true] {
+        let without = tiny_with(false, names).to_bytes();
+        let net = tiny_with_hierarchy(names);
+        let bytes = net.to_bytes();
+        assert_eq!(bytes[8..16], [3, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(bytes[HEADER..without.len()], without[HEADER..]);
+        let (tags, before) = (sections(&bytes), sections(&without));
+        let more: Vec<&str> = tags[before.len()..].iter().map(|t| t.0.as_str()).collect();
+        assert_eq!(more, ["CARH", "CARU", "CARD"]);
+        let back = round_trip(&net);
+        assert!(back.has_car_hierarchy() && back.has_street_names() == names);
+
+        // a section too many or too few, and in another format
+        for i in before.len()..tags.len() {
+            let start = tags[i].1.start - SECTION_HEADER;
+            assert!(refused(&sealed(bytes[..start].to_vec())).contains("incomplete"));
+            let mut twice = bytes.clone();
+            twice.extend_from_slice(&bytes[start..]);
+            assert!(refused(&sealed(twice)).contains("incomplete"));
+            let mut without = bytes[..start].to_vec();
+            without.extend_from_slice(&bytes[tags[i].1.end..]);
+            refused(&sealed(without));
+        }
+        for format in [1, 2] {
+            let mut other = bytes.clone();
+            other[8] = format;
+            refused(&sealed(other));
+        }
+        let mut other = without.clone();
+        other[8] = 3;
+        assert!(refused(&sealed(other)).contains("incomplete"));
+    }
+}
+
+/// A grid with turn restrictions by nodes and by ways, with its car
+/// hierarchy, and points on it.
+fn restricted_with_hierarchy() -> (Network, Vec<(f64, f64)>) {
+    let street = crate::street::p2p::tests::restricted_grid(3);
+    let mut net = Network::new(street, TransitLayer::default());
+    let made = net
+        .make_car_hierarchy(1, &crate::CancelToken::new(), |_, _| ())
+        .unwrap();
+    assert!(made.extra_nodes > 0 && made.shortcuts > 50);
+    let mut rng = Rng(5);
+    let pts = (0..7)
+        .map(|_| (0.006 * rng.unit(), 0.006 * rng.unit()))
+        .collect();
+    (net, pts)
+}
+
+/// The three sections of the car hierarchy.
+fn hierarchy_sections(bytes: &[u8]) -> Vec<std::ops::Range<usize>> {
+    let all = sections(bytes);
+    all[all.len() - 3..].iter().map(|s| s.1.clone()).collect()
+}
+
+/// Their tables: where the values of each start, and how many there are.
+fn hierarchy_tables(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let mut tables = Vec::new();
+    let sizes: [&[usize]; 3] = [&[4, 4, 4, 4, 4, 8], &[4, 8, 4], &[4, 8, 4]];
+    for (body, sizes) in hierarchy_sections(bytes).into_iter().zip(sizes) {
+        let mut at = body.start;
+        for size in sizes {
+            let n = u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) as usize;
+            tables.push((at + 8, n));
+            at += 8 + (size * n).next_multiple_of(8);
+        }
+        assert_eq!(at, body.end);
+    }
+    tables
+}
+
+/// Each way of a section of the car hierarchy to be wrong is an error that
+/// says which.
+#[test]
+fn a_wrong_car_hierarchy_is_refused() {
+    let (net, _) = restricted_with_hierarchy();
+    let bytes = net.to_bytes();
+    let tables = hierarchy_tables(&bytes);
+    let [plain, edge, extra_edge, extra_node, extra_end, progress, up_off, up_arcs, up_mid, down_off, down_arcs, down_mid] =
+        tables[..]
+    else {
+        unreachable!()
+    };
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let changed = |changes: &[(usize, u32)]| {
+        let mut b = bytes.clone();
+        for &(at, new) in changes {
+            assert_ne!(word(at), new, "nothing changed");
+            b[at..at + 4].copy_from_slice(&new.to_le_bytes());
+        }
+        refused(&sealed(b))
+    };
+    let says = |changes: &[(usize, u32)], what: &str| {
+        let e = changed(changes);
+        assert!(e.contains(what), "{e}, and not {what}");
+    };
+    let n = edge.1 as u32;
+    let n_edges = net.street().n_edges() as u32;
+
+    // the nodes
+    says(&[(edge.0, n_edges)], "car hierarchy nodes: index");
+    let car = (0..plain.1).find(|&e| word(plain.0 + 4 * e) != u32::MAX);
+    let car = plain.0 + 4 * car.unwrap();
+    says(&[(car, n)], "not that of its node");
+    says(&[(car, (word(car) + 1) % n)], "not that of its node");
+    says(&[(car, u32::MAX)], "without one that a car may");
+    says(&[(extra_node.0, n)], "car hierarchy restrictions: index");
+    says(&[(extra_node.0, word(car))], "not that of one edge");
+    says(&[(extra_edge.0, n_edges)], "car hierarchy restrictions");
+    says(&[(extra_end.0, u32::MAX)], "out of order");
+    says(&[(progress.0, u32::MAX)], "a place that is not in one");
+    says(&[(progress.0 + 4, 0)], "a place that is not in one");
+    says(&[(progress.0 + 4, 9)], "a place that is not in one");
+
+    for (off, arcs, mid) in [(up_off, up_arcs, up_mid), (down_off, down_arcs, down_mid)] {
+        assert_eq!((off.1, arcs.1), (edge.1 + 1, mid.1));
+        says(&[(off.0, 1)], "offsets out of order");
+        says(&[(off.0 + 4, u32::MAX)], "offsets out of order");
+        says(
+            &[(off.0 + 4 * off.1 - 4, arcs.1 as u32 + 1)],
+            "offsets out of order",
+        );
+        says(
+            &[(off.0 + 4 * off.1 - 4, arcs.1 as u32 - 1)],
+            "offsets out of order",
+        );
+        // the shortcuts, by the node they are of
+        let of = |i: usize| {
+            (0..n)
+                .rfind(|&x| word(off.0 + 4 * x as usize) as usize <= i)
+                .unwrap()
+        };
+        let shortcuts: Vec<usize> = (0..mid.1)
+            .filter(|&i| word(mid.0 + 4 * i) != u32::MAX)
+            .collect();
+        assert!(shortcuts.len() > 20);
+        let no_contraction = "an arc that no contraction leaves";
+        let not_its_arcs = "a shortcut that is not two arcs of its middle node";
+        for &i in &shortcuts {
+            let (x, m) = (of(i), word(mid.0 + 4 * i));
+            let (to, secs, by) = (arcs.0 + 8 * i, arcs.0 + 8 * i + 4, mid.0 + 4 * i);
+            // round by its own node, by one after it, by none there is
+            says(&[(by, x)], no_contraction);
+            says(&[(by, x + 1)], no_contraction);
+            says(&[(by, n + 7)], no_contraction);
+            // to its own node, to one before it, to none there is
+            says(&[(to, x)], no_contraction);
+            says(&[(to, m)], no_contraction);
+            says(&[(to, n)], no_contraction);
+            // seconds that are not those of the halves
+            says(&[(secs, word(secs) + 1)], not_its_arcs);
+            says(&[(secs, word(secs) - 1)], not_its_arcs);
+            says(&[(secs, u32::MAX)], not_its_arcs);
+            says(&[(secs, 0)], no_contraction);
+            // round by a node that has no such arcs
+            if let Some(other) = (0..x).find(|&o| {
+                let (from, end) = (
+                    word(up_off.0 + 4 * o as usize),
+                    word(up_off.0 + 4 * o as usize + 4),
+                );
+                from == end
+            }) {
+                says(&[(by, other)], not_its_arcs);
+            }
+        }
+        // two shortcuts, each a half of the other: whichever is of the
+        // node that went first is round by a later one
+        let half = |m: u32, y: u32| {
+            let range = word(up_off.0 + 4 * m as usize)..word(up_off.0 + 4 * m as usize + 4);
+            range
+                .map(|k| k as usize)
+                .find(|&k| word(up_arcs.0 + 8 * k) == y)
+        };
+        let mut cycles = 0;
+        for &i in &shortcuts {
+            let (x, y, m) = (of(i), word(arcs.0 + 8 * i), word(mid.0 + 4 * i));
+            let end = if off.0 == up_off.0 { y } else { x };
+            let k = half(m, end).expect("the second half");
+            says(&[(up_mid.0 + 4 * k, x)], no_contraction);
+            cycles += 1;
+        }
+        assert!(cycles > 20);
+        // seconds of two halves that are more than fit
+        let i = shortcuts[0];
+        let (x, y, m) = (of(i), word(arcs.0 + 8 * i), word(mid.0 + 4 * i));
+        let k = half(m, if off.0 == up_off.0 { y } else { x }).unwrap();
+        says(&[(up_arcs.0 + 8 * k + 4, u32::MAX)], not_its_arcs);
+    }
+
+    // tables of other lengths, those that go together and all of them
+    for &(at, len) in &tables {
+        for other in [
+            len as u64 + 1,
+            len as u64 + 2,
+            (len as u64).wrapping_sub(1),
+            0,
+            1 << 40,
+            u64::MAX,
+        ] {
+            if other == len as u64 {
+                continue;
+            }
+            let mut b = bytes.clone();
+            b[at - 8..at].copy_from_slice(&other.to_le_bytes());
+            refused(&sealed(b));
+        }
+    }
+    // each section cut at every word, and longer than its tables
+    for body in hierarchy_sections(&bytes) {
+        let with = |end: usize, more: &[u8]| {
+            let mut b = bytes[..end].to_vec();
+            b.extend_from_slice(more);
+            let len = (b.len() - body.start) as u64;
+            b[body.start - 8..body.start].copy_from_slice(&len.to_le_bytes());
+            b.extend_from_slice(&bytes[body.end..]);
+            refused(&sealed(b))
+        };
+        for end in (body.start..body.end).step_by(8) {
+            with(end, &[]);
+        }
+        assert!(with(body.end, &[0; 8]).contains("longer than its tables"));
+    }
+}
+
+/// With other bytes for a hierarchy, a file is refused, or read as a
+/// network on which every car trip ends, without a panic and in one that a
+/// car may make. One byte in 5 of the section is tried, three values each
+/// (`PEABIRU_SAVED_STRIDE=1` tries every one), and numbers put anywhere.
+#[test]
+fn a_damaged_car_hierarchy_is_refused_or_harmless() {
+    let (net, pts) = restricted_with_hierarchy();
+    let bytes = net.to_bytes();
+    // (the headers of the sections between, too)
+    let body = hierarchy_sections(&bytes)[0].start..bytes.len();
+    let p = crate::ItineraryParams {
+        mode: crate::Mode::Car,
+        n_threads: 1,
+        ..crate::ItineraryParams::default()
+    };
+    let (o, d): (Vec<_>, Vec<_>) = pts
+        .iter()
+        .flat_map(|&a| pts.iter().map(move |&b| (a, b)))
+        .unzip();
+    let seconds = |net: &Network| -> Vec<Option<i32>> {
+        let trips = crate::detailed_itineraries(net, &o, &d, &p).unwrap();
+        let first = |t: &Vec<crate::Itinerary>| t.first().map(|t| t.total_duration_s);
+        trips.iter().map(first).collect()
+    };
+    let right = seconds(&net);
+    assert!(right.iter().flatten().count() > 20);
+    let (mut refusals, mut read) = (0, 0);
+    let mut look = |b: Vec<u8>| {
+        let Ok(net) = from_bytes(&sealed(b)) else {
+            refusals += 1;
+            return;
+        };
+        read += 1;
+        // an arc of other seconds or to another edge, or a restriction
+        // with another place in it: no trip is faster than there is
+        for (got, right) in seconds(&net).iter().zip(&right) {
+            assert!(got.is_none() || (right.is_some() && got >= right));
+        }
+    };
+    let stride = std::env::var("PEABIRU_SAVED_STRIDE")
+        .ok()
+        .map_or(5, |s| s.parse().expect("a number"));
+    for at in body.clone().step_by(stride) {
+        for bit in [0x01, 0x04, 0x80] {
+            let mut b = bytes.clone();
+            b[at] ^= bit;
+            look(b);
+        }
+    }
+    let mut rng = Rng(8);
+    for _ in 0..3_000 {
+        let mut b = bytes.clone();
+        for _ in 0..1 + rng.next() % 3 {
+            let at = body.start + (rng.next() as usize % body.len()) / 4 * 4;
+            let small = (rng.next() % 200) as u32;
+            b[at..at + 4].copy_from_slice(&small.to_le_bytes());
+        }
+        look(b);
+    }
+    eprintln!("{refusals} refused, {read} read");
+    assert!(refusals > 1_000 && read > 50);
+}
+
 #[test]
 fn every_flipped_byte_and_every_cut_is_refused() {
     let bytes = tiny(true).to_bytes();
@@ -599,10 +899,14 @@ fn every_flipped_byte_and_every_cut_is_refused() {
     for at in (0..bytes.len()).step_by(7) {
         copy[at] ^= 0x10;
         let whole = said(from_bytes(&copy));
-        assert_eq!(said(from_reader(&copy[..]).unwrap()), whole, "byte {at}");
+        assert_eq!(said(from_reader(&copy[..], 0).unwrap()), whole, "byte {at}");
         copy[at] ^= 0x10;
         let whole = said(from_bytes(&bytes[..at]));
-        assert_eq!(said(from_reader(&bytes[..at]).unwrap()), whole, "cut {at}");
+        assert_eq!(
+            said(from_reader(&bytes[..at], 0).unwrap()),
+            whole,
+            "cut {at}"
+        );
     }
     // and a file of the right checksum that makes no sense
     for at in (HEADER..bytes.len()).step_by(41) {
@@ -610,10 +914,10 @@ fn every_flipped_byte_and_every_cut_is_refused() {
         let made_up = resealed(copy.clone());
         copy[at] ^= 0x80;
         let whole = from_bytes(&made_up).map(|n| n.to_bytes());
-        let stream = from_reader(&made_up[..]).unwrap().map(|n| n.to_bytes());
+        let stream = from_reader(&made_up[..], 0).unwrap().map(|n| n.to_bytes());
         assert_eq!(stream, whole, "byte {at}");
     }
-    assert!(matches!(from_reader(&bytes[..]), Ok(Ok(_))));
+    assert!(matches!(from_reader(&bytes[..], 0), Ok(Ok(_))));
 }
 
 /// Files made up on purpose, with a checksum that matches: each either is

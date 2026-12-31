@@ -1,7 +1,7 @@
 //! Saving a built network and reading it back ([`Network::save`],
 //! [`Network::load`], [`Network::to_bytes`], [`Network::from_bytes`]).
 //!
-//! # The format (versions 1 and 2)
+//! # The format (versions 1 to 3)
 //!
 //! Little-endian throughout. A header of 64 bytes:
 //!
@@ -35,19 +35,25 @@
 //! | `TREE` | the streets reached on foot from each stop |
 //! | `NOTE` | the caller's notes ([`Network::set_note`]) |
 //! | `SCEN` | the summary of the scenarios the network was derived with |
-//! | `NAME` | version 2 only: the names of the streets |
+//! | `NAME` | version 2, and version 3 when it has them: the names of the streets |
+//! | `CARH`, `CARU`, `CARD` | version 3 only: the hierarchy of the car trips: its nodes, and the arcs up and down |
 //!
-//! A network built without street names
-//! ([`BuildOptions::street_names`](crate::BuildOptions::street_names)) is
-//! written in version 1, the first twelve sections, and one built with
-//! them in version 2, the same twelve and `NAME`. Both are read; a file
-//! with other sections than those of its version is refused.
+//! A network built with neither street names
+//! ([`BuildOptions::street_names`](crate::BuildOptions::street_names)) nor
+//! a car hierarchy
+//! ([`BuildOptions::car_hierarchy`](crate::BuildOptions::car_hierarchy)) is
+//! written in version 1, the first twelve sections; one with names alone in
+//! version 2, the same twelve and `NAME`; and one with a car hierarchy in
+//! version 3, the twelve, `NAME` if the network has names, and the last
+//! three. All are read; a file with other sections than those of its version is
+//! refused.
 //!
 //! A table of numbers is its length (`u64`) and its values in bulk,
 //! padded with zeros to a multiple of 8 bytes; lists of lists are a table
 //! of offsets and the items end to end; texts are a table of offsets and
 //! their UTF-8 bytes (see [`io`]). What each section holds is in
-//! `street/saved.rs`, `street/names.rs` and `transit/saved.rs`.
+//! `street/saved.rs`, `street/names.rs`, `street/car_hierarchy/saved.rs`
+//! and `transit/saved.rs`.
 //!
 //! # Reading
 //!
@@ -60,6 +66,7 @@
 pub(crate) mod cache;
 pub(crate) mod io;
 
+use crate::street::car_hierarchy::CarHierarchy;
 use crate::street::names::StreetNames;
 use crate::street::saved as street;
 use crate::transit::saved as transit;
@@ -70,26 +77,32 @@ use std::path::Path;
 
 const MAGIC: [u8; 8] = *b"\x89PEABIRU";
 /// The versions of the format this crate writes and reads: of a network
-/// without street names, and of one with them.
+/// without street names, of one with them, and of one with a car
+/// hierarchy, with names or without.
 const FORMAT: u32 = 1;
 const FORMAT_NAMES: u32 = 2;
+const FORMAT_CAR: u32 = 3;
 const HEADER: usize = 64;
 const SECTION_HEADER: usize = 16;
 /// Bytes of the header kept for the version of the crate.
 const VERSION_BYTES: usize = 32;
 
 /// The sections, in the order of the file.
-const TAGS: [[u8; 4]; 13] = [
+const TAGS: [[u8; 4]; 16] = [
     *b"STRT", *b"SIDX", *b"RULE", *b"FEED", *b"STOP", *b"SERV", *b"PATT", *b"SHAP", *b"XFER",
-    *b"TREE", *b"NOTE", *b"SCEN", *b"NAME",
+    *b"TREE", *b"NOTE", *b"SCEN", *b"NAME", *b"CARH", *b"CARU", *b"CARD",
 ];
+/// The place of `NAME` in [`TAGS`]: the one section a file of version
+/// [`FORMAT_CAR`] may not have.
+const NAMES: usize = 12;
 
 /// The sections of a file of version `format`, `None` for a version this
 /// crate does not read.
 fn sections_of(format: u32) -> Option<&'static [[u8; 4]]> {
     match format {
-        FORMAT => Some(&TAGS[..12]),
-        FORMAT_NAMES => Some(&TAGS),
+        FORMAT => Some(&TAGS[..NAMES]),
+        FORMAT_NAMES => Some(&TAGS[..=NAMES]),
+        FORMAT_CAR => Some(&TAGS),
         _ => None,
     }
 }
@@ -142,11 +155,19 @@ fn section(net: &Network, i: usize, to: &mut Sink) {
             to.strings(notes.len(), notes.iter().map(|n| n.1.as_str()));
         }
         11 => transit::save_scenario(net.scenario(), to),
-        12 => {
+        NAMES => {
             let names = net.street().names.as_ref();
             names.expect("a version with names").save(to);
         }
-        _ => unreachable!("thirteen sections"),
+        13..=15 => {
+            let h = net.street().car_hierarchy.as_ref();
+            let h = h.expect("a version with a car hierarchy");
+            match i {
+                13 => h.save_nodes(to),
+                _ => h.sides()[i - 14].save(to),
+            }
+        }
+        _ => unreachable!("sixteen sections"),
     }
 }
 
@@ -157,9 +178,11 @@ fn write_sections(
     net: &Network,
     mut out: impl FnMut(&[u8]) -> std::io::Result<()>,
 ) -> std::io::Result<[u8; HEADER]> {
-    let format = match net.street().names {
-        None => FORMAT,
-        Some(_) => FORMAT_NAMES,
+    let names = net.street().names.is_some();
+    let format = match (&net.street().car_hierarchy, names) {
+        (None, false) => FORMAT,
+        (None, true) => FORMAT_NAMES,
+        (Some(_), _) => FORMAT_CAR,
     };
     let tags = sections_of(format).expect("a version this crate reads");
     let mut sum = Checksum::new();
@@ -170,6 +193,9 @@ fn write_sections(
         out(part)
     };
     for (i, &tag) in tags.iter().enumerate() {
+        if i == NAMES && !names {
+            continue;
+        }
         let mut count = |_: &[u8]| Ok(());
         let mut to = Sink::to(&mut count);
         section(net, i, &mut to);
@@ -205,7 +231,7 @@ fn read_header(h: &[u8]) -> Result<(Loader, u64, u64), Bad> {
         };
         return Err(format!(
             "the network was saved in format {format} by peabiru {by}, and this peabiru ({}) \
-             reads formats {FORMAT} and {FORMAT_NAMES} only: build the network again and save it \
+             reads formats {FORMAT} to {FORMAT_CAR} only: build the network again and save it \
              with this version",
             crate::VERSION
         ));
@@ -263,6 +289,7 @@ struct Loader {
     arrays: Option<street::Arrays>,
     index: Option<crate::street::link::EdgeIndex>,
     street: Option<crate::StreetNetwork>,
+    car: Option<CarHierarchy>,
     feeds: Option<transit::Feeds>,
     stops: Option<transit::Stops>,
     services: Option<transit::Services>,
@@ -276,7 +303,11 @@ struct Loader {
 
 impl Loader {
     /// The length of the body of the next section, from its header.
-    fn expect(&self, head: &[u8]) -> Result<u64, Bad> {
+    fn expect(&mut self, head: &[u8]) -> Result<u64, Bad> {
+        let car = TAGS[NAMES + 1];
+        if self.done == NAMES && self.tags.get(NAMES + 1) == Some(&car) && head.starts_with(&car) {
+            self.done += 1; // a car hierarchy and no names
+        }
         let tag = self.tags.get(self.done).ok_or_else(cut_short)?;
         if head.len() != SECTION_HEADER || head[..4] != tag[..] || head[4..8] != [0; 4] {
             return Err(inconsistent("a section that is not the one expected"));
@@ -350,9 +381,20 @@ impl Loader {
                 self.notes = Some(keys.into_iter().zip(values).collect());
             }
             11 => self.scenario = Some(transit::load_scenario(from)?),
-            12 => {
+            NAMES => {
                 let street = self.street.as_mut().ok_or_else(missing)?;
                 street.names = Some(StreetNames::load(from, street.pair_from.len())?);
+            }
+            13 => {
+                let street = self.street.as_mut().ok_or_else(missing)?;
+                self.car = Some(CarHierarchy::load_nodes(from, street)?);
+            }
+            14 => self.car.as_mut().ok_or_else(missing)?.load_up(from)?,
+            15 => {
+                let mut car = self.car.take().ok_or_else(missing)?;
+                car.load_down(from)?;
+                let street = self.street.as_mut().ok_or_else(missing)?;
+                street.car_hierarchy = Some(std::sync::Arc::new(car));
             }
             _ => return Err(cut_short()),
         }
@@ -449,8 +491,12 @@ impl<R: std::io::Read> std::io::Read for Summed<R> {
 /// As in [`from_bytes`], a file of another length than it announces, or
 /// whose checksum does not match, is reported as such, rather than by the
 /// first table of it that makes no sense: after such a table the rest of
-/// the stream is read through, and thrown away, to tell.
-fn from_reader(mut file: impl std::io::Read) -> Result<Result<Network, Bad>, std::io::Error> {
+/// the stream is read through, and thrown away, to tell. `size` is that of
+/// the file, 0 when it is not known.
+fn from_reader(
+    mut file: impl std::io::Read,
+    size: u64,
+) -> Result<Result<Network, Bad>, std::io::Error> {
     let mut h = Vec::new();
     file.by_ref().take(HEADER as u64).read_to_end(&mut h)?;
     let (mut loader, payload, checksum) = match read_header(&h) {
@@ -467,10 +513,13 @@ fn from_reader(mut file: impl std::io::Read) -> Result<Result<Network, Bad>, std
         read: 0,
     };
     let mut sections = || -> std::io::Result<Result<(), Bad>> {
-        // as much of `n` bytes as the stream has (the buffer grows with
-        // what is read, not with what a length field announces)
+        // as much of `n` bytes as the stream has (the buffer is of no more
+        // than the file, whatever a length field announces, and grows with
+        // what is read when that is not known or there is no such room;
+        // growing takes twice the memory for a moment)
         let mut take = |n: u64| -> std::io::Result<Vec<u8>> {
             let mut buf = Vec::new();
+            let _ = buf.try_reserve_exact(usize::try_from(n.min(size)).unwrap_or(0));
             file.by_ref().take(n).read_to_end(&mut buf)?;
             Ok(buf)
         };
@@ -512,15 +561,18 @@ impl Network {
     /// The network as bytes, to keep and give to [`Network::from_bytes`]
     /// later instead of building the network again: the streets, the
     /// public transport and the walking tables between them (whose
-    /// computation is most of a build), and the street names if it was
-    /// built with them ([`BuildOptions::street_names`](crate::BuildOptions::street_names)),
+    /// computation is most of a build), and the street names and the
+    /// hierarchy of the car trips if it was built with them
+    /// ([`BuildOptions::street_names`](crate::BuildOptions::street_names),
+    /// [`BuildOptions::car_hierarchy`](crate::BuildOptions::car_hierarchy)),
     /// in peabiru's own format. Saving the same network twice gives the
     /// same bytes.
     ///
-    /// A network with street names is written in format 2, any other in
-    /// format 1, the only one that peabiru 0.1.10 and earlier read.
+    /// A network with a car hierarchy is written in format 3, one with
+    /// street names alone in format 2, and any other in format 1, the only
+    /// one that peabiru 0.1.10 and earlier read.
     ///
-    /// The contraction hierarchies and grid links that earlier calls left
+    /// The contraction hierarchies of the matrices and the grid links that earlier calls left
     /// in the network are not saved; a network read back makes them again
     /// when it first needs them, as one just built does.
     ///
@@ -547,7 +599,7 @@ impl Network {
     /// (the message names both versions and says to build the network
     /// again: the format may change from one release of peabiru to the
     /// next, and a file is read only by a version that knows its format:
-    /// this one reads formats 1 and 2), that are cut short, or whose
+    /// this one reads formats 1 to 3), that are cut short, or whose
     /// contents do not match their checksum or are not consistent.
     pub fn from_bytes(bytes: &[u8]) -> Result<Network, NetworkError> {
         from_bytes(bytes).map_err(|e| NetworkError::saved(None, e))
@@ -618,7 +670,8 @@ impl Network {
     pub fn load(path: impl AsRef<Path>) -> Result<Network, NetworkError> {
         let path = path.as_ref();
         let file = std::fs::File::open(path).map_err(|e| in_file(path, e))?;
-        match from_reader(file) {
+        let size = file.metadata().map_or(0, |m| m.len());
+        match from_reader(file, size) {
             Ok(Ok(network)) => Ok(network),
             Ok(Err(e)) => Err(NetworkError::saved(Some(path), e)),
             Err(e) => Err(in_file(path, e)),

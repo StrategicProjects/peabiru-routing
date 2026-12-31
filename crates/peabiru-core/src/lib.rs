@@ -581,6 +581,168 @@ pub mod unstable {
             })
             .collect())
     }
+
+    /// What [`make_car_hierarchy`] made.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct CarHierarchyMade {
+        /// Places a car can be at: a directed edge, and where it is in the
+        /// turn restrictions with via ways; and those of them that are for
+        /// these restrictions alone.
+        pub nodes: usize,
+        pub restriction_nodes: usize,
+        /// Turns from one to another.
+        pub arcs: usize,
+        /// Shortcuts added, arcs kept of both, and rounds.
+        pub shortcuts: usize,
+        pub kept: usize,
+        pub rounds: usize,
+    }
+
+    /// Give a network the hierarchy of its car trips, as
+    /// [`BuildOptions::car_hierarchy`](crate::BuildOptions::car_hierarchy)
+    /// does when it is built: the same one. `progress(done, all)` is told
+    /// how many of the nodes are done, now and then. `None`, and the
+    /// network as it was, when `cancel` is cancelled.
+    pub fn make_car_hierarchy(
+        network: &mut crate::Network,
+        n_threads: usize,
+        cancel: &crate::CancelToken,
+        progress: impl FnMut(usize, usize),
+    ) -> Option<CarHierarchyMade> {
+        let m = network.make_car_hierarchy(n_threads, cancel, progress)?;
+        Some(CarHierarchyMade {
+            nodes: m.nodes,
+            restriction_nodes: m.extra_nodes,
+            arcs: m.arcs,
+            shortcuts: m.shortcuts,
+            kept: m.kept,
+            rounds: m.rounds,
+        })
+    }
+
+    /// Whether the arcs of the network's car hierarchy are steps that the
+    /// streets have, in their seconds, which reading a network does not
+    /// check.
+    pub fn check_car_hierarchy(net: &StreetNetwork) -> Result<(), String> {
+        let h = net.car_hierarchy.as_ref();
+        h.ok_or("the network has no car hierarchy")?
+            .check_steps(net)
+    }
+
+    /// The first directed edge of every turn restriction with via ways.
+    pub fn via_way_restrictions(net: &StreetNetwork) -> Vec<u32> {
+        let with_via = net.restrictions.iter().filter(|r| !r.via_edges.is_empty());
+        with_via.map(|r| r.from_edge).collect()
+    }
+
+    /// Two points linked to the streets for a car trip, to be found by
+    /// each of the two ways there are, for the comparison of the two in the
+    /// repository's tools.
+    #[derive(Debug, Clone, Copy)]
+    pub struct CarPair(crate::street::link::Split, crate::street::link::Split);
+
+    /// A car trip as one of the two ways found it.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct CarPairTrip {
+        /// Seconds from the origin to the place on the destination's
+        /// street, and millimetres.
+        pub seconds: i32,
+        pub distance_mm: i32,
+        /// The directed edges travelled to their ends, the start's first,
+        /// and the one the destination is on.
+        pub edges: Vec<u32>,
+    }
+
+    impl CarPair {
+        /// `None` when a point cannot be linked by car.
+        pub fn link(
+            net: &StreetNetwork,
+            origin: (f64, f64),
+            destination: (f64, f64),
+        ) -> Option<Self> {
+            use crate::street::{link::find_split, Mode::Car};
+            let mut s = Vec::new();
+            Some(CarPair(
+                find_split(net, origin.0, origin.1, Car, &mut s)?,
+                find_split(net, destination.0, destination.1, Car, &mut s)?,
+            ))
+        }
+
+        /// The two directed edges of the street the trip starts on, for
+        /// `heading` in [`CarPair::trip`].
+        pub fn start_edges(&self) -> [u32; 2] {
+            [self.0.edge, self.0.edge + 1]
+        }
+
+        /// The fastest trip below `limit` seconds (0: any), and the nodes
+        /// looked at, by the network's car hierarchy (`Err` when it has
+        /// none) or by the search. With `heading`, one of
+        /// [`CarPair::start_edges`], the car is on that edge and goes on
+        /// along it.
+        pub fn trip(
+            &self,
+            net: &StreetNetwork,
+            hierarchy: bool,
+            heading: Option<u32>,
+            limit: i32,
+        ) -> Result<(Option<CarPairTrip>, u64), String> {
+            use crate::street::car_hierarchy as ch;
+            use crate::street::p2p::{Req, Router};
+            let CarPair(o, d) = self;
+            let req = Req::new(3.6, 12.0, 2);
+            let mut r = Router::new(net, crate::Mode::Car, req, false);
+            r.time_limit = limit;
+            r.set_origin_heading(*o, heading);
+            let starts = r.starts();
+            let (last, settled) = if hierarchy {
+                let h = net.car_hierarchy.as_ref();
+                let h = h.ok_or("the network has no car hierarchy")?;
+                let mut s = ch::Scratch::new();
+                let trip = h.trip(net, &starts, d, limit, &mut s);
+                let last = match &trip {
+                    None => None,
+                    Some(t) => Some(r.drive(t, d).ok_or("a trip that no car may make")?),
+                };
+                (last, s.settled)
+            } else {
+                r.set_destination(*d);
+                r.route();
+                (r.final_state(d), r.settled)
+            };
+            let trip = last.map(|last| {
+                let path = r.path(last);
+                let edge = |&i: &u32| r.states[i as usize].back_edge as u32;
+                let edges: Vec<u32> = path.iter().map(edge).collect();
+                let s = &r.states[last as usize];
+                CarPairTrip {
+                    seconds: s.dur,
+                    distance_mm: s.dist,
+                    edges,
+                }
+            });
+            Ok((trip, settled))
+        }
+
+        /// The seconds of a trip of this pair worked out from its edges
+        /// alone, apart from both; `None` when they are not a trip a car
+        /// may make.
+        pub fn worked_out(&self, net: &StreetNetwork, trip: &CarPairTrip) -> Option<i32> {
+            use crate::street::car_hierarchy::{check::cost, Trip};
+            use crate::street::p2p::{Req, Router};
+            let (&onto, edges) = trip.edges.split_last()?;
+            let req = Req::new(3.6, 12.0, 2);
+            let mut r = Router::new(net, crate::Mode::Car, req, false);
+            r.set_origin_split(self.0);
+            let start = r.starts().into_iter().find(|x| x.0 == edges[0])?;
+            let trip = Trip {
+                secs: trip.seconds,
+                edges: edges.to_vec(),
+                onto,
+            };
+            cost(net, &trip, start, &self.1)
+        }
+    }
+
     pub use crate::street::flags;
     pub use crate::street::labels::{cms_to_ms, lts_of};
     use crate::StreetNetwork;
