@@ -61,8 +61,9 @@ fn take(from: &mut &[u8]) -> u64 {
 }
 
 impl ChunkWriter {
-    /// Bytes of tags and nodes a chunk may have and take another way (of
-    /// fewer than 2^28 nodes, more than fit in a block of a file).
+    /// Bytes of tags and nodes, and bytes of texts, that a chunk may have and
+    /// take another way: one way adds less than a block of a file to each
+    /// (32 MiB), so that neither gets to 4 GiB.
     const FULL: usize = 1 << 28;
 
     pub(crate) fn push(&mut self, id: i64, tags: &[(&str, &str)], nodes: &[i64]) {
@@ -74,7 +75,8 @@ impl ChunkWriter {
                 None => {
                     let n = chunk.text_ends.len() as u32;
                     chunk.texts.push_str(text);
-                    chunk.text_ends.push(chunk.texts.len() as u32);
+                    let end = u32::try_from(chunk.texts.len()).expect("texts of less than 4 GiB");
+                    chunk.text_ends.push(end);
                     number.insert(text.into(), n);
                     n
                 }
@@ -94,7 +96,10 @@ impl ChunkWriter {
 
     /// Whether another way should go to a new chunk.
     pub(crate) fn is_full(&self) -> bool {
-        self.chunk.ids.len() >= 8_000 || self.chunk.body.len() >= Self::FULL
+        let chunk = &self.chunk;
+        chunk.ids.len() >= 8_000
+            || chunk.body.len() >= Self::FULL
+            || chunk.texts.len() >= Self::FULL
     }
 
     pub(crate) fn finish(self) -> Chunk {
