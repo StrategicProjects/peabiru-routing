@@ -11,6 +11,8 @@ All functions are available at the top level of the package
 
 ::: peabiru.load_network
 
+::: peabiru.verify_network
+
 ::: peabiru.Network
     options:
       members:

@@ -81,7 +81,10 @@ pub struct BuildOptions {
     /// [`Mode::Car`](crate::Mode::Car) what they give on the whole network:
     /// a point is linked to the nearest street that a car may use in both,
     /// and streets stay cut where paths met them. (Of several ways that take
-    /// the same time, a trip may be given another one.) The functions that route
+    /// the same time, a trip may be given another one.) The whole network is
+    /// that of the same `.pbf` file with no GTFS feed: stops cut the streets
+    /// they are on, which rounds the times of the parts, so that car trips on
+    /// a network with feeds may take a second or two more. The functions that route
     /// on foot, by bicycle or by public transport give an error
     /// ([`Network::is_car_only`](crate::Network::is_car_only)). Segments are
     /// numbered again, so their ids are not those of the whole network.

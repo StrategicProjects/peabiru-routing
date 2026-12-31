@@ -32,8 +32,23 @@ const prepared = await peabiru.buildNetwork({ pbf: await readFile("spo_osm.pbf")
 const again = await peabiru.drivingDirections(prepared, point(0), point(20), { dropGeometry: true });
 const seconds = (rows) => rows.reduce((sum, s) => sum + s.duration, 0);
 console.log(prepared.info().car_hierarchy, seconds(again) === seconds(steps));
-prepared.free();
 // ANCHOR_END: hierarchy
+
+// ANCHOR: mappable
+const bytes = await prepared.toBytes({ mappable: true });
+await peabiru.verifyNetwork(bytes);
+const loaded = await peabiru.loadNetwork(bytes);
+const same = await peabiru.drivingDirections(loaded, point(0), point(20), { dropGeometry: true });
+console.log(seconds(same) === seconds(steps));
+// ANCHOR_END: mappable
+
+// ANCHOR: cars
+const cars = await peabiru.buildNetwork({ pbf: await readFile("spo_osm.pbf"), streetNames: true, carHierarchy: true, carOnly: true });
+const every = await peabiru.buildNetwork({ pbf: await readFile("spo_osm.pbf"), streetNames: true });
+const took = async (n) => seconds(await peabiru.drivingDirections(n, point(0), point(20), { dropGeometry: true }));
+console.log(cars.info().car_only, (await took(cars)) === (await took(every)));
+// ANCHOR_END: cars
+for (const n of [prepared, loaded, cars, every]) n.free();
 
 network.free();
 

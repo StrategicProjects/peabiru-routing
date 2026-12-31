@@ -206,7 +206,7 @@ test_that("the network is the first argument, `network`", {
   for (fun in setdiff(getNamespaceExports("peabiru"),
                       c("build_network", "core_version", "read_fare_structure", "read_trace",
                         "write_fare_structure", "distance_matrix", "allocate_budget",
-                        "load_network", "scale_frequency", "remove_trips",
+                        "load_network", "verify_network", "scale_frequency", "remove_trips",
                         "adjust_speed", "add_stops", "add_route", "reroute"))) {
     expect_identical(names(formals(getExportedValue("peabiru", fun)))[1], "network", label = fun)
   }

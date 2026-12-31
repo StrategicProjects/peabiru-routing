@@ -35,8 +35,8 @@ package's documentation is at
 
 | Function | What it computes |
 |---|---|
-| `build_network()` | a network from one `.pbf`, any number of GTFS feeds and an optional elevation raster (`.tif`); with `cache = TRUE`, kept in the data directory and read from there next time; with `street_names = TRUE`, with the names of the streets; with `car_hierarchy = TRUE`, with the car trips prepared, for networks as large as a country |
-| `save_network()`, `load_network()` | a built network kept in a file, and read back in a fraction of the time of building it |
+| `build_network()` | a network from one `.pbf`, any number of GTFS feeds and an optional elevation raster (`.tif`); with `cache = TRUE`, kept in the data directory and read from there next time; with `street_names = TRUE`, with the names of the streets; with `car_hierarchy = TRUE`, with the car trips prepared, for networks as large as a country; with `car_only = TRUE`, with the streets of cars alone |
+| `save_network()`, `load_network()`, `verify_network()` | a built network kept in a file, and read back in a fraction of the time of building it, or with `mappable = TRUE` used from the file without reading it whole; and the check of all of a file |
 | `travel_time_matrix()` | travel times by `"WALK"`, `"BICYCLE"`, `"CAR"` or public transport (`"TRANSIT"` or any of its modes, reached by walking, bicycle or car), with percentiles over a departure window |
 | `accessibility()` | opportunities reachable from each origin, with five decay functions |
 | `expanded_travel_time_matrix()` | the trip of every departure minute, with its breakdown |

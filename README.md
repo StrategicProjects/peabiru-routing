@@ -124,6 +124,11 @@ crossed South America from the Atlantic to the Andes.
 - **Car trips across a country** (not yet in a release): a network built with
   `car_hierarchy = TRUE` finds the way of a car itinerary or of driving
   directions in milliseconds instead of seconds, with the same travel times.
+- **Networks used from their file** (not yet in a release):
+  `save_network(mappable = TRUE)` writes a file that `load_network()` uses
+  without reading it whole, so that the network of a country opens in
+  milliseconds and takes the memory of the parts in use;
+  `build_network(car_only = TRUE)` keeps the streets of cars alone.
 - **Map matching** (not yet in a release): `match_trace()` finds the
   streets that lines and GPS traces (GPX, KML, GeoJSON, CSV or tables of
   points) follow by car, as a route with every street edge driven, point by

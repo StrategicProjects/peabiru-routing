@@ -174,38 +174,48 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   or without (4.5 GB instead of 5.7 at the peak for Brazil without it).
 - Without the option no result, array or file changes.
 
-### Saved networks used from their file, and networks for cars alone (core, command line)
+### Saved networks used from their file, and networks for cars alone (all packages)
 
-- `Network::save_mappable()` (`--save-network FILE --mappable` on the command
-  line) saves a network so that `Network::open()` uses it where it is: the
-  file is mapped into memory, and the streets, their names and the car
-  hierarchy are not read but looked at as a call needs them. Opening takes
-  the same few milliseconds for a city and for a country, and the memory is that of
-  the parts in use, which the system takes back when it needs it. The
-  results are those of the network read whole, in every function. Public
-  transport, if the network has any, is still read into memory.
-  `Network::to_mappable_bytes()` and `Network::open_bytes()` do the same with
-  bytes that the caller holds or mapped.
-- `Network::open()` checks the header and the lengths of the tables, not the
-  numbers in them; `Network::verify()` (`peabiru verify FILE`) checks all of
-  the file, for after a copy or a download. A damaged file that was not
-  verified may give an error, a wrong answer or a panic, and never reads
-  outside of the file. The file must not be written to or cut short while it is
-  in use. `Network::load()` reads such a file whole, checked as any other.
-- Files are mapped on 64-bit macOS, iOS, Linux, Android and BSD; elsewhere,
-  Windows and WebAssembly included, `open()` reads the file as `load()` does.
-- `BuildOptions::car_only` (`--car-only`) keeps only the streets a car may
-  use, their names and turn restrictions. Car trips and directions
-  take the same time as on the whole network (of ways that take the
-  same time, another may be given); edges have other ids. Other modes and
-  public transport give an error on it, and so do GTFS feeds and elevation
-  rasters on the command line. `Network::is_car_only()` tells one.
+- `save_network(mappable = TRUE)` in R and Python, `toBytes({ mappable: true })`
+  in JavaScript, `Network::save_mappable()` in the core and `--save-network
+  FILE --mappable` on the command line save a network so that it is used where
+  it is. `load_network()` (`Network::open()` in the core), and every command
+  given such a file, map it into memory: the streets, their names and the car
+  hierarchy are not read but looked at as a call needs them. Loading takes a few
+  milliseconds for a city and for a country, and the memory is that of the
+  parts in use, which the system takes back when it needs it. The results are
+  those of the network read whole, in every function. Public transport, if
+  the network has any, is still read into memory.
+- `verify_network()` in R and Python, `verifyNetwork()` in JavaScript,
+  `Network::verify()` in the core and `peabiru verify FILE` check all of a
+  saved network, of any format, for after a copy or a download: loading a
+  mappable one checks its header and the lengths of its tables, not the numbers in
+  them. A damaged file that was not verified may give an error, a wrong answer or a
+  panic, and never a read outside of the file. The file must not be written
+  to or cut short while it is in use; saving a network over its own file is
+  safe. `Network::load()` reads such a file whole, checked as any other.
+- Files are mapped on 64-bit macOS, iOS, Linux, Android and BSD; on Windows
+  they are read whole. In JavaScript, where nothing can be mapped, the bytes
+  are used in the one copy that the WebAssembly module takes: the streets of
+  Helsinki with the car hierarchy take 118 MB instead of 218.
+  `Network::to_mappable_bytes()` and `Network::open_bytes()` do this in the
+  core.
+- `build_network(car_only = TRUE)` (`carOnly: true` in JavaScript,
+  `BuildOptions::car_only` in the core, `--car-only` on the command line)
+  keeps only the streets a car may use, their names and turn restrictions. Car
+  trips and directions take the same time as on a network of all the streets
+  of the same `.pbf` file (of ways that take the same time, another may be
+  given); edges have other ids.
+  Other modes and public transport give an error on it, and so do GTFS feeds
+  when it is built. `info()` gains `car_only` in Python and JavaScript, printing
+  a network says so in R and Python, and the core has `Network::is_car_only()`.
 - `peabiru info FILE --sections` lists what the space of a saved network goes to.
 - **Saved networks**: format 4 is the one used from its file, written only
   when asked for. A network for cars alone is otherwise written in format 3,
   with a mark that earlier versions refuse. Formats 1 to 3 are written, byte for
   byte, as before, and all four are read. The cache of a build for cars alone
-  does not stand for one of all streets, nor the other way round.
+  does not stand for one of all streets, nor the other way round, and is kept
+  in the formats that are read whole.
 - The first directions of a process, across Chile, with the car hierarchy:
   0.02 s instead of 0.9 when the system has the file in memory, 0.7 s
   instead of 1.0 when it has not, with 3 MB of memory and 105 MB of pages of the

@@ -120,6 +120,91 @@ of three countries, with random trips between their streets, on a laptop with
 and car trips to and from public transport. A call that changes the speeds of
 cars (`new_carspeeds`, `carspeed_scale`) searches without it.
 
+### Using the network from its file
+
+Of a saved network of a country a trip needs a small part. Saved with
+`mappable=True`, the file is used by [`load_network()`][peabiru.load_network]
+where it is: the streets, their names and the car hierarchy are looked at in it
+as a call needs them, and nothing of them is read before.
+
+```python
+import os
+import tempfile
+
+path = os.path.join(tempfile.mkdtemp(), "spo.network")
+peabiru.save_network(prepared, path, mappable=True)
+peabiru.verify_network(path)
+
+mapped = peabiru.load_network(path)
+again = peabiru.driving_directions(
+    mapped, points.iloc[[0]], points.iloc[[20]], drop_geometry=True, n_threads=2
+)
+print(again["duration"].sum() == steps["duration"].sum())
+```
+
+```text
+True
+```
+
+It is worth it for large networks, for computers with little memory, and for
+programs that ask for a few trips. With the names of the streets and the car
+hierarchy, in both ways:
+
+| | Chile | Argentina |
+|---|---|---|
+| File, read whole and used from the file | 513 MB, 561 MB | 1.23 GB, 1.32 GB |
+| Loading it | 0.9 s, 4 ms | 2.8 s, 9 ms |
+| First directions across the country | 0.9 s, 17 ms | 2.8 s, 25 ms |
+| The same, with nothing of the file in memory yet | 1.0 s, 0.7 s | 3.7 s, 1.3 s |
+| Memory after them | 1.1 GB, 3 MB | 1.9 GB, 4 MB |
+| Pages of the file in use | none, 105 MB | none, 210 MB |
+
+The system keeps the pages in use while there is room and takes them back
+when there is not. `load_network()` does not check all of such a file, so call
+[`verify_network()`][peabiru.verify_network] once after it was copied or
+downloaded: it takes 2 seconds for Chile and 6.5 for Argentina. Do not write to
+the file while a network uses it; `save_network()` replaces it safely. On
+Windows the file is read whole.
+
+### Cars alone
+
+`build_network(car_only=True)` keeps only the streets a car may use. Any other
+mode is an error, and the directory must have no GTFS feeds. Car trips take the
+same time, to the second, as on a network of all the streets of the same `.pbf`
+file. (Where a network also has GTFS feeds, the stops cut the streets they are
+on, and the rounding of the parts may add a second or two.)
+
+```python
+import shutil
+
+streets = tempfile.mkdtemp()
+shutil.copy(os.path.join(peabiru.sample_data_path(), "spo_osm.pbf"), streets)
+cars = peabiru.build_network(
+    streets, n_threads=2, street_names=True, car_hierarchy=True, car_only=True
+)
+every = peabiru.build_network(streets, n_threads=2, street_names=True)
+
+def seconds(network):
+    return peabiru.driving_directions(
+        network, points.iloc[[0]], points.iloc[[20]], drop_geometry=True, n_threads=2
+    )["duration"].sum()
+
+print(cars.info()["car_only"], seconds(cars) == seconds(every))
+```
+
+```text
+True True
+```
+
+How much smaller the network is depends on how many of its streets are paths.
+The hierarchy is of car trips either way, so that with it a country is only 7
+to 20% smaller:
+
+| Saved network, of all streets and for cars alone | Chile | Argentina | Helsinki |
+|---|---|---|---|
+| With the car hierarchy | 561 MB, 450 MB | 1.32 GB, 1.23 GB | 117 MB, 65 MB |
+| Without it | 318 MB, 213 MB | | 75 MB, 27 MB |
+
 ## The format of OSRM
 
 With `format="osrm"` each pair has one text: the JSON of a route answer in

@@ -3,11 +3,14 @@
 \name{save_network}
 \alias{save_network}
 \alias{load_network}
+\alias{verify_network}
 \title{Save a network to a file and read it back}
 \usage{
-save_network(network, path)
+save_network(network, path, mappable = FALSE)
 
 load_network(path)
+
+verify_network(path)
 }
 \arguments{
 \item{network}{A network built by \code{\link[=build_network]{build_network()}} (or read by
@@ -15,11 +18,17 @@ load_network(path)
 
 \item{path}{A string, the file to write or to read. \code{save_network()}
 creates it, or replaces it if it exists; its directory must exist.}
+
+\item{mappable}{A logical. Whether to write the file so that
+\code{load_network()} uses it where it is, without reading it whole (see the
+section "Large networks"). Defaults to \code{FALSE}.}
 }
 \value{
 \code{save_network()} returns \code{path}, invisibly. \code{load_network()}
 returns a \code{peabiru_network} object, as \code{\link[=build_network]{build_network()}} does, with
-the \code{data_path} of the network that was saved.
+the \code{data_path} of the network that was saved. \code{verify_network()}
+returns \code{NULL}, invisibly, when nothing is wrong with the file, and is
+an error that says what is wrong otherwise.
 }
 \description{
 \code{save_network()} writes a network built by \code{\link[=build_network]{build_network()}} to a file,
@@ -36,6 +45,37 @@ points to memory held by the 'Rust' engine, which \code{saveRDS()} and
 keeping the network in a file of the data directory and reading it
 from there while the data stay the same.
 }
+\section{Large networks}{
+
+With \code{mappable = TRUE} the file is written so that \code{load_network()} uses
+it where it is: the file is mapped into memory, and the streets, their
+names and the car hierarchy are looked at in it as a call needs them,
+instead of being read before. This is for networks as large as a country,
+and for computers with little memory. For Chile with its car hierarchy,
+\code{load_network()} takes 4 milliseconds instead of 0.9 seconds, and the first
+driving directions across the country take 3 MB of memory and some 105 MB
+of pages of the file, which the system takes back when it needs them,
+instead of 1.1 GB. The results are the same, in every function. The file is
+7 to 9\% larger for a country. Public transport, if the network has any, is
+still read into memory.
+
+Of such a file \code{load_network()} checks only the header and the lengths of
+its tables: a damaged one may be loaded, and a call on it may then give an
+error or a wrong answer. \code{verify_network()} checks all of a
+file, in seconds for a country (6.5 for Argentina): call it once after the
+file was copied or downloaded. It takes a saved network of any format; the
+others are checked by \code{load_network()} too.
+
+The file stays in use until the network, and any made from it with
+\code{\link[=apply_transit_scenario]{apply_transit_scenario()}}, is removed and garbage collected (\code{rm()} and
+\code{gc()}), or the session ends. Do not write to it or cut it short
+meanwhile: the results would be anything, and the session may end. To
+replace it, write another file and rename it over this one, which is what
+\code{save_network()} does, also when \code{path} is the file that \code{network} uses.
+On 'Windows' and on 32-bit systems \code{load_network()} reads the file whole,
+and does not hold it.
+}
+
 \section{The file}{
 
 The file is in a binary format of peabiru's own, the same in the 'R',
@@ -51,8 +91,9 @@ the \code{.pbf} and 'GTFS' files: they remain the source of the network.
 
 A network built with \code{street_names = TRUE} keeps its names in the file,
 which is then in format 2; one built with \code{car_hierarchy = TRUE} keeps the
-hierarchy, in format 3, with or without names; any other is in format 1.
-peabiru 0.1.10 and earlier read format 1 only.
+hierarchy, in format 3, with or without names, as does one built with
+\code{car_only = TRUE}; any other is in format 1. With \code{mappable = TRUE} any
+network is in format 4. peabiru 0.1.10 and earlier read format 1 only.
 
 The file is about as large as the network is in memory (tens of
 megabytes for a city with public transport). What the routing functions
@@ -69,6 +110,13 @@ save_network(network, path)
 # in another session, or later in this one
 network <- load_network(path)
 network
+
+# used from its file, which is checked once
+save_network(network, path, mappable = TRUE)
+verify_network(path)
+network <- load_network(path)
+rm(network)
+invisible(gc())
 unlink(path)
 }
 \seealso{

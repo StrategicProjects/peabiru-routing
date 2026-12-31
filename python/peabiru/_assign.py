@@ -513,6 +513,10 @@ def check_messages(verbose: Any, progress: Any) -> None:
 def check_transit_availability_on_date(network: Any, departure: Departure) -> None:
     """Warns when few services run on the date: R5 counts the
     services active on the date over all services."""
+    if network._core.info()["car_only"]:
+        raise ValueError(
+            "the network has no public transport: it was built for cars alone (car_only)"
+        )
     total, active = network._core.transit_availability(departure.yyyymmdd)
     pct = 0.0 if total == 0 else active / total
     if pct == 0:

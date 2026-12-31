@@ -45,13 +45,32 @@
   public transport and calls that change the speeds of cars do not use it.
   Printing the network says that it has it. An interrupt stops the build
   while the hierarchy is made.
+* `save_network()` gains `mappable` (`FALSE` by default). `TRUE` writes a file
+  that `load_network()` uses where it is: the file is mapped into memory, and
+  the streets, their names and the car hierarchy are looked at in it as a
+  call needs them, instead of being read before. The network of Chile then
+  loads in 4 milliseconds instead of 0.9 seconds, and the first driving
+  directions take 3 MB of memory and 105 MB of pages of the file instead of 1.1
+  GB, with the same results. Do not write to the file while a network uses it.
+  On 'Windows' the file is read whole.
+* New function `verify_network()`: checks all of the file of a saved network,
+  of any format, for after a copy or a download. `load_network()` checks only
+  the header and the lengths of the tables of a file saved with `mappable = TRUE`.
+* A network can be built for cars alone: `build_network()` gains `car_only`
+  (`FALSE` by default), which keeps only the streets a car may use. Car trips
+  take the same time as on all the streets of the same `.pbf` file, to the
+  second; any other mode, and 'GTFS' feeds in `data_path`, are an error. With
+  the car hierarchy the saved network is 20% smaller for Chile and 7% for
+  Argentina, and without it 33% for Chile.
+  Printing the network says that it is for cars alone.
 * `save_network()` writes a network with street names in format 2 of the
   file, which peabiru 0.1.10 and earlier do not read; one without is
-  written as before (format 1), and one with the car hierarchy is in
-  format 3; `load_network()` reads all of them. With `cache = TRUE`, the
-  cache of a build with street names, or with the hierarchy, is not taken
-  for one without, nor the other way round.
-* Without `street_names = TRUE` and `car_hierarchy = TRUE` no result changes;
+  written as before (format 1), one with the car hierarchy or for cars alone
+  is in format 3, and any with `mappable = TRUE` in format 4;
+  `load_network()` reads all of them. With `cache = TRUE`, the
+  cache of a build with street names, with the hierarchy or for cars alone is
+  not taken for one without, nor the other way round.
+* Without `street_names`, `car_hierarchy` and `car_only` no result changes;
   with the first, no result of any other function does.
 
 # peabiru 0.1.10

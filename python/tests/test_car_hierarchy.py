@@ -10,6 +10,8 @@ import pytest
 
 import peabiru
 
+from conftest import DEPARTURE
+
 
 @pytest.fixture(scope="module")
 def named():
@@ -46,7 +48,8 @@ def test_car_trips_take_the_same_time_by_the_hierarchy(named, prepared, points):
 
     def trips(network):
         x = peabiru.detailed_itineraries(
-            network, points, points, all_to_all=True, mode="CAR", drop_geometry=True, n_threads=2
+            network, points, points, all_to_all=True, mode="CAR",
+            departure_datetime=DEPARTURE, drop_geometry=True, n_threads=2,
         )
         return x.drop(columns=["distance", "total_distance"])
 

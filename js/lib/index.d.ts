@@ -176,6 +176,22 @@ export interface BuildNetworkInput {
    * each worker that holds a copy of it.
    */
   carHierarchy?: boolean;
+  /**
+   * Keep only the streets a car may use, with their names (`streetNames`)
+   * and turn restrictions, for a smaller network on which only car trips
+   * can be computed (default false). Of the streets of Helsinki, with their
+   * names and the hierarchy, 66 MB of memory instead of 118 when loaded from
+   * the bytes of `toBytes({ mappable: true })`. Car trips take the same time
+   * as on a network of all the streets of the same `pbf`, to the second, and
+   * start and end at the same places; where several ways take the same time
+   * another of them may be given, and the edges have other ids. (Where a
+   * network also has GTFS feeds, the stops cut the streets they are on, and
+   * the rounding of the parts may add a second or two.) Whatever routes on foot, by
+   * bicycle or by public transport rejects with an `Error` on such a network,
+   * and so does building one with `gtfs`. `tif` is not used, since slopes do not
+   * change the times of cars.
+   */
+  carOnly?: boolean;
   /** Receives the warnings of the build (about the raster); by default `console.warn`. */
   onWarning?: WarningHandler;
   /**
@@ -209,6 +225,8 @@ export interface NetworkInfo {
   street_names: boolean;
   /** Whether the car trips of the network were prepared when it was built (`carHierarchy` of `buildNetwork()`). */
   car_hierarchy: boolean;
+  /** Whether the network was built for cars alone (`carOnly` of `buildNetwork()`). */
+  car_only: boolean;
   /** The GTFS feed ids, in loading order. */
   feeds: string[];
   /** Transit stops. */
@@ -271,16 +289,24 @@ export declare class Network {
    * in memory, and the same each time for the same network. What the
    * routing functions keep in a network to make later calls faster is
    * not among them. A network with street names is saved in format 2 of
-   * the bytes, one built with `carHierarchy` in format 3 (with or without
-   * names, and with the hierarchy), any other in format 1; peabiru 0.1.10
-   * and earlier read format 1 only. `signal` gives the call up.
+   * the bytes, one built with `carHierarchy` (with or without names, and
+   * with the hierarchy) or `carOnly` in format 3, any other in format 1;
+   * peabiru 0.1.10 and earlier read format 1 only. `signal` gives the call
+   * up.
+   *
+   * With `mappable: true` the bytes are in format 4, which `loadNetwork()`
+   * uses where they are instead of making the streets, their names and the
+   * car hierarchy from them: loading takes milliseconds and about half the
+   * memory, for some 10 to 20% more bytes. The R and Python packages and the
+   * command line use such a file without reading it whole. The default is
+   * `false`.
    *
    * ```js
    * const bytes = await network.toBytes();
    * await writeFile("city.network", bytes); // Node, from "node:fs/promises"
    * ```
    */
-  toBytes(options?: { signal?: AbortSignal }): Promise<Uint8Array>;
+  toBytes(options?: { mappable?: boolean; signal?: AbortSignal }): Promise<Uint8Array>;
 }
 
 /** The options of `loadNetwork()`. */
@@ -310,6 +336,16 @@ export interface LoadNetworkOptions {
  * change; the message names both versions, and the network is then built
  * again and saved with the version in use).
  *
+ * Bytes saved with `mappable` (`toBytes({ mappable: true })`, or a file of
+ * the R or Python package or the command line) are copied once into the
+ * memory of the WebAssembly module and used there: the streets of Helsinki,
+ * with their names and the car hierarchy, take 118 MB of it instead of 218.
+ * Only their header and the lengths of their tables are checked. Damaged
+ * ones may be loaded, and a call may then give a wrong answer or end in a
+ * `WebAssembly.RuntimeError`, which can leave the module unusable: call
+ * `verifyNetwork()` once on bytes that were downloaded. Your own bytes are
+ * not needed after loading (with workers, the network keeps a copy for them).
+ *
  * ```js
  * const bytes = await network.toBytes(); // kept in a file, in IndexedDB, on a server
  * const net = await peabiru.loadNetwork(bytes, { nThreads: 2 });
@@ -318,6 +354,24 @@ export interface LoadNetworkOptions {
  * ```
  */
 export declare function loadNetwork(bytes: Bytes, options?: LoadNetworkOptions): Promise<Network>;
+
+/**
+ * Check all of the bytes of a saved network, of any format: resolves to
+ * nothing when they are right, and rejects with an `Error` that says what is
+ * wrong with them otherwise. `loadNetwork()` does not look at all of the bytes
+ * saved with `mappable`, so call this once on those that were copied or
+ * downloaded; it checks the others whole each time. Runs on the calling
+ * thread (0.2 seconds for the streets of Helsinki with their car hierarchy) and
+ * takes the memory of loading the network, which is free again when it ends.
+ *
+ * ```js
+ * const bytes = await network.toBytes({ mappable: true });
+ * await peabiru.verifyNetwork(bytes);
+ * const net = await peabiru.loadNetwork(bytes);
+ * net.free();
+ * ```
+ */
+export declare function verifyNetwork(bytes: Bytes): Promise<void>;
 
 /**
  * Build a transport network from an OpenStreetMap extract, zero or more

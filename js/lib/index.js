@@ -79,7 +79,7 @@ const RAW = {
   fare_setup: rawFareSetup,
   fare_check: rawFareCheck,
   pareto: rawPareto,
-  to_bytes: (raw) => raw.to_bytes(),
+  to_bytes: (raw, mappable) => raw.to_bytes(mappable),
   transit_scenario_summary: rawTransitScenarioSummary,
 };
 
@@ -1013,6 +1013,7 @@ function mcSeed(seed, opt, fares) {
 
 /** Refuses a date without public transport service; warns when few services run. */
 async function checkTransitAvailabilityOnDate(network, departure, warn, signal) {
+  if (network.info().car_only) throw new Error("the network has no public transport: it was built for cars alone (carOnly)");
   const [total, active] = await network._availability(departure.yyyymmdd, signal);
   const pct = total === 0 ? 0 : active / total;
   if (pct === 0) {
@@ -1109,7 +1110,7 @@ const snakeCase = (s) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 function engineError(e) {
   if (!(e instanceof Error) || e.name === "AbortError") return e;
   const options = new Set([...Object.keys(DEFAULTS), "fareStructure", "maxFare", "fareCutoffs", "suboptimalMinutes",
-    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "edgeIds", "byTrip", "waitFactor", "capacity", "capacityLimit", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
+    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "edgeIds", "carOnly", "byTrip", "waitFactor", "capacity", "capacityLimit", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
     "cutoffs", "breakdown", "arrivalDatetime", "zoom", "polygonOutput", "radius", "gpsAccuracy", "baseFare", "nFacilities", "minGain",
     "unreachableTime"].map(snakeCase));
   let message = e.message.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, (w) => {
@@ -1187,8 +1188,8 @@ async function spawnWorker() {
 class Pool {
   constructor(size, module, input) {
     this.module = module;
-    // { pbf, feeds, tif, elevation, streetNames, carHierarchy }, what every
-    // worker builds its network from, or { saved }, the bytes of a saved network that each reads
+    // { pbf, feeds, tif, elevation, streetNames, carHierarchy, carOnly }, what
+    // every worker builds its network from, or { saved }, the bytes of a saved network that each reads
     this.input = input;
     this.queue = [];
     // key -> the slot that last ran a task with that key (see pump())
@@ -1225,8 +1226,8 @@ class Pool {
           (e) => this.crash(slot, e),
         );
         this.refs();
-        const { saved, pbf, feeds, tif, elevation, streetNames, carHierarchy } = this.input;
-        worker.post({ type: "build", module: this.module, saved, pbf, feeds, tif, elevation, streetNames, carHierarchy }, []);
+        const { saved, pbf, feeds, tif, elevation, streetNames, carHierarchy, carOnly } = this.input;
+        worker.post({ type: "build", module: this.module, saved, pbf, feeds, tif, elevation, streetNames, carHierarchy, carOnly }, []);
       },
       (e) => this.failed(slot, e),
     );
@@ -1455,7 +1456,7 @@ export class Network {
     if (raw) {
       this.#raw = raw;
       const [stops, patterns, services, frequencies] = raw.transit_sizes();
-      this.#info = { vertices: raw.n_vertices(), edges: raw.n_edges(), elevation: raw.elevation(), street_names: raw.has_street_names(), car_hierarchy: raw.has_car_hierarchy(), feeds: Array.from(raw.feed_ids()), stops, patterns, services, frequencies: frequencies === 1 };
+      this.#info = { vertices: raw.n_vertices(), edges: raw.n_edges(), elevation: raw.elevation(), street_names: raw.has_street_names(), car_hierarchy: raw.has_car_hierarchy(), car_only: raw.is_car_only(), feeds: Array.from(raw.feed_ids()), stops, patterns, services, frequencies: frequencies === 1 };
       this.#warnings = Array.from(raw.build_warnings());
     } else {
       this.#pool = pool;
@@ -1516,15 +1517,19 @@ export class Network {
 
   /**
    * The network as bytes, to keep (in a file, in IndexedDB, on a server)
-   * and give to `loadNetwork()` later instead of building it again.
+   * and give to `loadNetwork()` later instead of building it again. With
+   * `mappable`, in the format that `loadNetwork()` uses without a second
+   * copy in memory.
    */
   async toBytes(options) {
     this.#alive();
     const o = optionsObject(options);
     for (const k of Object.keys(o)) {
-      if (k !== "signal") throw new TypeError(`unknown option '${k}'`);
+      if (!["mappable", "signal"].includes(k)) throw new TypeError(`unknown option '${k}'`);
     }
-    return await this._one("to_bytes", [], o.signal);
+    const mappable = o.mappable === undefined ? false : o.mappable;
+    assertFlag(mappable, "mappable");
+    return await this._one("to_bytes", [scalar(mappable)], o.signal);
   }
 
   /**
@@ -1675,13 +1680,14 @@ async function buildThreads(o) {
  * Build a transport network from an OpenStreetMap extract (`pbf`), zero
  * or more GTFS feeds and an optional elevation raster (`tif`);
  * `streetNames` keeps the names of the streets, for `streetEdges()`, and
- * `carHierarchy` a hierarchy of the car trips, which makes them faster.
+ * `carHierarchy` a hierarchy of the car trips, which makes them faster;
+ * `carOnly` keeps only what a car needs.
  */
 export async function buildNetwork(input) {
   if (input === null || typeof input !== "object") fail("input", "Must be an object {pbf, gtfs}", TypeError);
   const o = optionsObject(input, "input");
   for (const k of Object.keys(o)) {
-    if (!["pbf", "gtfs", "tif", "elevation", "streetNames", "carHierarchy", "onWarning", "nThreads", "useWorkers"].includes(k)) throw new TypeError(`unknown option '${k}'`);
+    if (!["pbf", "gtfs", "tif", "elevation", "streetNames", "carHierarchy", "carOnly", "onWarning", "nThreads", "useWorkers"].includes(k)) throw new TypeError(`unknown option '${k}'`);
   }
   const warn = warner(o);
   const pbf = bytesOf(o.pbf, "pbf");
@@ -1708,6 +1714,8 @@ export async function buildNetwork(input) {
   assertFlag(streetNames, "streetNames");
   const carHierarchy = o.carHierarchy === undefined ? false : o.carHierarchy;
   assertFlag(carHierarchy, "carHierarchy");
+  const carOnly = o.carOnly === undefined ? false : o.carOnly;
+  assertFlag(carOnly, "carOnly");
   const threads = await buildThreads(o);
   const useWorkers = o.useWorkers === undefined ? o.nThreads !== undefined && o.nThreads !== 1 : o.useWorkers;
   assertFlag(useWorkers, "useWorkers");
@@ -1715,7 +1723,13 @@ export async function buildNetwork(input) {
   await init();
   let network;
   if (!useWorkers) {
-    network = new Network(PRIVATE, RawNetwork.build(pbf, feeds, tif, elevation, scalar(streetNames), scalar(carHierarchy)), null, tif !== undefined);
+    let raw;
+    try {
+      raw = RawNetwork.build(pbf, feeds, tif, elevation, scalar(streetNames), scalar(carHierarchy), scalar(carOnly));
+    } catch (e) {
+      throw engineError(e);
+    }
+    network = new Network(PRIVATE, raw, null, tif !== undefined);
   } else {
     const pool = new Pool(threads, wasmModule, {
       pbf: shareBytes(pbf),
@@ -1724,12 +1738,13 @@ export async function buildNetwork(input) {
       elevation,
       streetNames: scalar(streetNames),
       carHierarchy: scalar(carHierarchy),
+      carOnly: scalar(carOnly),
     });
     try {
       await pool.ready;
     } catch (e) {
       pool.close();
-      throw e;
+      throw engineError(e);
     }
     network = new Network(PRIVATE, null, pool, tif !== undefined);
   }
@@ -1740,7 +1755,8 @@ export async function buildNetwork(input) {
 /**
  * Read a network from the bytes that `network.toBytes()` gave (or that
  * another package of peabiru saved), in a fraction of the time of
- * building it.
+ * building it. Those saved with `mappable` are used where they are, in the
+ * copy that the WebAssembly module takes.
  */
 export async function loadNetwork(bytes, options) {
   const saved = bytesOf(bytes, "bytes");
@@ -1770,6 +1786,16 @@ export async function loadNetwork(bytes, options) {
   }
   for (const w of network.buildWarnings()) warn(w);
   return network;
+}
+
+/**
+ * Check all of the bytes of a saved network, of any format: rejects with an
+ * error that says what is wrong with them.
+ */
+export async function verifyNetwork(bytes) {
+  const saved = bytesOf(bytes, "bytes");
+  await init();
+  RawNetwork.verify_saved(saved);
 }
 
 // ---------------------------------------------------------------------------

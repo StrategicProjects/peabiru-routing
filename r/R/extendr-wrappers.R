@@ -20,9 +20,10 @@ rs_check_output_ids <- function(ids) .Call(wrap__rs_check_output_ids, ids)
 #' it) and the directory are kept with the network as notes, so that a
 #' saved network carries them. `street_names` keeps the names of the
 #' streets, for `street_edges()`; `car_hierarchy` makes the hierarchy of
-#' the car trips, which an interrupt stops.
+#' the car trips, which an interrupt stops; `car_only` keeps only what a
+#' car needs.
 #' @noRd
-rs_build_network <- function(data_path, n_threads, elevation, has_tif, street_names, car_hierarchy) .Call(wrap__rs_build_network, data_path, n_threads, elevation, has_tif, street_names, car_hierarchy)
+rs_build_network <- function(data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only) .Call(wrap__rs_build_network, data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only)
 
 #' `rs_build_network()` through the cache file of the directory: a list
 #' with the network (`ptr`), whether it was read from the cache
@@ -30,15 +31,22 @@ rs_build_network <- function(data_path, n_threads, elevation, has_tif, street_na
 #' and why the network built could not be saved there (`save_error`, or
 #' `NULL`). `rebuild` builds and replaces a valid cache too.
 #' @noRd
-rs_build_network_cached <- function(data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, rebuild) .Call(wrap__rs_build_network_cached, data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, rebuild)
+rs_build_network_cached <- function(data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only, rebuild) .Call(wrap__rs_build_network_cached, data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only, rebuild)
 
-#' Write the network to a file.
+#' Write the network to a file; with `mappable`, in the format that
+#' `rs_load_network()` uses from the file.
 #' @noRd
-rs_save_network <- function(ptr, path) .Call(wrap__rs_save_network, ptr, path)
+rs_save_network <- function(ptr, path, mappable) .Call(wrap__rs_save_network, ptr, path, mappable)
 
-#' Read a network from a file `rs_save_network()` wrote.
+#' Read a network from a file `rs_save_network()` wrote, or use it from the
+#' file when it was written so.
 #' @noRd
 rs_load_network <- function(path) .Call(wrap__rs_load_network, path)
+
+#' Check the whole file of a saved network, of any format: an error that
+#' says what is wrong with it.
+#' @noRd
+rs_verify_network <- function(path) .Call(wrap__rs_verify_network, path)
 
 #' The note kept with the network under `key`, or `NULL`.
 #' @noRd
@@ -56,7 +64,8 @@ rs_network_build_warnings <- function(ptr) .Call(wrap__rs_network_build_warnings
 
 #' Sizes of the network, for `print()`, and whether it keeps the names of
 #' its streets (`street_names`) and the hierarchy of its car trips
-#' (`car_hierarchy`).
+#' (`car_hierarchy`), and whether it was built for cars alone
+#' (`car_only`).
 #' @noRd
 rs_network_info <- function(ptr) .Call(wrap__rs_network_info, ptr)
 

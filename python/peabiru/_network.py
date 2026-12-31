@@ -74,7 +74,8 @@ class Network:
             directions of [`match_trace()`][peabiru.match_trace]);
             ``car_hierarchy`` (whether its car trips were prepared when it
             was built, with the ``car_hierarchy`` of
-            [`build_network()`][peabiru.build_network]); ``feeds`` (the
+            [`build_network()`][peabiru.build_network]); ``car_only``
+            (whether it was built for cars alone); ``feeds`` (the
             GTFS feed ids), ``stops``, ``patterns``, ``services`` and
             ``frequencies`` (whether any trip is frequency-based) of the
             public transport layer.
@@ -100,9 +101,12 @@ class Network:
             "<peabiru.Network>",
             f"  data path: {self.data_path}",
             f"  streets:   {i['vertices']:,} vertices, {i['edges']:,} edges"
+            + (", for cars alone" if i["car_only"] else "")
             + (f", with {' and '.join(kept)}" if kept else ""),
         ]
-        if not i["feeds"]:
+        if i["car_only"]:
+            lines.append("  transit:   none (built for cars alone)")
+        elif not i["feeds"]:
             lines.append("  transit:   none (no GTFS feed)")
         else:
             freq = ", frequency-based trips" if i["frequencies"] else ""
@@ -139,7 +143,7 @@ def _from_bytes(data: bytes) -> Network:
     return _from_core(_peabiru.network_from_bytes(data))
 
 
-def save_network(network: Network, path: PathLike) -> str:
+def save_network(network: Network, path: PathLike, mappable: bool = False) -> str:
     """Save a network to a file.
 
     Writes a network built by [`build_network()`][peabiru.build_network] to
@@ -165,8 +169,9 @@ def save_network(network: Network, path: PathLike) -> str:
     A network built with ``street_names=True`` keeps its names in the
     file, which is then in format 2; one built with
     ``car_hierarchy=True`` keeps the hierarchy, in format 3, with or
-    without names; any other is in format 1. peabiru 0.1.10 and earlier
-    read format 1 only.
+    without names, as does one built with ``car_only=True``; any other is
+    in format 1. With ``mappable=True`` any network is in format 4.
+    peabiru 0.1.10 and earlier read format 1 only.
 
     The file is about as large as the network is in memory (tens of
     megabytes for a city with public transport). What the routing
@@ -182,6 +187,11 @@ def save_network(network: Network, path: PathLike) -> str:
     path : str or os.PathLike
         The file to write. It is created, or replaced if it exists; its
         directory must exist.
+    mappable : bool, default False
+        Whether to write the file so that
+        [`load_network()`][peabiru.load_network] uses it where it is,
+        without reading it whole, for networks as large as a country (see
+        the Notes).
 
     Returns
     -------
@@ -192,6 +202,33 @@ def save_network(network: Network, path: PathLike) -> str:
     ------
     OSError
         If the file cannot be written.
+
+    Notes
+    -----
+    With ``mappable=True`` the file is mapped into memory by
+    [`load_network()`][peabiru.load_network], and the streets, their names
+    and the car hierarchy are looked at in it as a call needs them, instead
+    of being read before. This is for networks as large as a country, and for
+    computers with little memory. For Chile with its car hierarchy,
+    ``load_network()`` takes 4 milliseconds instead of 0.9 seconds, and the
+    first driving directions across the country take 3 MB of memory and some
+    105 MB of pages of the file, which the system takes back when it needs
+    them, instead of 1.1 GB. The results are the same, in every function.
+    The file is 7 to 9% larger for a country. Public transport, if the
+    network has any, is still read into memory.
+
+    Such a file is not checked whole when it is loaded: call
+    [`verify_network()`][peabiru.verify_network] once after it was copied
+    or downloaded.
+
+    The file stays in use until the network, and any made from it with
+    [`apply_transit_scenario()`][peabiru.apply_transit_scenario], is
+    deleted. Do not write to it or cut it short meanwhile: the results
+    would be anything, and the process may end. To replace it, write
+    another file and rename it over this one, which is what
+    ``save_network()`` does, also when ``path`` is the file that
+    ``network`` uses. On Windows and on 32-bit systems ``load_network()``
+    reads the file whole, and does not hold it.
 
     Examples
     --------
@@ -207,10 +244,11 @@ def save_network(network: Network, path: PathLike) -> str:
     if isinstance(path, os.PathLike):
         path = os.fspath(path)
     assert_string(path, "path")
+    assert_flag(mappable, "mappable")
     path = os.path.expanduser(path)
     if os.path.isdir(path):
         raise IsADirectoryError(f"'{path}' is a directory: 'path' must name a file")
-    network._core.save(path)
+    network._core.save(path, bool(scalar(mappable)))
     return path
 
 
@@ -221,6 +259,14 @@ def load_network(path: PathLike) -> Network:
     that is cut short or damaged, or that was written in another version
     of the format, is an error and never a network that fails later. See
     [`save_network()`][peabiru.save_network] for the file.
+
+    A file saved with ``mappable=True`` is mapped into memory and used
+    where it is, instead of being read: this takes milliseconds whatever
+    its size. Only its header and the lengths of its tables are checked, so
+    a damaged one may be loaded, and a call on it may then give an error or
+    a wrong answer; [`verify_network()`][peabiru.verify_network] checks it
+    whole. Do not change the file while the network is in use (see the Notes
+    of [`save_network()`][peabiru.save_network]).
 
     Parameters
     ----------
@@ -252,17 +298,69 @@ def load_network(path: PathLike) -> Network:
     >>> peabiru.load_network(path).info()["feeds"]
     ['spo_gtfs']
     """
+    core = _peabiru.load_network(_network_file(path))
+    network = _from_core(core)
+    for message in core.build_warnings():
+        warnings.warn(message, stacklevel=2)
+    return network
+
+
+def verify_network(path: PathLike) -> None:
+    """Check the whole file of a saved network.
+
+    A file saved with ``mappable=True`` is used from where it is by
+    [`load_network()`][peabiru.load_network], which does not read all of
+    it, and so does not see all that may be wrong with it. This function
+    does: that its bytes are those that were written, that every number in it
+    that stands for a street, a name or a place in a table is one that is
+    there, and that what was worked out from the streets and saved with
+    them is what they give. Call it once after a file was copied or downloaded.
+    It takes seconds for a country (6.5 for Argentina).
+
+    It takes a file of any format; those saved without ``mappable`` are
+    checked by [`load_network()`][peabiru.load_network] too, each time.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        The file to check, which [`save_network()`][peabiru.save_network]
+        wrote.
+
+    Returns
+    -------
+    None
+        When nothing is wrong with the file.
+
+    Raises
+    ------
+    FileNotFoundError
+        If there is no file at ``path``.
+    ValueError
+        If anything is wrong with the file; the message says what.
+
+    Examples
+    --------
+    >>> import os, tempfile
+    >>> import peabiru
+    >>> network = peabiru.build_network(peabiru.sample_data_path(), n_threads=2)
+    >>> path = os.path.join(tempfile.mkdtemp(), "spo.network")
+    >>> _ = peabiru.save_network(network, path, mappable=True)
+    >>> peabiru.verify_network(path)
+    >>> peabiru.load_network(path).info() == network.info()
+    True
+    """
+    _peabiru.verify_network(_network_file(path))
+
+
+def _network_file(path: PathLike) -> str:
+    """The file of a saved network, which must be there."""
     if isinstance(path, os.PathLike):
         path = os.fspath(path)
     assert_string(path, "path")
     path = os.path.expanduser(path)
     if not os.path.isfile(path):
         raise FileNotFoundError(f"File '{path}' does not exist")
-    core = _peabiru.load_network(path)
-    network = _from_core(core)
-    for message in core.build_warnings():
-        warnings.warn(message, stacklevel=2)
-    return network
+    return path
 
 
 def assert_network(x: Any) -> None:
@@ -283,6 +381,7 @@ def build_network(
     cache: bool = False,
     street_names: bool = False,
     car_hierarchy: bool = False,
+    car_only: bool = False,
 ) -> Network:
     """Build a transport network.
 
@@ -384,6 +483,9 @@ def build_network(
         built, for them to take milliseconds on a network as large as a
         country (see the Notes). The build takes longer, and the network
         more memory.
+    car_only : bool, default False
+        Whether to keep only the streets a car may use, for a smaller
+        network on which only car trips can be computed (see the Notes).
 
     Returns
     -------
@@ -433,6 +535,24 @@ def build_network(
     then found in 1.5 milliseconds on average instead of 9 seconds. Ctrl-C
     stops the build while the hierarchy is made.
 
+    With ``car_only=True`` the network keeps only what a car needs: the
+    streets open to cars, their names (with ``street_names=True``) and their
+    turn restrictions. It takes less memory, and less space when it is
+    saved: of Chile, with the names and the car hierarchy, a file of 450 MB
+    instead of 561; of Argentina, 1,232 MB instead of 1,320; of the streets
+    of Helsinki, where more of them are paths, 65 MB instead of 117. Without the
+    hierarchy, which is of car trips either way, the difference is larger:
+    213 MB instead of 318 for Chile. Car trips take the same time as on a
+    network of all the streets of the same ``.pbf`` file, to the second, and
+    start and end at the same places; where several ways take the same time,
+    another of them may be given. (Where a network also has GTFS feeds, the
+    stops cut the streets they are on, and the rounding of the parts may add
+    a second or two.) The edges have other ids. Whatever routes on foot, by
+    bicycle or by public transport is a ``ValueError`` on such a network, and
+    building one from a ``data_path`` with GTFS feeds is an error: keep the
+    ``.pbf`` file in a directory without them. A ``.tif`` raster is not used,
+    since slopes do not change the times of cars.
+
     With ``cache=True`` the network is kept in the file
     ``peabiru.network`` of ``data_path`` (written as
     [`save_network()`][peabiru.save_network] writes) and read from there
@@ -445,8 +565,8 @@ def build_network(
     from the same files with the same options: the ``.pbf`` file, the GTFS
     feeds in the order the directory lists them and, with slope costs, the
     ``.tif`` raster, each compared by its name, size and modification
-    time; ``elevation``, ``street_names``, ``car_hierarchy``, and whether
-    ``data_path`` holds a raster. Otherwise the network is built and the cache replaced; so is a cache
+    time; ``elevation``, ``street_names``, ``car_hierarchy``, ``car_only``,
+    and whether ``data_path`` holds a raster. Otherwise the network is built and the cache replaced; so is a cache
     that is cut short or damaged, which is never an error. A file replaced
     by another of the same size and the same modification time (copied
     with its times kept) is not noticed: then use ``overwrite=True``, or
@@ -463,7 +583,9 @@ def build_network(
     the routing functions keep in a network to make later calls faster
     (the contraction hierarchies of the travel time matrices, for
     instance, but not that of ``car_hierarchy``, which is part of the
-    network); a network read from it makes them again when first needed. The file is
+    network); a network read from it makes them again when first needed. The
+    cache is read whole; to use a network from its file, save it with
+    ``save_network(mappable=True)``. The file is
     peabiru's own: keep nothing else under that name in ``data_path``.
 
     Examples
@@ -494,6 +616,7 @@ def build_network(
     assert_flag(cache, "cache")
     assert_flag(street_names, "street_names")
     assert_flag(car_hierarchy, "car_hierarchy")
+    assert_flag(car_only, "car_only")
     threads = assign_n_threads(n_threads)
 
     # the elevation model
@@ -538,7 +661,7 @@ def build_network(
         # one rule for the validity of the cache, in the engine
         core, loaded, cache_file, reason, save_error = _peabiru.build_network_cached(
             data_path, threads, elevation, any_tif, bool(scalar(street_names)),
-            bool(scalar(car_hierarchy)), overwrite,
+            bool(scalar(car_hierarchy)), bool(scalar(car_only)), overwrite,
         )
         if verbose and not loaded:
             print(f"Not using the cache '{cache_file}': {reason}.", file=sys.stderr)
@@ -550,7 +673,7 @@ def build_network(
     else:
         core = _peabiru.build_network(
             data_path, threads, elevation, any_tif, bool(scalar(street_names)),
-            bool(scalar(car_hierarchy)),
+            bool(scalar(car_hierarchy)), bool(scalar(car_only)),
         )
     # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
     network = Network(core, data_path, core.info()["elevation"], any_tif)

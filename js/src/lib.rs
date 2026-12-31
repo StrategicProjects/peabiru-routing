@@ -89,9 +89,12 @@ fn route_err(e: RouteError) -> JsError {
 }
 
 fn transit(n: &Network) -> Result<&TransitLayer, JsError> {
-    n.net
-        .transit()
-        .ok_or_else(|| err("the network has no public transport (no GTFS feed)"))
+    n.net.transit().ok_or_else(|| {
+        err(match n.net.is_car_only() {
+            true => "the network has no public transport: it was built for cars alone (car_only)",
+            false => "the network has no public transport (no GTFS feed)",
+        })
+    })
 }
 
 /// Points as `(lat, lon)` from two coordinate columns.
@@ -125,7 +128,7 @@ impl Network {
     /// slope cost function `elevation` (`"TOBLER"`, `"MINETTI"` or
     /// `"NONE"`); `street_names` keeps the names of the streets, for
     /// `streetEdges()`; `car_hierarchy` makes the hierarchy of the car
-    /// trips.
+    /// trips; `car_only` keeps only what a car needs.
     pub fn build(
         pbf: &[u8],
         feeds: Array,
@@ -133,10 +136,12 @@ impl Network {
         elevation: &str,
         street_names: bool,
         car_hierarchy: bool,
+        car_only: bool,
     ) -> Result<Network, JsError> {
         let mut opts = BuildOptions::default();
         opts.street_names = street_names;
         opts.car_hierarchy = car_hierarchy;
+        opts.car_only = car_only;
         opts.elevation = peabiru_core::Elevation::from_name(elevation)
             .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
         let mut owned: Vec<(String, Vec<u8>)> = Vec::with_capacity(feeds.length() as usize);
@@ -169,15 +174,29 @@ impl Network {
     }
 
     /// The network as the bytes of a saved network, which `from_saved`
-    /// and the other packages of peabiru read.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.net.to_bytes()
+    /// and the other packages of peabiru read; with `mappable`, in the
+    /// format that is used where it is.
+    pub fn to_bytes(&self, mappable: bool) -> Vec<u8> {
+        match mappable {
+            true => self.net.to_mappable_bytes(),
+            false => self.net.to_bytes(),
+        }
     }
 
     /// The network that `to_bytes` (or another package of peabiru) saved.
-    pub fn from_saved(bytes: &[u8]) -> Result<Network, JsError> {
-        let net = peabiru_core::Network::from_bytes(bytes).map_err(err)?;
+    /// `bytes` is the copy that comes into the memory of the module; saved
+    /// with `mappable` it is kept, and the streets are used from it, with
+    /// no second copy.
+    pub fn from_saved(bytes: Vec<u8>) -> Result<Network, JsError> {
+        let net = peabiru_core::Network::open_bytes(bytes).map_err(err)?;
         Ok(Network { net })
+    }
+
+    /// Check all of the bytes of a saved network, of any format: an error
+    /// that says what is wrong with them.
+    pub fn verify_saved(bytes: Vec<u8>) -> Result<(), JsError> {
+        let net = peabiru_core::Network::open_bytes(bytes).map_err(err)?;
+        net.verify().map_err(err)
     }
 
     /// Whether the network was built with an elevation raster at hand (it
@@ -213,6 +232,11 @@ impl Network {
     /// Whether the network keeps the hierarchy of its car trips.
     pub fn has_car_hierarchy(&self) -> bool {
         self.net.has_car_hierarchy()
+    }
+
+    /// Whether the network was built for cars alone.
+    pub fn is_car_only(&self) -> bool {
+        self.net.is_car_only()
     }
 
     /// The feed ids, in loading order.

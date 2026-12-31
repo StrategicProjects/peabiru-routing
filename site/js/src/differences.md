@@ -113,7 +113,8 @@ three packages; they are listed here as they apply to JavaScript.
   [`drivingDirections()`](api.md#drivingDirections) and the directions of
   [`matchTrace()`](api.md#matchTrace), and `carHierarchy`, which prepares
   the car trips of `detailedItineraries()`, `tripOptions()` and
-  `drivingDirections()` for large networks.
+  `drivingDirections()` for large networks. `carOnly` keeps only the streets
+  a car may use.
 
 <!-- diff:verbose-progress -->
 - `verbose` and `progress` are checked, but nothing is printed: no

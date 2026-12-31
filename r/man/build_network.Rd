@@ -13,7 +13,8 @@ build_network(
   n_threads = Inf,
   cache = FALSE,
   street_names = FALSE,
-  car_hierarchy = FALSE
+  car_hierarchy = FALSE,
+  car_only = FALSE
 )
 }
 \arguments{
@@ -57,6 +58,10 @@ Defaults to \code{FALSE}.}
 when the network is built, for them to take milliseconds on a network
 as large as a country (see the section "Car hierarchy"). The build takes
 longer, and the network more memory. Defaults to \code{FALSE}.}
+
+\item{car_only}{A logical. Whether to keep only the streets a car may
+use, for a smaller network on which only car trips can be computed (see
+the section "Cars alone"). Defaults to \code{FALSE}.}
 }
 \value{
 A \code{peabiru_network} object to pass to the routing functions
@@ -168,6 +173,28 @@ instead of 9 seconds. An interrupt (Ctrl-C) stops the build while the
 hierarchy is made.
 }
 
+\section{Cars alone}{
+
+With \code{car_only = TRUE} the network keeps only what a car needs: the
+streets open to cars, their names (with \code{street_names = TRUE}) and their
+turn restrictions. It takes less memory, and less space when it is saved:
+of Chile, with the names and the car hierarchy, a file of 450 MB instead of
+561; of Argentina, 1,232 MB instead of 1,320; of the streets of Helsinki,
+where more of them are paths, 65 MB instead of 117. Without the hierarchy, which
+is of car trips either way, the difference is larger: 213 MB instead of
+318 for Chile.
+
+Car trips take the same time as on a network of all the streets of the same
+\code{.pbf} file, to the second, and start and end at the same places; where
+several ways take the same time, another of them may be given. (Where a
+network also has 'GTFS' feeds, the stops cut the streets they are on, and
+the rounding of the parts may add a second or two.) The edges have other
+ids. Whatever routes on foot, by bicycle or by public transport is an error
+on such a network, and so is building one from a \code{data_path} with 'GTFS'
+feeds: keep the \code{.pbf} file in a directory without them. A \code{.tif} raster is
+not used, since slopes do not change the times of cars.
+}
+
 \section{Cache}{
 
 With \code{cache = TRUE} the network is kept in the file \code{peabiru.network}
@@ -181,8 +208,8 @@ The cache is used only when it was written by this version of peabiru
 from the same files with the same options: the \code{.pbf} file, the 'GTFS'
 feeds in the order the directory lists them and, with slope costs, the
 \code{.tif} raster, each compared by its name, size and modification time;
-\code{elevation}, \code{street_names}, \code{car_hierarchy}, and whether \code{data_path}
-holds a raster. Otherwise the network is built and the cache replaced; so is a cache that
+\code{elevation}, \code{street_names}, \code{car_hierarchy}, \code{car_only}, and whether
+\code{data_path} holds a raster. Otherwise the network is built and the cache replaced; so is a cache that
 is cut short or damaged, which is never an error. A file replaced by another of the
 same size and the same modification time (copied with its times kept)
 is not noticed: then use \code{overwrite = TRUE}, or delete the file. A
@@ -198,8 +225,9 @@ Like \code{\link[=save_network]{save_network()}}, the cache leaves out what the 
 keep in a network to make later calls faster (the contraction
 hierarchies of the travel time matrices, for instance, but not that of
 \code{car_hierarchy}, which is part of the network); a network read from
-it makes them again when first needed. The file is peabiru's own: keep
-nothing else under that name in \code{data_path}.
+it makes them again when first needed. The cache is read whole; to use a
+network from its file, save it with \code{save_network(mappable = TRUE)}. The
+file is peabiru's own: keep nothing else under that name in \code{data_path}.
 }
 
 \examples{

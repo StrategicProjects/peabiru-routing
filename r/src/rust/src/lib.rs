@@ -280,9 +280,12 @@ fn network(ptr: &Robj) -> Result<&Network> {
 }
 
 fn transit(n: &Network) -> Result<&TransitLayer> {
-    n.net
-        .transit()
-        .ok_or_else(|| err("the network has no public transport (no GTFS feed)"))
+    n.net.transit().ok_or_else(|| {
+        err(match n.net.is_car_only() {
+            true => "the network has no public transport: it was built for cars alone (car_only)",
+            false => "the network has no public transport (no GTFS feed)",
+        })
+    })
 }
 
 fn threads(n: i32) -> usize {
@@ -371,7 +374,8 @@ fn rs_core_version() -> &'static str {
 /// it) and the directory are kept with the network as notes, so that a
 /// saved network carries them. `street_names` keeps the names of the
 /// streets, for `street_edges()`; `car_hierarchy` makes the hierarchy of
-/// the car trips, which an interrupt stops.
+/// the car trips, which an interrupt stops; `car_only` keeps only what a
+/// car needs.
 /// @noRd
 #[extendr]
 fn rs_build_network(
@@ -381,11 +385,13 @@ fn rs_build_network(
     has_tif: bool,
     street_names: bool,
     car_hierarchy: bool,
+    car_only: bool,
 ) -> Result<Robj> {
     let mut opts = BuildOptions::default();
     opts.n_threads = threads(n_threads);
     opts.street_names = street_names;
     opts.car_hierarchy = car_hierarchy;
+    opts.car_only = car_only;
     opts.elevation = peabiru_core::Elevation::from_name(elevation)
         .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
     let lister = format!("get_gtfs_errors({data_path:?})");
@@ -404,6 +410,7 @@ fn rs_build_network(
 /// and why the network built could not be saved there (`save_error`, or
 /// `NULL`). `rebuild` builds and replaces a valid cache too.
 /// @noRd
+#[allow(clippy::too_many_arguments)]
 #[extendr]
 fn rs_build_network_cached(
     data_path: &str,
@@ -412,12 +419,14 @@ fn rs_build_network_cached(
     has_tif: bool,
     street_names: bool,
     car_hierarchy: bool,
+    car_only: bool,
     rebuild: bool,
 ) -> Result<Robj> {
     let mut opts = BuildOptions::default();
     opts.n_threads = threads(n_threads);
     opts.street_names = street_names;
     opts.car_hierarchy = car_hierarchy;
+    opts.car_only = car_only;
     opts.elevation = peabiru_core::Elevation::from_name(elevation)
         .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
     let mut cache = peabiru_core::CacheParams::default();
@@ -448,20 +457,36 @@ fn rs_build_network_cached(
     .into())
 }
 
-/// Write the network to a file.
+/// Write the network to a file; with `mappable`, in the format that
+/// `rs_load_network()` uses from the file.
 /// @noRd
 #[extendr]
-fn rs_save_network(ptr: Robj, path: &str) -> Result<()> {
-    network(&ptr)?.net.save(path).map_err(err)
+fn rs_save_network(ptr: Robj, path: &str, mappable: bool) -> Result<()> {
+    let net = &network(&ptr)?.net;
+    match mappable {
+        true => net.save_mappable(path),
+        false => net.save(path),
+    }
+    .map_err(err)
 }
 
-/// Read a network from a file `rs_save_network()` wrote.
+/// Read a network from a file `rs_save_network()` wrote, or use it from the
+/// file when it was written so.
 /// @noRd
 #[extendr]
 fn rs_load_network(path: &str) -> Result<Robj> {
-    let net = peabiru_core::Network::load(path).map_err(err)?;
+    let net = peabiru_core::Network::open(path).map_err(err)?;
     let ptr = ExternalPtr::new(Network { net });
     Ok(ptr.into())
+}
+
+/// Check the whole file of a saved network, of any format: an error that
+/// says what is wrong with it.
+/// @noRd
+#[extendr]
+fn rs_verify_network(path: &str) -> Result<()> {
+    let net = peabiru_core::Network::open(path).map_err(err)?;
+    net.verify().map_err(|e| err(format!("{path}: {e}")))
 }
 
 /// The note kept with the network under `key`, or `NULL`.
@@ -493,7 +518,8 @@ fn rs_network_build_warnings(ptr: Robj) -> Result<Vec<String>> {
 
 /// Sizes of the network, for `print()`, and whether it keeps the names of
 /// its streets (`street_names`) and the hierarchy of its car trips
-/// (`car_hierarchy`).
+/// (`car_hierarchy`), and whether it was built for cars alone
+/// (`car_only`).
 /// @noRd
 #[extendr]
 fn rs_network_info(ptr: Robj) -> Result<Robj> {
@@ -518,7 +544,8 @@ fn rs_network_info(ptr: Robj) -> Result<Robj> {
         frequencies = freq,
         elevation = n.net.street().elevation().name(),
         street_names = n.net.has_street_names(),
-        car_hierarchy = n.net.has_car_hierarchy()
+        car_hierarchy = n.net.has_car_hierarchy(),
+        car_only = n.net.is_car_only()
     )
     .into())
 }
@@ -1319,6 +1346,7 @@ extendr_module! {
     fn rs_build_network_cached;
     fn rs_save_network;
     fn rs_load_network;
+    fn rs_verify_network;
     fn rs_network_note;
     fn rs_network_valid;
     fn rs_network_build_warnings;

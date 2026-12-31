@@ -52,6 +52,24 @@ trip across the country is found in 1.5 milliseconds on average instead of 9
 seconds. `BuildOptions::cancel` stops the build while the hierarchy is made,
 and `network.has_car_hierarchy()` says whether a network has it.
 
+## Networks used from their file
+
+`network.save_mappable(path)` writes a network that `Network::open(path)` uses
+where it is: the file is mapped into memory, and the streets, their names and the car
+hierarchy are looked at in it as a call needs them. The network of Chile, with its
+hierarchy, opens in 4 milliseconds instead of being read in 0.9 seconds, and its
+first directions take 3 MB of memory and 105 MB of pages of the file instead of 1.1 GB.
+Opening checks the header and the lengths of the tables; `network.verify()` checks
+all of the file, and is worth calling once after a copy or a download. The file must
+not be written to or cut short while a network uses it. `Network::open_bytes` does
+the same with bytes that the caller holds or mapped, and `Network::load` reads any
+saved network whole.
+
+`BuildOptions::car_only = true` keeps only the streets a car may use, for a smaller
+network: by 20% for Chile with its hierarchy, and by a third without it. Car trips
+take the same time as on all the streets of the same `.pbf` file; other modes and public transport are an error.
+`network.is_car_only()` says whether a network was built so.
+
 ## GTFS errors
 
 `gtfs_errors(name, zip_bytes)` lists the errors conveyal's gtfs-lib records

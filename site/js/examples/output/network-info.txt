@@ -4,6 +4,7 @@
   elevation: 'NONE',
   street_names: false,
   car_hierarchy: false,
+  car_only: false,
   feeds: [ 'spo_gtfs' ],
   stops: 654,
   patterns: 36,

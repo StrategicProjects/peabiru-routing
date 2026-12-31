@@ -38,7 +38,8 @@ test_that("car trips take the same time by the hierarchy", {
 
   trips <- function(n, ...) {
     x <- detailed_itineraries(n, pts, pts, all_to_all = TRUE, mode = "CAR",
-                              drop_geometry = TRUE, n_threads = 2, ...)
+                              departure_datetime = departure, drop_geometry = TRUE,
+                              n_threads = 2, ...)
     x[, setdiff(names(x), c("distance", "total_distance"))]
   }
   expect_gt(nrow(trips(named)), 600)

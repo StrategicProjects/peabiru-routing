@@ -69,14 +69,14 @@ const FUNCTIONS = {
   fare_setup,
   fare_check,
   pareto,
-  to_bytes: (net) => net.to_bytes(),
+  to_bytes: (net, mappable) => net.to_bytes(mappable),
   transit_scenario_summary,
   // the network of a scenario, as the bytes of a saved network: the
   // calling side starts workers of its own for it
   transit_scenario: (net, modifications) => {
     const scenario = apply_transit_scenario(net, modifications);
     try {
-      return scenario.to_bytes();
+      return scenario.to_bytes(false);
     } finally {
       scenario.free();
     }
@@ -102,7 +102,7 @@ function handle(data, post) {
     try {
       initSync({ module: data.module });
       // from the bytes of a saved network (loadNetwork()), or of the files
-      network = data.saved ? Network.from_saved(data.saved) : Network.build(data.pbf, data.feeds, data.tif, data.elevation, data.streetNames, data.carHierarchy);
+      network = data.saved ? Network.from_saved(data.saved) : Network.build(data.pbf, data.feeds, data.tif, data.elevation, data.streetNames, data.carHierarchy, data.carOnly);
       // the sizes and warnings, which the calling side keeps
       const [stops, patterns, services, frequencies] = network.transit_sizes();
       post({
@@ -113,6 +113,7 @@ function handle(data, post) {
           elevation: network.elevation(),
           street_names: network.has_street_names(),
           car_hierarchy: network.has_car_hierarchy(),
+          car_only: network.is_car_only(),
           feeds: Array.from(network.feed_ids()),
           stops,
           patterns,

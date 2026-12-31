@@ -181,9 +181,12 @@ fn written(r: std::io::Result<()>) -> PyResult<()> {
 }
 
 fn transit(n: &Network) -> PyResult<&TransitLayer> {
-    n.net
-        .transit()
-        .ok_or_else(|| value_err("the network has no public transport (no GTFS feed)"))
+    n.net.transit().ok_or_else(|| {
+        value_err(match n.net.is_car_only() {
+            true => "the network has no public transport: it was built for cars alone (car_only)",
+            false => "the network has no public transport (no GTFS feed)",
+        })
+    })
 }
 
 /// Decode a buffer of native-endian `f64`.
@@ -228,7 +231,7 @@ impl Network {
     /// Sizes of the network: vertices, edges, feeds, stops, patterns,
     /// services, whether any trip is frequency-based and whether the
     /// network keeps the names of its streets and the hierarchy of its car
-    /// trips.
+    /// trips, and whether it was built for cars alone.
     fn info<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
         d.set_item("vertices", self.net.street().n_vertices())?;
@@ -236,6 +239,7 @@ impl Network {
         d.set_item("elevation", self.net.street().elevation().name())?;
         d.set_item("street_names", self.net.has_street_names())?;
         d.set_item("car_hierarchy", self.net.has_car_hierarchy())?;
+        d.set_item("car_only", self.net.is_car_only())?;
         match self.net.transit() {
             Some(t) => {
                 d.set_item("feeds", t.feed_ids().to_vec())?;
@@ -273,9 +277,12 @@ impl Network {
     }
 
     /// Write the network to the file `path` (see `peabiru.save_network`).
-    fn save(&self, py: Python<'_>, path: String) -> PyResult<()> {
-        py.detach(|| self.net.save(&path))
-            .map_err(|e| PyOSError::new_err(e.to_string()))
+    fn save(&self, py: Python<'_>, path: String, mappable: bool) -> PyResult<()> {
+        py.detach(|| match mappable {
+            true => self.net.save_mappable(&path),
+            false => self.net.save(&path),
+        })
+        .map_err(|e| PyOSError::new_err(e.to_string()))
     }
 
     /// The network as the bytes of a saved network.
@@ -290,12 +297,24 @@ impl Network {
     }
 }
 
-/// Read a network from a file `Network.save()` wrote.
+/// Read a network from a file `Network.save()` wrote, or use it from the
+/// file when it was written so (`mappable`).
 #[pyfunction]
 fn load_network(py: Python<'_>, path: String) -> PyResult<Network> {
-    py.detach(|| peabiru_core::Network::load(&path))
+    py.detach(|| peabiru_core::Network::open(&path))
         .map(|net| Network { net })
         .map_err(value_err)
+}
+
+/// Check the whole file of a saved network, of any format: an error that
+/// says what is wrong with it.
+#[pyfunction]
+fn verify_network(py: Python<'_>, path: String) -> PyResult<()> {
+    py.detach(|| {
+        let net = peabiru_core::Network::open(&path).map_err(|e| e.to_string())?;
+        net.verify().map_err(|e| format!("{path}: {e}"))
+    })
+    .map_err(value_err)
 }
 
 /// A network from the bytes `Network.to_bytes()` gave.
@@ -325,7 +344,9 @@ fn core_version() -> &'static str {
 /// it) and the directory are kept with the network as notes, so that a
 /// saved network carries them. `street_names` keeps the names of the
 /// streets, for `street_edges()`; `car_hierarchy` makes the hierarchy of
-/// the car trips, which Ctrl-C stops.
+/// the car trips, which Ctrl-C stops; `car_only` keeps only what a car
+/// needs.
+#[allow(clippy::too_many_arguments)]
 #[pyfunction]
 fn build_network(
     py: Python<'_>,
@@ -335,6 +356,7 @@ fn build_network(
     has_tif: bool,
     street_names: bool,
     car_hierarchy: bool,
+    car_only: bool,
 ) -> PyResult<Network> {
     let elevation = peabiru_core::Elevation::from_name(&elevation)
         .ok_or_else(|| value_err(format!("unknown elevation model {elevation:?}")))?;
@@ -343,6 +365,7 @@ fn build_network(
     opts.elevation = elevation;
     opts.street_names = street_names;
     opts.car_hierarchy = car_hierarchy;
+    opts.car_only = car_only;
     let lister = format!("peabiru.get_gtfs_errors({data_path:?})");
     let mut net = run_interruptible(py, &opts.cancel, || build_from_dir(&data_path, &opts))?
         .map_err(|e| runtime_err(build_error(&e, &lister)))?;
@@ -366,6 +389,7 @@ fn build_network_cached(
     has_tif: bool,
     street_names: bool,
     car_hierarchy: bool,
+    car_only: bool,
     rebuild: bool,
 ) -> PyResult<(Network, bool, String, Option<String>, Option<String>)> {
     let elevation = peabiru_core::Elevation::from_name(&elevation)
@@ -375,6 +399,7 @@ fn build_network_cached(
     opts.elevation = elevation;
     opts.street_names = street_names;
     opts.car_hierarchy = car_hierarchy;
+    opts.car_only = car_only;
     let mut cache = peabiru_core::CacheParams::default();
     cache.rebuild = rebuild;
     cache.notes = vec![(
@@ -1248,6 +1273,7 @@ fn _peabiru(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(build_network, m)?)?;
     m.add_function(wrap_pyfunction!(build_network_cached, m)?)?;
     m.add_function(wrap_pyfunction!(load_network, m)?)?;
+    m.add_function(wrap_pyfunction!(verify_network, m)?)?;
     m.add_function(wrap_pyfunction!(network_from_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(street_ttm, m)?)?;
     m.add_function(wrap_pyfunction!(transit_ttm, m)?)?;

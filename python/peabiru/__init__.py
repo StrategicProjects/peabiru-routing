@@ -3,7 +3,8 @@
 [`build_network()`][peabiru.build_network] builds a network from an
 OpenStreetMap extract and GTFS feeds, which
 [`save_network()`][peabiru.save_network] and
-[`load_network()`][peabiru.load_network] keep in a file;
+[`load_network()`][peabiru.load_network] keep in a file
+([`verify_network()`][peabiru.verify_network] checks one);
 [`travel_time_matrix()`][peabiru.travel_time_matrix],
 [`accessibility()`][peabiru.accessibility], [`expanded_travel_time_matrix()`][peabiru.expanded_travel_time_matrix],
 [`arrival_travel_time_matrix()`][peabiru.arrival_travel_time_matrix] and
@@ -72,7 +73,7 @@ from ._location import (
     locate_facilities,
 )
 from ._matching import match_trace, read_trace
-from ._network import Network, build_network, load_network, save_network
+from ._network import Network, build_network, load_network, save_network, verify_network
 from ._options import TripOptions, trip_options
 from ._network_tools import (
     check_transit_availability,
@@ -169,6 +170,7 @@ __all__ = [
     "transit_vehicles",
     "travel_time_matrix",
     "trip_options",
+    "verify_network",
     "write_fare_structure",
     "TransitModification",
     "add_route",

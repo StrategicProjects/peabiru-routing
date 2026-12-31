@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as peabiru from "../lib/index.js";
-import { read, samplePoints } from "./helpers.mjs";
+import { DEPARTURE, read, samplePoints } from "./helpers.mjs";
 
 const input = () => ({ pbf: read("spo_osm.pbf"), gtfs: [{ name: "spo_gtfs.zip", data: read("spo_gtfs.zip") }], streetNames: true });
 const pts = samplePoints();
@@ -37,7 +37,7 @@ test("car trips take the same time by the hierarchy", async () => {
   assert.deepEqual(seconds(await directions(net, { maxTripDuration: 5 })), short);
 
   const trips = async (n) => {
-    const x = await peabiru.detailedItineraries(n, pts, pts, { allToAll: true, mode: "CAR" });
+    const x = await peabiru.detailedItineraries(n, pts, pts, { allToAll: true, mode: "CAR", departureDatetime: DEPARTURE });
     return x.features.map(({ properties: { distance, total_distance, ...rest } }) => rest);
   };
   assert.ok((await trips(plain)).length > 600);

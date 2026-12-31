@@ -27,7 +27,8 @@ slope cost function (see [Elevation](elevation.md)); `feeds` the GTFS feed
 ids, in loading order; `street_names` whether the network keeps the
 [names of its streets](#the-names-of-the-streets); `car_hierarchy` whether
 its car trips were prepared when it was built (see
-[Large networks](driving-directions.md#large-networks)); `stops`, `patterns` (trip patterns) and `services`
+[Large networks](driving-directions.md#large-networks)); `car_only` whether it
+was built [for cars alone](driving-directions.md#cars-alone); `stops`, `patterns` (trip patterns) and `services`
 the sizes of the public transport network; `frequencies` whether any trip
 is frequency-based. `network.buildWarnings()` lists the warnings of the
 build (about the elevation raster), and

@@ -32,7 +32,7 @@ package (`node site/js/run_examples.mjs` runs each of them after it):
 | Points, dates, scenarios and shared options | [`Points`](#Points), [`Numbers`](#Numbers), [`DateTime`](#DateTime), [`RoutingOptions`](#RoutingOptions), [`ScenarioTable`](#ScenarioTable), [`GeoJsonFeatureCollection`](#GeoJsonFeatureCollection) |
 | Missing values and errors | [`NA_INT32`](#NA_INT32), [`UnsupportedError`](#UnsupportedError) |
 | Loading the module and versions | [`init`](#init), [`initSync`](#initSync), [`InitInput`](#InitInput), [`coreVersion`](#coreVersion), [`version`](#version) |
-| Other declarations | [`LoadNetworkOptions`](#LoadNetworkOptions), [`loadNetwork`](#loadNetwork), [`RideDetails`](#RideDetails), [`TripCriterion`](#TripCriterion), [`TripOptionsOptions`](#TripOptionsOptions), [`TripOptionRow`](#TripOptionRow), [`TripDepartureRow`](#TripDepartureRow), [`TripLegRow`](#TripLegRow), [`TripLegFeature`](#TripLegFeature), [`TripOptions`](#TripOptions), [`tripOptions`](#tripOptions), [`TransitPatternsOptions`](#TransitPatternsOptions), [`PatternRow`](#PatternRow), [`PatternStopRow`](#PatternStopRow), [`PatternTripRow`](#PatternTripRow), [`PatternFrequencyRow`](#PatternFrequencyRow), [`PatternStopTimeRow`](#PatternStopTimeRow), [`transitPatterns`](#transitPatterns), [`TimeBandObject`](#TimeBandObject), [`TimeBand`](#TimeBand), [`TransitSupplyOptions`](#TransitSupplyOptions), [`TransitSupplyRow`](#TransitSupplyRow), [`transitSupply`](#transitSupply), [`TransitVehiclesOptions`](#TransitVehiclesOptions), [`VehicleBlockRow`](#VehicleBlockRow), [`VehiclesInServiceRow`](#VehiclesInServiceRow), [`VehiclesSummaryRow`](#VehiclesSummaryRow), [`transitVehicles`](#transitVehicles), [`Capacities`](#Capacities), [`AssignedTripRow`](#AssignedTripRow), [`NewStop`](#NewStop), [`HeadwayPeriod`](#HeadwayPeriod), [`TransitScenarioFileModification`](#TransitScenarioFileModification) |
+| Other declarations | [`LoadNetworkOptions`](#LoadNetworkOptions), [`loadNetwork`](#loadNetwork), [`verifyNetwork`](#verifyNetwork), [`RideDetails`](#RideDetails), [`TripCriterion`](#TripCriterion), [`TripOptionsOptions`](#TripOptionsOptions), [`TripOptionRow`](#TripOptionRow), [`TripDepartureRow`](#TripDepartureRow), [`TripLegRow`](#TripLegRow), [`TripLegFeature`](#TripLegFeature), [`TripOptions`](#TripOptions), [`tripOptions`](#tripOptions), [`TransitPatternsOptions`](#TransitPatternsOptions), [`PatternRow`](#PatternRow), [`PatternStopRow`](#PatternStopRow), [`PatternTripRow`](#PatternTripRow), [`PatternFrequencyRow`](#PatternFrequencyRow), [`PatternStopTimeRow`](#PatternStopTimeRow), [`transitPatterns`](#transitPatterns), [`TimeBandObject`](#TimeBandObject), [`TimeBand`](#TimeBand), [`TransitSupplyOptions`](#TransitSupplyOptions), [`TransitSupplyRow`](#TransitSupplyRow), [`transitSupply`](#transitSupply), [`TransitVehiclesOptions`](#TransitVehiclesOptions), [`VehicleBlockRow`](#VehicleBlockRow), [`VehiclesInServiceRow`](#VehiclesInServiceRow), [`VehiclesSummaryRow`](#VehiclesSummaryRow), [`transitVehicles`](#transitVehicles), [`Capacities`](#Capacities), [`AssignedTripRow`](#AssignedTripRow), [`NewStop`](#NewStop), [`HeadwayPeriod`](#HeadwayPeriod), [`TransitScenarioFileModification`](#TransitScenarioFileModification) |
 
 ## Networks
 
@@ -70,6 +70,7 @@ The input of `buildNetwork()`.
 - `elevation?: string`: The slope cost function when `tif` is given: `"TOBLER"` (default, Tobler's hiking function), `"MINETTI"` (Minetti's energy cost of walking) or `"NONE"`, in any case. Without `tif` it is `"NONE"`.
 - `streetNames?: boolean`: Keep the names of the streets with the network, for `streetEdges()` to give and `drivingDirections()` and the directions of `matchTrace()` to use (default false): of each OpenStreetMap way, its `name`, `ref`, `destination`, `destination:ref`, `junction:ref` and `highway` tags. It takes a little more memory and changes no result of the other functions.
 - `carHierarchy?: boolean`: Prepare the car trips of `drivingDirections()`, `detailedItineraries()` and `tripOptions()` when the network is built, for them to take milliseconds on a large network (default false): the network then holds a hierarchy of its streets for cars, with the turn costs and the turn restrictions inside. The travel times are the same with and without it, to the second; where several ways take the same time another of them may be given, so that streets and metres can differ. Everything else searches without it: travel time matrices, `accessibility()`, `isochrone()`, car trips to and from public transport, `matchTrace()`, and any call that changes the speeds of cars (`newCarspeeds`, `carspeedScale`). A network to which a scenario adds stops has none. The build takes longer (8.4 s instead of 5.1 for the streets of Helsinki) and the network more memory (218 MB instead of 136), in each worker that holds a copy of it.
+- `carOnly?: boolean`: Keep only the streets a car may use, with their names (`streetNames`) and turn restrictions, for a smaller network on which only car trips can be computed (default false). Of the streets of Helsinki, with their names and the hierarchy, 66 MB of memory instead of 118 when loaded from the bytes of `toBytes({ mappable: true })`. Car trips take the same time as on a network of all the streets of the same `pbf`, to the second, and start and end at the same places; where several ways take the same time another of them may be given, and the edges have other ids. (Where a network also has GTFS feeds, the stops cut the streets they are on, and the rounding of the parts may add a second or two.) Whatever routes on foot, by bicycle or by public transport rejects with an `Error` on such a network, and so does building one with `gtfs`. `tif` is not used, since slopes do not change the times of cars.
 - `onWarning?: WarningHandler`: Receives the warnings of the build (about the raster); by default `console.warn`.
 - `nThreads?: number | null`: Workers to route on. `1` (default): no workers, everything runs on the calling thread. A whole number above 1: a pool of that many workers (Web Workers in browsers, `worker_threads` in Node), each holding its own copy of the network, all built at once. `0`, `null` or `Infinity`: one worker per core (`navigator.hardwareConcurrency`, or Node's `os.availableParallelism()`). Each worker costs about the memory of a network built on the calling thread.
 - `useWorkers?: boolean`: Route in workers even with one thread, so that a call never blocks the calling thread and can be aborted (default: `true` when `nThreads` is given and is not 1, else `false`; must not be `false` with more than one thread).
@@ -128,7 +129,9 @@ network.free();
 - `info(): NetworkInfo`: The sizes of the network (see [`NetworkInfo`](#NetworkInfo)).
 - `transitAvailability(date: Date | string): Promise<{ services: number; active: number }>`: The number of services in the network and of those running on `date` (a Date, read in local time, or a string `"YYYY-MM-DD"`): the check the routing functions make on their departure date.
 - `buildWarnings(): string[]`: The warnings of the build, which `buildNetwork()` also hands to `onWarning`: those about the elevation raster (samples stored wrapped around, beyond +/-3276.7 m, such as SRTM's -32768 voids, or equal to the raster's no-data value; street points near a pixel boundary of a projected raster).
-- `toBytes(options?: { signal?: AbortSignal }): Promise<Uint8Array>`: The network as bytes, to keep (in a file, in IndexedDB, on a server) and give to `loadNetwork()` later, in a fraction of the time of building the network again: the streets, the public transport and the walking tables between the stops, in peabiru's own format, which the R and Python packages read and write too (`save_network()`, `load_network()`). The bytes are about as many as the network takes in memory, and the same each time for the same network. What the routing functions keep in a network to make later calls faster is not among them. A network with street names is saved in format 2 of the bytes, one built with `carHierarchy` in format 3 (with or without names, and with the hierarchy), any other in format 1; peabiru 0.1.10 and earlier read format 1 only. `signal` gives the call up.
+- `toBytes(options?: { mappable?: boolean; signal?: AbortSignal }): Promise<Uint8Array>`: The network as bytes, to keep (in a file, in IndexedDB, on a server) and give to `loadNetwork()` later, in a fraction of the time of building the network again: the streets, the public transport and the walking tables between the stops, in peabiru's own format, which the R and Python packages read and write too (`save_network()`, `load_network()`). The bytes are about as many as the network takes in memory, and the same each time for the same network. What the routing functions keep in a network to make later calls faster is not among them. A network with street names is saved in format 2 of the bytes, one built with `carHierarchy` (with or without names, and with the hierarchy) or `carOnly` in format 3, any other in format 1; peabiru 0.1.10 and earlier read format 1 only. `signal` gives the call up.
+
+With `mappable: true` the bytes are in format 4, which `loadNetwork()` uses where they are instead of making the streets, their names and the car hierarchy from them: loading takes milliseconds and about half the memory, for some 10 to 20% more bytes. The R and Python packages and the command line use such a file without reading it whole. The default is `false`.
 
 ```js
 const bytes = await network.toBytes();
@@ -150,6 +153,7 @@ Sizes of a network, from `network.info()`.
 - `elevation: string`: The slope cost function in use: `"TOBLER"`, `"MINETTI"` or `"NONE"`.
 - `street_names: boolean`: Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()`, `drivingDirections()` and the directions of `matchTrace()`.
 - `car_hierarchy: boolean`: Whether the car trips of the network were prepared when it was built (`carHierarchy` of `buildNetwork()`).
+- `car_only: boolean`: Whether the network was built for cars alone (`carOnly` of `buildNetwork()`).
 - `feeds: string[]`: The GTFS feed ids, in loading order.
 - `stops: number`: Transit stops.
 - `patterns: number`: Trip patterns.
@@ -2397,10 +2401,29 @@ Read a network from the bytes `Network.toBytes()` gave (or a file the R or Pytho
 
 The bytes are checked as they are read: rejects with an `Error` when they are not a saved network, are incomplete or damaged, or were written in another version of the format (which a release of peabiru may change; the message names both versions, and the network is then built again and saved with the version in use).
 
+Bytes saved with `mappable` (`toBytes({ mappable: true })`, or a file of the R or Python package or the command line) are copied once into the memory of the WebAssembly module and used there: the streets of Helsinki, with their names and the car hierarchy, take 118 MB of it instead of 218. Only their header and the lengths of their tables are checked. Damaged ones may be loaded, and a call may then give a wrong answer or end in a `WebAssembly.RuntimeError`, which can leave the module unusable: call `verifyNetwork()` once on bytes that were downloaded. Your own bytes are not needed after loading (with workers, the network keeps a copy for them).
+
 ```js
 const bytes = await network.toBytes(); // kept in a file, in IndexedDB, on a server
 const net = await peabiru.loadNetwork(bytes, { nThreads: 2 });
 console.log(net.info(), net.workers);
+net.free();
+```
+
+### verifyNetwork {#verifyNetwork}
+
+*function*
+
+```typescript
+export declare function verifyNetwork(bytes: Bytes): Promise<void>;
+```
+
+Check all of the bytes of a saved network, of any format: resolves to nothing when they are right, and rejects with an `Error` that says what is wrong with them otherwise. `loadNetwork()` does not look at all of the bytes saved with `mappable`, so call this once on those that were copied or downloaded; it checks the others whole each time. Runs on the calling thread (0.2 seconds for the streets of Helsinki with their car hierarchy) and takes the memory of loading the network, which is free again when it ends.
+
+```js
+const bytes = await network.toBytes({ mappable: true });
+await peabiru.verifyNetwork(bytes);
+const net = await peabiru.loadNetwork(bytes);
 net.free();
 ```
 

@@ -37,7 +37,7 @@ RENAMED = {"r5r_network": "network"}
 # r5r's deprecated arguments, which peabiru does not have
 DEPRECATED = {"r5r_core", "sample_size"}
 # arguments Python adds (after r5r's)
-ADDED = {"build_network": ["n_threads", "cache", "street_names", "car_hierarchy"], "detailed_itineraries": ["ride_details"]}
+ADDED = {"build_network": ["n_threads", "cache", "street_names", "car_hierarchy", "car_only"], "detailed_itineraries": ["ride_details"]}
 # required in r5r, but after arguments with defaults: None by default in
 # Python, and leaving them out is an error
 REQUIRED_AS_NONE = {
@@ -54,7 +54,7 @@ OWN = {
     "allocate_budget", "BudgetAllocation", "transit_patterns", "street_edges", "driving_directions",
     "match_trace", "read_trace",
     "transit_supply", "transit_vehicles", "assign_demand",
-    "save_network", "load_network",
+    "save_network", "load_network", "verify_network",
     "apply_transit_scenario", "transit_scenario_summary", "TransitModification",
     "scale_frequency", "remove_trips", "adjust_speed",
     "add_stops", "add_route", "reroute",

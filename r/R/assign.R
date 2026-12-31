@@ -375,6 +375,10 @@ check_draws <- function(draws_per_minute, time_window = 1L, mcraptor = FALSE) {
 # Public transport needs services on the departure date: the share of the
 # services active on it (R5's Service.activeOn) over all services.
 check_transit_availability_on_date <- function(network, departure) {
+  if (rs_network_info(network$ptr)$car_only) {
+    stop("the network has no public transport: it was built for cars alone ",
+         "(car_only)", call. = FALSE)
+  }
   counts <- rs_transit_availability(network$ptr, departure$yyyymmdd)
   pct <- if (counts[1] == 0) 0 else counts[2] / counts[1]
   if (pct == 0 || is.na(pct)) {

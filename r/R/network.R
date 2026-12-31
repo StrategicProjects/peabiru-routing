@@ -97,6 +97,26 @@
 #' instead of 9 seconds. An interrupt (Ctrl-C) stops the build while the
 #' hierarchy is made.
 #'
+#' @section Cars alone:
+#' With `car_only = TRUE` the network keeps only what a car needs: the
+#' streets open to cars, their names (with `street_names = TRUE`) and their
+#' turn restrictions. It takes less memory, and less space when it is saved:
+#' of Chile, with the names and the car hierarchy, a file of 450 MB instead of
+#' 561; of Argentina, 1,232 MB instead of 1,320; of the streets of Helsinki,
+#' where more of them are paths, 65 MB instead of 117. Without the hierarchy, which
+#' is of car trips either way, the difference is larger: 213 MB instead of
+#' 318 for Chile.
+#'
+#' Car trips take the same time as on a network of all the streets of the same
+#' `.pbf` file, to the second, and start and end at the same places; where
+#' several ways take the same time, another of them may be given. (Where a
+#' network also has 'GTFS' feeds, the stops cut the streets they are on, and
+#' the rounding of the parts may add a second or two.) The edges have other
+#' ids. Whatever routes on foot, by bicycle or by public transport is an error
+#' on such a network, and so is building one from a `data_path` with 'GTFS'
+#' feeds: keep the `.pbf` file in a directory without them. A `.tif` raster is
+#' not used, since slopes do not change the times of cars.
+#'
 #' @section Cache:
 #' With `cache = TRUE` the network is kept in the file `peabiru.network`
 #' of `data_path` (written as [save_network()] writes) and read from there
@@ -109,8 +129,8 @@
 #' from the same files with the same options: the `.pbf` file, the 'GTFS'
 #' feeds in the order the directory lists them and, with slope costs, the
 #' `.tif` raster, each compared by its name, size and modification time;
-#' `elevation`, `street_names`, `car_hierarchy`, and whether `data_path`
-#' holds a raster. Otherwise the network is built and the cache replaced; so is a cache that
+#' `elevation`, `street_names`, `car_hierarchy`, `car_only`, and whether
+#' `data_path` holds a raster. Otherwise the network is built and the cache replaced; so is a cache that
 #' is cut short or damaged, which is never an error. A file replaced by another of the
 #' same size and the same modification time (copied with its times kept)
 #' is not noticed: then use `overwrite = TRUE`, or delete the file. A
@@ -126,8 +146,9 @@
 #' keep in a network to make later calls faster (the contraction
 #' hierarchies of the travel time matrices, for instance, but not that of
 #' `car_hierarchy`, which is part of the network); a network read from
-#' it makes them again when first needed. The file is peabiru's own: keep
-#' nothing else under that name in `data_path`.
+#' it makes them again when first needed. The cache is read whole; to use a
+#' network from its file, save it with `save_network(mappable = TRUE)`. The
+#' file is peabiru's own: keep nothing else under that name in `data_path`.
 #'
 #' @param data_path A string, the directory with the `.pbf` file, the
 #'   'GTFS' feeds and the elevation raster.
@@ -161,6 +182,9 @@
 #'   when the network is built, for them to take milliseconds on a network
 #'   as large as a country (see the section "Car hierarchy"). The build takes
 #'   longer, and the network more memory. Defaults to `FALSE`.
+#' @param car_only A logical. Whether to keep only the streets a car may
+#'   use, for a smaller network on which only car trips can be computed (see
+#'   the section "Cars alone"). Defaults to `FALSE`.
 #'
 #' @return A `peabiru_network` object to pass to the routing functions
 #'   (printing it summarises the network).
@@ -187,7 +211,8 @@ build_network <- function(data_path,
                           n_threads = Inf,
                           cache = FALSE,
                           street_names = FALSE,
-                          car_hierarchy = FALSE) {
+                          car_hierarchy = FALSE,
+                          car_only = FALSE) {
   cm_assert(check_directory_exists(data_path), "data_path")
   cm_assert(check_logical(verbose), "verbose")
   cm_assert(check_logical(temp_dir), "temp_dir")
@@ -198,6 +223,7 @@ build_network <- function(data_path,
   assert_flag(cache, "cache")
   assert_flag(street_names, "street_names")
   assert_flag(car_hierarchy, "car_hierarchy")
+  assert_flag(car_only, "car_only")
   threads <- assign_n_threads(n_threads)
 
   elevation <- toupper(elevation)
@@ -241,7 +267,8 @@ build_network <- function(data_path,
     # one rule for the validity of the cache, in the engine
     res <- raise_if_stopped(
       rs_build_network_cached(data_path, threads, elevation, any_tif,
-                              street_names, car_hierarchy, isTRUE(overwrite))
+                              street_names, car_hierarchy, car_only,
+                              isTRUE(overwrite))
     )
     ptr <- res$ptr
     loaded <- res$loaded
@@ -259,7 +286,7 @@ build_network <- function(data_path,
   } else {
     ptr <- raise_if_stopped(
       rs_build_network(data_path, threads, elevation, any_tif, street_names,
-                       car_hierarchy)
+                       car_hierarchy, car_only)
     )
   }
   # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
@@ -299,6 +326,35 @@ build_network <- function(data_path,
 #' keeping the network in a file of the data directory and reading it
 #' from there while the data stay the same.
 #'
+#' @section Large networks:
+#' With `mappable = TRUE` the file is written so that `load_network()` uses
+#' it where it is: the file is mapped into memory, and the streets, their
+#' names and the car hierarchy are looked at in it as a call needs them,
+#' instead of being read before. This is for networks as large as a country,
+#' and for computers with little memory. For Chile with its car hierarchy,
+#' `load_network()` takes 4 milliseconds instead of 0.9 seconds, and the first
+#' driving directions across the country take 3 MB of memory and some 105 MB
+#' of pages of the file, which the system takes back when it needs them,
+#' instead of 1.1 GB. The results are the same, in every function. The file is
+#' 7 to 9% larger for a country. Public transport, if the network has any, is
+#' still read into memory.
+#'
+#' Of such a file `load_network()` checks only the header and the lengths of
+#' its tables: a damaged one may be loaded, and a call on it may then give an
+#' error or a wrong answer. `verify_network()` checks all of a
+#' file, in seconds for a country (6.5 for Argentina): call it once after the
+#' file was copied or downloaded. It takes a saved network of any format; the
+#' others are checked by `load_network()` too.
+#'
+#' The file stays in use until the network, and any made from it with
+#' [apply_transit_scenario()], is removed and garbage collected (`rm()` and
+#' `gc()`), or the session ends. Do not write to it or cut it short
+#' meanwhile: the results would be anything, and the session may end. To
+#' replace it, write another file and rename it over this one, which is what
+#' `save_network()` does, also when `path` is the file that `network` uses.
+#' On 'Windows' and on 32-bit systems `load_network()` reads the file whole,
+#' and does not hold it.
+#'
 #' @section The file:
 #' The file is in a binary format of peabiru's own, the same in the 'R',
 #' 'Python' and 'JavaScript' packages and on every platform, so a network
@@ -313,8 +369,9 @@ build_network <- function(data_path,
 #'
 #' A network built with `street_names = TRUE` keeps its names in the file,
 #' which is then in format 2; one built with `car_hierarchy = TRUE` keeps the
-#' hierarchy, in format 3, with or without names; any other is in format 1.
-#' peabiru 0.1.10 and earlier read format 1 only.
+#' hierarchy, in format 3, with or without names, as does one built with
+#' `car_only = TRUE`; any other is in format 1. With `mappable = TRUE` any
+#' network is in format 4. peabiru 0.1.10 and earlier read format 1 only.
 #'
 #' The file is about as large as the network is in memory (tens of
 #' megabytes for a city with public transport). What the routing functions
@@ -325,10 +382,15 @@ build_network <- function(data_path,
 #'   `load_network()`).
 #' @param path A string, the file to write or to read. `save_network()`
 #'   creates it, or replaces it if it exists; its directory must exist.
+#' @param mappable A logical. Whether to write the file so that
+#'   `load_network()` uses it where it is, without reading it whole (see the
+#'   section "Large networks"). Defaults to `FALSE`.
 #'
 #' @return `save_network()` returns `path`, invisibly. `load_network()`
 #'   returns a `peabiru_network` object, as [build_network()] does, with
-#'   the `data_path` of the network that was saved.
+#'   the `data_path` of the network that was saved. `verify_network()`
+#'   returns `NULL`, invisibly, when nothing is wrong with the file, and is
+#'   an error that says what is wrong otherwise.
 #' @family network functions
 #' @export
 #' @examples
@@ -340,26 +402,30 @@ build_network <- function(data_path,
 #' # in another session, or later in this one
 #' network <- load_network(path)
 #' network
+#'
+#' # used from its file, which is checked once
+#' save_network(network, path, mappable = TRUE)
+#' verify_network(path)
+#' network <- load_network(path)
+#' rm(network)
+#' invisible(gc())
 #' unlink(path)
-save_network <- function(network, path) {
+save_network <- function(network, path, mappable = FALSE) {
   assert_network(network)
   cm_assert(check_string(path), "path")
+  assert_flag(mappable, "mappable")
   path <- path.expand(path)
   if (dir.exists(path)) {
     stop("'", path, "' is a directory: `path` must name a file.", call. = FALSE)
   }
-  rs_save_network(network$ptr, path)
+  rs_save_network(network$ptr, path, mappable)
   invisible(path)
 }
 
 #' @rdname save_network
 #' @export
 load_network <- function(path) {
-  cm_assert(check_string(path), "path")
-  path <- path.expand(path)
-  if (!file.exists(path) || dir.exists(path)) {
-    stop("File '", path, "' does not exist.", call. = FALSE)
-  }
+  path <- network_file(path)
   ptr <- rs_load_network(path)
   info <- rs_network_info(ptr)
   # what build_network() knew about the directory, kept with the network;
@@ -380,6 +446,23 @@ load_network <- function(path) {
   network
 }
 
+#' @rdname save_network
+#' @export
+verify_network <- function(path) {
+  rs_verify_network(network_file(path))
+  invisible(NULL)
+}
+
+# the file of a saved network, which must be there
+network_file <- function(path) {
+  cm_assert(check_string(path), "path")
+  path <- path.expand(path)
+  if (!file.exists(path) || dir.exists(path)) {
+    stop("File '", path, "' does not exist.", call. = FALSE)
+  }
+  path
+}
+
 #' @export
 print.peabiru_network <- function(x, ...) {
   cat("<peabiru_network>\n")
@@ -392,6 +475,7 @@ print.peabiru_network <- function(x, ...) {
   info <- rs_network_info(x$ptr)
   cat("  streets:   ", format(info$vertices, big.mark = ","), " vertices, ",
       format(info$edges, big.mark = ","), " edges",
+      if (info$car_only) ", for cars alone" else "",
       if (info$street_names && info$car_hierarchy) {
         ", with street names and the car hierarchy"
       } else if (info$street_names) {
@@ -401,7 +485,9 @@ print.peabiru_network <- function(x, ...) {
       } else {
         ""
       }, "\n", sep = "")
-  if (length(info$feeds) == 0) {
+  if (info$car_only) {
+    cat("  transit:   none (built for cars alone)\n")
+  } else if (length(info$feeds) == 0) {
     cat("  transit:   none (no GTFS feed)\n")
   } else {
     cat("  transit:   ", length(info$feeds), " feed(s) (",
