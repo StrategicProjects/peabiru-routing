@@ -135,7 +135,12 @@ test_that("verify_network() finds what is wrong with a file", {
   # what load_network() does not look at: a latitude
   bytes[201] <- xor(bytes[201], as.raw(1))
   writeBin(bytes, other)
-  expect_s3_class(load_network(other), "peabiru_network")
+  # (on Windows files are not mapped: the file is read whole and checked)
+  if (.Platform$OS.type == "windows") {
+    expect_error(load_network(other), "damaged")
+  } else {
+    expect_s3_class(load_network(other), "peabiru_network")
+  }
   expect_error(verify_network(other), "damaged")
 
   writeLines("stop_id,stop_name", other)

@@ -4,6 +4,7 @@ the core; these check the Python layer."""
 
 import gc
 import pickle
+import sys
 
 import pandas as pd
 import pytest
@@ -143,7 +144,12 @@ def test_verify_network_finds_what_is_wrong_with_a_file(network, whole, mappable
     flipped = bytearray(bytes_of(mappable))
     flipped[200] ^= 0x01
     other.write_bytes(bytes(flipped))
-    peabiru.load_network(other)
+    # (on Windows files are not mapped: the file is read whole and checked)
+    if sys.platform == "win32":
+        with pytest.raises(ValueError, match="damaged"):
+            peabiru.load_network(other)
+    else:
+        peabiru.load_network(other)
     with pytest.raises(ValueError, match="damaged"):
         peabiru.verify_network(other)
     other.write_text("stop_id,stop_name\n")

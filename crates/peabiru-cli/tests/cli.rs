@@ -2228,7 +2228,12 @@ fn a_mappable_network() {
     // a latitude, which opening does not look at
     flipped[200] ^= 4;
     std::fs::write(&wrong, &flipped).unwrap();
-    ok(&run(&["info", &wrong]));
+    // (where files are not mapped, the file is read whole and checked)
+    if cfg!(windows) {
+        fails(&run(&["info", &wrong]), 1, "the saved network is damaged");
+    } else {
+        ok(&run(&["info", &wrong]));
+    }
     let e = run(&["verify", &wrong]);
     fails(&e, 1, "wrong.network: the saved network is damaged");
     std::fs::write(&wrong, &bytes[..bytes.len() - 8]).unwrap();
