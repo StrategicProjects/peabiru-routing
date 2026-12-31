@@ -6,7 +6,17 @@ use crate::inspect::{snap_to_street, SnapParams, StreetPosition};
 use crate::street::car_hierarchy::CarHierarchy;
 
 fn bearing(degrees: f64, tolerance: f64) -> Bearing {
-    Bearing { degrees, tolerance }
+    Bearing {
+        tolerance,
+        ..Bearing::new(degrees)
+    }
+}
+
+fn within(degrees: f64, accuracy: f64) -> Bearing {
+    Bearing {
+        accuracy,
+        ..Bearing::new(degrees)
+    }
 }
 
 fn snap(net: &StreetNetwork, p: At, b: Option<Bearing>) -> StreetPosition {
@@ -326,10 +336,12 @@ fn a_roundabout() {
     // counterclockwise, the tangent there is to the southwest
     let one_way = t.network(true);
     for (b, agrees) in [(225.0, true), (45.0, false)] {
-        let there = snap(&one_way, on, Some(Bearing::new(b)));
+        // surely there, or against it a street out of the ring would do
+        let b = Some(within(b, 1.0));
+        let there = snap(&one_way, on, b);
         assert_eq!(there.name.as_deref(), Some("Praça"));
         assert!((there.bearing - 225.0).abs() < 6.0 && there.bearing_agrees == agrees);
-        let rows = drive(&one_way, on, Some(Bearing::new(b)), to);
+        let rows = drive(&one_way, on, b, to);
         assert!((f64::from(metres(&rows)) - arc(45.0)).abs() < 3.0);
     }
     // to a place on the ring just behind, round all of it
@@ -349,6 +361,186 @@ fn a_roundabout() {
     assert!((f64::from(metres(&short)) - arc(45.0)).abs() < 3.0);
     assert!((f64::from(metres(&long)) - arc(315.0)).abs() < 3.0);
     assert_eq!(short, drive(&net, on, None, to));
+}
+
+/// The two carriageways of an avenue, 14 m apart, and a car on one that is
+/// placed nearer to the other.
+#[test]
+fn a_divided_avenue() {
+    let mut t = block();
+    let line = |y: f64| [(0.0, y), (300.0, y)];
+    let east = t.way("highway=primary|name=Leste-Oeste|oneway=yes", &line(100.0)) as i64;
+    let [a, b] = line(114.0);
+    let west = t.way("highway=primary|name=Leste-Oeste|oneway=yes", &[b, a]) as i64;
+    let net = t.network(true);
+    let to = (150.0, 0.0);
+    let met = |p, b| {
+        let at = snap(&net, p, b);
+        if let Some(b) = b {
+            let rows = drive(&net, p, Some(b), to);
+            assert_eq!(rows[0].bearing_after, Some(at.bearing.round() as i32 % 360));
+        }
+        (at.osm_id, at.bearing_agrees)
+    };
+    let on = (150.0, 110.0);
+    assert_eq!(met(on, None), (west, false));
+    assert_eq!(met(on, Some(Bearing::new(270.0))), (west, true));
+    for degrees in [90.0, 60.0, 115.0] {
+        assert_eq!(met(on, Some(Bearing::new(degrees))), (east, true));
+    }
+    // 4 m from one and 10 m from the other: as much farther as three times
+    // the accuracy, and no more
+    assert_eq!(met(on, Some(within(90.0, 2.1))), (east, true));
+    assert_eq!(met(on, Some(within(90.0, 1.9))), (west, false));
+    // and as much as 100 m, whatever the accuracy
+    let north = (150.0, 160.0);
+    assert_eq!(met(north, Some(within(90.0, 1000.0))).0, 2);
+    assert_eq!(met((150.0, 330.0), Some(within(80.0, 1000.0))).0, 2);
+}
+
+/// A motorway 20 m from a street that runs beside it, and a tunnel: a car
+/// starts on them when it goes their way, and never ends there.
+#[test]
+fn a_motorway_beside_a_street() {
+    for tags in [
+        "highway=motorway|name=Via Expressa|oneway=yes",
+        "highway=primary|name=Via Expressa|oneway=yes|tunnel=yes",
+        "highway=primary|name=Via Expressa|oneway=yes|covered=yes",
+    ] {
+        let mut t = block();
+        t.way(tags, &[(0.0, -20.0), (300.0, -20.0)]);
+        // the ways onto it and off it
+        t.way("highway=motorway_link", &[(0.0, 0.0), (0.0, -20.0)]);
+        t.way("highway=motorway_link", &[(300.0, -20.0), (300.0, 0.0)]);
+        let net = t.network(true);
+        let on = (100.0, -19.0);
+        let name = |b| snap(&net, on, b).name.unwrap();
+        assert_eq!(name(None), "Rua Sul");
+        assert_eq!(name(Some(Bearing::new(80.0))), "Via Expressa");
+        assert_eq!(name(Some(Bearing::new(270.0))), "Rua Sul");
+        assert_eq!(name(Some(bearing(45.0, 20.0))), "Rua Sul");
+        let to = (300.0, 100.0);
+        let along = drive(&net, on, Some(Bearing::new(90.0)), to);
+        assert_eq!(along[0].name.as_deref(), Some("Via Expressa"));
+        assert_eq!(metres(&along), 200 + 20 + 100);
+        for b in [None, Some(Bearing::new(270.0))] {
+            let rows = drive(&net, on, b, to);
+            assert_eq!(rows[0].name.as_deref(), Some("Rua Sul"));
+        }
+        let there = drive(&net, (300.0, 100.0), None, on);
+        assert_eq!(there[there.len() - 1].name.as_deref(), Some("Rua Sul"));
+    }
+}
+
+/// A bridge over a street, with no junction: the bearing says which.
+#[test]
+fn on_a_bridge_over_a_street() {
+    let mut t = block();
+    t.way(
+        "highway=primary|name=Viaduto|bridge=yes|layer=1",
+        &[(150.0, 200.0), (150.0, -200.0)],
+    );
+    let net = t.network(true);
+    for p in [(150.0, 0.0), (153.0, -1.0), (149.0, 4.0)] {
+        for (b, name, way) in [
+            (0.0, "Viaduto", 0.0),
+            (195.0, "Viaduto", 180.0),
+            (90.0, "Rua Sul", 90.0),
+            (260.0, "Rua Sul", 270.0),
+        ] {
+            let at = snap(&net, p, Some(Bearing::new(b)));
+            assert_eq!(at.name.as_deref(), Some(name), "{p:?} {b}");
+            assert!((at.bearing - way).abs() < 0.1 && at.bearing_agrees);
+        }
+        // neither agrees: the nearest; both, one way or the other: by the
+        // distance and the bearing
+        let nearest = snap(&net, p, None);
+        let neither = snap(&net, p, Some(bearing(45.0, 30.0)));
+        assert_eq!(neither.edge_id / 2, nearest.edge_id / 2);
+        assert!(!neither.bearing_agrees);
+        let both = snap(&net, p, Some(bearing(5.0, 180.0)));
+        assert_eq!(both.name.as_deref(), Some("Viaduto"));
+        assert!(!both.bearing_agrees);
+    }
+}
+
+/// A destination on a one-way street that cannot be reached in time: the
+/// nearest street with two ways, once, and not a street farther on.
+#[test]
+fn a_destination_that_cannot_be_reached() {
+    let mut t = block();
+    // from a place that only the long way round leads to
+    let (start, end) = ((150.0, 90.0), (150.0, 0.0));
+    t.ways[0].1.insert(1, end);
+    t.way(&format!("{RES}Única|oneway=yes"), &[start, end]);
+    let mut net = t.network(true);
+    let (from, to) = ((20.0, 0.0), (150.0, 20.0));
+    let rows = |net: &StreetNetwork, minutes: i32| {
+        let p = DrivingParams {
+            max_trip_duration: minutes,
+            ..DrivingParams::default()
+        };
+        let rows = driving_directions(net, &[degrees(from)], &[degrees(to)], &p).unwrap();
+        rows.into_iter().next().unwrap()
+    };
+    let (long, short) = (rows(&net, 120), rows(&net, 10));
+    let last = |rows: &[Maneuver]| rows[rows.len() - 1].name.clone().unwrap();
+    assert_eq!((&last(&long)[..], &last(&short)[..]), ("Única", "Rua Sul"));
+    assert!(metres(&long) > 10_000 && metres(&short) == 130, "{short:?}");
+    // the walk from the street is counted, and is in the limit too
+    assert!(seconds(&short) > 20 + 130 / 14);
+    let made = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
+    net.car_hierarchy = Some(std::sync::Arc::new(made.0));
+    for (minutes, want) in [(120, &long), (10, &short)] {
+        assert_eq!(seconds(&rows(&net, minutes)), seconds(want));
+        assert_eq!(last(&rows(&net, minutes)), last(want));
+    }
+    // and with the hierarchy alone
+    let p = DrivingParams {
+        max_trip_duration: 10,
+        hierarchy_only: true,
+        ..DrivingParams::default()
+    };
+    let alone = driving_directions(&net, &[degrees(from)], &[degrees(to)], &p).unwrap();
+    assert_eq!(last(&alone[0]), "Rua Sul");
+}
+
+/// A destination at the junction that a one-way street begins or ends at:
+/// a car that gets to the junction is there.
+#[test]
+fn a_destination_at_the_junction_of_a_one_way_street() {
+    let corner = (150.0, 0.0);
+    for oneway in ["yes", "-1"] {
+        // drawn first, so that a point at the junction meets it
+        let mut t = Town::default();
+        let points = [corner, (150.0, 200.0)];
+        t.way(&format!("{RES}Única|oneway={oneway}"), &points);
+        let mut round = block();
+        round.ways[0].1.insert(1, corner);
+        round.ways[1].1.insert(1, (150.0, 200.0));
+        t.ways.extend(round.ways);
+        t.way(&format!("{RES}Saída Sul"), &[corner, (150.0, -300.0)]);
+        // no turn into it from the west, which is not in the way either
+        t.restrictions.push(("no_left_turn", 2, corner, 1));
+        let net = t.network(true);
+        assert_eq!(snap(&net, corner, None).name.as_deref(), Some("Única"));
+        for (from, by, far) in [
+            ((130.0, 0.0), 90, 20),
+            ((200.0, 0.0), 270, 50),
+            ((150.0, -80.0), 0, 80),
+        ] {
+            let rows = drive(&net, from, None, corner);
+            assert_eq!(ends(&rows), (by, by, far), "{oneway} {rows:?}");
+            assert_eq!(rows.len(), 2);
+            // the time of the way there, without a turn
+            let speed = 9.0;
+            assert!(f64::from(seconds(&rows)) < f64::from(far) / speed * 2.0 + 3.0);
+        }
+        // from the street itself, the way it goes: past its other end and
+        // round, or straight down
+        let rows = drive(&net, (150.0, 100.0), None, corner);
+        assert_eq!(metres(&rows) == 100, oneway == "-1", "{rows:?}");
+    }
 }
 
 #[test]
@@ -395,6 +587,18 @@ fn bearings_out_of_range_are_errors() {
         (
             bearing(0.0, f64::NAN),
             "tolerance must be from 0 to 180 degrees, got NaN",
+        ),
+        (
+            within(0.0, 0.0),
+            "accuracy must be more than 0 and at most 1000 metres, got 0",
+        ),
+        (
+            within(0.0, 1000.5),
+            "accuracy must be more than 0 and at most 1000 metres, got 1000.5",
+        ),
+        (
+            within(0.0, f64::NAN),
+            "accuracy must be more than 0 and at most 1000 metres, got NaN",
         ),
     ] {
         assert_eq!(

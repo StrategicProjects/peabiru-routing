@@ -41,8 +41,10 @@ use options::expected_wait_itineraries;
 pub(crate) use options::trip_options_impl;
 
 use crate::street::bearing::heading;
-use crate::street::link::{find_split, find_split_driving, Split};
-use crate::street::p2p::{AlongSegment, Req, Router};
+use crate::street::link::{
+    at_ends, find_split, find_split_driving, find_split_moving, is_one_way, Split,
+};
+use crate::street::p2p::{AlongSegment, AtEnds, Req, Router};
 use crate::street::{Bearing, Mode, StreetNetwork};
 use crate::transit::matrix::TransitData;
 use crate::transit::raptor::TransitMode;
@@ -586,7 +588,11 @@ impl DirectWay<'_> {
 /// What the trip of a car that is told the way has of its own.
 ///
 /// Its two points may be on one-way streets ([`find_split_driving`]), each
-/// left along and arrived by in the direction open to cars.
+/// left along and arrived by in the direction open to cars. With a bearing,
+/// the origin is where a car that moves that way is likely to be
+/// ([`find_split_moving`]). A destination on a one-way street that no trip
+/// gets to in time is looked for once more, on the nearest street with two
+/// ways; one at a junction is reached with the junction ([`at_ends`]).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Drive {
     /// The bearing of the car at the origin: of a street open both ways it
@@ -606,13 +612,55 @@ pub(crate) struct NeedsSearch;
 /// reached.
 ///
 /// With `drive`, the trip is that of a car that is told the way
-/// ([`Drive`]); without it, that of the itineraries.
+/// ([`Drive`]), and none that takes longer than the limit of the trip with
+/// the walk to the destination; without it, that of the itineraries.
 pub(crate) fn direct_way<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
     o: (f64, f64),
     d: (f64, f64),
     scratch: &mut Vec<u32>,
+    via: &mut via::ViaOrders,
+    drive: Option<Drive>,
+) -> Result<Option<DirectWay<'a>>, NeedsSearch> {
+    let mode = p.mode;
+    let Some(drive) = drive else {
+        let Some(os) = find_split(net, o.0, o.1, mode, scratch) else {
+            return Ok(None);
+        };
+        let Some(ds) = find_split(net, d.0, d.1, mode, scratch) else {
+            return Ok(None);
+        };
+        return way_between(net, p, (os, None), ds, via, None);
+    };
+    debug_assert!(mode == Mode::Car);
+    let os = match &drive.bearing {
+        Some(bearing) => find_split_moving(net, o.0, o.1, bearing, scratch),
+        None => find_split_driving(net, o.0, o.1, scratch),
+    };
+    let Some(os) = os else { return Ok(None) };
+    let from = (os, heading(net, &os, drive.bearing));
+    let in_time = |w: &DirectWay| w.seconds() <= p.trip_limit_min() * 60;
+    let Some(ds) = find_split_driving(net, d.0, d.1, scratch) else {
+        return Ok(None);
+    };
+    let way = way_between(net, p, from, ds, via, Some(drive))?.filter(in_time);
+    if way.is_some() || !is_one_way(net, &ds) {
+        return Ok(way);
+    }
+    let Some(ds) = find_split(net, d.0, d.1, mode, scratch) else {
+        return Ok(None);
+    };
+    Ok(way_between(net, p, from, ds, via, Some(drive))?.filter(in_time))
+}
+
+/// The way from a place on the streets, along the directed edge given if
+/// there is one, to another.
+fn way_between<'a>(
+    net: &'a StreetNetwork,
+    p: &ItineraryParams,
+    (os, heading): (Split, Option<u32>),
+    mut ds: Split,
     via: &mut via::ViaOrders,
     drive: Option<Drive>,
 ) -> Result<Option<DirectWay<'a>>, NeedsSearch> {
@@ -624,20 +672,18 @@ pub(crate) fn direct_way<'a>(
     let mut router = Router::new(net, mode, p.req(), false);
     router.time_limit = limit;
     via.prepare(&mut router);
-    debug_assert!(drive.is_none() || mode == Mode::Car);
-    let mut link = |p: (f64, f64)| match drive {
-        Some(_) => find_split_driving(net, p.0, p.1, scratch),
-        None => find_split(net, p.0, p.1, mode, scratch),
-    };
-    let Some(os) = link(o) else {
-        return Ok(None);
-    };
-    let heading = drive.and_then(|by| heading(net, &os, by.bearing));
     router.set_origin_heading(os, heading);
-    let Some(ds) = link(d) else {
-        return Ok(None);
-    };
-    let last = match by_hierarchy(&mut router, via, &ds) {
+    let there = drive.map_or([false; 2], |_| at_ends(net, &ds));
+    // at the far end the lengths of the edge and of its parts may differ by
+    // their rounding
+    if there[0] {
+        ds.distance0_mm = 0;
+    }
+    if there[1] {
+        ds.distance1_mm = 0;
+    }
+    router.set_there(there);
+    let last = match by_hierarchy(&mut router, via, &ds, there) {
         Some(last) => last,
         None if drive.is_some_and(|by| !by.search) => return Err(NeedsSearch),
         None => {
@@ -692,14 +738,25 @@ pub(crate) fn direct_way<'a>(
 /// when the trip found cannot be driven: a hierarchy made here has none
 /// (the tests look for them), and one from a file made up to have some gets
 /// the search's answer.
-fn by_hierarchy(router: &mut Router, via: &via::ViaOrders, to: &Split) -> Option<Option<u32>> {
+fn by_hierarchy(
+    router: &mut Router,
+    via: &via::ViaOrders,
+    to: &Split,
+    there: AtEnds,
+) -> Option<Option<u32>> {
     let net = router.net;
     let h = net.car_hierarchy.as_ref()?;
     if router.mode != Mode::Car || !via.as_built() {
         return None;
     }
     let mut scratch = crate::street::car_hierarchy::Scratch::new();
-    let trip = h.trip(net, &router.starts(), to, router.time_limit, &mut scratch);
+    let trip = h.trip(
+        net,
+        &router.starts(),
+        (to, there),
+        router.time_limit,
+        &mut scratch,
+    );
     let Some(trip) = trip else {
         return Some(None);
     };

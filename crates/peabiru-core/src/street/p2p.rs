@@ -280,6 +280,11 @@ struct CarEst<'a> {
     ends: [(&'a [u16], i32); 2],
 }
 
+/// Whether a place on a street is at the junction where the street starts,
+/// and at the one where it ends: where its forward edge does, and where the
+/// other one does.
+pub(crate) type AtEnds = [bool; 2];
+
 /// The trip of [`Router::along_segment`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AlongSegment {
@@ -318,6 +323,9 @@ pub(crate) struct Router<'a> {
     at_edge: EdgeMap<Vec<u32>>,
     queue: JavaQueue,
     dest: Option<Split>,
+    /// The ends of the destination's street that it is at
+    /// ([`Router::set_there`]).
+    there: AtEnds,
     best_at_dest: i32,
     pub(crate) origin_split: Option<Split>,
     max_abs_origin_lat: i32,
@@ -329,6 +337,9 @@ pub(crate) struct Router<'a> {
     /// Compare the states inside the same turn restrictions by time, as a
     /// car search toward a destination does (set by `route_onto()`).
     by_time: bool,
+    /// Of ways of the same time keep the first by [`Router::by_length`],
+    /// and not the first found (set by `route_onto()`).
+    ties_by_length: bool,
     /// Route a car search toward a destination with no estimate at all (a
     /// plain search of the same edges and costs; tests compare with it).
     #[cfg(test)]
@@ -400,6 +411,7 @@ impl<'a> Router<'a> {
             at_edge: EdgeMap::default(),
             queue: JavaQueue::default(),
             dest: None,
+            there: AtEnds::default(),
             best_at_dest: i32::MAX,
             origin_split: None,
             max_abs_origin_lat: i32::MIN,
@@ -407,6 +419,7 @@ impl<'a> Router<'a> {
             max_speed_s_per_mm: 0.0,
             car: None,
             by_time: false,
+            ties_by_length: false,
             #[cfg(test)]
             no_estimate: false,
             #[cfg(test)]
@@ -433,6 +446,14 @@ impl<'a> Router<'a> {
 
     pub(crate) fn set_destination(&mut self, split: Split) {
         self.dest = Some(split);
+    }
+
+    /// Say at which ends of its street the destination is: the car is there
+    /// once it gets to one of these junctions, whatever street it comes by.
+    /// Going onto the street costs no turn, and neither a restriction nor
+    /// its only direction is in the way.
+    pub(crate) fn set_there(&mut self, there: AtEnds) {
+        self.there = there;
     }
 
     /// The mode the search's mode travels the part of directed edge `e`
@@ -855,14 +876,37 @@ impl<'a> Router<'a> {
     /// search toward a destination, which returns the fastest route; R5
     /// keeps the first of them to reach the edge whatever its time.
     fn dominates(&self, a: &St, b: &St) -> bool {
+        let as_fast = match self.ties_by_length && a.dur == b.dur {
+            true => self.by_length(a, b).is_le(),
+            false => a.dur <= b.dur,
+        };
         if a.tr == NONE && b.tr == NONE {
-            return a.dur <= b.dur;
+            return as_fast;
         }
         if a.tr != NONE && b.tr != NONE {
             return self.maps[a.tr as usize] == self.maps[b.tr as usize]
-                && ((self.car.is_none() && !self.by_time) || a.dur <= b.dur);
+                && ((self.car.is_none() && !self.by_time) || as_fast);
         }
         false
+    }
+
+    /// The order of two ways of the same time: the shortest first; of the
+    /// same length, by the edges from the last one back, the lowest number
+    /// first where they part. An order of the ways alone, that going on
+    /// along the same edge does not change: the search ends with the first,
+    /// however it comes by them.
+    fn by_length(&self, a: &St, b: &St) -> Ordering {
+        let (mut x, mut y) = (a, b);
+        let mut order = a.dist.cmp(&b.dist);
+        while order.is_eq() {
+            order = x.back_edge.cmp(&y.back_edge);
+            if x.back == y.back || x.back == NONE || y.back == NONE {
+                break;
+            }
+            x = &self.states[x.back as usize];
+            y = &self.states[y.back as usize];
+        }
+        order
     }
 
     /// `isDominated(newState)`: drops the existing states it dominates.
@@ -1154,17 +1198,40 @@ impl<'a> Router<'a> {
     }
 
     /// Whether the search may end on the directed edge `e`, along a part of
-    /// it: a car where cars may go; other modes where the split is.
+    /// it: a car where cars may go, or where there is nothing to go along;
+    /// other modes where the split is.
     fn may_arrive_by(&self, e: u32) -> bool {
+        self.may_go_along(e) || self.is_there(e)
+    }
+
+    fn may_go_along(&self, e: u32) -> bool {
         self.mode != Mode::Car || self.net.edge_flags[e as usize] & ALLOWS_CAR != 0
+    }
+
+    /// Whether the destination is where the edge `e` of its street starts.
+    fn is_there(&self, e: u32) -> bool {
+        self.there[e as usize % 2]
     }
 
     /// The state at a split, from the state `id` at the start of the
     /// directed edge `edge` it is on, `dist` millimetres from it; `None`
-    /// when a turn restriction forbids the turn onto the edge.
+    /// when a turn restriction forbids the turn onto the edge. At a
+    /// destination that is there already ([`Router::set_there`]) nothing is
+    /// left to do.
     fn onto_split(&mut self, id: u32, edge: u32, dist: i32) -> Option<St> {
         let net = self.net;
         let s = self.states[id as usize].clone();
+        if self.is_there(edge) {
+            return Some(St {
+                vertex: u32::MAX,
+                back_edge: edge as i32,
+                dist: s.dist.wrapping_add(dist),
+                back: id,
+                tr: NONE,
+                heuristic: 0,
+                ..s
+            });
+        }
         self.can_turn_from(&s, edge)?;
         let turn = if s.mode == Mode::Car && s.back_edge >= 0 {
             car_turn_cost(
@@ -1290,7 +1357,7 @@ impl<'a> Router<'a> {
         }
         let net = self.net;
         let forward = match d.distance0_mm.cmp(&o.distance0_mm) {
-            Ordering::Equal => self.may_arrive_by(o.edge) || !self.may_arrive_by(o.edge + 1),
+            Ordering::Equal => self.may_go_along(o.edge) || !self.may_go_along(o.edge + 1),
             way => way == Ordering::Greater,
         };
         let e = if forward { o.edge } else { o.edge + 1 } as usize;

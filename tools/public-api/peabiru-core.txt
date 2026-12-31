@@ -796,6 +796,7 @@ impl core::marker::UnsafeUnpin for peabiru_core::AssignedTrips
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AssignedTrips
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedTrips
 #[non_exhaustive] pub struct peabiru_core::Bearing
+pub peabiru_core::Bearing::accuracy: f64
 pub peabiru_core::Bearing::degrees: f64
 pub peabiru_core::Bearing::tolerance: f64
 impl peabiru_core::Bearing

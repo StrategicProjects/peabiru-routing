@@ -1,5 +1,6 @@
 //! Linking points to the street network (R5 `Split.find`).
 
+use super::bearing::Bearing;
 use super::flags::*;
 use super::geom::{java_int, segment_fraction, FIXED_FACTOR};
 use super::StreetNetwork;
@@ -11,6 +12,17 @@ use std::collections::HashMap;
 pub const INITIAL_LINK_RADIUS_M: f64 = 300.0;
 pub const LINK_RADIUS_M: f64 = 1600.0;
 const METERS_PER_DEGREE_LAT: f64 = 111_111.111;
+
+/// How much farther than the nearest street that of a moving car may be, in
+/// standard deviations of the point and in metres ([`find_split_moving`]).
+/// Chosen on points beside the streets of Chile and Helsinki with errors of
+/// 5, 10 and 15 metres, and bearings exact and with errors of 20 degrees:
+/// with twice the accuracy fewer are put on their street, and four times
+/// changes little. The cost of a difference of 90 degrees was chosen with
+/// it: a larger one is better for exact bearings, and with errors puts more
+/// points on another street that the nearest was right for.
+const FARTHER: f64 = 3.0;
+const FARTHEST_M: f64 = 100.0;
 
 /// Where a point meets the network: a position along a forward edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -376,6 +388,25 @@ fn find_split_open(
         .find_map(|radius| find_split_within(net, lat, lon, radius, (mode, open), scratch))
 }
 
+/// Whether a car may go along the street of a split one way only.
+pub(crate) fn is_one_way(net: &StreetNetwork, split: &Split) -> bool {
+    let open = |e: u32| net.edge_flags[e as usize] & ALLOWS_CAR != 0;
+    open(split.edge) != open(split.edge + 1)
+}
+
+/// The junctions, at the ends of its street, that a split of a one-way
+/// street is at: the car that gets there need not go onto the street, which
+/// may take a turn back or be forbidden. Of streets with two ways it is not
+/// asked, for the trip to be that of the itineraries.
+pub(crate) fn at_ends(net: &StreetNetwork, split: &Split) -> super::p2p::AtEnds {
+    let one_way = is_one_way(net, split);
+    let is_at = |v: u32| {
+        let v = v as usize;
+        one_way && (net.v_lat[v], net.v_lon[v]) == (split.fixed_lat, split.fixed_lon)
+    };
+    [is_at(split.vertex0), is_at(split.vertex1)]
+}
+
 /// Points linked per batch by [`link_points`].
 const LINK_BATCH: usize = 512;
 
@@ -430,6 +461,18 @@ fn find_split_within(
     by: (super::Mode, Open),
     scratch: &mut Vec<u32>,
 ) -> Option<Split> {
+    candidates_within(net, lat, lon, radius_m, scratch);
+    select_split(net, lat, lon, radius_m, by, scratch)
+}
+
+/// The pairs that may be within the radius of a point, and others, in order.
+fn candidates_within(
+    net: &StreetNetwork,
+    lat: f64,
+    lon: f64,
+    radius_m: f64,
+    scratch: &mut Vec<u32>,
+) {
     let fixed_lat = java_int(lat * FIXED_FACTOR);
     let fixed_lon = java_int(lon * FIXED_FACTOR);
     let cos_lat = lat.to_radians().cos();
@@ -444,7 +487,6 @@ fn find_split_within(
     );
     scratch.sort_unstable();
     scratch.dedup();
-    select_split(net, lat, lon, radius_m, by, scratch)
 }
 
 /// The nearest eligible pair among `candidates` within the radius, ties to
@@ -458,84 +500,187 @@ fn select_split(
     (mode, open): (super::Mode, Open),
     candidates: &[u32],
 ) -> Option<Split> {
-    let fixed_lat = java_int(lat * FIXED_FACTOR);
-    let fixed_lon = java_int(lon * FIXED_FACTOR);
-    let cos_lat = lat.to_radians().cos();
-    let radius_lat = i64::from(java_int(radius_m / METERS_PER_DEGREE_LAT * FIXED_FACTOR));
-    let sq_radius = radius_lat * radius_lat;
+    let from = Around::new(lat, lon, radius_m);
     let flag = link_flag(mode) | LINKABLE;
+    let allowed = |e: usize| net.edge_flags[e] & flag == flag;
+    let eligible = |k: usize| match open {
+        Open::BothWays => allowed(2 * k) && allowed(2 * k + 1),
+        Open::OneWay => allowed(2 * k) || allowed(2 * k + 1),
+    };
+    let near = candidates.iter().map(|&k| k as usize);
+    let near = near
+        .filter(|&k| eligible(k))
+        .filter_map(|k| from.near(net, k));
+    let best = near.min_by_key(|n| (n.square, n.pair))?;
+    Some(from.split(net, &best))
+}
 
-    // best: (squared distance, pair, segment, fraction, split lat, split lon)
-    let mut best: Option<(i64, usize, usize, f64, i32, i32)> = None;
-    for &k in candidates {
-        let k = k as usize;
-        let allowed = |e: usize| net.edge_flags[e] & flag == flag;
-        let eligible = match open {
-            Open::BothWays => allowed(2 * k) && allowed(2 * k + 1),
-            Open::OneWay => allowed(2 * k) || allowed(2 * k + 1),
-        };
-        if !eligible {
-            continue;
+/// A point to be linked, and the radius around it.
+struct Around {
+    fixed_lat: i32,
+    fixed_lon: i32,
+    cos_lat: f64,
+    /// Fixed-point units of latitude, squared.
+    sq_radius: i64,
+}
+
+/// The place of a pair nearest to a point.
+#[derive(Clone, Copy)]
+struct Near {
+    /// Fixed-point units of latitude, squared.
+    square: i64,
+    pair: usize,
+    /// Segment of the pair's line, how far along it from 0 to 1, and where.
+    seg: usize,
+    part: f64,
+    place: (i32, i32),
+}
+
+impl Near {
+    /// Metres from the point.
+    fn metres(&self) -> f64 {
+        (self.square as f64).sqrt() / FIXED_FACTOR * METERS_PER_DEGREE_LAT
+    }
+}
+
+impl Around {
+    fn new(lat: f64, lon: f64, radius_m: f64) -> Around {
+        let radius_lat = i64::from(java_int(radius_m / METERS_PER_DEGREE_LAT * FIXED_FACTOR));
+        Around {
+            fixed_lat: java_int(lat * FIXED_FACTOR),
+            fixed_lon: java_int(lon * FIXED_FACTOR),
+            cos_lat: lat.to_radians().cos(),
+            sq_radius: radius_lat * radius_lat,
         }
+    }
+
+    /// The place of pair `k` nearest to the point, the first of equals along
+    /// its line; `None` when it is not within the radius.
+    fn near(&self, net: &StreetNetwork, k: usize) -> Option<Near> {
+        let Around {
+            fixed_lat,
+            fixed_lon,
+            cos_lat,
+            ..
+        } = *self;
+        let mut best: Option<Near> = None;
+        let mut prev: Option<(i32, i32)> = None;
+        for (seg_plus_one, (plat, plon)) in net.pair_points(k).enumerate() {
+            let Some((lat0, lon0)) = prev.replace((plat, plon)) else {
+                continue;
+            };
+            let (lat1, lon1) = (plat, plon);
+            let part = segment_fraction(lon0, lat0, lon1, lat1, fixed_lon, fixed_lat, cos_lat);
+            let p_lon = java_int(f64::from(lon0) + part * f64::from(lon1 - lon0));
+            let p_lat = java_int(f64::from(lat0) + part * f64::from(lat1 - lat0));
+            let dx = (f64::from(p_lon.wrapping_sub(fixed_lon)) * cos_lat) as i64;
+            let dy = i64::from(p_lat) - i64::from(fixed_lat);
+            let square = dx * dx + dy * dy;
+            if square < self.sq_radius && best.map_or(true, |b| square < b.square) {
+                best = Some(Near {
+                    square,
+                    pair: k,
+                    seg: seg_plus_one - 1,
+                    part,
+                    place: (p_lat, p_lon),
+                });
+            }
+        }
+        best
+    }
+
+    fn split(&self, net: &StreetNetwork, near: &Near) -> Split {
+        let k = near.pair;
+        // Length along the edge up to the split, planar at the point's latitude.
+        let mut before = 0.0f64;
         let mut prev: Option<(i32, i32)> = None;
         for (seg_plus_one, (plat, plon)) in net.pair_points(k).enumerate() {
             let Some((lat0, lon0)) = prev.replace((plat, plon)) else {
                 continue;
             };
             let seg = seg_plus_one - 1;
-            let (lat1, lon1) = (plat, plon);
-            let frac = segment_fraction(lon0, lat0, lon1, lat1, fixed_lon, fixed_lat, cos_lat);
-            let p_lon = java_int(f64::from(lon0) + frac * f64::from(lon1 - lon0));
-            let p_lat = java_int(f64::from(lat0) + frac * f64::from(lat1 - lat0));
-            let dx = (f64::from(p_lon.wrapping_sub(fixed_lon)) * cos_lat) as i64;
-            let dy = i64::from(p_lat) - i64::from(fixed_lat);
-            let d2 = dx * dx + dy * dy;
-            if d2 < sq_radius {
-                let better = match best {
-                    None => true,
-                    Some((bd2, bk, ..)) => d2 < bd2 || (d2 == bd2 && k < bk),
-                };
-                if better {
-                    best = Some((d2, k, seg, frac, p_lat, p_lon));
+            if seg <= near.seg {
+                let dx = f64::from(plon - lon0) * self.cos_lat;
+                let dy = f64::from(plat - lat0);
+                let mut len = (dx * dx + dy * dy).sqrt();
+                if seg == near.seg {
+                    len *= near.part;
                 }
+                before += len;
             }
         }
+        let length_mm = net.pair_length_mm[k];
+        let before_deg = f64::from(java_int(before)) / FIXED_FACTOR;
+        let d0 = java_int(before_deg * METERS_PER_DEGREE_LAT * 1000.0).clamp(0, length_mm);
+        let to_edge_deg = (near.square as f64).sqrt() / FIXED_FACTOR;
+        Split {
+            edge: (2 * k) as u32,
+            vertex0: net.pair_from[k],
+            vertex1: net.pair_to[k],
+            distance0_mm: d0,
+            distance1_mm: length_mm - d0,
+            distance_to_edge_mm: java_int(to_edge_deg * METERS_PER_DEGREE_LAT * 1000.0),
+            seg: near.seg as u32,
+            fixed_lat: near.place.0,
+            fixed_lon: near.place.1,
+        }
     }
-    let (d2, k, best_seg, best_frac, split_lat, split_lon) = best?;
+}
 
-    // Length along the edge up to the split, planar at the point's latitude.
-    let mut before = 0.0f64;
-    let mut prev: Option<(i32, i32)> = None;
-    for (seg_plus_one, (plat, plon)) in net.pair_points(k).enumerate() {
-        let Some((lat0, lon0)) = prev.replace((plat, plon)) else {
-            continue;
-        };
-        let seg = seg_plus_one - 1;
-        if seg <= best_seg {
-            let dx = f64::from(plon - lon0) * cos_lat;
-            let dy = f64::from(plat - lat0);
-            let mut len = (dx * dx + dy * dy).sqrt();
-            if seg == best_seg {
-                len *= best_frac;
-            }
-            before += len;
-        }
-    }
-    let length_mm = net.pair_length_mm[k];
-    let before_deg = f64::from(java_int(before)) / FIXED_FACTOR;
-    let d0 = java_int(before_deg * METERS_PER_DEGREE_LAT * 1000.0).clamp(0, length_mm);
-    let to_edge_deg = (d2 as f64).sqrt() / FIXED_FACTOR;
-    Some(Split {
-        edge: (2 * k) as u32,
-        vertex0: net.pair_from[k],
-        vertex1: net.pair_to[k],
-        distance0_mm: d0,
-        distance1_mm: length_mm - d0,
-        distance_to_edge_mm: java_int(to_edge_deg * METERS_PER_DEGREE_LAT * 1000.0),
-        seg: best_seg as u32,
-        fixed_lat: split_lat,
-        fixed_lon: split_lon,
-    })
+/// Where a car that moves with this bearing is likely to be: as
+/// [`find_split_driving`], but that
+///
+/// - the streets a car does not stop on ([`LINKABLE`] is missing: motorways,
+///   tunnels, covered ways) count too, where a direction open to cars agrees
+///   with the bearing;
+/// - of the streets a little farther than the nearest, up to
+///   [`FARTHER`] times the accuracy of the point and [`FARTHEST_M`] metres,
+///   those that agree come before the nearest, if that does not. Among them,
+///   the difference of the bearings counts as metres: 90 degrees as many as
+///   the farthest of them may be farther. Ties go to the nearest, then to
+///   the lowest pair.
+///
+/// When none agrees it is the nearest that a car may stop on. Of a street
+/// open both ways the direction that agrees better is looked at.
+pub(crate) fn find_split_moving(
+    net: &StreetNetwork,
+    lat: f64,
+    lon: f64,
+    bearing: &Bearing,
+    scratch: &mut Vec<u32>,
+) -> Option<Split> {
+    let away = |n: &Near| bearing.away_from_street(net, n.pair, n.seg, n.place);
+    let farther = (FARTHER * bearing.accuracy).min(FARTHEST_M);
+    [INITIAL_LINK_RADIUS_M, LINK_RADIUS_M]
+        .into_iter()
+        .find_map(|radius| {
+            candidates_within(net, lat, lon, radius, scratch);
+            let point = Around::new(lat, lon, radius);
+            let near = |&k: &u32| {
+                let k = k as usize;
+                // connectors to stops and car parks are no streets
+                let street = |e: usize| net.edge_flags[e] & (ALLOWS_CAR | LINK) == ALLOWS_CAR;
+                if !street(2 * k) && !street(2 * k + 1) {
+                    return None;
+                }
+                let near = point.near(net, k)?;
+                let stops = net.edge_flags[2 * k] & LINKABLE != 0;
+                (stops || away(&near).is_some()).then_some(near)
+            };
+            // looked at twice rather than kept: there may be hundreds
+            let nearest = scratch.iter().filter_map(near);
+            let nearest = nearest.min_by_key(|n| (n.square, n.pair))?;
+            let most = nearest.metres() + farther;
+            let agreeing = scratch.iter().filter_map(near);
+            let agreeing = agreeing.filter(|n| n.metres() <= most);
+            let agreeing =
+                agreeing.filter_map(|n| Some((n.metres() + farther * away(&n)? / 90.0, n)));
+            let best = agreeing.min_by(|(a, m), (b, n)| {
+                let nearer = (m.square, m.pair).cmp(&(n.square, n.pair));
+                a.total_cmp(b).then(nearer)
+            });
+            Some(point.split(net, &best.map_or(nearest, |b| b.1)))
+        })
 }
 
 #[cfg(test)]

@@ -1286,9 +1286,14 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
         };
         let path = car_path(net, &p.itinerary(), from[i], to[i], &mut scratch, drive);
         let path = path.unwrap().unwrap();
-        // every step is one a car may take, those at the two ends too, and
-        // the seconds are those told
-        assert!((0..path.steps.len()).all(|k| streets.open_to_cars(path.edge(k))));
+        // every step is one a car may take, those at the two ends too, but
+        // for one onto the street of a destination at its junction, along
+        // nothing; and the seconds are those told
+        let shut = |k: &usize| !streets.open_to_cars(path.edge(*k));
+        for k in (0..path.steps.len()).filter(shut) {
+            let s = &path.steps[k];
+            assert!(k > 0 && k + 1 == path.steps.len() && (s.seconds, s.mm) == (0, 0));
+        }
         let off = path.origin.off_street_s + path.destination.off_street_s;
         let on = path.steps.iter().map(|s| s.seconds).sum::<i32>();
         assert_eq!(seconds, on + off, "pair {i}");

@@ -22,6 +22,7 @@
 //! it has no turn restrictions, keeps no middle nodes and is made when a
 //! matrix is worth it.
 
+mod ahead;
 pub(crate) mod check;
 mod contract;
 mod query;
@@ -31,10 +32,12 @@ mod table;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub(crate) use ahead::SecondsTo;
 pub(crate) use query::Scratch;
 
 use super::labels::cms_to_ms;
 use super::link::Split;
+use super::p2p::AtEnds;
 use super::router::{advance_restrictions, car_turn_cost};
 use super::StreetNetwork;
 use crate::flat::Flat;
@@ -197,7 +200,9 @@ impl CarHierarchy {
     /// edge, at the end of which the car is after so many seconds, in no
     /// restriction but those that start on it. The trip ends on `to`'s
     /// edge, entered from either end that a car may enter it by, after a
-    /// turn that no restriction the car is in may forbid.
+    /// turn that no restriction the car is in may forbid. At the ends of the
+    /// edge where the place is (`there`), it ends with getting there, by
+    /// any way in, with no turn.
     ///
     /// The limit: the search keeps a state only when its time is below it,
     /// except the start states, and times only grow. So a trip counts when
@@ -208,7 +213,7 @@ impl CarHierarchy {
         &self,
         net: &StreetNetwork,
         starts: &[(u32, i32)],
-        to: &Split,
+        (to, there): (&Split, AtEnds),
         limit: i32,
         s: &mut Scratch,
     ) -> Option<Trip> {
@@ -222,12 +227,18 @@ impl CarHierarchy {
             (to.edge, to.vertex0, to.distance0_mm),
             (to.edge + 1, to.vertex1, to.distance1_mm),
         ] {
-            if net.edge_flags[onto as usize] & super::flags::ALLOWS_CAR == 0 {
+            let there = there[onto as usize % 2];
+            if net.edge_flags[onto as usize] & super::flags::ALLOWS_CAR == 0 && !there {
                 continue;
             }
             let speed = f64::from(cms_to_ms(net.edge_speed_cms[onto as usize]));
             let along = (f64::from(mm) / 1000.0 / speed + 0.5).floor() as i32;
             for &e in net.in_edges(vertex as usize) {
+                if there {
+                    let nodes = self.nodes_on(net, e);
+                    ends.extend(nodes.map(|(node, _)| (node, 0, onto)));
+                    continue;
+                }
                 let turn = car_turn_cost(net.out_angle(e as usize), net.in_angle(onto as usize));
                 for (node, at) in self.nodes_on(net, e) {
                     if advance_restrictions(net, &at, onto).is_some() {

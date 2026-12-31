@@ -35,7 +35,9 @@ not in [`drivingDirections()`](api.md#drivingDirections).
 
 The way is the fastest one. Each point meets the nearest street that a car may
 use, one-way streets included but not motorways, tunnels and covered ways, and
-the car leaves a one-way street, or arrives by it, in its direction.
+the car leaves a one-way street, or arrives by it, in its direction. When no
+trip gets to the one-way street of a destination within the time limits, the
+destination meets the nearest street with two ways instead.
 `detailedItineraries()` and the travel time matrices leave the one-way streets
 out: their points meet the nearest street with two ways. Where both points of a
 pair meet the same streets by either rule, the way is that of

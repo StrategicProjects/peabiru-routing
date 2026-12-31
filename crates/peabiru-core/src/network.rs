@@ -852,9 +852,22 @@ pub fn detailed_itineraries_noted(
 /// The way is the fastest one. Each point meets the nearest street that a
 /// car may use, be it one-way: within 300 m or, when there is none, within
 /// 1,600 m. The car leaves a one-way street, and arrives by it, in its
-/// direction, going round where the destination is behind. Motorways,
-/// tunnels and covered ways are driven but not met; the ramps of motorways
-/// are.
+/// direction, going round where the destination is behind; at the junction
+/// where the street starts or ends, getting to the junction is enough.
+/// Motorways, tunnels and covered ways are driven but not met; the ramps of
+/// motorways are.
+///
+/// A destination on a one-way street that no trip gets to within the time
+/// limits (nothing leads into the street, or only a long way round) is looked
+/// for once more, on the nearest street with two ways: the place of the
+/// `arrive` row is then on that street. When there is no trip to it either,
+/// the pair has none.
+///
+/// A car already under way may also be on a motorway or in a tunnel, and on
+/// the farther side of an avenue. With its bearing
+/// ([`DrivingParams::bearings`]) the origin is on the street that suits its
+/// place and its bearing best, as [`snap_to_street`] says, and the trip sets
+/// off in the direction it is going.
 ///
 /// [`detailed_itineraries`], the matrices and the other functions of car
 /// trips but [`match_trace`] leave out the one-way streets too: their points
@@ -894,9 +907,6 @@ pub fn detailed_itineraries_noted(
 /// ([`ManeuverType`](crate::ManeuverType),
 /// [`ManeuverModifier`](crate::ManeuverModifier)) to write the instructions
 /// from, in any language.
-///
-/// A car already under way sets off in the direction it is going when
-/// [`DrivingParams::bearings`] says which that is.
 ///
 /// The streets must have names: [`RouteError::Invalid`] on a network built
 /// without [`BuildOptions::street_names`]
@@ -1027,7 +1037,8 @@ pub fn osrm_route(maneuvers: &[Maneuver], p: &OsrmParams) -> Result<String, Rout
 /// restrictions of the network, the likelier the closer its length is to the
 /// straight line between the two. The points may be a few metres or some
 /// kilometres apart, but between points far apart the fastest way is all
-/// there is to go by.
+/// there is to go by (more than 1 km apart, of ways that take the same
+/// seconds, the shortest).
 ///
 /// A trace is in [`stretches`](crate::MatchedTrace::stretches): along the
 /// streets, or gaps, where it keeps the line it came with. There is a gap at
@@ -1056,8 +1067,7 @@ pub fn osrm_route(maneuvers: &[Maneuver], p: &OsrmParams) -> Result<String, Rout
 ///
 /// # Memory
 ///
-/// The ways between the points are searched around them, without the car
-/// hierarchy, and the memory of a call grows with the number of points and
+/// The ways between the points are searched around them, and the memory of a call grows with the number of points and
 /// of the streets near them, not with the network, as long as the points
 /// that place the car are at most 1 km apart. In Chile a trace of a point
 /// per second takes at most, besides the network, 16 KB for a minute (a car
@@ -1065,8 +1075,12 @@ pub fn osrm_route(maneuvers: &[Maneuver], p: &OsrmParams) -> Result<String, Rout
 /// (92 km).
 ///
 /// Between two such points more than 1 km apart (a tunnel, a phone that was
-/// off) the search needs tables of the whole network. The first one of a
-/// [`Network`] makes them and they stay in it: 212 MB for Chile while it
+/// off) the search aims at the second one. On a network with the car
+/// hierarchy ([`BuildOptions::car_hierarchy`]) it knows how far it is from
+/// that, and a call with a gap of 1.5 km between two minutes of points takes
+/// at most 159 KB, one of 5 km 340 KB. Without the hierarchy it needs tables
+/// of the whole network, which give the same way: the first such gap of a
+/// [`Network`] makes them and they stay in it, 212 MB for Chile while it
 /// makes them, 53 MB from then on. Where that is too much, cut the trace
 /// there and match the parts. A [`Scenario`](crate::Scenario) that changes
 /// anything copies the tables of the streets that it changes, whole.
@@ -1202,26 +1216,41 @@ pub fn find_snap(
 /// one-way streets included, so that a trip from the same point, with the
 /// same bearing, starts at this place, in this direction. (Give it the point
 /// and not the place: at a junction, the place is on every street that meets
-/// there.) As the ends of any trip, a point does not meet motorways, tunnels
-/// and covered ways: a car on one is placed on the nearest other street.
-/// [`match_trace`] places points on those too.
+/// there.)
 ///
-/// With [`SnapParams::bearing`](crate::SnapParams::bearing) the direction is
-/// that of the car, when one the street is open in agrees with it
-/// ([`StreetPosition::bearing_agrees`](crate::StreetPosition::bearing_agrees)).
-/// The bearing does not choose the street, which is the nearest one, even if
-/// it is a one-way street the other way. An app that gives the bearing of a
-/// moving car and finds that it does not agree has reason to think that the
-/// car is on another street: the other side of an avenue, one that is not
-/// met, one that crosses.
+/// Without a bearing it is the nearest street that a car may stop on: not a
+/// motorway, a tunnel or a covered way, which only a car that moves is on.
+///
+/// With [`SnapParams::bearing`](crate::SnapParams::bearing), that of a car
+/// that moves, the bearing chooses among the streets near the point:
+///
+/// - a street *agrees* when a direction it is open to cars in is within the
+///   [`tolerance`](crate::Bearing::tolerance) of the bearing, at its place nearest
+///   to the point. Motorways, tunnels and covered ways count when they agree;
+/// - of the streets that agree, those at most three times the
+///   [`accuracy`](crate::Bearing::accuracy) of the point farther from it than the
+///   nearest street, and at most 100 m farther, are the candidates, and the
+///   one of the least metres is taken: those from the point, and three times
+///   the accuracy (100 m at most) for each 90 degrees between the bearings,
+///   in proportion. So a street a little farther along the bearing of the car
+///   comes before a nearer one that crosses, and before the other side of an
+///   avenue, which does not agree at all;
+/// - without a candidate it is the nearest street, as without a bearing, and
+///   [`StreetPosition::bearing_agrees`](crate::StreetPosition::bearing_agrees)
+///   is false.
+///
+/// The larger the accuracy, the farther the bearing may take the point from
+/// the nearest street: give that of the fix.
+///
 /// See [`find_snap`] for the places of many points, of any mode and within
-/// a radius of your own.
+/// a radius of your own; [`match_trace`] places the points of a whole trace,
+/// each with the others to go by.
 ///
 /// One call looks only at the streets around the point, those within 300 m
 /// and, when there are none, within 1,600 m. Whatever the size of the
 /// network, it takes some tens of microseconds once these streets are in
 /// memory, and less than 100 KB while it runs (20,000 places across Chile:
-/// 34 microseconds on average, 76 KB at most).
+/// 33 microseconds on average with a bearing, 49 KB at most).
 ///
 /// [`RouteError::Invalid`] for a point that is not a latitude and a
 /// longitude in degrees and for a bearing out of range.

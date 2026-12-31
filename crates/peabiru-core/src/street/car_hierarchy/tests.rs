@@ -156,6 +156,9 @@ fn router<'a>(net: &'a StreetNetwork, o: &Split, heading: Option<u32>, limit: i3
 #[derive(Default, Debug)]
 struct Seen {
     trips: usize,
+    /// Of these, those that end at a junction their destination is at, on a
+    /// street that they may not go onto, or not without a turn.
+    there: usize,
     /// Of these, those that start or end on a one-way street.
     one_way: usize,
     none: usize,
@@ -183,17 +186,24 @@ fn compare(net: &StreetNetwork, rng: &mut Rng, seen: &mut Seen, seed: u64) {
     }
     for (o, heading) in &from {
         for d in &to {
+            // as `at_ends` says by the map, which these have none of
+            let there = match both(d) {
+                true => [false; 2],
+                false => [d.distance0_mm == 0, d.distance1_mm == 0],
+            };
             let mut free = None;
             // no limit, then one that cuts close to the trip
             for _ in 0..4 {
                 let limit = free.map_or(0, |t: i32| 1 + below(rng, t as usize + 1) as i32);
                 let mut plain = router(net, o, *heading, limit);
+                plain.set_there(there);
                 plain.set_destination(*d);
                 plain.route();
                 let want = plain.final_state(d).map(|i| plain.states[i as usize].dur);
                 let mut replay = router(net, o, *heading, limit);
+                replay.set_there(there);
                 let starts = replay.starts();
-                let got = h.trip(net, &starts, d, limit, &mut s);
+                let got = h.trip(net, &starts, (d, there), limit, &mut s);
                 let about =
                     || format!("seed {seed}, {o:?} {heading:?} to {d:?}, limit {limit}: {got:?}");
                 assert_eq!(got.as_ref().map(|t| t.secs), want, "{}", about());
@@ -207,12 +217,15 @@ fn compare(net: &StreetNetwork, rng: &mut Rng, seen: &mut Seen, seed: u64) {
                     free = Some(trip.secs);
                 }
                 let start = *starts.iter().find(|x| x.0 == trip.edges[0]).unwrap();
-                assert_eq!(cost(net, trip, start, d), want, "{}", about());
+                assert_eq!(cost(net, trip, start, d, there), want, "{}", about());
                 let last = replay.drive(trip, d).expect("a trip the search may take");
                 assert_eq!(Some(replay.states[last as usize].dur), want);
                 let on = replay.path(last);
                 assert_eq!(on.len(), trip.edges.len() + 1);
-                assert!(open(trip.onto) && trip.edges.iter().all(|&e| open(e)));
+                let ends_there = there[trip.onto as usize % 2];
+                seen.there += usize::from(ends_there);
+                assert!(open(trip.onto) || ends_there);
+                assert!(trip.edges.iter().all(|&e| open(e)));
                 seen.one_way += usize::from(!both(o) || !both(d));
             }
         }
@@ -233,8 +246,63 @@ fn trips_equal_the_search_on_random_networks() {
     }
     println!("{seen:?}");
     assert!(seen.trips > 100_000 && seen.none > 1_000 && seen.slowed > 1_000);
-    assert!(seen.one_way > 100_000);
+    assert!(seen.one_way > 100_000 && seen.there > 100_000);
     assert!(seen.extra_nodes > 1_000 && seen.shortcuts > 10_000);
+}
+
+/// The seconds left that a search aims by, against the trips to a place at
+/// the junction: never more, whatever turn restriction the car is in the
+/// middle of, and the same where it is in none.
+#[test]
+fn the_seconds_left_to_a_junction_are_those_of_the_trips() {
+    let (mut same, mut less, mut none) = (0, 0, 0);
+    for seed in 1..=400 {
+        let mut rng = Rng(u64::wrapping_mul(seed, 0x9e37_79b9_7f4a_7c15));
+        let net = random_network(&mut rng);
+        let (h, _) = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
+        let mut s = Scratch::new();
+        let at = |k: usize| Split {
+            edge: 2 * k as u32,
+            vertex0: net.pair_from[k],
+            vertex1: net.pair_to[k],
+            distance0_mm: 0,
+            // nothing gets there from the other end
+            distance1_mm: i32::MAX,
+            distance_to_edge_mm: 0,
+            seg: 0,
+            fixed_lat: 0,
+            fixed_lon: 0,
+        };
+        // one junction, then two; a car does not go through connectors
+        let streets = 0..net.pair_from.len();
+        let streets = streets.filter(|&k| net.edge_flags[2 * k] & LINK == 0);
+        let streets: Vec<usize> = streets.collect();
+        for &k in &streets {
+            let ks = [k, streets[below(&mut rng, streets.len())]];
+            for ks in [&ks[..1], &ks[..]] {
+                let junctions: Vec<usize> = ks.iter().map(|&k| net.pair_from[k] as usize).collect();
+                let mut left = SecondsTo::new(&h, &net, &junctions);
+                for e in 0..net.n_edges() as u32 {
+                    let mut trip = |k: usize| {
+                        let trip = h.trip(&net, &[(e, 0)], (&at(k), [true, false]), 0, &mut s);
+                        trip.map(|t| t.secs as u32)
+                    };
+                    let trip = ks.iter().filter_map(|&k| trip(k)).min();
+                    let left = left.after(e);
+                    if h.nodes_on(&net, e).count() == 1 {
+                        assert_eq!(left, trip, "seed {seed}, edge {e} to {junctions:?}");
+                        same += usize::from(trip.is_some());
+                        none += usize::from(trip.is_none());
+                    } else if let Some(trip) = trip {
+                        assert!(left.is_some_and(|l| l <= trip));
+                        less += usize::from(left != Some(trip));
+                    }
+                }
+            }
+        }
+    }
+    println!("{same} the same, {none} without a way, {less} less");
+    assert!(same > 50_000 && none > 5_000, "{same} {none}");
 }
 
 /// The network with its hierarchy, over so many threads.
@@ -356,10 +424,11 @@ fn same_trips(plain: &Network, fast: &Network, o: &[Pt], d: &[Pt], limits: &[i32
 
 /// Trips that start with a bearing, on the two networks of [`same_trips`]:
 /// the same pairs have one, of the same seconds, by the hierarchy alone and
-/// by the search. And against the trips without: those with a bearing and
-/// with the opposite one are the trips of the two directions, the faster of
-/// which is the trip without. Returns the trips compared, how many are
-/// slower for their bearing, and how many start on a one-way street.
+/// by the search, whatever the accuracy. And against the trips without, where
+/// a bearing and the opposite one meet the place that is met without: they
+/// are the trips of the two directions, the faster of which is the trip
+/// without. Returns the trips compared, how many are slower for their
+/// bearing, and how many start on a one-way street.
 fn same_trips_by_bearing(
     plain: &Network,
     fast: &Network,
@@ -392,22 +461,31 @@ fn same_trips_by_bearing(
         };
         Some((way.seconds(), first))
     };
-    let (mut trips, mut slower, mut one_way) = (0, 0, 0);
+    let (mut trips, mut slower, mut one_way, mut same) = (0, 0, 0, 0);
     for (i, (&a, &b)) in o.iter().zip(d).enumerate() {
         let what = format!("pair {i}, {limit} min");
         let of = |t: Option<(i32, u32)>| t.map(|t| t.0);
         let free = of(trip(plain, a, None, b, true));
         let degrees = 360.0 * rng.unit();
+        let accuracy = [1.0, 5.0, 10.0, 40.0][below(rng, 4)];
+        let met = |bearing| {
+            let snap = crate::SnapParams { bearing };
+            crate::snap_to_street(fast, a.0, a.1, &snap).unwrap()
+        };
+        let place = |s: &crate::StreetPosition| (s.edge_id / 2, s.lat, s.lon);
+        let without = met(None);
+        let mut same_place = true;
         let mut each = Vec::new();
         for degrees in [degrees, (degrees + 180.0) % 360.0] {
-            let bearing = Bearing::new(degrees);
+            let bearing = Bearing {
+                accuracy,
+                ..Bearing::new(degrees)
+            };
             let slow = trip(plain, a, Some(bearing), b, true);
             let quick = trip(fast, a, Some(bearing), b, false);
             assert_eq!(of(quick), of(slow), "{what}, {degrees}");
-            let snap = crate::SnapParams {
-                bearing: Some(bearing),
-            };
-            let on = crate::snap_to_street(fast, a.0, a.1, &snap).unwrap();
+            let on = met(Some(bearing));
+            same_place &= on.as_ref().map(place) == without.as_ref().map(place);
             if let Some(on) = on {
                 let flags = &fast.street().edge_flags;
                 let back = flags[(on.edge_id ^ 1) as usize] & ALLOWS_CAR != 0;
@@ -421,12 +499,24 @@ fn same_trips_by_bearing(
             slower += usize::from(slow.is_some() && of(slow) > free);
             each.push(of(slow));
         }
-        assert_eq!(each.into_iter().flatten().min(), free, "{what}");
+        // one of them may be sent to another street, where it has no trip in
+        // time to the one-way street of its destination
+        if same_place {
+            same += 1;
+            let net = plain.street();
+            let to = crate::street::link::find_split_driving(net, b.0, b.1, &mut Vec::new());
+            if to.is_some_and(|to| crate::street::link::is_one_way(net, &to)) {
+                assert!(each.contains(&free), "{what}: {each:?}, {free:?}");
+            } else {
+                assert_eq!(each.into_iter().flatten().min(), free, "{what}");
+            }
+        }
     }
     eprintln!(
         "{trips} trips with a bearing, {slower} slower for it, {one_way} from one-way streets, \
-         {limit} min"
+         {same} pairs whose street is that without, {limit} min"
     );
+    assert!(same > 0);
     assert!(fast.street().car_bound.get().is_none());
     (trips, slower, one_way)
 }
@@ -457,7 +547,7 @@ fn itineraries_and_directions_on_the_sample_take_the_same_seconds() {
     assert!(same_trips(&plain, &fast, &o, &d, &[5, 10, 60]) > 2_000);
     for limit in [10, 60] {
         let (trips, slower, _) = same_trips_by_bearing(&plain, &fast, &o, &d, limit, &mut rng);
-        assert!(trips > 1_500 && slower > 200, "{trips} {slower}");
+        assert!(trips > 1_000 && slower > 200, "{trips} {slower}");
     }
 
     // with public transport too, the direct trip has the time limit of the
@@ -574,6 +664,10 @@ fn itineraries_with_turn_restrictions_and_scenarios() {
             if seed % 3 != 0 && below(&mut ways, 3) == 0 {
                 net.edge_flags[2 * k + below(&mut ways, 2)] &= !ALLOWS_CAR;
             }
+            if seed % 2 == 0 && below(&mut ways, 6) == 0 {
+                net.edge_flags[2 * k] &= !LINKABLE;
+                net.edge_flags[2 * k + 1] &= !LINKABLE;
+            }
         }
         let (_, made) = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
         extra += made.extra_nodes;
@@ -618,7 +712,7 @@ fn itineraries_with_turn_restrictions_and_scenarios() {
     }
     assert!(extra > 100, "{extra}");
     eprintln!("{with_bearing:?}");
-    assert!(with_bearing.0 > 10_000 && with_bearing.1 > 2_000 && with_bearing.2 > 2_000);
+    assert!(with_bearing.0 > 8_000 && with_bearing.1 > 2_000 && with_bearing.2 > 1_500);
 }
 
 /// On the Porto Alegre sample, every pair of 60 points (when it is there).
@@ -700,7 +794,9 @@ fn unpacking_ends_whatever_the_shortcuts_are() {
             };
             let (a, b) = (on(a), on(b));
             let starts = [(a.edge, 3), (a.edge + 1, 4)];
-            let trip = h.trip(&net, &starts, &b, 0, &mut scratch).unwrap();
+            let trip = h
+                .trip(&net, &starts, (&b, [false; 2]), 0, &mut scratch)
+                .unwrap();
             assert!(trip.edges.len() <= n as usize);
             lost += usize::from(trip.edges.is_empty());
         }

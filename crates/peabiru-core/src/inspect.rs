@@ -6,7 +6,7 @@
 use crate::street::bearing::Taken;
 use crate::street::flags::{LINK, ROUNDABOUT};
 use crate::street::geom::FIXED_FACTOR;
-use crate::street::link::{find_split_driving, find_split_radius};
+use crate::street::link::{find_split_driving, find_split_moving, find_split_radius};
 use crate::street::vertex_flags::PARK_AND_RIDE;
 use crate::street::{class_name, Bearing, Mode, StreetNetwork};
 use crate::transit::matrix::{check_date, weekday};
@@ -65,8 +65,9 @@ pub(crate) fn find_snap(
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct SnapParams {
-    /// The bearing of the car (default `None`, not known), which tells the
-    /// two directions of the street apart as in
+    /// The bearing of a car that moves (default `None`, not known), which
+    /// chooses among the streets near the point and tells the two directions
+    /// of a street apart, as in
     /// [`DrivingParams::bearings`](crate::DrivingParams::bearings).
     pub bearing: Option<Bearing>,
 }
@@ -97,8 +98,9 @@ pub struct StreetPosition {
     /// Whether a bearing was given and this is the only direction, of those
     /// the street is open to cars in, that agrees with it: a trip with the
     /// same bearing starts along it. When false such a trip may start along
-    /// either, or, on a one-way street, along this one all the same: the car
-    /// is then likely on another street.
+    /// either, or, on a one-way street, along this one all the same: no
+    /// street about as near as this one agrees with the bearing (or, with a
+    /// tolerance of 90 degrees or more, both directions of this one do).
     pub bearing_agrees: bool,
     /// The OpenStreetMap way the street is part of.
     pub osm_id: i64,
@@ -126,7 +128,12 @@ pub(crate) fn snap_to_street(
         return Err(RouteError::Invalid(format!("bearing: {why}")));
     }
     // as the origin of a car trip
-    let Some(split) = find_split_driving(net, lat, lon, &mut Vec::new()) else {
+    let links = &mut Vec::new();
+    let split = match &p.bearing {
+        Some(bearing) => find_split_moving(net, lat, lon, bearing, links),
+        None => find_split_driving(net, lat, lon, links),
+    };
+    let Some(split) = split else {
         return Ok(None);
     };
     let taken = Taken::at(net, &split, p.bearing);

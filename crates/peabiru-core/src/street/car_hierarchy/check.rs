@@ -4,11 +4,22 @@
 use super::Trip;
 use crate::street::flags::{ALLOWS_CAR, LINK};
 use crate::street::link::Split;
+use crate::street::p2p::AtEnds;
 use crate::street::StreetNetwork;
 
 /// The seconds of a trip worked out from the edges alone, by code of its
 /// own: `None` when it is not one a car may make.
-pub(crate) fn cost(net: &StreetNetwork, trip: &Trip, start: (u32, i32), to: &Split) -> Option<i32> {
+///
+/// `there`: the ends of its street that the destination is at, where the
+/// trip ends without going onto it.
+pub(crate) fn cost(
+    net: &StreetNetwork,
+    trip: &Trip,
+    start: (u32, i32),
+    to: &Split,
+    there: AtEnds,
+) -> Option<i32> {
+    let there = there[trip.onto as usize % 2];
     let seconds = |mm: i32, e: usize| {
         f64::from(mm) / 1000.0 / f64::from((f64::from(net.edge_speed_cms[e]) / 100.0) as f32)
     };
@@ -33,7 +44,9 @@ pub(crate) fn cost(net: &StreetNetwork, trip: &Trip, start: (u32, i32), to: &Spl
                 _ => 0,
             }
         };
-        if last {
+        if last && there {
+            break;
+        } else if last {
             let mm = if trip.onto == to.edge {
                 to.distance0_mm
             } else {
@@ -54,7 +67,8 @@ pub(crate) fn cost(net: &StreetNetwork, trip: &Trip, start: (u32, i32), to: &Spl
             let r = net.restrictions.at(r as usize);
             let mut rule = r.via_edges.to_vec();
             rule.push(r.to_edge);
-            let after = &all[i + 1..];
+            // going onto the street of a destination that is there is no step
+            let after = &all[i + 1..all.len() - usize::from(there)];
             let same = after.iter().zip(&rule).take_while(|(a, b)| a == b).count();
             // a car that enters the first edge of a restriction again
             // starts it again, whatever it was in the middle of

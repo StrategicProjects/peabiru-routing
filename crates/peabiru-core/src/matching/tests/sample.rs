@@ -3,8 +3,7 @@
 use super::*;
 use crate::guidance::tests::scattered;
 use crate::itinerary::{compacted, detailed_itineraries_noted, ItineraryParams};
-use crate::street::flags::ALLOWS_CAR;
-use crate::street::link::{find_split_driving, tests::Rng};
+use crate::street::link::tests::Rng;
 
 /// Points along a line every `step` metres, each up to `off` metres away
 /// from it to the north or the south, and to the east or the west.
@@ -130,7 +129,7 @@ fn a_matched_line_takes_the_time_of_its_trip() {
     let trips =
         crate::guidance::driving_directions(net, &points[..300], &points[300..], &p).unwrap();
     let (mut compared, mut turns) = (0, 0);
-    for (pair, rows) in trips.iter().enumerate() {
+    for rows in &trips {
         if rows.is_empty() {
             continue;
         }
@@ -150,17 +149,9 @@ fn a_matched_line_takes_the_time_of_its_trip() {
         );
         // a street that a trip ends on for less than a metre is left out,
         // and with it the turn onto it, 10 or 30 seconds: so at both ends.
-        // Turning back, 90, is where the destination is at the junction that
-        // a one-way street leaves, and the car comes the other way
         let more = seconds - s.duration.unwrap();
-        let back = (90..=95).contains(&more) && {
-            let (lat, lon) = points[300 + pair];
-            let end = find_split_driving(net, lat, lon, &mut Vec::new()).unwrap();
-            let open = |e: u32| net.edge_flags[e as usize] & ALLOWS_CAR != 0;
-            open(end.edge) != open(end.edge + 1) && end.distance0_mm.min(end.distance1_mm) < 1000
-        };
         assert!(
-            (-1..=5).contains(&more) || (10..=70).contains(&more) || back,
+            (-1..=5).contains(&more) || (10..=70).contains(&more),
             "{more} {s:?}"
         );
         turns += usize::from(more > 5);
@@ -173,6 +164,94 @@ fn a_matched_line_takes_the_time_of_its_trip() {
 }
 
 /// Three traces kept as they came out, to see any change of the answers.
+/// Points kilometres apart along the lines of itineraries: the same matched
+/// traces with the car hierarchy and without, and with it none of the tables
+/// that the search makes of the whole network.
+#[test]
+fn gaps_take_the_same_way_with_the_car_hierarchy() {
+    let mut opts = crate::BuildOptions::default();
+    opts.street_names = true;
+    let sample = crate::sample_data::spo().map(std::path::PathBuf::from);
+    let city = crate::sample_data::poa().map(std::path::PathBuf::from);
+    for dir in [sample, city].into_iter().flatten() {
+        opts.car_hierarchy = false;
+        let plain = crate::build_from_dir(&dir, &opts).unwrap();
+        opts.car_hierarchy = true;
+        let fast = crate::build_from_dir(&dir, &opts).unwrap();
+        const N: usize = 300;
+        let points = scattered(plain.street(), 2 * N);
+        let p = ItineraryParams {
+            mode: Mode::Car,
+            ..Default::default()
+        };
+        let its = detailed_itineraries_noted(fast.street(), None, &points[..N], &points[N..], &p);
+        let mut rng = Rng(5);
+        let (its, _) = its.unwrap();
+        let traces: Vec<Trace> = its
+            .iter()
+            .filter_map(|v| v.first())
+            .enumerate()
+            .map(|(k, it)| {
+                let line: Vec<_> = it.legs[0].geometry.iter().map(|p| (p[1], p[0])).collect();
+                let step = [1_050.0, 1_500.0, 3_000.0][k % 3];
+                Trace::new(k.to_string(), every(&line, step, 8.0, &mut rng))
+            })
+            .collect();
+        let p = MatchParams::default();
+        let a = match_trace(plain.street(), &traces, &p).unwrap();
+        assert!(fast.street().car_bound.get().is_none());
+        let b = match_trace(fast.street(), &traces, &p).unwrap();
+        for ((a, b), t) in a.iter().zip(&b).zip(&traces) {
+            assert_eq!(a, b, "{t:?}");
+        }
+        let gaps = traces.iter().flat_map(|t| t.points.windows(2));
+        let far = gaps
+            .filter(|w| hidden::metres(w[0], w[1]) > 1_000.0)
+            .count();
+        println!("{} traces, {far} gaps of more than 1 km", traces.len());
+        assert!(far > 100);
+        assert!(plain.street().car_bound.get().is_some());
+        assert!(fast.street().car_bound.get().is_none());
+    }
+}
+
+/// The same on a grid of equal blocks, where from one corner to the other
+/// hundreds of ways take the same seconds and the same metres.
+#[test]
+fn gaps_with_many_equal_ways() {
+    let mut town = Town::default();
+    for k in 0..=14 {
+        let at = 100.0 * f64::from(k);
+        let along = |f: fn(f64, f64) -> At| (0..=14).map(|j| f(at, 100.0 * f64::from(j))).collect();
+        let streets: [Vec<At>; 2] = [along(|a, b| (a, b)), along(|a, b| (b, a))];
+        for points in &streets {
+            town.way("highway=residential", points);
+        }
+    }
+    let plain = town.network(false);
+    let mut fast = plain.clone();
+    let none = crate::CancelToken::new();
+    let made = crate::street::car_hierarchy::CarHierarchy::of(&plain, 1, &none, |_, _| ());
+    fast.car_hierarchy = Some(std::sync::Arc::new(made.unwrap().0));
+    let mut rng = Rng(3);
+    let mut traces = Vec::new();
+    while traces.len() < 300 {
+        let mut place = || (1400.0 * rng.unit(), 1400.0 * rng.unit());
+        let points = [place(), place(), place()].map(degrees);
+        if points
+            .windows(2)
+            .all(|w| hidden::metres(w[0], w[1]) > 1_000.0)
+        {
+            traces.push(Trace::new("", points.to_vec()));
+        }
+    }
+    let p = MatchParams::default();
+    let a = match_trace(&plain, &traces, &p).unwrap();
+    assert_eq!(a, match_trace(&fast, &traces, &p).unwrap());
+    assert!(a.iter().filter(|t| t.stretches[0].distance > 2_000).count() > 200);
+    assert!(plain.car_bound.get().is_some() && fast.car_bound.get().is_none());
+}
+
 #[test]
 fn frozen_traces() {
     let Some(dir) = crate::sample_data::spo() else {

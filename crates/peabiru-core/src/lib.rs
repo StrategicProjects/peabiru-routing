@@ -742,7 +742,7 @@ pub mod unstable {
                 let h = net.car_hierarchy.as_ref();
                 let h = h.ok_or("the network has no car hierarchy")?;
                 let mut s = ch::Scratch::new();
-                let trip = h.trip(net, &starts, d, limit, &mut s);
+                let trip = h.trip(net, &starts, (d, [false; 2]), limit, &mut s);
                 let last = match &trip {
                     None => None,
                     Some(t) => Some(r.drive(t, d).ok_or("a trip that no car may make")?),
@@ -783,7 +783,7 @@ pub mod unstable {
                 edges: edges.to_vec(),
                 onto,
             };
-            cost(net, &trip, start, &self.1)
+            cost(net, &trip, start, &self.1, [false; 2])
         }
     }
 

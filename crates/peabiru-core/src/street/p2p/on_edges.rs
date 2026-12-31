@@ -5,6 +5,7 @@
 //! those of every other car search; the routes are the fastest.
 
 use super::{Router, St, NONE};
+use crate::street::car_hierarchy::SecondsTo;
 use crate::street::labels::cms_to_ms;
 use crate::street::router::{car_turn_cost, Mode};
 use crate::street::StreetNetwork;
@@ -42,29 +43,58 @@ pub(crate) struct Onto {
 /// again and this many seconds more.
 const PATIENCE_S: i32 = 180;
 
-/// What an estimate of the time left to the nearest of several edges needs:
-/// the distance to a circle around their starts, and the landmark rows of
-/// these. As [`Router::car_estimate`], it never overstates.
-struct Aim<'a> {
+/// An estimate of the time left to the nearest of several edges, which never
+/// overstates it. The routes found are the same whichever it is, the fastest
+/// and of these the first by [`Router::by_length`]; what differs is what is
+/// looked at, and what it takes to make it.
+enum Aim<'a> {
+    /// By the car hierarchy, where the network has one.
+    Hierarchy(SecondsTo<'a>),
+    /// By the tables of the network, made for the first search that needs
+    /// them.
+    Tables(Circle<'a>),
+}
+
+impl<'a> Aim<'a> {
+    fn at(net: &'a StreetNetwork, starts: &[usize]) -> Aim<'a> {
+        match &net.car_hierarchy {
+            Some(h) => Aim::Hierarchy(SecondsTo::new(h, net, starts)),
+            None => Aim::Tables(Circle::around(net, starts)),
+        }
+    }
+
+    /// Seconds from the end of directed edge `e`, `None` when no car gets
+    /// from there to any of them.
+    fn seconds(&mut self, net: &StreetNetwork, e: u32) -> Option<i32> {
+        match self {
+            Aim::Hierarchy(left) => left.after(e).and_then(|s| i32::try_from(s).ok()),
+            Aim::Tables(circle) => Some(circle.seconds(net, net.edge_to(e as usize))),
+        }
+    }
+}
+
+/// The distance to a circle around the starts of the edges, and the landmark
+/// rows of these, as [`Router::car_estimate`].
+struct Circle<'a> {
     bound: &'a super::CarBound,
     centre: (i32, i32),
     radius_mm: f64,
     rows: Vec<&'a [u16]>,
 }
 
-impl<'a> Aim<'a> {
-    fn at(net: &'a StreetNetwork, starts: &[usize]) -> Aim<'a> {
+impl<'a> Circle<'a> {
+    fn around(net: &'a StreetNetwork, starts: &[usize]) -> Circle<'a> {
         let bound = net.car_bound();
         let centre = (net.v_lat[starts[0]], net.v_lon[starts[0]]);
-        let mut aim = Aim {
+        let mut circle = Circle {
             bound,
             centre,
             radius_mm: 0.0,
             rows: starts.iter().map(|&v| bound.landmarks.row(v)).collect(),
         };
-        let far = starts.iter().map(|&v| aim.straight_mm(net, v));
-        aim.radius_mm = far.fold(0.0, f64::max);
-        aim
+        let far = starts.iter().map(|&v| circle.straight_mm(net, v));
+        circle.radius_mm = far.fold(0.0, f64::max);
+        circle
     }
 
     /// Millimetres from vertex `v` to the centre, on the plane of
@@ -113,13 +143,16 @@ impl Router<'_> {
         let Some(&(first, _)) = at.first() else {
             return found;
         };
-        let aim = reach.far.then(|| {
+        let mut aim = reach.far.then(|| {
             let mut starts: Vec<usize> = at.iter().map(|a| a.0 as usize).collect();
             starts.dedup();
             debug_assert_eq!(starts[0], first as usize);
             Aim::at(net, &starts)
         });
         self.by_time = true;
+        // what is found first hangs on the estimate, and the way found is
+        // to be the same with the car hierarchy and without
+        self.ties_by_length = reach.far;
 
         let e = from.edge as usize;
         let left_mm = net.pair_length_mm[e / 2] - from.at_mm;
@@ -171,8 +204,17 @@ impl Router<'_> {
                     continue;
                 }
                 match &mut found[i] {
-                    Some(f) if (f.seconds, f.mm) <= (onto.seconds, onto.mm) => {}
-                    Some(f) => *f = onto,
+                    Some(f) => {
+                        let order = (onto.seconds, onto.mm).cmp(&(f.seconds, f.mm));
+                        let tie = order.is_eq() && self.ties_by_length;
+                        let first = || {
+                            let before = &self.states[f.state as usize];
+                            self.by_length(&s0, before).is_lt()
+                        };
+                        if order.is_lt() || (tie && first()) {
+                            *f = onto;
+                        }
+                    }
                     none => {
                         *none = Some(onto);
                         missing -= 1;
@@ -192,8 +234,11 @@ impl Router<'_> {
                     continue;
                 };
                 if s1.dist <= reach.limit_mm && !self.is_dominated(&s1) {
-                    if let Some(aim) = &aim {
-                        s1.heuristic = aim.seconds(net, s1.vertex as usize);
+                    if let Some(aim) = &mut aim {
+                        let Some(left) = aim.seconds(net, e) else {
+                            continue;
+                        };
+                        s1.heuristic = left;
                     }
                     let nid = self.push_state(s1);
                     self.put_at_edge(e, nid);

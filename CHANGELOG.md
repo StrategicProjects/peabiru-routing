@@ -54,6 +54,10 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   car may take (`ManeuverJunction`).
 - Each point meets the nearest street that a car may use, one-way streets
   included, and leaves or enters a one-way street in its direction only.
+  A destination at the junction where a one-way street starts or ends is
+  reached with the junction, without a turn onto the street; one on a one-way
+  street that no trip gets to within the time limits meets the nearest street
+  with two ways instead.
   Motorways, tunnels and covered ways are not met, as in the itineraries and
   matrices.
   `detailed_itineraries()`, matrices, accessibility and isochrones go on
@@ -155,8 +159,10 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   limits. Of several ways that take the same time, another one may be given,
   so that streets and metres can differ.
 - Scenarios that change the speeds of cars are searched as before, as are
-  car legs to and from public transport; matrices, accessibility, isochrones
-  and `match_trace()` do not use the hierarchy. A transit scenario that adds
+  car legs to and from public transport; matrices, accessibility and
+  isochrones do not use the hierarchy. `match_trace()` uses it between points
+  more than 1 km apart, to know how far the next one is, with the same result
+  as without it and without the tables of the whole network. A transit scenario that adds
   stops to the streets gives a network without it.
 - Whether a network has it: `info()` gains `car_hierarchy` in Python and
   JavaScript, printing a network says so in R and Python, and there are
@@ -235,14 +241,20 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
 - `DrivingParams::bearings` gives the bearing of the car at each origin of
   `driving_directions()`, and so of `osrm_route()`, in degrees from north
-  with a tolerance (`Bearing`, 90 degrees by default). The point meets its
-  street as before, and the trip starts only along the direction of the
-  street that agrees with the bearing at that place; when neither direction
-  does, or both do, it starts along either, as without a bearing, and on a
-  one-way street in the direction of the street. Turning back is a turn at the
-  next junction. The times are the same with the car hierarchy and without it.
-- `snap_to_street()` gives the place of a point on the nearest street a car
-  may use, one-way or not, by the rule of the origin of the directions: where
+  with a tolerance (`Bearing`, 90 degrees by default) and the accuracy of the
+  point (`Bearing::accuracy`, a standard deviation of 10 metres by default).
+  The bearing chooses the street: among those at most three times the accuracy
+  (and 100 metres) farther than the nearest, the one that suits the distance
+  and the bearing best, and the nearest when none agrees. So a car is put on
+  its own side of an avenue and not on a street that crosses. It may be on a
+  motorway, in a tunnel or on a covered way, where no other point is. The trip
+  starts only along the direction of the street that agrees with the bearing at
+  that place; when neither direction does, or both do, it starts along either,
+  as without a bearing, and on a one-way street in the direction of the street.
+  Turning back is a turn at the next junction. The times are the same with the
+  car hierarchy and without it.
+- `snap_to_street()` gives the place of a point on the streets a car may use,
+  one-way or not, by the rule of the origin of the directions: where
   it is, the metres to it, the name and number of the street, its bearing
   there in the direction of the car, whether that of the car agrees with it,
   the OpenStreetMap way and the street edge.
