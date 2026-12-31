@@ -234,8 +234,22 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   0.02 s instead of 0.9 when the system has the file in memory, 0.7 s
   instead of 1.0 when it has not, with 3 MB of memory and 105 MB of pages of the
   file instead of 1.1 GB. The file is 9 % larger than in format 3; for cars alone
-  it is 20 % smaller. `bench/mapped-network/` has the numbers of Chile and
-  Argentina.
+  it is 20 % smaller. `bench/mapped-network/` has the numbers of Chile,
+  Argentina and Brazil.
+
+### Networks of whole countries built in less memory (all packages)
+
+- Building the streets of Brazil takes 3.7 GB of memory instead of 12.1, and with
+  the names and the car hierarchy, what an app that gives driving directions
+  needs, about 7 GB instead of 12.8; the streets of Chile take 0.75 GB instead of
+  2.2. It is also faster, up to twice as fast for the streets alone.
+  `bench/country-build/` has the numbers of Chile, Argentina and Brazil.
+- The `.pbf` file is read a piece at a time, twice, instead of being held in
+  memory; what is not a file, such as a pipe, is read whole, and so are the
+  bytes given to `build_from_bytes()`. A file must not change while a
+  network is built from it.
+- Networks, saved files and results are the same, whatever the number of
+  threads.
 
 ### Trips that start the way the car is going (Rust crate)
 

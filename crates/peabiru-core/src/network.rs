@@ -364,6 +364,9 @@ impl Network {
 /// file.
 /// [`BuildOptions::elevation`] needs a raster, so it is not used here
 /// (see [`build_from_bytes_with_elevation`]).
+///
+/// The file is read a piece at a time, twice, and must not change until the
+/// network is built.
 pub fn build_network(
     path: impl AsRef<std::path::Path>,
     opts: &BuildOptions,
@@ -394,7 +397,8 @@ pub fn build_network(
 ///
 /// This reads the files and builds the network as [`build_from_bytes`]
 /// does from the same bytes, with the feeds in the directory's order;
-/// errors name the files by their path.
+/// errors name the files by their path. The `.pbf` file is read a piece at a
+/// time, twice, and must not change until the network is built.
 pub fn build_from_dir(dir: impl AsRef<Path>, opts: &BuildOptions) -> Result<Network, NetworkError> {
     let (street, layer) = crate::transit::build_from_dir(dir, opts)?;
     Network::built(street, layer, opts)

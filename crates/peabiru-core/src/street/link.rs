@@ -5,6 +5,8 @@ use super::flags::*;
 use super::geom::{java_int, segment_fraction, FIXED_FACTOR};
 use super::StreetNetwork;
 use crate::flat::Flat;
+use crate::osm::ids::IdSet;
+use crate::osm::par;
 use std::collections::HashMap;
 
 /// First and fallback search radii in metres (R5 `INITIAL_LINK_RADIUS_METERS`,
@@ -96,6 +98,11 @@ const CELL: i64 = 50_000;
 /// The margin keeps every split pair a query could select.
 const EXTRA_MARGIN: i64 = CELL;
 
+/// The box of two boxes, `(min_lat, min_lon, max_lat, max_lon)`.
+fn joined(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+}
+
 /// Bounding box `(min_lat, min_lon, max_lat, max_lon)` of pair `k`.
 pub fn pair_bbox(net: &StreetNetwork, k: usize) -> (i32, i32, i32, i32) {
     let mut b = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
@@ -106,49 +113,73 @@ pub fn pair_bbox(net: &StreetNetwork, k: usize) -> (i32, i32, i32, i32) {
 }
 
 impl EdgeIndex {
-    pub fn build(net: &StreetNetwork) -> Self {
+    /// The index of all the pairs of `net`, made over up to `n_threads`
+    /// threads.
+    pub fn build(net: &StreetNetwork, n_threads: usize) -> Self {
         let n_pairs = net.pair_from.len();
         if n_pairs == 0 {
             return EdgeIndex::default();
         }
-        let boxes: Vec<_> = (0..n_pairs).map(|k| pair_bbox(net, k)).collect();
-        let min_lat = boxes.iter().map(|b| b.0).min().unwrap();
-        let min_lon = boxes.iter().map(|b| b.1).min().unwrap();
-        let max_lat = boxes.iter().map(|b| b.2).max().unwrap();
-        let max_lon = boxes.iter().map(|b| b.3).max().unwrap();
+        let blocks: Vec<std::ops::Range<usize>> = (0..n_pairs)
+            .step_by(1 << 14)
+            .map(|k| k..(k + (1 << 14)).min(n_pairs))
+            .collect();
+        let mut all = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        par::in_order(
+            &blocks,
+            n_threads,
+            |pairs| {
+                let boxes = pairs.clone().map(|k| pair_bbox(net, k));
+                boxes.fold((i32::MAX, i32::MAX, i32::MIN, i32::MIN), joined)
+            },
+            |b| all = joined(all, b),
+        );
+        let (min_lat, min_lon, max_lat, max_lon) = all;
         let n_rows = ((i64::from(max_lat) - i64::from(min_lat)) / CELL + 1) as usize;
         let n_cols = ((i64::from(max_lon) - i64::from(min_lon)) / CELL + 1) as usize;
-        let cell_range = |b: &(i32, i32, i32, i32)| {
-            let r0 = ((i64::from(b.0) - i64::from(min_lat)) / CELL) as u64;
-            let r1 = ((i64::from(b.2) - i64::from(min_lat)) / CELL) as u64;
-            let c0 = ((i64::from(b.1) - i64::from(min_lon)) / CELL) as u64;
-            let c1 = ((i64::from(b.3) - i64::from(min_lon)) / CELL) as u64;
-            (r0..=r1).flat_map(move |r| (c0..=c1).map(move |c| r * n_cols as u64 + c))
+        let cells_of = |k: usize| {
+            let b = pair_bbox(net, k);
+            let r0 = (i64::from(b.0) - i64::from(min_lat)) / CELL;
+            let r1 = (i64::from(b.2) - i64::from(min_lat)) / CELL;
+            let c0 = (i64::from(b.1) - i64::from(min_lon)) / CELL;
+            let c1 = (i64::from(b.3) - i64::from(min_lon)) / CELL;
+            (r0..=r1).flat_map(move |r| (c0..=c1).map(move |c| r * n_cols as i64 + c))
         };
-        let mut members: Vec<(u64, u32)> = Vec::new();
-        for (k, b) in boxes.iter().enumerate() {
-            members.extend(cell_range(b).map(|c| (c, k as u32)));
+        let cells = IdSet::of(&blocks, n_threads, |pairs, found| {
+            pairs.clone().flat_map(cells_of).for_each(found);
+        });
+        // how many pairs each cell has, and then where the next one goes:
+        // the pairs of a cell are in the order of their numbers
+        let mut finder = cells.finder();
+        let mut cell_at = |cell: i64| finder.index(cell).expect("a cell of the grid");
+        let mut offsets = vec![0u32; cells.len() + 1];
+        for cell in (0..n_pairs).flat_map(cells_of) {
+            offsets[cell_at(cell) + 1] += 1;
         }
-        members.sort_unstable();
-        let mut idx = EdgeIndex {
+        for i in 0..cells.len() {
+            offsets[i + 1] += offsets[i];
+        }
+        let mut pairs = vec![0u32; offsets[cells.len()] as usize];
+        for k in 0..n_pairs {
+            for cell in cells_of(k) {
+                let next = &mut offsets[cell_at(cell)];
+                pairs[*next as usize] = k as u32;
+                *next += 1;
+            }
+        }
+        // each now ends where the next one starts
+        offsets.copy_within(0..cells.len(), 1);
+        offsets[0] = 0;
+        EdgeIndex {
             min_lat,
             min_lon,
             n_rows,
             n_cols,
-            cells: Flat::default(),
-            offsets: Flat::default(),
-            pairs: Vec::with_capacity(members.len()).into(),
+            cells: cells.iter().map(|cell| cell as u64).collect(),
+            offsets: offsets.into(),
+            pairs: pairs.into(),
             extra: HashMap::new(),
-        };
-        for (c, k) in members {
-            if idx.cells.last() != Some(&c) {
-                idx.cells.push(c);
-                idx.offsets.push(idx.pairs.len() as u32);
-            }
-            idx.pairs.push(k);
         }
-        idx.offsets.push(idx.pairs.len() as u32);
-        idx
     }
 
     /// Write the index to a section of a saved network: the grid, then
@@ -808,6 +839,38 @@ pub(crate) mod tests {
         }
         assert!(checked > 3_000, "{checked}");
         assert!(net.pair_from.len() > 1_500, "{}", net.pair_from.len());
+    }
+
+    /// Each cell a pair's box meets has it, by the order of the cells and
+    /// then of the pairs, with any number of threads.
+    #[test]
+    fn the_index_has_every_pair_in_the_cells_of_its_box() {
+        let mut rng = Rng(11);
+        let net = network_from_extract(jittered_grid(&mut rng, 30, -8.1, -34.9, 0.004));
+        let boxes: Vec<_> = (0..net.pair_from.len())
+            .map(|k| pair_bbox(&net, k))
+            .collect();
+        let lat0 = boxes.iter().map(|b| b.0).min().unwrap();
+        let lon0 = boxes.iter().map(|b| b.1).min().unwrap();
+        let cell = |x: i32, from: i32| (i64::from(x) - i64::from(from)) / CELL;
+        let mut cells: std::collections::BTreeMap<(i64, i64), Vec<u32>> = Default::default();
+        for (k, b) in (0..).zip(&boxes) {
+            for r in cell(b.0, lat0)..=cell(b.2, lat0) {
+                for c in cell(b.1, lon0)..=cell(b.3, lon0) {
+                    cells.entry((r, c)).or_default().push(k);
+                }
+            }
+        }
+        assert!(cells.len() > 100);
+        for n_threads in [1, 4] {
+            let index = EdgeIndex::build(&net, n_threads);
+            assert_eq!((index.min_lat, index.min_lon), (lat0, lon0));
+            let number = |&(r, c): &(i64, i64)| (r as usize * index.n_cols + c as usize) as u64;
+            assert!(index.cells.iter().copied().eq(cells.keys().map(number)));
+            for (w, pairs) in index.offsets.windows(2).zip(cells.values()) {
+                assert_eq!(&index.pairs[w[0] as usize..w[1] as usize], &pairs[..]);
+            }
+        }
     }
 
     /// Two small networks 60 degrees apart: the index holds the occupied

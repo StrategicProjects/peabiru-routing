@@ -4,15 +4,21 @@
 //! the first keeps the ways and relations a caller's filters accept, the
 //! second fetches coordinates (and, optionally, tags) of only the nodes those
 //! ways reference. Memory therefore scales with the kept network, not with
-//! the extract.
+//! the extract: the file is read a blob at a time, and what is kept of it
+//! is packed ([`Packed`]).
 //!
 //! Coordinates are kept as fixed-point integers in units of 1e-7 degrees,
 //! OSM's own precision.
 
-use super::protobuf::{packed_delta_sint64, packed_u64, Fields, Packed};
+use super::ids::{Flags, IdSet};
+use super::par;
+use super::protobuf::{self, packed_delta_sint64, packed_u64, Fields};
+use super::ways::{Chunk, ChunkWriter, PackedWay, Ways};
 use std::borrow::Cow;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::io::{Read, Seek, SeekFrom};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 /// An error while reading a PBF file.
 #[derive(Debug)]
@@ -147,9 +153,9 @@ pub struct ReadOptions<'f> {
 /// The part of an extract a caller asked for.
 #[derive(Debug, Clone, Default)]
 pub struct Extract {
-    /// The ways the way filter kept, in file order.
+    /// The ways the way filter kept, by id.
     pub ways: Vec<Way>,
-    /// The relations the relation filter kept, in file order.
+    /// The relations the relation filter kept, by id.
     pub relations: Vec<Relation>,
     /// Ids of every node referenced by a kept way, sorted and unique.
     pub node_ids: Vec<i64>,
@@ -161,9 +167,8 @@ pub struct Extract {
     /// Tags of referenced nodes accepted by `node_tag_filter`, by node id.
     pub node_tags: Vec<(i64, Tags)>,
     /// How many times `node_ids[i]` is referenced by the ways accepted by
-    /// `ref_count_filter` (kept or not), repeats within a way included;
-    /// empty when there is no such filter. A count of 2 or more marks an
-    /// intersection.
+    /// `ref_count_filter` (kept or not), repeats within a way included, up
+    /// to 2, which marks an intersection; empty when there is no such filter.
     pub ref_counts: Vec<u32>,
     /// Nodes accepted by `poi_filter`: id, latitude and longitude (1e-7
     /// degrees) and tags, sorted by id.
@@ -186,13 +191,67 @@ impl Extract {
 /// Read an extract from a `.osm.pbf` file. Errors name the file.
 pub fn read_pbf_file(path: impl AsRef<std::path::Path>, opts: &ReadOptions) -> Result<Extract> {
     let path = path.as_ref();
-    std::fs::read(path)
-        .map_err(PbfError::Io)
-        .and_then(|bytes| read_pbf(&bytes, opts))
+    PbfSource::open(path)
+        .and_then(|file| read_packed(&file, opts))
+        .map(Extract::from)
         .map_err(|error| PbfError::InFile {
             path: path.to_path_buf(),
             error: Box::new(error),
         })
+}
+
+/// Read an extract from the bytes of a `.osm.pbf` file.
+#[cfg(test)]
+pub(crate) fn read_pbf(bytes: &[u8], opts: &ReadOptions) -> Result<Extract> {
+    read_packed(&PbfSource::Bytes(bytes), opts).map(Extract::from)
+}
+
+/// Where a `.osm.pbf` file is read from, a blob at a time.
+pub(crate) enum PbfSource<'a> {
+    Bytes(&'a [u8]),
+    /// A file and its length.
+    File(Mutex<std::fs::File>, u64),
+    /// What was read of something that is not a file, such as a pipe, which
+    /// can be read only once.
+    Read(Vec<u8>),
+}
+
+impl PbfSource<'_> {
+    pub(crate) fn open(path: &std::path::Path) -> Result<PbfSource<'static>> {
+        let mut file = std::fs::File::open(path)?;
+        let about = file.metadata()?;
+        if about.is_file() {
+            return Ok(PbfSource::File(Mutex::new(file), about.len()));
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(PbfSource::Read(bytes))
+    }
+
+    fn len(&self) -> u64 {
+        match self {
+            PbfSource::Bytes(bytes) => bytes.len() as u64,
+            PbfSource::File(_, len) => *len,
+            PbfSource::Read(bytes) => bytes.len() as u64,
+        }
+    }
+
+    /// The `n` bytes from `at` on, which are there.
+    fn get(&self, at: u64, n: usize) -> Result<Cow<'_, [u8]>> {
+        // (in memory, so `at` is one of its places)
+        Ok(match self {
+            PbfSource::Bytes(bytes) => Cow::Borrowed(&bytes[at as usize..][..n]),
+            PbfSource::Read(bytes) => Cow::Borrowed(&bytes[at as usize..][..n]),
+            PbfSource::File(file, _) => {
+                let mut out = vec![0; n];
+                // nothing panics while the lock is held
+                let mut file = file.lock().unwrap_or_else(|e| e.into_inner());
+                file.seek(SeekFrom::Start(at))?;
+                file.read_exact(&mut out)?;
+                Cow::Owned(out)
+            }
+        })
+    }
 }
 
 /// Position of an element in the file: blob index, then element index in
@@ -201,255 +260,401 @@ fn position(blob: usize, item: u32) -> u64 {
     ((blob as u64) << 32) | u64::from(item)
 }
 
-/// Read an extract from the bytes of a `.osm.pbf` file.
+/// An [`Extract`] in little memory: what the streets of a country are built
+/// from.
+#[derive(Default)]
+pub(crate) struct Packed {
+    /// The ways the way filter kept, by id.
+    pub(crate) ways: Ways,
+    /// The relations the relation filter kept, by id.
+    pub(crate) relations: Vec<Relation>,
+    /// The nodes of the ways.
+    pub(crate) node_ids: IdSet,
+    /// As in [`Extract`], of each of `node_ids`.
+    pub(crate) lat: Vec<i32>,
+    pub(crate) lon: Vec<i32>,
+    /// The nodes with tags that `node_tag_filter` accepted, in file order,
+    /// as ways of no nodes.
+    pub(crate) node_tags: Vec<Chunk>,
+    /// The nodes that the ways accepted by `ref_count_filter` reference, and
+    /// those that they do twice or more; `None` when there is no such filter.
+    pub(crate) referenced: Option<[Flags; 2]>,
+    /// As in [`Extract`].
+    pub(crate) pois: Vec<(i64, i32, i32, Tags)>,
+    pub(crate) member_nodes_present: Vec<i64>,
+    pub(crate) member_ways_present: Vec<i64>,
+}
+
+/// The ids of all the nodes of `chunks`.
+fn node_ids_of(chunks: &[Chunk], n_threads: usize) -> IdSet {
+    IdSet::of(chunks, n_threads, |chunk, found| {
+        chunk.iter().flat_map(|w| w.nodes()).for_each(found);
+    })
+}
+
+/// Read what `opts` asks for of a `.osm.pbf` file.
 ///
 /// An id that appears more than once (extracts concatenated without
 /// deduplication) is handled as osm-lib does in R5: the last occurrence in
 /// the file replaces the earlier ones, whether or not the filters accept it,
 /// while reference counts count every occurrence.
-pub fn read_pbf(bytes: &[u8], opts: &ReadOptions) -> Result<Extract> {
-    let blobs: Vec<(usize, &[u8])> = split_blobs(bytes)?.into_iter().enumerate().collect();
+pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed> {
+    let blobs: Vec<(usize, (u64, usize))> = split_blobs(file)?.into_iter().enumerate().collect();
     let n_threads = read_threads(opts.n_threads, blobs.len());
 
     // Pass 1: ways and relations, with their positions.
-    let parts = par_map(&blobs, n_threads, |&(b, blob)| {
-        let block = inflate(blob)?;
-        let mut ways = Vec::new();
-        let mut relations = Vec::new();
-        let mut at = 0u32;
-        decode_block(&block, &mut |item| {
-            let pos = position(b, at);
-            at += 1;
-            match item {
-                Item::Way { id, tags, refs } => {
-                    if (opts.way_filter)(tags) && refs.len() >= 2 {
-                        let tags = Tags::from_refs(tags);
-                        ways.push((
-                            pos,
-                            Way {
-                                id,
-                                tags,
-                                nodes: refs,
-                            },
-                        ));
+    let mut chunks: Vec<Chunk> = Vec::new();
+    let mut way_at: Vec<Vec<u64>> = Vec::new();
+    let mut relations: Vec<(u64, Relation)> = Vec::new();
+    par::try_in_order(
+        &blobs,
+        n_threads,
+        |&(b, (at, len))| {
+            let blob = file.get(at, len)?;
+            let block = inflate(&blob)?;
+            let (mut ways, mut way_at) = (ChunkWriter::default(), Vec::new());
+            let mut relations = Vec::new();
+            let mut at = 0u32;
+            decode_block(&block, &mut |item| {
+                let pos = position(b, at);
+                at += 1;
+                match item {
+                    Item::Way { id, tags, refs } => {
+                        if (opts.way_filter)(tags) && refs.len() >= 2 {
+                            ways.push(id, tags, refs);
+                            way_at.push(pos);
+                        }
                     }
-                }
-                Item::Relation { id, tags, members } => {
-                    if let Some(f) = opts.relation_filter {
-                        if f(tags) {
+                    Item::Relation { id, tags, members } => {
+                        if opts.relation_filter.is_some_and(|f| f(tags)) {
                             let tags = Tags::from_refs(tags);
                             relations.push((pos, Relation { id, tags, members }));
                         }
                     }
+                    Item::Node { .. } => {}
                 }
-                Item::Node { .. } => {}
+            })?;
+            way_at.shrink_to_fit();
+            Ok((ways.finish(), way_at, relations))
+        },
+        |(ways, at, more)| {
+            if ways.len() > 0 {
+                chunks.push(ways);
+                way_at.push(at);
             }
-        })?;
-        Ok((ways, relations))
-    })?;
-    let mut ex = Extract::default();
-    let (mut way_pos, mut relation_pos) = (Vec::new(), Vec::new());
-    for (w, r) in parts {
-        for (p, w) in w {
-            way_pos.push(p);
-            ex.ways.push(w);
-        }
-        for (p, r) in r {
-            relation_pos.push(p);
-            ex.relations.push(r);
-        }
+            relations.extend(more);
+            Result::Ok(())
+        },
+    )?;
+    // By id, the last occurrence of each.
+    let (ways, way_at) = in_order_of_ids(chunks, way_at);
+    relations.sort_by_key(|(pos, r)| (r.id, std::cmp::Reverse(*pos)));
+    relations.dedup_by_key(|(_, r)| r.id);
+    // The first way of each chunk among all of them; those that another
+    // occurrence, one the filter did not keep, comes after.
+    let mut first = Vec::with_capacity(ways.chunks.len());
+    let mut n_ways = 0;
+    for chunk in &ways.chunks {
+        first.push(n_ways);
+        n_ways += chunk.len();
     }
-    // Last position in the file of each kept id, filled by pass 2.
-    let sorted_ids = |ids: Vec<i64>| {
-        let mut ids = ids;
-        ids.sort_unstable();
-        ids.dedup();
-        let last: Vec<AtomicU64> = ids.iter().map(|_| AtomicU64::new(0)).collect();
-        (ids, last)
-    };
-    let (kept_ways, way_last) = sorted_ids(ex.ways.iter().map(|w| w.id).collect());
-    let (kept_relations, relation_last) = sorted_ids(ex.relations.iter().map(|r| r.id).collect());
-    let (kept_ways_ref, way_last_ref) = (&kept_ways, &way_last);
-    let (kept_relations_ref, relation_last_ref) = (&kept_relations, &relation_last);
+    let way_replaced = Flags::new(n_ways);
+    let relation_replaced = Flags::new(relations.len());
+    let any_way_replaced = AtomicBool::new(false);
 
     // Pass 2: coordinates of the referenced nodes.
-    let mut ids: Vec<i64> = ex
-        .ways
-        .iter()
-        .flat_map(|w| w.nodes.iter().copied())
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let ids_ref = &ids;
-    let counts: Vec<AtomicU32> = match opts.ref_count_filter {
-        Some(_) => (0..ids.len()).map(|_| AtomicU32::new(0)).collect(),
-        None => Vec::new(),
-    };
-    let counts_ref = &counts;
+    let node_ids = node_ids_of(&ways.chunks, n_threads);
+    let n = node_ids.len();
+    let referenced = opts
+        .ref_count_filter
+        .map(|_| [Flags::new(n), Flags::new(n)]);
     let member_ids = |kind: MemberKind| {
-        let mut v: Vec<i64> = ex
-            .relations
-            .iter()
-            .flat_map(|r| r.members.iter())
-            .filter(|m| m.kind == kind)
-            .map(|m| m.id)
-            .collect();
+        let members = relations.iter().flat_map(|(_, r)| r.members.iter());
+        let mut v: Vec<i64> = members.filter(|m| m.kind == kind).map(|m| m.id).collect();
         v.sort_unstable();
         v.dedup();
         v
     };
     let member_nodes = member_ids(MemberKind::Node);
     let member_ways = member_ids(MemberKind::Way);
-    let node_seen: Vec<AtomicBool> = member_nodes
-        .iter()
-        .map(|_| AtomicBool::new(false))
-        .collect();
-    let way_seen: Vec<AtomicBool> = member_ways.iter().map(|_| AtomicBool::new(false)).collect();
-    let (member_nodes_ref, member_ways_ref) = (&member_nodes, &member_ways);
-    let (node_seen_ref, way_seen_ref) = (&node_seen, &way_seen);
-    let found = par_map(&blobs, n_threads, |&(b, blob)| {
-        let block = inflate(blob)?;
-        let mut coords: Vec<(u32, i32, i32)> = Vec::new();
-        let mut tagged: Vec<(i64, Tags)> = Vec::new();
-        let mut pois: Vec<(i64, i32, i32, Tags)> = Vec::new();
-        let mut at = 0u32;
-        decode_block(&block, &mut |item| {
-            let pos = position(b, at);
-            at += 1;
-            match item {
-                Item::Node { id, lat, lon, tags } => {
-                    if let Some(f) = opts.poi_filter {
-                        if !tags.is_empty() && f(tags) {
+    let node_seen = Flags::new(member_nodes.len());
+    let way_seen = Flags::new(member_ways.len());
+    let (mut lat, mut lon) = (vec![i32::MIN; n], vec![i32::MIN; n]);
+    let mut pois: Vec<(i64, i32, i32, Tags)> = Vec::new();
+    let mut node_tags: Vec<Chunk> = Vec::new();
+    par::try_in_order(
+        &blobs,
+        n_threads,
+        |&(b, (at, len))| {
+            let blob = file.get(at, len)?;
+            let block = inflate(&blob)?;
+            let mut coords: Vec<(usize, i32, i32)> = Vec::new();
+            let mut tagged = ChunkWriter::default();
+            let mut pois: Vec<(i64, i32, i32, Tags)> = Vec::new();
+            let mut finder = node_ids.finder();
+            let mut at = 0u32;
+            decode_block(&block, &mut |item| {
+                let pos = position(b, at);
+                at += 1;
+                match item {
+                    Item::Node { id, lat, lon, tags } => {
+                        if !tags.is_empty() && opts.poi_filter.is_some_and(|f| f(tags)) {
                             pois.push((id, lat, lon, Tags::from_refs(tags)));
                         }
-                    }
-                    if let Ok(i) = member_nodes_ref.binary_search(&id) {
-                        node_seen_ref[i].store(true, Ordering::Relaxed);
-                    }
-                    if let Ok(i) = ids_ref.binary_search(&id) {
-                        coords.push((i as u32, lat, lon));
-                        if let Some(f) = opts.node_tag_filter {
-                            if !tags.is_empty() && f(tags) {
-                                tagged.push((id, Tags::from_refs(tags)));
+                        if let Ok(i) = member_nodes.binary_search(&id) {
+                            node_seen.raise(i);
+                        }
+                        if let Some(i) = finder.index(id) {
+                            coords.push((i, lat, lon));
+                            if !tags.is_empty() && opts.node_tag_filter.is_some_and(|f| f(tags)) {
+                                tagged.push(id, tags, &[]);
                             }
                         }
                     }
-                }
-                Item::Way { id, tags, refs } => {
-                    if let Ok(i) = kept_ways_ref.binary_search(&id) {
-                        way_last_ref[i].fetch_max(pos, Ordering::Relaxed);
-                    }
-                    if let Ok(i) = member_ways_ref.binary_search(&id) {
-                        way_seen_ref[i].store(true, Ordering::Relaxed);
-                    }
-                    if let Some(f) = opts.ref_count_filter {
-                        if f(tags) {
-                            for r in refs {
-                                if let Ok(i) = ids_ref.binary_search(&r) {
-                                    counts_ref[i].fetch_add(1, Ordering::Relaxed);
+                    Item::Way { id, tags, refs } => {
+                        if let Some((c, i)) = ways.find(id) {
+                            if pos > way_at[c][i] {
+                                way_replaced.raise(first[c] + i);
+                                any_way_replaced.store(true, Ordering::Relaxed);
+                            }
+                        }
+                        if let Ok(i) = member_ways.binary_search(&id) {
+                            way_seen.raise(i);
+                        }
+                        if let (Some(f), Some([once, twice])) = (opts.ref_count_filter, &referenced)
+                        {
+                            if f(tags) {
+                                for i in refs.iter().filter_map(|&id| finder.index(id)) {
+                                    if once.raise(i) {
+                                        twice.raise(i);
+                                    }
                                 }
                             }
                         }
                     }
+                    Item::Relation { id, .. } => {
+                        if let Ok(i) = relations.binary_search_by_key(&id, |(_, r)| r.id) {
+                            if pos > relations[i].0 {
+                                relation_replaced.raise(i);
+                            }
+                        }
+                    }
                 }
-                Item::Relation { id, .. } => {
-                    if let Ok(i) = kept_relations_ref.binary_search(&id) {
-                        relation_last_ref[i].fetch_max(pos, Ordering::Relaxed);
+            })?;
+            Ok((coords, tagged.finish(), pois))
+        },
+        |(coords, tagged, more)| {
+            for (i, y, x) in coords {
+                (lat[i], lon[i]) = (y, x);
+            }
+            if tagged.len() > 0 {
+                node_tags.push(tagged);
+            }
+            pois.extend(more);
+            Result::Ok(())
+        },
+    )?;
+    pois.sort_by_key(|p| p.0);
+    let present = |ids: Vec<i64>, seen: Flags| -> Vec<i64> {
+        let there = ids.into_iter().enumerate().filter(|(i, _)| seen.get(*i));
+        there.map(|(_, id)| id).collect()
+    };
+    let ways = if any_way_replaced.into_inner() {
+        let all = (0..).zip(&ways.chunks);
+        let all = all.flat_map(|(c, chunk)| (0..chunk.len()).map(move |i| (c, i)));
+        Ways::some_of(
+            &ways.chunks,
+            all.filter(|&(c, i)| !way_replaced.get(first[c] + i)),
+        )
+    } else {
+        ways
+    };
+    let relations = relations.into_iter().enumerate();
+    Ok(Packed {
+        ways,
+        relations: relations
+            .filter(|(i, _)| !relation_replaced.get(*i))
+            .map(|(_, (_, r))| r)
+            .collect(),
+        node_ids,
+        lat,
+        lon,
+        node_tags,
+        referenced,
+        pois,
+        member_nodes_present: present(member_nodes, node_seen),
+        member_ways_present: present(member_ways, way_seen),
+    })
+}
+
+/// The ways of `chunks`, in the order of the file, and their positions there
+/// by their ids: of those of one id, the last alone.
+fn in_order_of_ids(chunks: Vec<Chunk>, at: Vec<Vec<u64>>) -> (Ways, Vec<Vec<u64>>) {
+    let ways = Ways { chunks };
+    let mut last = None;
+    let sorted = ways.iter().all(|w| last.replace(w.id) < Some(w.id));
+    if sorted {
+        return (ways, at); // as nearly every file is
+    }
+    let all = (0..).zip(&ways.chunks).flat_map(|(c, chunk)| {
+        let ids = (0..).zip(chunk.iter());
+        ids.map(move |(i, way)| (way.id, std::cmp::Reverse((c, i))))
+    });
+    let mut all: Vec<(i64, std::cmp::Reverse<(usize, usize)>)> = all.collect();
+    all.sort_unstable();
+    all.dedup_by_key(|x| x.0);
+    let which = || all.iter().map(|x| x.1 .0);
+    let ordered = Ways::some_of(&ways.chunks, which());
+    let mut positions = which().map(|(c, i)| at[c][i]);
+    let at = ordered.chunks.iter();
+    let at = at.map(|c| positions.by_ref().take(c.len()).collect());
+    let at = at.collect();
+    (ordered, at)
+}
+
+impl From<Packed> for Extract {
+    fn from(p: Packed) -> Self {
+        let mut found = Vec::new();
+        let mut way = |w: PackedWay| {
+            // (borrowed from a chunk, which the vector does not outlive)
+            let mut tags = Vec::new();
+            w.tags(&mut tags);
+            found.extend(w.nodes());
+            Way {
+                id: w.id,
+                tags: Tags::from_refs(&tags),
+                nodes: w.nodes().collect(),
+            }
+        };
+        let ways: Vec<Way> = p.ways.iter().map(&mut way).collect();
+        // nodes referenced only by the replaced occurrences of ways go too
+        found.sort_unstable();
+        found.dedup();
+        let kept: Vec<usize> = {
+            let mut finder = p.node_ids.finder();
+            found.iter().filter_map(|&id| finder.index(id)).collect()
+        };
+        let count = |[once, twice]: &[Flags; 2]| {
+            let count = |&i: &usize| u32::from(once.get(i)) + u32::from(twice.get(i));
+            kept.iter().map(count).collect()
+        };
+        let mut tagged = Vec::new();
+        let mut node_tags: Vec<(i64, Tags)> = Vec::new();
+        for node in p.node_tags.iter().flat_map(Chunk::iter) {
+            node.tags(&mut tagged);
+            node_tags.push((node.id, Tags::from_refs(&tagged)));
+        }
+        node_tags.sort_by_key(|(id, _)| *id);
+        Extract {
+            ways,
+            relations: p.relations,
+            lat: kept.iter().map(|&i| p.lat[i]).collect(),
+            lon: kept.iter().map(|&i| p.lon[i]).collect(),
+            node_tags,
+            ref_counts: p.referenced.as_ref().map_or_else(Vec::new, count),
+            node_ids: found,
+            pois: p.pois,
+            member_nodes_present: p.member_nodes_present,
+            member_ways_present: p.member_ways_present,
+        }
+    }
+}
+
+/// An extract made by hand, for the tests, which may not be in order nor
+/// have what it says. Without reference counts, they are those of its own
+/// ways that are not buildings; a node without a latitude or a longitude
+/// is taken as absent from the file.
+#[cfg(test)]
+impl From<Extract> for Packed {
+    fn from(mut ex: Extract) -> Self {
+        ex.ways.sort_by_key(|w| w.id);
+        ex.relations.sort_by_key(|r| r.id);
+        fn refs(t: &Tags) -> Vec<(&str, &str)> {
+            t.0.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
+        }
+        let chunk = |ways: &[Way]| {
+            let mut to = ChunkWriter::default();
+            for w in ways {
+                to.push(w.id, &refs(&w.tags), &w.nodes);
+            }
+            to.finish()
+        };
+        let mut tagged = ChunkWriter::default();
+        for (id, tags) in &ex.node_tags {
+            tagged.push(*id, &refs(tags), &[]);
+        }
+        let ids = [ex.node_ids.clone()];
+        let node_ids = IdSet::of(&ids, 1, |ids, found| ids.iter().for_each(|&id| found(id)));
+        let n = node_ids.len();
+        let mut finder = node_ids.finder();
+        let (mut lat, mut lon) = (vec![i32::MIN; n], vec![i32::MIN; n]);
+        for (&id, (&y, &x)) in ex.node_ids.iter().zip(ex.lat.iter().zip(&ex.lon)) {
+            let i = finder.index(id).expect("one of the set");
+            if y != i32::MIN && x != i32::MIN {
+                (lat[i], lon[i]) = (y, x);
+            }
+        }
+        let mut counts = [Flags::new(n), Flags::new(n)];
+        if ex.ref_counts.len() == ex.node_ids.len() {
+            for (&id, &count) in ex.node_ids.iter().zip(&ex.ref_counts) {
+                let i = finder.index(id).expect("one of the set");
+                counts[0].set(i, count >= 1);
+                counts[1].set(i, count >= 2);
+            }
+        } else {
+            let counted = ex.ways.iter().filter(|w| w.tags.get("building").is_none());
+            for id in counted.flat_map(|w| &w.nodes) {
+                if let Some(i) = finder.index(*id) {
+                    if counts[0].raise(i) {
+                        counts[1].raise(i);
                     }
                 }
             }
-        })?;
-        Ok((coords, tagged, pois))
-    })?;
-    ex.lat = vec![i32::MIN; ids.len()];
-    ex.lon = vec![i32::MIN; ids.len()];
-    for (coords, tagged, pois) in found {
-        ex.pois.extend(pois);
-        for (i, lat, lon) in coords {
-            ex.lat[i as usize] = lat;
-            ex.lon[i as usize] = lon;
         }
-        ex.node_tags.extend(tagged);
-    }
-    ex.node_tags.sort_by_key(|(id, _)| *id);
-    ex.pois.sort_by_key(|p| p.0);
-    ex.ref_counts = counts.into_iter().map(AtomicU32::into_inner).collect();
-    let present = |ids: &[i64], seen: Vec<AtomicBool>| -> Vec<i64> {
-        ids.iter()
-            .zip(seen)
-            .filter(|(_, s)| s.load(Ordering::Relaxed))
-            .map(|(&id, _)| id)
-            .collect()
-    };
-    ex.member_nodes_present = present(&member_nodes, node_seen);
-    ex.member_ways_present = present(&member_ways, way_seen);
-    ex.node_ids = ids;
-
-    // Keep only the last occurrence of each id.
-    let is_last = |ids: &[i64], last: &[AtomicU64], id: i64, pos: u64| {
-        ids.binary_search(&id)
-            .is_ok_and(|i| last[i].load(Ordering::Relaxed) == pos)
-    };
-    let mut keep = way_pos.iter();
-    let n_ways = ex.ways.len();
-    ex.ways
-        .retain(|w| is_last(&kept_ways, &way_last, w.id, *keep.next().unwrap()));
-    let mut keep = relation_pos.iter();
-    ex.relations
-        .retain(|r| is_last(&kept_relations, &relation_last, r.id, *keep.next().unwrap()));
-    if ex.ways.len() < n_ways {
-        // Nodes referenced only by the replaced occurrences go too.
-        let mut used: Vec<i64> = ex
-            .ways
-            .iter()
-            .flat_map(|w| w.nodes.iter().copied())
-            .collect();
-        used.sort_unstable();
-        used.dedup();
-        if used.len() < ex.node_ids.len() {
-            let keep: Vec<bool> = ex
-                .node_ids
-                .iter()
-                .map(|id| used.binary_search(id).is_ok())
-                .collect();
-            let mut k = keep.iter();
-            ex.node_ids.retain(|_| *k.next().unwrap());
-            let mut k = keep.iter();
-            ex.lat.retain(|_| *k.next().unwrap());
-            let mut k = keep.iter();
-            ex.lon.retain(|_| *k.next().unwrap());
-            if !ex.ref_counts.is_empty() {
-                let mut k = keep.iter();
-                ex.ref_counts.retain(|_| *k.next().unwrap());
-            }
+        Packed {
+            // few in each, to go from one to another often
+            ways: Ways {
+                chunks: ex.ways.chunks(7).map(chunk).collect(),
+            },
+            relations: ex.relations,
+            node_ids,
+            lat,
+            lon,
+            node_tags: vec![tagged.finish()],
+            referenced: Some(counts),
+            pois: ex.pois,
+            member_nodes_present: ex.member_nodes_present,
+            member_ways_present: ex.member_ways_present,
         }
     }
-    Ok(ex)
 }
 
-/// Split the file into the payloads of its `OSMData` blobs, checking the
+/// Where the payloads of the `OSMData` blobs of the file are, checking the
 /// header's required features on the way.
-fn split_blobs(bytes: &[u8]) -> Result<Vec<&[u8]>> {
-    // `bytes[pos..pos + n]` when it exists; sizes come from the file.
-    let span = |pos: usize, n: usize| pos.checked_add(n).and_then(|end| bytes.get(pos..end));
+fn split_blobs(file: &PbfSource) -> Result<Vec<(u64, usize)>> {
+    // Whether the file has `n` bytes from `at` on; sizes come from the file.
+    let size = file.len();
+    let there = |at: u64, n: u64| at.checked_add(n).is_some_and(|end| end <= size);
     let mut out = Vec::new();
-    let mut pos = 0usize;
-    while pos < bytes.len() {
-        let Some(len_bytes) = span(pos, 4) else {
+    let mut pos = 0u64;
+    while pos < size {
+        if !there(pos, 4) {
             return format_err("truncated blob header length");
-        };
-        let header_len = u32::from_be_bytes(len_bytes.try_into().unwrap()) as usize;
+        }
+        let len_bytes = file.get(pos, 4)?;
+        let header_len = u32::from_be_bytes(len_bytes[..].try_into().expect("4 bytes")) as usize;
         if header_len > MAX_HEADER_SIZE {
             return format_err("blob header larger than 64 KiB");
         }
         pos += 4;
-        let Some(header) = span(pos, header_len) else {
+        if !there(pos, header_len as u64) {
             return format_err("truncated blob header");
-        };
-        pos += header_len;
+        }
+        let header = file.get(pos, header_len)?;
+        pos += header_len as u64;
         let mut kind: &[u8] = b"";
         let mut data_size = None;
-        for f in Fields::new(header) {
+        for f in Fields::new(&header) {
             match f? {
                 (1, v) => kind = v.as_bytes()?,
                 (3, v) => data_size = Some(v.as_u64()?),
@@ -459,18 +664,18 @@ fn split_blobs(bytes: &[u8]) -> Result<Vec<&[u8]>> {
         let Some(data_size) = data_size else {
             return format_err("blob header without datasize");
         };
-        let blob = usize::try_from(data_size).ok().and_then(|n| span(pos, n));
-        let Some(blob) = blob else {
+        let len = usize::try_from(data_size).ok();
+        let Some(len) = len.filter(|_| there(pos, data_size)) else {
             return format_err(format!(
                 "blob of {data_size} bytes runs past the end of the file"
             ));
         };
-        pos += blob.len();
         match kind {
-            b"OSMHeader" => check_header(&inflate(blob)?)?,
-            b"OSMData" => out.push(blob),
+            b"OSMHeader" => check_header(&inflate(&file.get(pos, len)?)?)?,
+            b"OSMData" => out.push((pos, len)),
             _ => {} // unknown blob types are skipped, as the format allows
         }
+        pos += data_size;
     }
     Ok(out)
 }
@@ -543,7 +748,7 @@ enum Item<'s, 't> {
     Way {
         id: i64,
         tags: &'t [(&'s str, &'s str)],
-        refs: Vec<i64>,
+        refs: &'t [i64],
     },
     Relation {
         id: i64,
@@ -724,7 +929,7 @@ fn decode_dense<'s>(
     }
     // keys_vals: for each node, (key, val)* then a 0; empty when no node has tags.
     let has_tags = !kv.is_empty();
-    let mut kv = Packed::new(kv);
+    let mut kv = protobuf::Packed::new(kv);
     for i in 0..ids.len() {
         tags.clear();
         if has_tags {
@@ -770,7 +975,11 @@ fn decode_way<'s>(
         }
     }
     keys_vals(&keys, &vals, st, tags)?;
-    visit(Item::Way { id, tags, refs });
+    visit(Item::Way {
+        id,
+        tags,
+        refs: &refs,
+    });
     Ok(())
 }
 
@@ -821,32 +1030,4 @@ fn decode_relation<'s>(
 /// do. The extract does not depend on it.
 pub(crate) fn read_threads(requested: usize, n_blobs: usize) -> usize {
     crate::street::router::worker_threads(requested, n_blobs)
-}
-
-/// Map `f` over `items` on `n_threads` threads, keeping the input order and
-/// returning the first error.
-fn par_map<I: Sync, T: Send>(
-    items: &[I],
-    n_threads: usize,
-    f: impl Fn(&I) -> Result<T> + Sync,
-) -> Result<Vec<T>> {
-    let n_threads = n_threads.clamp(1, items.len().max(1));
-    if n_threads == 1 {
-        return items.iter().map(&f).collect();
-    }
-    let next = AtomicUsize::new(0);
-    let mut chunks: Vec<Vec<(usize, Result<T>)>> = crate::sys::scoped(0..n_threads, |_| {
-        let mut out = Vec::new();
-        loop {
-            let i = next.fetch_add(1, Ordering::Relaxed);
-            if i >= items.len() {
-                break;
-            }
-            out.push((i, f(&items[i])));
-        }
-        out
-    });
-    let mut all: Vec<(usize, Result<T>)> = chunks.drain(..).flatten().collect();
-    all.sort_unstable_by_key(|(i, _)| *i);
-    all.into_iter().map(|(_, r)| r).collect()
 }

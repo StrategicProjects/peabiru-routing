@@ -162,7 +162,7 @@ fn restrictions_that_bear_on_a_car_are_kept() {
                 }
             }
         }
-        let car = keep_what_a_car_needs(net.clone());
+        let car = keep_what_a_car_needs(net.clone(), 2);
         let closed = |f: &[u32]| (f[0] | f[1]) & ALLOWS_CAR == 0;
         kept_closed += car.edge_flags.chunks_exact(2).filter(|f| closed(f)).count();
         dropped += net.restrictions.len() - car.restrictions.len();

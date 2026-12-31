@@ -245,7 +245,7 @@ pub(crate) struct NamesBuilder {
 impl NamesBuilder {
     /// The number of the record of a way with `tags`, whose forward and
     /// backward edges have the permissions `fwd` and `bwd`.
-    pub(crate) fn record(&mut self, tags: &[(String, String)], (fwd, bwd): (u32, u32)) -> u32 {
+    pub(crate) fn record(&mut self, tags: &[(&str, &str)], (fwd, bwd): (u32, u32)) -> u32 {
         // the direction a destination given without one is that of: the
         // only one cars may take
         let only = match (fwd & ALLOWS_CAR != 0, bwd & ALLOWS_CAR != 0) {

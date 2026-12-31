@@ -447,3 +447,169 @@ fn file_without_streets_is_an_error() {
     // One street is enough, even an island R5 prunes: R5 builds it too.
     assert_eq!(results[3].1.as_ref().unwrap().pair_from.len(), 1);
 }
+
+/// What a file with ids in any order and any number of times gives, against
+/// the rules worked out one element after the other; from its bytes and from
+/// the file, with one thread and with several.
+#[test]
+fn files_in_any_order_are_read_by_the_rules() {
+    use crate::street::link::tests::Rng;
+    use std::collections::{BTreeMap, BTreeSet};
+    type Tagged = Vec<(&'static str, &'static str)>;
+    #[derive(Clone)]
+    enum Element {
+        Node(i64, i64, Tagged),
+        Way(i64, Vec<i64>, Tagged),
+        Relation(i64, Vec<(u64, i64)>, Tagged),
+    }
+    let tags_of: [Tagged; 6] = [
+        vec![],
+        vec![("highway", "residential")],
+        vec![("building", "yes")],
+        vec![("highway", "residential"), ("building", "yes")],
+        vec![("type", "restriction"), ("highway", "barrier")],
+        vec![("barrier", "gate")],
+    ];
+    let path = std::env::temp_dir().join(format!("peabiru-any-order-{}.pbf", std::process::id()));
+    let (mut replaced, mut unsorted) = (0, 0);
+    for seed in 1..=60u64 {
+        // (the first numbers of a small seed are all small)
+        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut below = |n: usize| (rng.unit() * n as f64) as usize;
+        let mut blocks: Vec<Vec<Element>> = Vec::new();
+        for _ in 0..1 + below(40) {
+            let element = |_| {
+                let tags = tags_of[below(6)].clone();
+                // (nodes 60,000 apart, to be of several pages)
+                let mut node = || 60_000 * (below(30) as i64 - 5);
+                match node() % 180_000 {
+                    0 => Element::Node(node(), node(), tags),
+                    60_000 => {
+                        let nodes = (0..node().rem_euclid(420_000) / 60_000).map(|_| node());
+                        let nodes = nodes.collect();
+                        Element::Way(below(25) as i64, nodes, tags)
+                    }
+                    _ => {
+                        let members = [(0, node()), (1, below(25) as i64)];
+                        Element::Relation(below(8) as i64, members.to_vec(), tags)
+                    }
+                }
+            };
+            blocks.push((0..6).map(element).collect());
+        }
+        let mut f = Vec::new();
+        for block in &blocks {
+            let strings = ["", "highway", "residential", "building", "yes", "type"];
+            let strings = [&strings[..], &["restriction", "barrier", "gate"]].concat();
+            let text = |x: &str| strings.iter().position(|&y| y == x).unwrap() as u64;
+            let mut st = Vec::new();
+            strings
+                .iter()
+                .for_each(|x| field_bytes(&mut st, 1, x.as_bytes()));
+            let mut out = Vec::new();
+            field_bytes(&mut out, 1, &st);
+            for element in block {
+                let mut e = Vec::new();
+                let tagged = |e: &mut Vec<u8>, tags: &Tagged| {
+                    field_bytes(e, 2, &packed(tags.iter().map(|t| text(t.0))));
+                    field_bytes(e, 3, &packed(tags.iter().map(|t| text(t.1))));
+                };
+                let field = match element {
+                    Element::Node(id, at, tags) => {
+                        field_varint(&mut e, 1, zz(*id));
+                        tagged(&mut e, tags);
+                        field_varint(&mut e, 8, zz(*at));
+                        field_varint(&mut e, 9, zz(*at + 1));
+                        1
+                    }
+                    Element::Way(id, nodes, tags) => {
+                        field_varint(&mut e, 1, *id as u64);
+                        tagged(&mut e, tags);
+                        field_bytes(&mut e, 8, &packed_delta(nodes));
+                        3
+                    }
+                    Element::Relation(id, members, tags) => {
+                        field_varint(&mut e, 1, *id as u64);
+                        tagged(&mut e, tags);
+                        field_bytes(&mut e, 8, &packed(members.iter().map(|_| 0)));
+                        let ids: Vec<i64> = members.iter().map(|m| m.1).collect();
+                        field_bytes(&mut e, 9, &packed_delta(&ids));
+                        field_bytes(&mut e, 10, &packed(members.iter().map(|m| m.0)));
+                        4
+                    }
+                };
+                let mut group = Vec::new();
+                field_bytes(&mut group, field, &e);
+                field_bytes(&mut out, 2, &group);
+            }
+            f.extend(blob("OSMData", &out, true));
+        }
+
+        let (mut nodes, mut ways, mut relations) =
+            <(BTreeMap<_, _>, BTreeMap<_, _>, BTreeMap<_, _>)>::default();
+        let mut references: BTreeMap<i64, u32> = BTreeMap::new();
+        let mut way_ids = Vec::new();
+        for element in blocks.iter().flatten().cloned() {
+            match element {
+                Element::Node(id, at, _) => {
+                    nodes.insert(id, (at as i32, at as i32 + 1));
+                }
+                Element::Way(id, nodes, tags) => {
+                    if not_building(&tags) {
+                        nodes
+                            .iter()
+                            .for_each(|&n| *references.entry(n).or_default() += 1);
+                    }
+                    way_ids.push(id);
+                    ways.insert(id, (nodes, tags));
+                }
+                Element::Relation(id, members, tags) => {
+                    relations.insert(id, (members, tags));
+                }
+            }
+        }
+        unsorted += usize::from(way_ids.windows(2).any(|w| w[0] > w[1]));
+        let there: BTreeSet<i64> = ways.keys().copied().collect();
+        ways.retain(|_, (nodes, tags)| highways(tags) && nodes.len() >= 2);
+        relations.retain(|_, (_, tags)| restrictions(tags));
+        let used: BTreeSet<i64> = ways.values().flat_map(|w| w.0.iter().copied()).collect();
+        replaced += usize::from(way_ids.len() > there.len());
+
+        std::fs::write(&path, &f).unwrap();
+        for ex in [
+            read_pbf(&f, &opts(1)).unwrap(),
+            read_pbf(&f, &opts(4)).unwrap(),
+            read_pbf_file(&path, &opts(4)).unwrap(),
+        ] {
+            let owned =
+                |tags: &Tagged| Tags(tags.iter().map(|t| (t.0.into(), t.1.into())).collect());
+            let expected = ways.iter().map(|(&id, (nodes, tags))| Way {
+                id,
+                tags: owned(tags),
+                nodes: nodes.clone(),
+            });
+            assert!(ex.ways.iter().cloned().eq(expected), "seed {seed}");
+            assert!(ex.node_ids.iter().eq(&used), "seed {seed}");
+            for (i, id) in ex.node_ids.iter().enumerate() {
+                let at = nodes.get(id).copied().unwrap_or((i32::MIN, i32::MIN));
+                assert_eq!((ex.lat[i], ex.lon[i]), at, "seed {seed}");
+                let count = references.get(id).copied().unwrap_or(0);
+                assert_eq!(ex.ref_counts[i], count.min(2), "seed {seed}");
+            }
+            let found = ex.relations.iter();
+            let found = found.map(|r| (r.id, r.members.iter().map(|m| m.id).collect::<Vec<_>>()));
+            let expected = relations.iter();
+            let expected = expected.map(|(&id, r)| (id, r.0.iter().map(|m| m.1).collect()));
+            assert!(found.eq(expected), "seed {seed}");
+            for r in ex.relations.iter().flat_map(|r| &r.members) {
+                let (found, there) = match r.kind {
+                    MemberKind::Node => (&ex.member_nodes_present, nodes.contains_key(&r.id)),
+                    _ => (&ex.member_ways_present, there.contains(&r.id)),
+                };
+                assert_eq!(found.binary_search(&r.id).is_ok(), there, "seed {seed}");
+            }
+        }
+    }
+    std::fs::remove_file(&path).unwrap();
+    assert!(replaced > 20 && unsorted > 20, "{replaced} {unsorted}");
+}

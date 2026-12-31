@@ -9,15 +9,10 @@
 //! where they occur.
 
 use super::flags::*;
-
-/// Value of `key` in a tag list.
-#[inline]
-pub(crate) fn tag<'a>(tags: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    tags.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
-}
+pub(crate) use crate::osm::pbf::tag;
 
 #[inline]
-fn has(tags: &[(String, String)], key: &str, value: &str) -> bool {
+fn has(tags: &[(&str, &str)], key: &str, value: &str) -> bool {
     tag(tags, key) == Some(value)
 }
 
@@ -196,7 +191,7 @@ fn set_oneway(tree: &mut [OneWay; N_NODES], n: usize, v: OneWay) {
     }
 }
 
-fn directional_tree(tags: &[(String, String)]) -> [OneWay; N_NODES] {
+fn directional_tree(tags: &[(&str, &str)]) -> [OneWay; N_NODES] {
     let mut t = [OneWay::No; N_NODES];
     if has(tags, "highway", "motorway") || has(tags, "junction", "roundabout") {
         set_oneway(&mut t, ACCESS, OneWay::Yes);
@@ -235,7 +230,7 @@ fn directional_tree(tags: &[(String, String)]) -> [OneWay; N_NODES] {
 
 /// Forward and backward permission flags of a way (ALLOWS_* and the unused
 /// NO_THRU_TRAFFIC_* markers).
-pub fn permissions(tags: &[(String, String)]) -> (u32, u32) {
+pub fn permissions(tags: &[(&str, &str)]) -> (u32, u32) {
     let mut tree = match tag(tags, "highway") {
         Some(h) => default_tree(h.trim().to_lowercase().as_str()),
         None => platform_tree(), // routable ways without highway are platforms
@@ -331,7 +326,7 @@ pub fn permissions(tags: &[(String, String)]) -> (u32, u32) {
 }
 
 /// LINKABLE on both directions unless a tunnel, covered way or motorway.
-pub fn linkable(tags: &[(String, String)]) -> bool {
+pub fn linkable(tags: &[(&str, &str)]) -> bool {
     !(has(tags, "tunnel", "yes") || has(tags, "covered", "yes") || has(tags, "highway", "motorway"))
 }
 
@@ -386,7 +381,7 @@ fn parse_java_double(s: &str) -> Option<f64> {
 }
 
 /// Car speed in m/s for the forward (`back = false`) or backward edge.
-pub fn car_speed_ms(tags: &[(String, String)], back: bool) -> f32 {
+pub fn car_speed_ms(tags: &[(&str, &str)], back: bool) -> f32 {
     let mut speed = tag(tags, "maxspeed:motorcar").and_then(speed_tag_ms);
     if speed.is_none() && !back {
         speed = tag(tags, "maxspeed:forward").and_then(speed_tag_ms);
@@ -482,7 +477,7 @@ fn lts_flag(lts: i32) -> u32 {
 }
 
 /// Add the initial LTS flags to an edge pair's flags (R5 `label`).
-pub fn label_lts(tags: &[(String, String)], fwd: &mut u32, bwd: &mut u32) {
+pub fn label_lts(tags: &[(&str, &str)], fwd: &mut u32, bwd: &mut u32) {
     if let Some(v) = tag(tags, "lts") {
         if let Ok(x) = v.trim().parse::<f64>() {
             let f = lts_flag(x as i32) | BIKE_LTS_EXPLICIT;
@@ -579,11 +574,8 @@ pub fn lts_of(flags: u32) -> i32 {
 mod tests {
     use super::*;
 
-    fn t(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
+    fn t<'a>(pairs: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+        pairs.to_vec()
     }
 
     #[test]

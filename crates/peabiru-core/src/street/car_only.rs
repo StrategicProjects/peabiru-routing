@@ -19,6 +19,7 @@ use super::flags::{ALLOWS_CAR, RESTRICTION_START};
 use super::link::EdgeIndex;
 use super::restrictions::{Restrictions, Rule};
 use super::StreetNetwork;
+use crate::flat::{Flat, Plain};
 
 /// In place of the new number of what is not kept.
 const GONE: u32 = u32::MAX;
@@ -37,15 +38,22 @@ fn numbered(kept: &[bool]) -> (Vec<u32>, usize) {
     (numbers, n as usize)
 }
 
-/// The values of the things that are kept, in the same order.
-fn only<T: Copy, C: FromIterator<T>>(values: &[T], kept: impl Fn(usize) -> bool) -> C {
-    let there = values.iter().enumerate().filter(|(i, _)| kept(*i));
-    there.map(|(_, &x)| x).collect()
+/// The values of the things that are kept, in the same order; the others
+/// are let go of at once, so that there never are two networks.
+fn only<T: Plain>(mut values: Flat<T>, kept: impl Fn(usize) -> bool) -> Flat<T> {
+    let all = values.own();
+    let mut i = 0;
+    all.retain(|_| {
+        i += 1;
+        kept(i - 1)
+    });
+    all.shrink_to_fit();
+    values
 }
 
 /// `net`, just built and without a car hierarchy, with only what a car
 /// needs.
-pub(crate) fn keep_what_a_car_needs(net: StreetNetwork) -> StreetNetwork {
+pub(crate) fn keep_what_a_car_needs(mut net: StreetNetwork, n_threads: usize) -> StreetNetwork {
     let by_car = |e: u32| net.edge_flags[e as usize] & ALLOWS_CAR != 0;
     let mut pair_kept: Vec<bool> = net
         .edge_flags
@@ -68,18 +76,10 @@ pub(crate) fn keep_what_a_car_needs(net: StreetNetwork) -> StreetNetwork {
     let pair = |k: usize| pair_kept[k];
     let edge = |e: usize| pair_kept[e / 2];
     let vertex = |v: usize| vertex_kept[v];
-    let mut geom = Vec::new();
-    let mut pair_geom = Vec::with_capacity(n_pairs);
-    for (k, &[a, b]) in net.pair_geom.iter().enumerate() {
-        if pair(k) {
-            let start = geom.len() as u32;
-            geom.extend_from_slice(&net.geom[a as usize..b as usize]);
-            pair_geom.push([start, geom.len() as u32]);
-        }
-    }
-    let ends = |ends: &[u32]| {
-        let old: Vec<u32> = only(ends, pair);
-        old.iter().map(|&v| new_vertex[v as usize]).collect()
+    let ends = |ends: Flat<u32>| {
+        let mut ends = only(ends, pair);
+        ends.iter_mut().for_each(|v| *v = new_vertex[*v as usize]);
+        ends
     };
 
     // the restrictions a car can be in, by the new numbers of their edges
@@ -107,7 +107,25 @@ pub(crate) fn keep_what_a_car_needs(net: StreetNetwork) -> StreetNetwork {
         out
     };
     let restrictions = renumbered(&net.restrictions);
-    let mut edge_flags: Vec<u32> = only(&net.edge_flags, edge);
+    let reverse_restrictions = renumbered(&net.reverse_restrictions);
+
+    // the lists of edges and the index are made again
+    net.out_offsets = Flat::default();
+    net.out_edges = Flat::default();
+    net.in_offsets = Flat::default();
+    net.in_edges = Flat::default();
+    net.index = EdgeIndex::default();
+    let mut pair_geom = Vec::with_capacity(n_pairs);
+    let n_geom = (0..).zip(&net.pair_geom).filter(|(k, _)| pair(*k));
+    let n_geom = n_geom.map(|(_, [a, b])| (b - a) as usize).sum();
+    let mut geom = Vec::with_capacity(n_geom);
+    for (_, &[a, b]) in (0..).zip(&net.pair_geom).filter(|(k, _)| pair(*k)) {
+        let start = geom.len() as u32;
+        geom.extend_from_slice(&net.geom[a as usize..b as usize]);
+        pair_geom.push([start, geom.len() as u32]);
+    }
+    net.geom = Flat::default();
+    let mut edge_flags = only(net.edge_flags, edge);
     for f in &mut edge_flags {
         *f &= !RESTRICTION_START;
     }
@@ -116,33 +134,32 @@ pub(crate) fn keep_what_a_car_needs(net: StreetNetwork) -> StreetNetwork {
     }
 
     let mut out = StreetNetwork {
-        v_lat: only(&net.v_lat, vertex),
-        v_lon: only(&net.v_lon, vertex),
-        v_flags: only(&net.v_flags, vertex),
-        pair_from: ends(&net.pair_from),
-        pair_to: ends(&net.pair_to),
-        pair_length_mm: only(&net.pair_length_mm, pair),
-        pair_way: only(&net.pair_way, pair),
-        pair_class: only(&net.pair_class, pair),
+        v_lat: only(net.v_lat, vertex),
+        v_lon: only(net.v_lon, vertex),
+        v_flags: only(net.v_flags, vertex),
+        pair_from: ends(net.pair_from),
+        pair_to: ends(net.pair_to),
+        pair_length_mm: only(net.pair_length_mm, pair),
+        pair_way: only(net.pair_way, pair),
+        pair_class: only(net.pair_class, pair),
         names: net.names.as_ref().map(|names| names.only(pair)),
         // the box of the data, as in the whole network: grids over it are
         // the same
         envelope: net.envelope,
         pair_geom: pair_geom.into(),
         geom: geom.into(),
-        pair_in_brad: only(&net.pair_in_brad, pair),
-        pair_out_brad: only(&net.pair_out_brad, pair),
-        edge_flags: edge_flags.into(),
-        edge_speed_cms: only(&net.edge_speed_cms, edge),
+        pair_in_brad: only(net.pair_in_brad, pair),
+        pair_out_brad: only(net.pair_out_brad, pair),
+        edge_flags,
+        edge_speed_cms: only(net.edge_speed_cms, edge),
         restriction_starts: restrictions.starts().into(),
-        reverse_restrictions: renumbered(&net.reverse_restrictions),
+        reverse_restrictions,
         restrictions,
         car_only: true,
         ..StreetNetwork::default()
     };
-    drop(net);
     super::build::build_adjacency(&mut out);
-    out.index = EdgeIndex::build(&out);
+    out.index = EdgeIndex::build(&out, n_threads);
     out
 }
 

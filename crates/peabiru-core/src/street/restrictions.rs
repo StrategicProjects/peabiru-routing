@@ -3,7 +3,8 @@
 
 use super::StreetNetwork;
 use crate::flat::Flat;
-use crate::osm::pbf::{tag, Extract, MemberKind, Way};
+use crate::osm::pbf::{tag, Member, MemberKind, Relation};
+use crate::osm::ways::Ways;
 use std::collections::HashMap;
 
 /// A turn restriction over directed edges: from `from_edge`, through
@@ -134,18 +135,69 @@ impl TurnRestriction {
 /// restrictions (one to a few via ways in a chain) need a handful.
 const MAX_VIA_PATHS: usize = 1_000;
 
-/// Build the network's restrictions. `vertex_of` maps an OSM node id to the
+/// The members of the relations of a file that the file has, by id.
+pub(crate) struct MembersPresent<'a> {
+    pub(crate) nodes: &'a [i64],
+    pub(crate) ways: &'a [i64],
+}
+
+/// What the restrictions need to know of the ways of the file once these
+/// have become edges.
+pub(crate) struct RestrictionWays {
+    /// The nodes of the ways of each restriction with a via way.
+    nodes: HashMap<i64, Vec<i64>>,
+    /// The nodes that are the via of a restriction.
+    via: Vec<i64>,
+}
+
+impl RestrictionWays {
+    pub(crate) fn of(relations: &[Relation], ways: &Ways) -> Self {
+        let mut nodes = HashMap::new();
+        let mut via = Vec::new();
+        for r in relations {
+            let is_via = |m: &&Member| m.role == "via";
+            via.extend(
+                r.members
+                    .iter()
+                    .filter(is_via)
+                    .filter(|m| m.kind == MemberKind::Node)
+                    .map(|m| m.id),
+            );
+            let mut vias = r.members.iter().filter(is_via);
+            if vias.any(|m| m.kind == MemberKind::Way) {
+                for m in r.members.iter().filter(|m| m.kind == MemberKind::Way) {
+                    if let Some(way) = ways.get(m.id) {
+                        nodes.entry(m.id).or_insert_with(|| way.nodes().collect());
+                    }
+                }
+            }
+        }
+        RestrictionWays { nodes, via }
+    }
+
+    /// The vertex, by `vertex_of`, of every node a restriction may be about
+    /// that has one.
+    pub(crate) fn vertices(
+        &self,
+        mut vertex_of: impl FnMut(i64) -> Option<u32>,
+    ) -> HashMap<i64, u32> {
+        let nodes = self.nodes.values().flatten().chain(&self.via);
+        nodes.filter_map(|&id| Some((id, vertex_of(id)?))).collect()
+    }
+}
+
+/// Build the network's restrictions from the relations of a file, in the
+/// order of their ids. `vertex_of` maps an OSM node id to the
 /// last vertex created for it (R5 `vertexIndexForOsmNode`).
 pub(crate) fn apply_turn_restrictions(
     net: &mut StreetNetwork,
-    ex: &Extract,
+    relations: &[Relation],
+    present: &MembersPresent,
+    ways: &RestrictionWays,
     vertex_of: &dyn Fn(i64) -> Option<u32>,
 ) {
-    let ways: HashMap<i64, &Way> = ex.ways.iter().map(|w| (w.id, w)).collect();
-    let mut relations: Vec<_> = ex.relations.iter().collect();
-    relations.sort_by_key(|r| r.id);
     for rel in relations {
-        if let Some(r) = restriction_from_relation(net, ex, &ways, vertex_of, rel) {
+        if let Some(r) = restriction_from_relation(net, present, &ways.nodes, vertex_of, rel) {
             // StreetLayer.addReverseTurnRestriction
             if r.only {
                 for r in remap(net, &r) {
@@ -218,10 +270,10 @@ fn unique_edge_of_way(net: &StreetNetwork, edges: &[u32], way: i64) -> Result<Op
 
 fn restriction_from_relation(
     net: &StreetNetwork,
-    ex: &Extract,
-    ways: &HashMap<i64, &Way>,
+    members: &MembersPresent,
+    ways: &HashMap<i64, Vec<i64>>,
     vertex_of: &dyn Fn(i64) -> Option<u32>,
-    rel: &crate::osm::pbf::Relation,
+    rel: &Relation,
 ) -> Option<TurnRestriction> {
     let kind = rel.tags.get("restriction")?;
     let only = if kind.starts_with("no_") {
@@ -253,8 +305,8 @@ fn restriction_from_relation(
         }
         // every way and node member must exist in the file
         let present = match m.kind {
-            MemberKind::Way => ex.member_ways_present.binary_search(&m.id).is_ok(),
-            MemberKind::Node => ex.member_nodes_present.binary_search(&m.id).is_ok(),
+            MemberKind::Way => members.ways.binary_search(&m.id).is_ok(),
+            MemberKind::Node => members.nodes.binary_search(&m.id).is_ok(),
             MemberKind::Relation => true,
         };
         if !present {
@@ -296,12 +348,12 @@ fn restriction_from_relation(
     let via_ids: Vec<i64> = via.iter().map(|m| m.id).collect();
     let via_way_nodes: Vec<&[i64]> = via_ids
         .iter()
-        .map(|id| ways.get(id).map(|w| w.nodes.as_slice()))
+        .map(|id| ways.get(id).map(Vec::as_slice))
         .collect::<Option<_>>()?;
 
     let mut nodes: Vec<Vec<i64>> = Vec::new();
     let mut paths: Vec<Vec<i64>> = Vec::new();
-    for &node in &from_way.nodes {
+    for &node in from_way {
         for (pos, vn) in via_way_nodes.iter().enumerate() {
             for &via_node in *vn {
                 if node == via_node {
@@ -318,7 +370,7 @@ fn restriction_from_relation(
         let (prev_nodes, prev_paths) = (std::mem::take(&mut nodes), std::mem::take(&mut paths));
         for (pn, pw) in prev_nodes.iter().zip(&prev_paths) {
             let way = ways.get(&pw[round])?;
-            for &node in &way.nodes {
+            for &node in way {
                 for (pos, &via_id) in via_ids.iter().enumerate() {
                     if pw.contains(&via_id) {
                         continue;
@@ -344,8 +396,8 @@ fn restriction_from_relation(
     let mut path_ways: &[i64] = &[];
     for (pn, pw) in nodes.iter().zip(&paths) {
         let final_way = ways.get(pw.last()?)?;
-        for &node in &final_way.nodes {
-            for &to_node in &to_way.nodes {
+        for &node in final_way {
+            for &to_node in to_way {
                 if node == to_node {
                     if path_nodes.is_some() {
                         return None; // ambiguous
@@ -389,7 +441,7 @@ pub(crate) fn is_restriction(t: &[(&str, &str)]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::osm::pbf::{Member, Relation, Tags};
+    use crate::osm::pbf::{Extract, Tags, Way};
     use crate::street::build::network_from_extract;
     use crate::street::router::{street_seconds, Mode};
 

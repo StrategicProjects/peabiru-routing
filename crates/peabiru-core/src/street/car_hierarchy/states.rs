@@ -14,7 +14,7 @@
 //! the plain nodes on. There are few, as a progress ends with the via
 //! edges of its restrictions.
 
-use super::contract::{Arc, Lists};
+use super::contract::{with_room, Arc, Lists};
 use super::NONE;
 use crate::street::flags::{ALLOWS_CAR, LINK};
 use crate::street::labels::cms_to_ms;
@@ -144,7 +144,7 @@ impl Nodes {
                     .count()
             })
             .sum();
-        let mut arcs = Vec::with_capacity(most);
+        let mut arcs = Vec::with_capacity(with_room(most));
         let mut span = Vec::with_capacity(self.edge.len());
         for (x, &e) in self.edge.iter().enumerate() {
             let at = match x.checked_sub(n_plain) {

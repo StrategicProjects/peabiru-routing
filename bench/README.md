@@ -28,3 +28,7 @@ driving directions of a process that uses the file where it is or reads it whole
 
 `bench/osrm/` compares the driving directions and the matched traces with
 those of an OSRM server on the same extract, with the results for Helsinki.
+
+`bench/country-build/` is the time and memory of building the networks of
+whole countries, against those of an earlier version, whose files must be the
+same.

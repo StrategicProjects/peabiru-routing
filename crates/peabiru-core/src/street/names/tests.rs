@@ -18,9 +18,8 @@ fn owned(kv: &[(&str, &str)]) -> Vec<(String, String)> {
 
 /// The names of the forward and of the backward edge of a way.
 fn both<'a>(names: &'a mut Option<StreetNames>, kv: &[(&str, &str)]) -> [EdgeNames<'a>; 2] {
-    let tags = owned(kv);
     let mut b = NamesBuilder::default();
-    let record = b.record(&tags, permissions(&tags));
+    let record = b.record(kv, permissions(kv));
     b.push(record);
     let names = names.insert(b.finish());
     [names.edge(0), names.edge(1)]
@@ -136,7 +135,7 @@ fn destinations_are_those_of_the_direction() {
 #[test]
 fn ways_tagged_alike_share_a_record_and_texts_are_kept_once() {
     let mut b = NamesBuilder::default();
-    let mut record = |kv: &[(&str, &str)]| b.record(&owned(kv), (0, 0));
+    let mut record = |kv: &[(&str, &str)]| b.record(kv, (0, 0));
     let first = record(&[("highway", "primary"), ("name", "A"), ("lanes", "2")]);
     let same = record(&[("name", "A"), ("highway", "primary")]);
     let other = record(&[("highway", "primary"), ("name", "B"), ("ref", "A")]);

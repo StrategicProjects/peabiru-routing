@@ -1123,8 +1123,8 @@ fn the_first_three_formats_are_written_as_they_were() {
         if seed % 2 == 0 {
             let mut names = crate::street::names::NamesBuilder::default();
             for k in 0..street.pair_from.len() {
-                let tags = [("name".to_string(), format!("Praça {}", k % 5))];
-                let r = names.record(&tags, (0, 0));
+                let name = format!("Praça {}", k % 5);
+                let r = names.record(&[("name", &name)], (0, 0));
                 names.push(r);
             }
             street.names = Some(names.finish());

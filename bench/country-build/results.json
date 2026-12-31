@@ -1,0 +1,251 @@
+{
+ "chile": {
+  "extract_bytes": 354507377,
+  "streets": {
+   "vertices": 1690288,
+   "edges": 4327938,
+   "restrictions": 19649,
+   "bytes": 255753000,
+   "sha256": "29fc0062738f6b9d319887f5b720676d16720212f14901852b9be2d251d58a9a",
+   "after": {
+    "seconds": 8.32,
+    "cpu_seconds": 25.39,
+    "peak_mb": 750,
+    "resident_mb": 749
+   },
+   "before": {
+    "seconds": 20.17,
+    "cpu_seconds": 28.33,
+    "peak_mb": 2201,
+    "resident_mb": 1607
+   },
+   "same_file": true
+  },
+  "names": {
+   "vertices": 1690288,
+   "edges": 4327938,
+   "restrictions": 19649,
+   "bytes": 270359840,
+   "sha256": "6bb8027e0a28ab5bd0949134cf3df04f69dea99038c4f3c65c7ebc81fa67252b",
+   "after": {
+    "seconds": 8.47,
+    "cpu_seconds": 25.47,
+    "peak_mb": 746,
+    "resident_mb": 763
+   },
+   "before": {
+    "seconds": 15.58,
+    "cpu_seconds": 27.27,
+    "peak_mb": 2473,
+    "resident_mb": 1700
+   },
+   "same_file": true
+  },
+  "phone": {
+   "vertices": 1690288,
+   "edges": 4327938,
+   "restrictions": 19649,
+   "bytes": 512885864,
+   "sha256": "73dee78d950ac45c5c19a51b54f3d97c413ae64cabb6400dab58c32de4100d64",
+   "after": {
+    "seconds": 16.45,
+    "cpu_seconds": 70.52,
+    "peak_mb": 780,
+    "resident_mb": 1020
+   },
+   "before": {
+    "seconds": 22.2,
+    "cpu_seconds": 80.64,
+    "peak_mb": 2478,
+    "resident_mb": 2314
+   },
+   "same_file": true
+  },
+  "phone_car_only": {
+   "vertices": 1213252,
+   "edges": 2947472,
+   "restrictions": 19156,
+   "bytes": 417089168,
+   "sha256": "ff9b6c8395b07f90f355917dafcfa3c977d97948b47866ee0c56c547b47fb53c",
+   "after": {
+    "seconds": 16.47,
+    "cpu_seconds": 71.66,
+    "peak_mb": 761,
+    "resident_mb": 962
+   },
+   "before": {
+    "seconds": 22.4,
+    "cpu_seconds": 81.28,
+    "peak_mb": 2481,
+    "resident_mb": 2510
+   },
+   "same_file": true
+  }
+ },
+ "argentina": {
+  "extract_bytes": 440587021,
+  "streets": {
+   "vertices": 3073780,
+   "edges": 8620182,
+   "restrictions": 17106,
+   "bytes": 403488968,
+   "sha256": "e7232b8c114b81dcd4c7e46f4221153c5fe24586bc3377a427de83edb90ce84f",
+   "after": {
+    "seconds": 9.3,
+    "cpu_seconds": 29.61,
+    "peak_mb": 924,
+    "resident_mb": 926
+   },
+   "before": {
+    "seconds": 15.04,
+    "cpu_seconds": 29.8,
+    "peak_mb": 2884,
+    "resident_mb": 2447
+   },
+   "same_file": true
+  },
+  "names": {
+   "vertices": 3073780,
+   "edges": 8620182,
+   "restrictions": 17106,
+   "bytes": 427007000,
+   "sha256": "72b11ffcf87f1976052c32faa727a32e8c6dbe3fc62fbd753b17a516b79d8966",
+   "after": {
+    "seconds": 8.22,
+    "cpu_seconds": 30.74,
+    "peak_mb": 967,
+    "resident_mb": 969
+   },
+   "before": {
+    "seconds": 13.75,
+    "cpu_seconds": 29.18,
+    "peak_mb": 2624,
+    "resident_mb": 2913
+   },
+   "same_file": true
+  },
+  "phone": {
+   "vertices": 3073780,
+   "edges": 8620182,
+   "restrictions": 17106,
+   "bytes": 1226510544,
+   "sha256": "cf1d1d36bd2e1ad37ca24d757a148b8b8119b700ad96e88a8746ed76d353f168",
+   "after": {
+    "seconds": 76.52,
+    "cpu_seconds": 383.89,
+    "peak_mb": 1887,
+    "resident_mb": 2124
+   },
+   "before": {
+    "seconds": 92.47,
+    "cpu_seconds": 465.46,
+    "peak_mb": 2631,
+    "resident_mb": 2729
+   },
+   "same_file": true
+  },
+  "phone_car_only": {
+   "vertices": 2560964,
+   "edges": 7215438,
+   "restrictions": 16909,
+   "bytes": 1153373128,
+   "sha256": "47bfdf150a27b78e51b9ea3a5c99b3ad0e49d57f03334250bfe2d3ce435259cb",
+   "after": {
+    "seconds": 89.1,
+    "cpu_seconds": 388.55,
+    "peak_mb": 1989,
+    "resident_mb": 1494
+   },
+   "before": {
+    "seconds": 92.51,
+    "cpu_seconds": 470.34,
+    "peak_mb": 2893,
+    "resident_mb": 2939
+   },
+   "same_file": true
+  }
+ },
+ "brazil": {
+  "extract_bytes": 2127260742,
+  "streets": {
+   "vertices": 13077475,
+   "edges": 34887860,
+   "restrictions": 121274,
+   "bytes": 1790715976,
+   "sha256": "fc618d69690aa818dfba26e481a26a526996c27fef8589b78c446abd43779b3c",
+   "after": {
+    "seconds": 74.14,
+    "cpu_seconds": 162.36,
+    "peak_mb": 3718,
+    "resident_mb": 2473
+   },
+   "before": {
+    "seconds": 137.5,
+    "cpu_seconds": 195.93,
+    "peak_mb": 12092,
+    "resident_mb": 4417
+   },
+   "same_file": true
+  },
+  "names": {
+   "vertices": 13077475,
+   "edges": 34887860,
+   "restrictions": 121274,
+   "bytes": 1922378544,
+   "sha256": "e46269229cae46c55cfa136a1bc38c22ffc0da6f654a756e049f1e24f8cb211e",
+   "after": {
+    "seconds": 46.08,
+    "cpu_seconds": 162.66,
+    "peak_mb": 3853,
+    "resident_mb": 4012
+   },
+   "before": {
+    "seconds": 129.47,
+    "cpu_seconds": 196.99,
+    "peak_mb": 12183,
+    "resident_mb": 4819
+   },
+   "same_file": true
+  },
+  "phone": {
+   "vertices": 13077475,
+   "edges": 34887860,
+   "restrictions": 121274,
+   "bytes": 4978389288,
+   "sha256": "287ec81fa99c1ebc6e572b87ddb8f2c7a2ba76e56393a33481260f5c9b0e6f25",
+   "after": {
+    "seconds": 297.03,
+    "cpu_seconds": 1118.0,
+    "peak_mb": 6593,
+    "resident_mb": 5226
+   },
+   "before": {
+    "seconds": 348.21,
+    "cpu_seconds": 1316.54,
+    "peak_mb": 12783,
+    "resident_mb": 5872
+   },
+   "same_file": true
+  },
+  "phone_car_only": {
+   "vertices": 11947508,
+   "edges": 31654346,
+   "restrictions": 120265,
+   "bytes": 4824702056,
+   "sha256": "d8f00e13f762842c2d1e56fa772c73159d0fa6000fdc65fedfae17c2c109489a",
+   "after": {
+    "seconds": 304.81,
+    "cpu_seconds": 1132.46,
+    "peak_mb": 7219,
+    "resident_mb": 5190
+   },
+   "before": {
+    "seconds": 324.55,
+    "cpu_seconds": 1325.97,
+    "peak_mb": 12059,
+    "resident_mb": 5609
+   },
+   "same_file": true
+  }
+ }
+}

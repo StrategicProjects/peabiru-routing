@@ -9,9 +9,16 @@ use super::labels::{
     car_speed_ms, is_way_routable, label_lts, linkable, lts_of, permissions, speed_to_cms, tag,
 };
 use super::names::NamesBuilder;
+use super::restrictions::{MembersPresent, RestrictionWays};
 use super::vertex_flags::*;
 use super::{link, StreetNetwork};
-use crate::osm::pbf::{read_pbf, Extract, PbfError, ReadOptions, Way};
+use crate::flat::Flat;
+use crate::osm::ids::{Finder, Flags, IdSet, Ranks};
+use crate::osm::par;
+use crate::osm::pbf::{read_packed, read_threads, Packed, PbfError, PbfSource, ReadOptions};
+#[cfg(test)]
+use crate::osm::pbf::{Extract, Way};
+use crate::osm::ways::Chunk;
 use crate::NetworkError;
 
 /// Smallest strongly connected component kept per mode (R5 `MIN_SUBGRAPH_SIZE`).
@@ -107,28 +114,24 @@ pub(crate) fn build_network(
     opts: &BuildOptions,
 ) -> Result<StreetNetwork, NetworkError> {
     let path = path.as_ref();
-    let bytes = std::fs::read(path).map_err(|e| {
-        NetworkError::osm(PbfError::InFile {
-            path: path.to_path_buf(),
-            error: Box::new(PbfError::Io(e)),
-        })
-    })?;
-    build_network_from_bytes(path, &bytes, opts)
+    let file = PbfSource::open(path).map_err(|e| in_file(path, e))?;
+    build_network_from(path, file, opts)
 }
 
-/// [`build_network`] from the bytes of a `.pbf` file; errors name the
+fn in_file(name: &std::path::Path, error: PbfError) -> NetworkError {
+    NetworkError::osm(PbfError::InFile {
+        path: name.to_path_buf(),
+        error: Box::new(error),
+    })
+}
+
+/// [`build_network`] from the contents of a `.pbf` file; errors name the
 /// file `name`.
-pub(crate) fn build_network_from_bytes(
+pub(crate) fn build_network_from(
     name: &std::path::Path,
-    bytes: &[u8],
+    file: PbfSource,
     opts: &BuildOptions,
 ) -> Result<StreetNetwork, NetworkError> {
-    let in_file = |error| {
-        NetworkError::osm(PbfError::InFile {
-            path: name.to_path_buf(),
-            error: Box::new(error),
-        })
-    };
     let not_building = |t: &[(&str, &str)]| !t.iter().any(|(k, _)| *k == "building");
     let node_tags = |t: &[(&str, &str)]| {
         t.iter()
@@ -149,132 +152,396 @@ pub(crate) fn build_network_from_bytes(
         poi_filter: Some(&park_ride),
         n_threads: opts.n_threads,
     };
-    let ex = read_pbf(bytes, &read).map_err(in_file)?;
-    let net = network_from_extract_with(ex, opts.street_names);
+    let extract = read_packed(&file, &read).map_err(|e| in_file(name, e))?;
+    drop(file);
+    let net = network_from_packed(extract, opts.street_names, opts.n_threads);
     // Connectors (park-and-ride links) are the only pairs that do not come
     // from a way, and splits only exist where a street pair does.
     if net.edge_flags.iter().step_by(2).all(|&f| f & LINK != 0) {
-        return Err(in_file(PbfError::NoStreets));
+        return Err(in_file(name, PbfError::NoStreets));
     }
     if !opts.car_only {
         return Ok(net);
     }
-    let net = super::car_only::keep_what_a_car_needs(net);
+    let net = super::car_only::keep_what_a_car_needs(net, read_threads(opts.n_threads, usize::MAX));
     if net.n_edges() == 0 {
-        return Err(in_file(PbfError::NoStreets));
+        return Err(in_file(name, PbfError::NoStreets));
     }
     Ok(net)
 }
 
-/// References to each extract node from the extract's ways without a
-/// `building` tag, repeats within a way included (what the reader counts
-/// with [`build_network`]'s `ref_count_filter`).
-fn ref_counts_of_ways(ex: &Extract) -> Vec<u32> {
-    let mut counts = vec![0u32; ex.node_ids.len()];
-    for w in &ex.ways {
-        if w.tags.0.iter().any(|(k, _)| k == "building") {
-            continue;
-        }
-        for &id in &w.nodes {
-            if let Some(i) = ex.node_index(id) {
-                counts[i] = counts[i].saturating_add(1);
+/// In place of the number of a node that the file does not have.
+const ABSENT: u32 = u32::MAX;
+
+/// The nodes of the ways, as the workers look them up.
+struct Nodes {
+    ids: IdSet,
+    /// In 1e-7 degrees, `i32::MIN` when the file does not have the node.
+    lat: Vec<i32>,
+    lon: Vec<i32>,
+    /// Two ways meet there, or one meets itself.
+    intersection: Flags,
+    impassable: Flags,
+    signal: Flags,
+}
+
+impl Nodes {
+    /// The number of a node, when the file has it.
+    #[inline]
+    fn find(&self, finder: &mut Finder, id: i64) -> Option<usize> {
+        finder.index(id).filter(|&i| self.lat[i] != i32::MIN)
+    }
+
+    /// R5 fixed coordinates of a node that the file has.
+    #[inline]
+    fn fixed(&self, i: usize) -> (i32, i32) {
+        (node_fixed(self.lat[i]), node_fixed(self.lon[i]))
+    }
+
+    /// Call `segment(begin, end)` for the parts a way is cut into, by the
+    /// places of their ends among its `nodes`, which are [`ABSENT`] when the
+    /// file does not have them: the first of a segment may be, no other.
+    fn segments(&self, nodes: &[u32], mut segment: impl FnMut(usize, usize)) {
+        let mut begin = 0usize;
+        for (n, &i) in nodes.iter().enumerate().skip(1) {
+            if i == ABSENT {
+                break; // R5 bails out of a way with an undefined node
+            }
+            let i = i as usize;
+            let last = n == nodes.len() - 1;
+            if self.intersection.get(i) || last || self.impassable.get(i) {
+                segment(begin, n);
+                begin = n;
             }
         }
     }
-    counts
 }
 
-/// Builder state while ways are turned into edge pairs.
-struct Builder<'a> {
-    ex: &'a Extract,
-    /// R5 fixed coordinates of every extract node.
-    node_lat: Vec<i32>,
-    node_lon: Vec<i32>,
-    /// Vertex currently mapped to each extract node, or `u32::MAX`.
-    vertex_of: Vec<u32>,
-    impassable: Vec<bool>,
-    signal: Vec<bool>,
-    /// The names of the pairs of `net`, when they are kept.
-    names: Option<NamesBuilder>,
-    net: StreetNetwork,
+/// What a way gives each of its edge pairs.
+struct WayEdges {
+    way: i64,
+    /// Forward and backward.
+    flags: [u32; 2],
+    speed_cms: [i16; 2],
+    class: u8,
 }
 
-/// Build the network from an already-read extract. For R5's network the
-/// extract must come from [`build_network`]'s read options (routable ways,
-/// reference counts over non-building ways, node tags).
-///
-/// An extract read without reference counts (`ref_count_filter: None`) gets
-/// them from its own non-building ways; ways the read filtered out then do
-/// not count, so a node shared only with such a way is not an intersection.
-/// A node without a latitude or longitude (`lat` or `lon` shorter than
-/// `node_ids`) is treated as absent from the file, like `i32::MIN`.
+impl WayEdges {
+    fn of(id: i64, tags: &[(&str, &str)]) -> Self {
+        let speed = |back| speed_to_cms(car_speed_ms(tags, back));
+        let (mut fwd, mut bwd) = permissions(tags);
+        if (fwd | bwd) & ALL_PERMISSIONS != 0 {
+            label_lts(tags, &mut fwd, &mut bwd);
+            if linkable(tags) {
+                fwd |= LINKABLE;
+                bwd |= LINKABLE;
+            }
+            // TypeOfEdgeLabeler
+            if tag(tags, "junction") == Some("roundabout") {
+                fwd |= ROUNDABOUT;
+                bwd |= ROUNDABOUT;
+            }
+        }
+        WayEdges {
+            way: id,
+            flags: [fwd, bwd],
+            speed_cms: [speed(false), speed(true)],
+            // R5 StreetClass.forWay
+            class: match tag(tags, "highway") {
+                Some("motorway") => 0,
+                Some("primary") => 1,
+                Some("secondary") => 2,
+                Some("tertiary") => 3,
+                _ => 4,
+            },
+        }
+    }
+
+    /// Whether its segments become edges at all.
+    fn any(&self) -> bool {
+        (self.flags[0] | self.flags[1]) & ALL_PERMISSIONS != 0
+    }
+}
+
+/// A part of a way between two of its nodes that become vertices.
+struct Segment {
+    /// The nodes; the first is [`ABSENT`] when the file does not have it.
+    ends: [u32; 2],
+    /// The edge pair, unless there is none; the vertices are made anyway.
+    pair: Option<Pair>,
+}
+
+struct Pair {
+    length_mm: i32,
+    /// Points between the ends.
+    n_geom: u32,
+    in_brad: i8,
+    out_brad: i8,
+}
+
+/// What the ways of a chunk become, but for the numbers of the vertices,
+/// which follow the order of all the ways.
+#[derive(Default)]
+struct Cut {
+    /// The routable ways: their place in the chunk, and how many segments
+    /// they have.
+    ways: Vec<(usize, WayEdges, usize)>,
+    segments: Vec<Segment>,
+    /// The points of the pairs between their ends, end to end.
+    geom: Vec<[i32; 2]>,
+    envelope: Option<(i32, i32, i32, i32)>,
+    /// The outlines of the park-and-ride ways.
+    areas: Vec<Vec<(i32, i32)>>,
+}
+
+impl Cut {
+    fn of(chunk: &Chunk, nodes: &Nodes) -> Cut {
+        let mut cut = Cut::default();
+        let mut finder = nodes.ids.finder();
+        let (mut tags, mut at) = (Vec::new(), Vec::new());
+        for (i, way) in chunk.iter().enumerate() {
+            way.tags(&mut tags);
+            at.clear();
+            at.extend(way.nodes().map(|id| {
+                let found = nodes.find(&mut finder, id);
+                found.map_or(ABSENT, |i| i as u32)
+            }));
+            if tag(&tags, "park_ride").is_some_and(super::parkride::is_park_and_ride_value) {
+                // R5 cannot handle a park-and-ride way with a missing node; skip it
+                if !at.contains(&ABSENT) {
+                    let outline = at.iter().map(|&i| nodes.fixed(i as usize));
+                    cut.areas.push(outline.collect());
+                }
+            }
+            if is_way_routable(&tags) {
+                let edges = WayEdges::of(way.id, &tags);
+                let before = cut.segments.len();
+                nodes.segments(&at, |begin, end| {
+                    let segment = cut.segment(nodes, &at[begin..=end], edges.any());
+                    cut.segments.push(segment);
+                });
+                let n = cut.segments.len() - before;
+                cut.ways.push((i, edges, n));
+            }
+        }
+        cut
+    }
+
+    /// The segment over the nodes `at`, with a pair when a mode may use it.
+    fn segment(&mut self, nodes: &Nodes, at: &[u32], used: bool) -> Segment {
+        let ends = [at[0], at[at.len() - 1]];
+        let none = Segment { ends, pair: None };
+        if at[0] == ABSENT {
+            return none;
+        }
+        // R5 grows the street layer's envelope with every node of the
+        // segment before any check can drop the segment.
+        let start = self.geom.len();
+        let points = at.iter().map(|&i| nodes.fixed(i as usize));
+        self.geom.extend(points.map(|(lat, lon)| [lat, lon]));
+        for &[lat, lon] in &self.geom[start..] {
+            self.envelope = grown(self.envelope, (lat, lat, lon, lon));
+        }
+        let deg = |fixed: i32| f64::from(fixed) / FIXED_FACTOR;
+        let mut length_m = 0.0;
+        for w in self.geom[start..].windows(2) {
+            length_m += haversine_m(deg(w[0][0]), deg(w[0][1]), deg(w[1][0]), deg(w[1][1]));
+        }
+        if length_m * 1000.0 > f64::from(i32::MAX) || !used {
+            self.geom.truncate(start);
+            return none;
+        }
+        // Angles use the vertex coordinates at the ends and the node
+        // coordinates in between (R5 getGeometry), as (lon, lat) degrees.
+        let last = self.geom.len() - 1;
+        for i in [start, last] {
+            self.geom[i] = self.geom[i].map(vertex_fixed);
+        }
+        let points = self.geom[start..].iter();
+        let points: Vec<(f64, f64)> = points.map(|&[lat, lon]| (deg(lon), deg(lat))).collect();
+        let (first_angle, last_angle) = first_last_angles(&points);
+        // the ends are not kept
+        self.geom.truncate(last);
+        self.geom.remove(start);
+        Segment {
+            ends,
+            pair: Some(Pair {
+                length_mm: (length_m * 1000.0) as i32,
+                n_geom: (self.geom.len() - start) as u32,
+                in_brad: radians_to_brads(first_angle),
+                out_brad: radians_to_brads(last_angle),
+            }),
+        }
+    }
+}
+
+/// The box of two boxes, `(min_lat, max_lat, min_lon, max_lon)`.
+fn grown(a: Option<(i32, i32, i32, i32)>, b: (i32, i32, i32, i32)) -> Option<(i32, i32, i32, i32)> {
+    let a = a.unwrap_or(b);
+    Some((a.0.min(b.0), a.1.max(b.1), a.2.min(b.2), a.3.max(b.3)))
+}
+
+/// The vertices of the network being built.
+struct Vertices {
+    /// The nodes that may become vertices.
+    ends: Ranks,
+    /// Vertex currently mapped to each of them, or `u32::MAX`.
+    of: Vec<u32>,
+}
+
+impl Vertices {
+    /// R5 `getVertexIndexForOsmNode`: one vertex per node, except that an
+    /// impassable node gets a fresh vertex at every reference.
+    fn vertex(&mut self, net: &mut StreetNetwork, nodes: &Nodes, i: u32) -> u32 {
+        let i = i as usize;
+        let of = &mut self.of[self.ends.of(i)];
+        if *of != u32::MAX && !nodes.impassable.get(i) {
+            return *of;
+        }
+        *of = net.v_lat.len() as u32;
+        let (lat, lon) = nodes.fixed(i);
+        net.v_lat.push(vertex_fixed(lat));
+        net.v_lon.push(vertex_fixed(lon));
+        let mut f = 0;
+        if nodes.signal.get(i) {
+            f |= TRAFFIC_SIGNAL;
+        }
+        if nodes.impassable.get(i) {
+            f |= IMPASSABLE;
+        }
+        net.v_flags.push(f);
+        *of
+    }
+}
+
+/// Build the network from what was read of a file with [`build_network`]'s
+/// options (routable ways, reference counts over non-building ways, node
+/// tags), over up to `n_threads` threads, whose number changes nothing.
 ///
 /// With `street_names` the network keeps the names of its ways
 /// ([`BuildOptions::street_names`]).
-pub(crate) fn network_from_extract_with(mut ex: Extract, street_names: bool) -> StreetNetwork {
+fn network_from_packed(ex: Packed, street_names: bool, n_threads: usize) -> StreetNetwork {
     let n = ex.node_ids.len();
-    if ex.lat.len() != n || ex.lon.len() != n {
-        ex.lat.resize(n, i32::MIN);
-        ex.lon.resize(n, i32::MIN);
-        for i in 0..n {
-            if ex.lat[i] == i32::MIN || ex.lon[i] == i32::MIN {
-                (ex.lat[i], ex.lon[i]) = (i32::MIN, i32::MIN);
-            }
+    assert!(n < ABSENT as usize, "streets of more than 2^32 nodes");
+    let n_threads = read_threads(n_threads, usize::MAX);
+    let (mut impassable, mut signal) = (Flags::new(n), Flags::new(n));
+    let mut tags = Vec::new();
+    let mut finder = ex.node_ids.finder();
+    for node in ex.node_tags.iter().flat_map(Chunk::iter) {
+        if let Some(i) = finder.index(node.id) {
+            node.tags(&mut tags);
+            signal.set(i, tag(&tags, "highway") == Some("traffic_signals"));
+            impassable.set(i, is_impassable(&tags));
         }
     }
-    if ex.ref_counts.len() != n {
-        ex.ref_counts = ref_counts_of_ways(&ex);
-    }
-    ex.ways.sort_by_key(|w| w.id); // R5 iterates ways in ascending id
-    let mut impassable = vec![false; n];
-    let mut signal = vec![false; n];
-    for (id, tags) in &ex.node_tags {
-        if let Some(i) = ex.node_index(*id) {
-            let t = &tags.0;
-            signal[i] = tag(t, "highway") == Some("traffic_signals");
-            impassable[i] = is_impassable(t);
-        }
-    }
-    let node_lat = ex
-        .lat
-        .iter()
-        .map(|&v| if v == i32::MIN { v } else { node_fixed(v) })
-        .collect();
-    let node_lon = ex
-        .lon
-        .iter()
-        .map(|&v| if v == i32::MIN { v } else { node_fixed(v) })
-        .collect();
-    let mut b = Builder {
-        ex: &ex,
-        node_lat,
-        node_lon,
-        vertex_of: vec![u32::MAX; n],
+    let [_, intersection] = ex.referenced.unwrap_or_default();
+    let nodes = Nodes {
+        ids: ex.node_ids,
+        lat: ex.lat,
+        lon: ex.lon,
+        intersection,
         impassable,
         signal,
-        names: street_names.then(NamesBuilder::default),
-        net: StreetNetwork::default(),
     };
-    fn borrowed(w: &Way) -> Vec<(&str, &str)> {
-        w.tags
-            .0
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect()
-    }
-    for w in &ex.ways {
-        if is_way_routable(&borrowed(w)) {
-            b.add_way(w);
-        }
-    }
-    let vertex_of = std::mem::take(&mut b.vertex_of);
-    let (node_lat, node_lon) = (
-        std::mem::take(&mut b.node_lat),
-        std::mem::take(&mut b.node_lon),
+    let rules = RestrictionWays::of(&ex.relations, &ex.ways);
+
+    // How much there is to come, so that no array is larger than it has to
+    // be, nor copied to grow; and which nodes may become vertices.
+    let ends = Flags::new(n);
+    let (mut n_pairs, mut n_geom) = (0, 0);
+    par::in_order(
+        &ex.ways.chunks,
+        n_threads,
+        |chunk| {
+            let mut finder = nodes.ids.finder();
+            let (mut n_pairs, mut n_geom) = (0, 0);
+            let mut at = Vec::new();
+            for way in chunk.iter() {
+                at.clear();
+                at.extend(way.nodes().map(|id| {
+                    let found = nodes.find(&mut finder, id);
+                    found.map_or(ABSENT, |i| i as u32)
+                }));
+                nodes.segments(&at, |begin, end| {
+                    n_pairs += 1;
+                    n_geom += end - begin - 1;
+                    for i in [at[begin], at[end]].into_iter().filter(|&i| i != ABSENT) {
+                        ends.raise(i as usize);
+                    }
+                });
+            }
+            (n_pairs, n_geom)
+        },
+        |more| (n_pairs, n_geom) = (n_pairs + more.0, n_geom + more.1),
     );
-    let mut net = b.net;
+    let ends = ends.ranks();
+    let mut net = StreetNetwork::default();
+    net.reserve(ends.len(), n_pairs, n_geom);
+    let mut vertices = Vertices {
+        of: vec![u32::MAX; ends.len()],
+        ends,
+    };
+
+    let mut names = street_names.then(NamesBuilder::default);
+    let mut areas: Vec<Vec<(i32, i32)>> = Vec::new();
+    let mut chunks = ex.ways.chunks.into_iter();
+    loop {
+        // (the ways are let go of as they are done with)
+        let some: Vec<Chunk> = chunks.by_ref().take(16 * n_threads).collect();
+        if some.is_empty() {
+            break;
+        }
+        let mut done = some.iter();
+        par::in_order(
+            &some,
+            n_threads,
+            |chunk| Cut::of(chunk, &nodes),
+            |cut| {
+                let chunk = done.next().expect("a result per chunk");
+                areas.extend(cut.areas);
+                if let Some(more) = cut.envelope {
+                    net.envelope = grown(net.envelope, more);
+                }
+                let mut at = net.geom.len() as u32;
+                net.geom.extend_from_slice(&cut.geom);
+                let mut segments = cut.segments.into_iter();
+                for (i, edges, n) in cut.ways {
+                    let record = names.as_mut().map(|names| {
+                        let mut tags = Vec::new();
+                        chunk.way(i).tags(&mut tags);
+                        names.record(&tags, permissions(&tags))
+                    });
+                    for Segment { ends, pair } in segments.by_ref().take(n) {
+                        // Vertices are created first, even if there is no pair.
+                        let ends = ends.map(|i| match i {
+                            ABSENT => ABSENT,
+                            i => vertices.vertex(&mut net, &nodes, i),
+                        });
+                        let Some(pair) = pair else { continue };
+                        net.push_way_pair(&edges, ends, &pair, at);
+                        at += pair.n_geom;
+                        if let Some((names, record)) = names.as_mut().zip(record) {
+                            names.push(record);
+                        }
+                    }
+                }
+            },
+        );
+    }
     // before anything splits a pair or adds a connector
-    net.names = b.names.map(NamesBuilder::finish);
+    net.names = names.map(NamesBuilder::finish);
+    let vertex_of = {
+        let mut finder = nodes.ids.finder();
+        rules.vertices(|id| {
+            let i = finder.index(id)?;
+            // (a node that is on no segment is not one of the ends)
+            let there = vertices.ends.has(i);
+            let v = there.then(|| vertices.of[vertices.ends.of(i)])?;
+            (v != u32::MAX).then_some(v)
+        })
+    };
+    drop((nodes, vertices));
+
     build_adjacency(&mut net);
     apply_intersection_lts(&mut net);
     for (mode_flag, walk_counts) in [
@@ -284,30 +551,9 @@ pub(crate) fn network_from_extract_with(mut ex: Extract, street_names: bool) -> 
     ] {
         prune_islands(&mut net, mode_flag, walk_counts);
     }
-    net.index = link::EdgeIndex::build(&net);
+    net.index = link::EdgeIndex::build(&net, n_threads);
 
     // Park-and-ride: areas (ways, in id order) then nodes (in id order).
-    let is_pr_way = |w: &Way| {
-        w.tags
-            .get("park_ride")
-            .is_some_and(super::parkride::is_park_and_ride_value)
-    };
-    let areas: Vec<Vec<(i32, i32)>> = ex
-        .ways
-        .iter()
-        .filter(|w| is_pr_way(w))
-        .filter_map(|w| {
-            // R5 cannot handle a park-and-ride way with a missing node; skip it
-            w.nodes
-                .iter()
-                .map(|&id| {
-                    ex.node_index(id)
-                        .filter(|&i| node_lat[i] != i32::MIN)
-                        .map(|i| (node_lat[i], node_lon[i]))
-                })
-                .collect::<Option<Vec<_>>>()
-        })
-        .collect();
     let pr_nodes: Vec<(f64, f64)> = ex
         .pois
         .iter()
@@ -322,14 +568,42 @@ pub(crate) fn network_from_extract_with(mut ex: Extract, street_names: bool) -> 
 
     // R5 builds turn restrictions with the edge lists from before the
     // park-and-ride splits (they are rebuilt only afterwards), so do the same.
-    let vertex_for_node = |id: i64| {
-        ex.node_index(id)
-            .map(|i| vertex_of[i])
-            .filter(|&v| v != u32::MAX)
+    let members = MembersPresent {
+        nodes: &ex.member_nodes_present,
+        ways: &ex.member_ways_present,
     };
-    super::restrictions::apply_turn_restrictions(&mut net, &ex, &vertex_for_node);
+    let vertex_for_node = |id: i64| vertex_of.get(&id).copied();
+    super::restrictions::apply_turn_restrictions(
+        &mut net,
+        &ex.relations,
+        &members,
+        &rules,
+        &vertex_for_node,
+    );
     build_adjacency(&mut net);
     net
+}
+
+/// The network of an extract made by hand (see its conversion to
+/// [`Packed`]).
+#[cfg(test)]
+pub(crate) fn network_from_extract_with(ex: Extract, street_names: bool) -> StreetNetwork {
+    let one = network_from_packed(ex.clone().into(), street_names, 1);
+    let many = network_from_packed(ex.into(), street_names, 3);
+    let bytes = |net: &StreetNetwork| {
+        let mut to = crate::saved::io::Sink::default();
+        super::saved::save_arrays(net, &mut to);
+        super::saved::save_index(net, &mut to);
+        super::saved::save_rules(net, &mut to);
+        super::saved::save_adjacency(net, &mut to);
+        to.into_bytes()
+    };
+    assert!(
+        bytes(&one) == bytes(&many),
+        "the threads change the network"
+    );
+    assert_eq!(one.names, many.names);
+    many
 }
 
 /// [`network_from_extract_with`] without street names.
@@ -339,7 +613,7 @@ pub(crate) fn network_from_extract(ex: Extract) -> StreetNetwork {
 }
 
 /// R5 `isImpassable` (step-free routing off).
-fn is_impassable(t: &[(String, String)]) -> bool {
+fn is_impassable(t: &[(&str, &str)]) -> bool {
     if t.is_empty() {
         return false;
     }
@@ -353,190 +627,81 @@ fn is_impassable(t: &[(String, String)]) -> bool {
     false
 }
 
-impl Builder<'_> {
-    fn node(&self, id: i64) -> Option<usize> {
-        self.ex
-            .node_index(id)
-            .filter(|&i| self.node_lat[i] != i32::MIN)
+impl StreetNetwork {
+    /// Room for so many vertices, edge pairs and points of their geometry,
+    /// and for a few more, which connectors and splits may add.
+    fn reserve(&mut self, n_vertices: usize, n_pairs: usize, n_geom: usize) {
+        fn room<T: crate::flat::Plain>(array: &mut Flat<T>, n: usize) {
+            array.own().reserve_exact(n + n / 64 + 64);
+        }
+        room(&mut self.v_lat, n_vertices);
+        room(&mut self.v_lon, n_vertices);
+        room(&mut self.v_flags, n_vertices);
+        room(&mut self.pair_from, n_pairs);
+        room(&mut self.pair_to, n_pairs);
+        room(&mut self.pair_length_mm, n_pairs);
+        room(&mut self.pair_way, n_pairs);
+        room(&mut self.pair_class, n_pairs);
+        room(&mut self.pair_geom, n_pairs);
+        room(&mut self.geom, n_geom);
+        room(&mut self.pair_in_brad, n_pairs);
+        room(&mut self.pair_out_brad, n_pairs);
+        room(&mut self.edge_flags, 2 * n_pairs);
+        room(&mut self.edge_speed_cms, 2 * n_pairs);
     }
 
-    /// R5 `getVertexIndexForOsmNode`: one vertex per node, except that an
-    /// impassable node gets a fresh vertex at every reference.
-    fn vertex(&mut self, i: usize) -> u32 {
-        let v = self.vertex_of[i];
-        if v != u32::MAX && self.net.v_flags[v as usize] & IMPASSABLE == 0 {
-            return v;
-        }
-        let v = self.net.v_lat.len() as u32;
-        self.net.v_lat.push(vertex_fixed(self.node_lat[i]));
-        self.net.v_lon.push(vertex_fixed(self.node_lon[i]));
-        let mut f = 0;
-        if self.signal[i] {
-            f |= TRAFFIC_SIGNAL;
-        }
-        if self.impassable[i] {
-            f |= IMPASSABLE;
-        }
-        self.net.v_flags.push(f);
-        self.vertex_of[i] = v;
-        v
-    }
-
-    fn add_way(&mut self, w: &Way) {
-        let tags = &w.tags.0;
-        let record = self
-            .names
-            .as_mut()
-            .map(|names| names.record(tags, permissions(tags)));
-        let mut begin = 0usize;
-        for n in 1..w.nodes.len() {
-            let Some(i) = self.node(w.nodes[n]) else {
-                break; // R5 bails out of a way with an undefined node
-            };
-            let intersection = self.ex.ref_counts[i] >= 2;
-            let last = n == w.nodes.len() - 1;
-            if intersection || last || self.impassable[i] {
-                self.make_edge_pair(w, record, begin, n);
-                begin = n;
-            }
-        }
-    }
-
-    /// The pair of the nodes `begin..=end` of `w`, whose names are `record`
-    /// (when they are kept).
-    fn make_edge_pair(&mut self, w: &Way, record: Option<u32>, begin: usize, end: usize) {
-        // R5 grows the street layer's envelope with every node of the
-        // segment, up to the first undefined one, before any check can
-        // drop the segment.
-        for &id in &w.nodes[begin..=end] {
-            let Some(i) = self.node(id) else { break };
-            let (lat, lon) = (self.node_lat[i], self.node_lon[i]);
-            let env = self.net.envelope.get_or_insert((lat, lat, lon, lon));
-            env.0 = env.0.min(lat);
-            env.1 = env.1.max(lat);
-            env.2 = env.2.min(lon);
-            env.3 = env.3.max(lon);
-        }
-        // Vertices are created first, even if the segment is dropped below.
-        let (n0, n1) = (self.node(w.nodes[begin]), self.node(w.nodes[end]));
-        let (Some(i0), Some(i1)) = (n0, n1) else {
-            for i in [n0, n1].into_iter().flatten() {
-                self.vertex(i);
-            }
-            return;
-        };
-        let v0 = self.vertex(i0);
-        let v1 = self.vertex(i1);
-        let mut idx = Vec::with_capacity(end - begin + 1);
-        for &id in &w.nodes[begin..=end] {
-            match self.node(id) {
-                Some(i) => idx.push(i),
-                None => return,
-            }
-        }
-        let deg = |fixed: i32| f64::from(fixed) / FIXED_FACTOR;
-        let mut length_m = 0.0;
-        for p in idx.windows(2) {
-            length_m += haversine_m(
-                deg(self.node_lat[p[0]]),
-                deg(self.node_lon[p[0]]),
-                deg(self.node_lat[p[1]]),
-                deg(self.node_lon[p[1]]),
-            );
-        }
-        if length_m * 1000.0 > f64::from(i32::MAX) {
-            return;
-        }
-        let length_mm = (length_m * 1000.0) as i32;
-
-        let tags = &w.tags.0;
-        let fwd_speed = speed_to_cms(car_speed_ms(tags, false));
-        let bwd_speed = speed_to_cms(car_speed_ms(tags, true));
-        let (mut fwd, mut bwd) = permissions(tags);
-        if (fwd | bwd) & ALL_PERMISSIONS == 0 {
-            return;
-        }
-        label_lts(tags, &mut fwd, &mut bwd);
-        if linkable(tags) {
-            fwd |= LINKABLE;
-            bwd |= LINKABLE;
-        }
-        // TypeOfEdgeLabeler
-        if tag(tags, "junction") == Some("roundabout") {
-            fwd |= ROUNDABOUT;
-            bwd |= ROUNDABOUT;
-        }
-
-        let net = &mut self.net;
-        net.pair_from.push(v0);
-        net.pair_to.push(v1);
-        net.pair_length_mm.push(length_mm);
-        net.pair_way.push(w.id);
-        // R5 StreetClass.forWay
-        net.pair_class.push(match tag(tags, "highway") {
-            Some("motorway") => 0,
-            Some("primary") => 1,
-            Some("secondary") => 2,
-            Some("tertiary") => 3,
-            _ => 4,
-        });
-        if let Some((names, record)) = self.names.as_mut().zip(record) {
-            names.push(record);
-        }
-        let start = net.geom.len() as u32;
-        for &i in &idx[1..idx.len() - 1] {
-            net.geom.push([self.node_lat[i], self.node_lon[i]]);
-        }
-        net.pair_geom.push([start, net.geom.len() as u32]);
-
-        // Angles use the vertex coordinates at the ends and the node
-        // coordinates in between (R5 getGeometry), as (lon, lat) degrees.
-        let mut pts = Vec::with_capacity(idx.len());
-        pts.push((deg(net.v_lon[v0 as usize]), deg(net.v_lat[v0 as usize])));
-        for &i in &idx[1..idx.len() - 1] {
-            pts.push((deg(self.node_lon[i]), deg(self.node_lat[i])));
-        }
-        pts.push((deg(net.v_lon[v1 as usize]), deg(net.v_lat[v1 as usize])));
-        let (first, last) = first_last_angles(&pts);
-        net.pair_in_brad.push(radians_to_brads(first));
-        net.pair_out_brad.push(radians_to_brads(last));
-
-        net.edge_flags.push(fwd);
-        net.edge_flags.push(bwd);
-        net.edge_speed_cms.push(fwd_speed);
-        net.edge_speed_cms.push(bwd_speed);
+    /// Add the pair of a segment of a way between the vertices `ends`, whose
+    /// geometry starts at `geom`.
+    fn push_way_pair(&mut self, way: &WayEdges, ends: [u32; 2], pair: &Pair, geom: u32) {
+        self.pair_from.push(ends[0]);
+        self.pair_to.push(ends[1]);
+        self.pair_length_mm.push(pair.length_mm);
+        self.pair_way.push(way.way);
+        self.pair_class.push(way.class);
+        self.pair_geom.push([geom, geom + pair.n_geom]);
+        self.pair_in_brad.push(pair.in_brad);
+        self.pair_out_brad.push(pair.out_brad);
+        self.edge_flags.extend_from_slice(&way.flags);
+        self.edge_speed_cms.extend_from_slice(&way.speed_cms);
     }
 }
 
+/// The edges leaving and entering each vertex, each list in the order of the
+/// edges.
 pub(crate) fn build_adjacency(net: &mut StreetNetwork) {
+    // (the lists there are go before the new ones are made)
+    net.out_offsets = Flat::default();
+    net.out_edges = Flat::default();
+    net.in_offsets = Flat::default();
+    net.in_edges = Flat::default();
     let nv = net.n_vertices();
     let ne = net.n_edges();
-    let mut out_deg = vec![0u32; nv + 1];
-    let mut in_deg = vec![0u32; nv + 1];
-    for e in 0..ne {
-        out_deg[net.edge_from(e) + 1] += 1;
-        in_deg[net.edge_to(e) + 1] += 1;
-    }
-    for v in 0..nv {
-        out_deg[v + 1] += out_deg[v];
-        in_deg[v + 1] += in_deg[v];
-    }
-    let mut out_edges = vec![0u32; ne];
-    let mut in_edges = vec![0u32; ne];
-    let mut oc = out_deg.clone();
-    let mut ic = in_deg.clone();
-    for e in 0..ne {
-        let f = net.edge_from(e);
-        out_edges[oc[f] as usize] = e as u32;
-        oc[f] += 1;
-        let t = net.edge_to(e);
-        in_edges[ic[t] as usize] = e as u32;
-        ic[t] += 1;
-    }
-    net.out_offsets = out_deg.into();
-    net.out_edges = out_edges.into();
-    net.in_offsets = in_deg.into();
-    net.in_edges = in_edges.into();
+    let lists = |vertex: &dyn Fn(usize) -> usize| {
+        // where the list of each vertex goes on
+        let mut next = vec![0u32; nv + 1];
+        for e in 0..ne {
+            next[vertex(e) + 1] += 1;
+        }
+        for v in 0..nv {
+            next[v + 1] += next[v];
+        }
+        let mut edges = vec![0u32; ne];
+        for e in 0..ne {
+            let v = vertex(e);
+            edges[next[v] as usize] = e as u32;
+            next[v] += 1;
+        }
+        // each now ends where the next one starts
+        next.copy_within(0..nv, 1);
+        next[0] = 0;
+        (next.into(), edges.into())
+    };
+    let (out_offsets, out_edges) = lists(&|e| net.edge_from(e));
+    let (in_offsets, in_edges) = lists(&|e| net.edge_to(e));
+    net.out_offsets = out_offsets;
+    net.out_edges = out_edges;
+    net.in_offsets = in_offsets;
+    net.in_edges = in_edges;
 }
 
 /// Spread the highest LTS at each unsignalled vertex to every edge touching

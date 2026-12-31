@@ -19,7 +19,8 @@ pub(crate) use layer::{gtfs_files_in_dir, TransitLayer};
 
 use crate::gtfs::zip::Limits;
 use crate::gtfs::GtfsError;
-use crate::street::build::build_network_from_bytes;
+use crate::osm::pbf::{PbfError, PbfSource};
+use crate::street::build::build_network_from;
 use crate::street::{BuildOptions, StreetNetwork};
 use crate::NetworkError;
 use std::borrow::Cow;
@@ -57,17 +58,16 @@ pub(crate) fn build_from_dir(
     } else {
         raster_in_dir(dir, rasters)?
     };
-    let bytes = std::fs::read(&pbf).map_err(|e| {
-        use crate::osm::pbf::PbfError;
+    let file = PbfSource::open(&pbf).map_err(|error| {
         NetworkError::osm(PbfError::InFile {
             path: pbf.clone(),
-            error: Box::new(PbfError::Io(e)),
+            error: Box::new(error),
         })
     })?;
     // The street network is built before the feeds are listed, and each
     // feed is read only when its turn comes, so that no more than one
     // `.zip` is held in memory at a time.
-    build(&pbf, Cow::Owned(bytes), raster, opts, || {
+    build(&pbf, file, raster, opts, || {
         let feeds = gtfs_files_in_dir(dir).map_err(io)?;
         Ok(feeds.into_iter().map(|p| layer::read_feed_file(&p)))
     })
@@ -138,7 +138,7 @@ pub(crate) fn build_from_bytes(
 ) -> Result<(StreetNetwork, TransitLayer), NetworkError> {
     build(
         Path::new("OpenStreetMap data"),
-        Cow::Borrowed(pbf),
+        PbfSource::Bytes(pbf),
         None,
         opts,
         || {
@@ -158,7 +158,7 @@ pub(crate) fn build_from_bytes_with_elevation(
 ) -> Result<(StreetNetwork, TransitLayer), NetworkError> {
     build(
         Path::new("OpenStreetMap data"),
-        Cow::Borrowed(pbf),
+        PbfSource::Bytes(pbf),
         Some((PathBuf::from("elevation raster"), Cow::Borrowed(raster))),
         opts,
         || {
@@ -169,13 +169,13 @@ pub(crate) fn build_from_bytes_with_elevation(
     )
 }
 
-/// The one way a network is built: the streets from the `.pbf` bytes
-/// (errors name it `pbf_name`; the bytes are let go of once read), then
+/// The one way a network is built: the streets from the `.pbf` file
+/// (errors name it `pbf_name`; it is let go of once read), then
 /// the feeds `feeds()` lists, read one after the other, then the stops
 /// linked to the streets.
 fn build<'a, F>(
     pbf_name: &Path,
-    pbf: Cow<'_, [u8]>,
+    pbf: PbfSource,
     raster: Option<(PathBuf, Cow<'_, [u8]>)>,
     opts: &BuildOptions,
     feeds: impl FnOnce() -> Result<F, NetworkError>,
@@ -188,13 +188,12 @@ where
         return match feeds()?.next() {
             Some(feed) => Err(NetworkError::car_only(&feed.map_err(NetworkError::gtfs)?.0)),
             None => Ok((
-                build_network_from_bytes(pbf_name, &pbf, opts)?,
+                build_network_from(pbf_name, pbf, opts)?,
                 TransitLayer::default(),
             )),
         };
     }
-    let mut net = build_network_from_bytes(pbf_name, &pbf, opts)?;
-    drop(pbf);
+    let mut net = build_network_from(pbf_name, pbf, opts)?;
     let check = if opts.ignore_gtfs_errors {
         layer::FeedCheck::None
     } else if opts.n_threads != 1 && crate::sys::cores() > 1 {

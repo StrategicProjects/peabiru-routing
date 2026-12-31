@@ -279,8 +279,8 @@ fn small() -> (Network, Vec<(f64, f64)>) {
     let mut names = crate::street::names::NamesBuilder::default();
     let n = net.street().pair_from.len();
     for k in 0..n {
-        let tags = [("name".to_string(), format!("Praça {}", k % 5))];
-        let r = names.record(&tags, (0, 0));
+        let name = format!("Praça {}", k % 5);
+        let r = names.record(&[("name", &name)], (0, 0));
         names.push(r);
     }
     net.edit_streets(|s| s.names = Some(names.finish()));
@@ -568,7 +568,7 @@ fn a_network_for_cars_alone_stays_one() {
     for (names, hierarchy) in nets {
         let street =
             network_from_extract_with(jittered_grid(&mut Rng(3), 7, LAT0, LON0, STEP), names);
-        let street = crate::street::car_only::keep_what_a_car_needs(street);
+        let street = crate::street::car_only::keep_what_a_car_needs(street, 1);
         let mut net = Network::new(street, TransitLayer::default());
         if hierarchy {
             net.make_car_hierarchy(1, &crate::CancelToken::new(), |_, _| ());

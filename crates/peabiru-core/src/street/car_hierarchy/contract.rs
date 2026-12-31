@@ -29,11 +29,56 @@ pub(super) struct Arc {
     pub(super) mid: u32,
 }
 
+/// What a list is of: an [`Arc`], or the node and seconds of one whose
+/// middle node is kept at its other end.
+pub(super) trait Link: Copy {
+    fn node(&self) -> u32;
+    fn set_node(&mut self, node: u32);
+    fn secs(&self) -> u32;
+}
+
+impl Link for Arc {
+    #[inline]
+    fn node(&self) -> u32 {
+        self.node
+    }
+    #[inline]
+    fn set_node(&mut self, node: u32) {
+        self.node = node;
+    }
+    #[inline]
+    fn secs(&self) -> u32 {
+        self.secs
+    }
+}
+
+impl Link for [u32; 2] {
+    #[inline]
+    fn node(&self) -> u32 {
+        self[0]
+    }
+    #[inline]
+    fn set_node(&mut self, node: u32) {
+        self[0] = node;
+    }
+    #[inline]
+    fn secs(&self) -> u32 {
+        self[1]
+    }
+}
+
+/// Places for `n` arcs and those that are added before the lists are packed
+/// for the first time: an array that grew then would be copied, and those of
+/// a country are gigabytes. (Memory that is not used yet takes none.)
+pub(super) fn with_room(n: usize) -> usize {
+    n + n / 4 + 1024
+}
+
 /// A list of arcs per node, in one array. A list that outgrows its place
 /// moves to the end of the array; when the array is full, the lists are
 /// packed again.
-pub(super) struct Lists {
-    arcs: Vec<Arc>,
+pub(super) struct Lists<A = Arc> {
+    arcs: Vec<A>,
     /// Start and length of each list.
     span: Vec<(u32, u32)>,
     /// The lists that start before this place are packed: there is no room
@@ -41,21 +86,13 @@ pub(super) struct Lists {
     packed: usize,
     /// Arcs in all the lists.
     live: usize,
+    /// Scratch of `pack`: a bit per place of `arcs`.
+    starts: Vec<u64>,
 }
 
 impl Lists {
-    /// Lists laid end to end, `span` over `arcs`.
-    pub(super) fn packed(arcs: Vec<Arc>, span: Vec<(u32, u32)>) -> Self {
-        Lists {
-            packed: arcs.len(),
-            live: arcs.len(),
-            arcs,
-            span,
-        }
-    }
-
     /// The lists the other way round: per node, the arcs into it.
-    pub(super) fn reversed(&self) -> Self {
+    pub(super) fn reversed(&self) -> Lists<[u32; 2]> {
         let n = self.span.len();
         let mut span = vec![(0u32, 0u32); n];
         for a in &self.arcs {
@@ -67,20 +104,29 @@ impl Lists {
             at += s.1;
             s.1 = 0;
         }
-        let none = Arc {
-            node: NONE,
-            secs: 0,
-            mid: NONE,
-        };
-        let mut arcs = vec![none; self.arcs.len()];
+        let mut arcs = Vec::with_capacity(with_room(self.arcs.len()));
+        arcs.resize(self.arcs.len(), [NONE, 0]);
         for x in 0..n as u32 {
             for a in self.of(x) {
                 let s = &mut span[a.node as usize];
-                arcs[(s.0 + s.1) as usize] = Arc { node: x, ..*a };
+                arcs[(s.0 + s.1) as usize] = [x, a.secs];
                 s.1 += 1;
             }
         }
         Lists::packed(arcs, span)
+    }
+}
+
+impl<A: Link> Lists<A> {
+    /// Lists laid end to end, `span` over `arcs`.
+    pub(super) fn packed(arcs: Vec<A>, span: Vec<(u32, u32)>) -> Self {
+        Lists {
+            packed: arcs.len(),
+            live: arcs.len(),
+            arcs,
+            span,
+            starts: Vec::new(),
+        }
     }
 
     /// Arcs in all the lists.
@@ -89,20 +135,21 @@ impl Lists {
     }
 
     #[inline]
-    pub(super) fn of(&self, x: u32) -> &[Arc] {
+    pub(super) fn of(&self, x: u32) -> &[A] {
         let (start, len) = self.span[x as usize];
         &self.arcs[start as usize..(start + len) as usize]
     }
 
-    /// Take the arc of `x` to `node` out.
-    fn remove(&mut self, x: u32, node: u32) {
+    /// Take the arc of `x` to `node` out, if there is one.
+    fn remove(&mut self, x: u32, node: u32) -> Option<A> {
         let (start, len) = self.span[x as usize];
         let list = &mut self.arcs[start as usize..(start + len) as usize];
-        if let Some(i) = list.iter().position(|a| a.node == node) {
-            list.swap(i, len as usize - 1);
-            self.span[x as usize].1 -= 1;
-            self.live -= 1;
-        }
+        let i = list.iter().position(|a| a.node() == node)?;
+        let arc = list[i];
+        list.swap(i, len as usize - 1);
+        self.span[x as usize].1 -= 1;
+        self.live -= 1;
+        Some(arc)
     }
 
     /// Drop the list of `x`.
@@ -113,14 +160,14 @@ impl Lists {
 
     /// Add an arc to the list of `x`, or make the one to the same node as
     /// fast as it when it is slower.
-    fn add(&mut self, x: u32, arc: Arc) {
+    fn add(&mut self, x: u32, arc: A) {
         let (start, len) = self.span[x as usize];
         let (from, n) = (start as usize, len as usize);
         if let Some(a) = self.arcs[from..from + n]
             .iter_mut()
-            .find(|a| a.node == arc.node)
+            .find(|a| a.node() == arc.node())
         {
-            if arc.secs < a.secs {
+            if arc.secs() < a.secs() {
                 *a = arc;
             }
             return;
@@ -154,28 +201,38 @@ impl Lists {
     /// before the next time.
     #[cold]
     fn pack(&mut self, room: usize) {
-        let mut lists: Vec<(u32, u32)> = Vec::new();
+        // Where the lists start is marked, with the node of each in the
+        // place of that of its first arc, which waits in the span. (A list
+        // of the lists to sort would be of hundreds of megabytes, each time.)
+        self.starts.clear();
+        self.starts.resize(self.arcs.len().div_ceil(64), 0);
         for (s, x) in self.span.iter_mut().zip(0..) {
+            let from = s.0 as usize;
+            s.0 = 0; // an empty list is anywhere
             if s.1 > 0 {
-                lists.push((s.0, x));
-            } else {
-                s.0 = 0; // an empty list is anywhere
+                s.0 = self.arcs[from].node();
+                self.arcs[from].set_node(x);
+                self.starts[from / 64] |= 1 << (from % 64);
             }
         }
-        lists.sort_unstable();
         let mut at = 0;
-        for (from, x) in lists {
-            // the lists before took no more room than they had, so this
-            // one goes back or stays
-            let s = &mut self.span[x as usize];
-            let from = from as usize;
-            self.arcs.copy_within(from..from + s.1 as usize, at);
-            s.0 = at as u32;
-            at += s.1 as usize;
+        for (word, i) in self.starts.iter().zip(0..) {
+            let mut word = *word;
+            while word != 0 {
+                let from = 64 * i + word.trailing_zeros() as usize;
+                word &= word - 1;
+                let s = &mut self.span[self.arcs[from].node() as usize];
+                self.arcs[from].set_node(s.0);
+                // the lists before took no more room than they had, so this
+                // one goes back or stays
+                self.arcs.copy_within(from..from + s.1 as usize, at);
+                s.0 = at as u32;
+                at += s.1 as usize;
+            }
         }
         self.arcs.truncate(at);
         self.packed = at;
-        let wanted = at + at / 4 + room + 1024;
+        let wanted = with_room(at) + room;
         assert!(
             u32::try_from(wanted).is_ok(),
             "a car hierarchy of more than 2^32 arcs"
@@ -183,7 +240,17 @@ impl Lists {
         if self.arcs.capacity() < wanted {
             self.arcs.reserve_exact(wanted - at);
         } else {
-            self.arcs.shrink_to(2 * wanted);
+            self.arcs.shrink_to(wanted);
+        }
+    }
+
+    /// Pack the lists when they have come to need two thirds of their array
+    /// or less, so that it shrinks with them, until it takes little beside
+    /// the places of the lists.
+    fn slim(&mut self) {
+        let room = self.arcs.capacity();
+        if 3 * with_room(self.live) < 2 * room && room > self.span.len() / 8 {
+            self.pack(0);
         }
     }
 }
@@ -200,15 +267,6 @@ pub(crate) struct Side {
 }
 
 impl Side {
-    fn push(&mut self, list: &[Arc]) {
-        if self.off.is_empty() {
-            self.off.push(0);
-        }
-        self.arcs.extend(list.iter().map(|a| [a.node, a.secs]));
-        self.mid.extend(list.iter().map(|a| a.mid));
-        self.off.push(self.arcs.len() as u32);
-    }
-
     /// Arcs in all.
     pub(super) fn len(&self) -> usize {
         self.arcs.len()
@@ -222,6 +280,57 @@ impl Side {
     #[inline]
     pub(super) fn of(&self, x: u32) -> &[[u32; 2]] {
         &self.arcs[self.range(x)]
+    }
+}
+
+/// The arcs of a [`Side`] as they come, by the first numbers of the nodes.
+struct Kept {
+    off: Vec<u32>,
+    arcs: Vec<[u32; 2]>,
+    mid: Vec<u32>,
+}
+
+impl Kept {
+    /// The arcs of `n` nodes, to come. There are more of them than the graph
+    /// has, `n_arcs`, though not twice as many in a country, and an array
+    /// that grows may leave its old self behind: where places that are not
+    /// used take no memory, there are enough of them from the start.
+    fn new(n: usize, n_arcs: usize) -> Self {
+        let mut off = Vec::with_capacity(n + 1);
+        off.push(0);
+        let places = if cfg!(unix) { 2 * n_arcs } else { n_arcs };
+        Kept {
+            off,
+            arcs: Vec::with_capacity(places),
+            mid: Vec::with_capacity(places),
+        }
+    }
+
+    fn push(&mut self, arc: Arc) {
+        self.arcs.push([arc.node, arc.secs]);
+        self.mid.push(arc.mid);
+    }
+
+    /// The arcs pushed since the last time are those of the next node.
+    fn end_of_node(&mut self) {
+        self.off.push(self.arcs.len() as u32);
+    }
+
+    /// The side they make, the nodes by their numbers `rank`.
+    fn finish(mut self, rank: &[u32]) -> Side {
+        for a in &mut self.arcs {
+            a[0] = rank[a[0] as usize];
+        }
+        for x in self.mid.iter_mut().filter(|x| **x != NONE) {
+            *x = rank[*x as usize];
+        }
+        self.arcs.shrink_to_fit();
+        self.mid.shrink_to_fit();
+        Side {
+            off: self.off.into(),
+            arcs: self.arcs.into(),
+            mid: self.mid.into(),
+        }
     }
 }
 
@@ -260,6 +369,11 @@ const LOOKS: usize = 4_096;
 type Shortcut = (u32, u32, u32, u32);
 
 /// The scratch of the searches for another way.
+///
+/// Each has cache lines of its own (of 128 bytes on some processors): a
+/// search writes in it all the time, and would hold up that of the worker
+/// beside it.
+#[repr(align(128))]
 struct Witness {
     /// Seconds, and those of the way round by the middle node when the node
     /// is one looked for (0 when it is not).
@@ -294,7 +408,7 @@ impl Witness {
     ) {
         let outs = g.out.of(x);
         for into in g.inn.of(x) {
-            let u = into.node;
+            let [u, into_secs] = *into;
             self.reached.clear();
             self.heap.clear();
             let mut bound = 0;
@@ -304,7 +418,7 @@ impl Witness {
                 // a way from a node back to itself is never the fastest
                 // (its seconds are 1 or more)
                 if o.node != u {
-                    let round = into.secs.saturating_add(o.secs);
+                    let round = into_secs.saturating_add(o.secs);
                     bound = bound.max(round);
                     self.reached.entry(o.node, (NONE, round));
                     left += 1;
@@ -356,10 +470,11 @@ impl Witness {
     }
 }
 
-/// The arcs between the nodes still there, both ways.
+/// The arcs between the nodes still there, both ways. An arc is in both
+/// lists, with its middle node in `out` alone.
 struct Graph {
     out: Lists,
-    inn: Lists,
+    inn: Lists<[u32; 2]>,
 }
 
 /// `f(scratch, items, out)` over `items`, `grain` at a time, over the
@@ -439,8 +554,11 @@ pub(super) fn contract(
     };
     let mut remaining: Vec<u32> = (0..n as u32).collect();
     let mut order: Vec<u32> = Vec::with_capacity(n);
-    let (mut up, mut down) = (Side::default(), Side::default());
+    let (mut up, mut down) = (Kept::new(n, g.out.len()), Kept::new(n, g.out.len()));
     let (mut shortcuts, mut rounds) = (0, 0);
+    // (kept from one round to the next: what is let go of a thousand times
+    // may stay with the process)
+    let (mut round, mut again) = (Vec::new(), Vec::new());
     while !remaining.is_empty() {
         let settle =
             (WITNESS_PER_ARC * g.out.len() / remaining.len()).clamp(WITNESS_LEAST, WITNESS_MOST);
@@ -449,12 +567,12 @@ pub(super) fn contract(
         // the first of their neighbours, by what is known of them
         let first = |prio: &[i32], x: u32| {
             let k = (prio[x as usize], x);
-            let before = |a: &Arc| k < (prio[a.node as usize], a.node);
-            g.out.of(x).iter().all(before) && g.inn.of(x).iter().all(before)
+            let before = |y: u32| k < (prio[y as usize], y);
+            g.out.of(x).iter().all(|a| before(a.node)) && g.inn.of(x).iter().all(|a| before(a[0]))
         };
-        let mut round: Vec<u32> = if rounds == 1 {
-            remaining.clone()
-        } else {
+        round.clear();
+        again.clear();
+        if rounds > 1 {
             let some = share(
                 &remaining,
                 LOOKS,
@@ -463,13 +581,11 @@ pub(super) fn contract(
                     out.extend(xs.iter().copied().filter(|&x| first(&prio, x)));
                 },
             );
-            some.concat()
-        };
-        let again: Vec<u32> = round
-            .iter()
-            .copied()
-            .filter(|&x| stale[x as usize])
-            .collect();
+            some.iter().for_each(|some| round.extend_from_slice(some));
+            again.extend(round.iter().copied().filter(|&x| stale[x as usize]));
+        }
+        // (in the first round, all)
+        let again = if rounds > 1 { &again } else { &remaining };
         for some in again.chunks(16 * BATCH) {
             if cancel.is_cancelled() {
                 return None;
@@ -484,7 +600,12 @@ pub(super) fn contract(
             }
         }
         // (none may be left: then the next round is of others)
-        round.retain(|&x| first(&prio, x));
+        if rounds > 1 {
+            round.retain(|&x| first(&prio, x));
+        } else {
+            let all = remaining.iter().copied();
+            round.extend(all.filter(|&x| first(&prio, x)));
+        }
         for &x in &round {
             gone[x as usize] = true;
         }
@@ -506,8 +627,6 @@ pub(super) fn contract(
             );
             for &x in batch {
                 order.push(x);
-                up.push(g.out.of(x));
-                down.push(g.inn.of(x));
                 let level = lost[x as usize].1.saturating_add(1);
                 let mut leave = |y: u32| {
                     let l = &mut lost[y as usize];
@@ -516,47 +635,42 @@ pub(super) fn contract(
                     stale[y as usize] = true;
                 };
                 for k in 0..g.out.of(x).len() {
-                    let y = g.out.of(x)[k].node;
-                    g.inn.remove(y, x);
-                    leave(y);
+                    let arc = g.out.of(x)[k];
+                    up.push(arc);
+                    g.inn.remove(arc.node, x);
+                    leave(arc.node);
                 }
+                up.end_of_node();
                 for k in 0..g.inn.of(x).len() {
-                    let y = g.inn.of(x)[k].node;
-                    g.out.remove(y, x);
+                    let [y, secs] = g.inn.of(x)[k];
+                    let there = g.out.remove(y, x).expect("an arc is in both lists");
+                    debug_assert_eq!(there.secs, secs);
+                    down.push(Arc { node: y, ..there });
                     leave(y);
                 }
+                down.end_of_node();
                 g.out.drop_list(x);
                 g.inn.drop_list(x);
             }
             for &(u, v, secs, mid) in found.iter().flatten() {
                 g.out.add(u, Arc { node: v, secs, mid });
-                g.inn.add(v, Arc { node: u, secs, mid });
+                g.inn.add(v, [u, secs]);
                 shortcuts += 1;
             }
         }
         remaining.retain(|&x| !gone[x as usize]);
+        g.out.slim();
+        g.inn.slim();
         progress(order.len(), n);
     }
     drop((g, workers, lost, gone, prio, stale, remaining));
+    drop((round, again));
     let mut rank = vec![0u32; n];
     for (r, &x) in order.iter().enumerate() {
         rank[x as usize] = r as u32;
     }
     drop(order);
-    for side in [&mut up, &mut down] {
-        if side.off.is_empty() {
-            side.off.push(0); // a graph of no nodes
-        }
-        for a in &mut side.arcs {
-            a[0] = rank[a[0] as usize];
-        }
-        for m in side.mid.iter_mut().filter(|m| **m != NONE) {
-            *m = rank[*m as usize];
-        }
-        side.off.own().shrink_to_fit();
-        side.arcs.own().shrink_to_fit();
-        side.mid.own().shrink_to_fit();
-    }
+    let (up, down) = (up.finish(&rank), down.finish(&rank));
     Some(Contracted {
         rank,
         up,
@@ -564,4 +678,55 @@ pub(super) fn contract(
         shortcuts,
         rounds,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::street::link::tests::Rng;
+
+    /// The lists hold what as many vectors do, whatever is added, removed
+    /// and packed, and take no more room than they need once slimmed.
+    #[test]
+    fn lists_are_those_of_as_many_vectors() {
+        let n = 1_000;
+        let mut rng = Rng(77);
+        let mut below = |n: usize| (rng.unit() * n as f64) as usize;
+        let mut lists = Lists::<[u32; 2]>::packed(Vec::new(), vec![(0, 0); n]);
+        let mut plain: Vec<Vec<[u32; 2]>> = vec![Vec::new(); n];
+        let mut shrunk = 0;
+        for step in 0..200_000 {
+            // (they grow, and then most of them go)
+            let (x, y) = (below(n), below(40) as u32);
+            if below(10) < if step < 100_000 { 9 } else { 1 } {
+                let arc = [y, below(1_000) as u32];
+                lists.add(x as u32, arc);
+                match plain[x].iter_mut().find(|a| a[0] == y) {
+                    Some(a) => a[1] = a[1].min(arc[1]),
+                    None => plain[x].push(arc),
+                }
+            } else if below(20) == 0 {
+                lists.drop_list(x as u32);
+                plain[x].clear();
+            } else {
+                let there = plain[x].iter().position(|a| a[0] == y);
+                let there = there.map(|i| plain[x].swap_remove(i));
+                assert_eq!(lists.remove(x as u32, y), there);
+            }
+            if step % 97 == 0 {
+                let room = lists.arcs.capacity();
+                lists.slim();
+                shrunk += usize::from(lists.arcs.capacity() < room);
+                let needed = with_room(lists.len());
+                assert!(2 * lists.arcs.capacity() <= 3 * needed, "step {step}");
+            }
+            if step % 500 == 0 {
+                assert_eq!(lists.len(), plain.iter().map(Vec::len).sum::<usize>());
+                for (x, plain) in (0..).zip(&plain) {
+                    assert_eq!(lists.of(x), &plain[..], "step {step}");
+                }
+            }
+        }
+        assert!(shrunk > 0);
+    }
 }
