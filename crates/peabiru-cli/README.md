@@ -71,8 +71,8 @@ From a checkout of the repository: `cargo build --release -p peabiru-cli`
   while a command uses it. `peabiru info city.network --sections` lists
   what the space of a saved file goes to. `--car-only` keeps the streets a
   car may use and nothing else, for a smaller file (by a fifth for Chile, by
-  more than two fifths for Helsinki, which has more paths): car trips are the same,
-  and other modes, GTFS feeds and rasters are refused.
+  more than two fifths for Helsinki, which has more paths): car trips are those
+  of the same `.pbf` file without feeds, and other modes, GTFS feeds and rasters are refused.
 - **Points**: CSV files with a header and the columns `id`, `lon` and `lat`
   (WGS 84), found by name, quoted fields allowed (RFC 4180). Accessibility
   reads its opportunity columns from the destinations.

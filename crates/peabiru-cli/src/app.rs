@@ -394,8 +394,9 @@ pub struct NetworkArgs {
     pub car_hierarchy: bool,
     /// Keep only what a car needs: the streets open to cars, their names
     /// and turn restrictions. The network and its file are smaller, the
-    /// results of the mode CAR are the same, and the other modes are an
-    /// error; there is no public transport, so no GTFS feed may be given
+    /// results of the mode CAR are those of the network of the same .pbf
+    /// file without feeds, and the other modes are an error; there is no
+    /// public transport, so no GTFS feed may be given
     #[arg(long, conflicts_with_all = ["gtfs", "tif", "elevation"], help_heading = "Network")]
     pub car_only: bool,
     /// Save the network to this file once built, to give as NETWORK later
@@ -488,8 +489,9 @@ pub struct TimesOrNetworkArgs {
     pub car_hierarchy: bool,
     /// Keep only what a car needs: the streets open to cars, their names
     /// and turn restrictions. The network and its file are smaller, the
-    /// results of the mode CAR are the same, and the other modes are an
-    /// error; there is no public transport, so no GTFS feed may be given
+    /// results of the mode CAR are those of the network of the same .pbf
+    /// file without feeds, and the other modes are an error; there is no
+    /// public transport, so no GTFS feed may be given
     #[arg(long, conflicts_with_all = ["gtfs", "tif", "elevation"], help_heading = "Network")]
     pub car_only: bool,
     /// Save the network to this file once built, to give as NETWORK later
