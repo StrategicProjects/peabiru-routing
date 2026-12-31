@@ -25,3 +25,6 @@ search, with its results.
 `bench/mapped-network/` is apart too: the size of the saved networks of whole
 countries, all streets and those for cars alone, and the time and memory of the first
 driving directions of a process that uses the file where it is or reads it whole.
+
+`bench/osrm/` compares the driving directions and the matched traces with
+those of an OSRM server on the same extract, with the results for Helsinki.
