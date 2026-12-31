@@ -904,5 +904,458 @@
    "of_other_directions": 0,
    "points_linked_elsewhere": 0
   }
+ },
+ "brazil": {
+  "build": {
+   "whole": {
+    "vertices": 13077475,
+    "edges": 34887860,
+    "restrictions": 121274,
+    "seconds": 258.75,
+    "resident_mb": 5756.0,
+    "footprint_mb": 7468.9,
+    "bytes_read_whole": 4978389288,
+    "bytes": 5361983040,
+    "sections": {
+     "HEAD": 64,
+     "VERT": 117697360,
+     "EDGE": 610537656,
+     "GEOM": 786402200,
+     "ADJC": 383722736,
+     "SIDX": 269171728,
+     "TURN": 6776624,
+     "SLOP": 64,
+     "FEED": 176,
+     "STOP": 96,
+     "SERV": 104,
+     "PATT": 464,
+     "SHAP": 120,
+     "XFER": 56,
+     "TREE": 56,
+     "NOTE": 96,
+     "SCEN": 128,
+     "NAME": 131662568,
+     "CARH": 256742736,
+     "CARU": 1400026272,
+     "CARD": 1399241736
+    }
+   },
+   "car_only": {
+    "vertices": 11947508,
+    "edges": 31654346,
+    "restrictions": 120265,
+    "seconds": 264.39,
+    "resident_mb": 5151.8,
+    "footprint_mb": 7305.3,
+    "bytes_read_whole": 4824702056,
+    "bytes": 5173388000,
+    "sections": {
+     "HEAD": 64,
+     "VERT": 107527648,
+     "EDGE": 553951168,
+     "GEOM": 735733056,
+     "ADJC": 348814896,
+     "SIDX": 254982168,
+     "TURN": 6725848,
+     "SLOP": 64,
+     "FEED": 176,
+     "STOP": 96,
+     "SERV": 104,
+     "PATT": 464,
+     "SHAP": 120,
+     "XFER": 56,
+     "TREE": 56,
+     "NOTE": 96,
+     "SCEN": 128,
+     "NAME": 122575104,
+     "CARH": 243808680,
+     "CARU": 1400026272,
+     "CARD": 1399241736
+    }
+   }
+  },
+  "start": {
+   "whole": {
+    "load_format_3, cold, 1 trips": {
+     "open_ms": 15992.653,
+     "first_answer_ms": 16176.957,
+     "resident_mb": 4924.2,
+     "footprint_mb": 7579.7,
+     "mean_ms": 112.835,
+     "median_ms": 112.835,
+     "p95_ms": 112.835,
+     "max_ms": 112.835,
+     "file_in_memory": 0.0
+    },
+    "load_format_3, cold, 1000 trips": {
+     "open_ms": 16601.629,
+     "first_answer_ms": 16826.874,
+     "resident_mb": 4529.6,
+     "footprint_mb": 7584.7,
+     "mean_ms": 25.9,
+     "median_ms": 20.046,
+     "p95_ms": 60.136,
+     "max_ms": 302.044,
+     "file_in_memory": 0.0
+    },
+    "load_format_3, warm, 1 trips": {
+     "open_ms": 18594.775,
+     "first_answer_ms": 19071.956,
+     "resident_mb": 4112.0,
+     "footprint_mb": 7580.1,
+     "mean_ms": 131.931,
+     "median_ms": 131.931,
+     "p95_ms": 131.931,
+     "max_ms": 131.931,
+     "file_in_memory": 1.0
+    },
+    "load_format_3, warm, 1000 trips": {
+     "open_ms": 13364.516,
+     "first_answer_ms": 13438.978,
+     "resident_mb": 5446.0,
+     "footprint_mb": 7585.2,
+     "mean_ms": 21.112,
+     "median_ms": 18.304,
+     "p95_ms": 47.829,
+     "max_ms": 153.128,
+     "file_in_memory": 1.0
+    },
+    "open, cold, 1 trips": {
+     "open_ms": 8.999,
+     "first_answer_ms": 5673.21,
+     "resident_mb": 458.6,
+     "footprint_mb": 6.1,
+     "mean_ms": 5664.409,
+     "median_ms": 5664.409,
+     "p95_ms": 5664.409,
+     "max_ms": 5664.409,
+     "file_in_memory": 0.0
+    },
+    "open, cold, 1000 trips": {
+     "open_ms": 6.372,
+     "first_answer_ms": 2651.125,
+     "resident_mb": 4702.1,
+     "footprint_mb": 12.3,
+     "mean_ms": 41.825,
+     "median_ms": 18.762,
+     "p95_ms": 78.716,
+     "max_ms": 2646.254,
+     "file_in_memory": 0.0
+    },
+    "open, warm, 1 trips": {
+     "open_ms": 12.098,
+     "first_answer_ms": 44.848,
+     "resident_mb": 463.3,
+     "footprint_mb": 5.9,
+     "mean_ms": 32.74,
+     "median_ms": 32.74,
+     "p95_ms": 32.74,
+     "max_ms": 32.74,
+     "file_in_memory": 1.0
+    },
+    "open, warm, 1000 trips": {
+     "open_ms": 18.118,
+     "first_answer_ms": 83.43,
+     "resident_mb": 4701.8,
+     "footprint_mb": 12.2,
+     "mean_ms": 16.954,
+     "median_ms": 15.231,
+     "p95_ms": 37.256,
+     "max_ms": 125.229,
+     "file_in_memory": 0.9862
+    },
+    "load, cold, 1 trips": {
+     "open_ms": 13162.6,
+     "first_answer_ms": 13215.495,
+     "resident_mb": 4654.8,
+     "footprint_mb": 7651.7,
+     "mean_ms": 100.679,
+     "median_ms": 100.679,
+     "p95_ms": 100.679,
+     "max_ms": 100.679,
+     "file_in_memory": 0.0
+    },
+    "load, cold, 1000 trips": {
+     "open_ms": 12969.78,
+     "first_answer_ms": 13070.675,
+     "resident_mb": 4750.6,
+     "footprint_mb": 7655.1,
+     "mean_ms": 16.437,
+     "median_ms": 14.016,
+     "p95_ms": 36.223,
+     "max_ms": 155.337,
+     "file_in_memory": 0.0
+    },
+    "load, warm, 1 trips": {
+     "open_ms": 12539.377,
+     "first_answer_ms": 12628.566,
+     "resident_mb": 4317.0,
+     "footprint_mb": 7651.6,
+     "mean_ms": 100.337,
+     "median_ms": 100.337,
+     "p95_ms": 100.337,
+     "max_ms": 100.337,
+     "file_in_memory": 1.0
+    },
+    "load, warm, 1000 trips": {
+     "open_ms": 13985.564,
+     "first_answer_ms": 14099.73,
+     "resident_mb": 4613.4,
+     "footprint_mb": 7655.2,
+     "mean_ms": 19.588,
+     "median_ms": 16.203,
+     "p95_ms": 47.538,
+     "max_ms": 181.031,
+     "file_in_memory": 1.0
+    }
+   },
+   "car_only": {
+    "load_format_3, cold, 1 trips": {
+     "open_ms": 12970.982,
+     "first_answer_ms": 13049.21,
+     "resident_mb": 5239.8,
+     "footprint_mb": 7767.2,
+     "mean_ms": 67.298,
+     "median_ms": 67.298,
+     "p95_ms": 67.298,
+     "max_ms": 67.298,
+     "file_in_memory": 0.0
+    },
+    "load_format_3, cold, 1000 trips": {
+     "open_ms": 15516.07,
+     "first_answer_ms": 15615.386,
+     "resident_mb": 4577.3,
+     "footprint_mb": 7766.0,
+     "mean_ms": 21.798,
+     "median_ms": 20.173,
+     "p95_ms": 44.391,
+     "max_ms": 135.824,
+     "file_in_memory": 0.0
+    },
+    "load_format_3, warm, 1 trips": {
+     "open_ms": 10943.337,
+     "first_answer_ms": 11046.795,
+     "resident_mb": 4753.8,
+     "footprint_mb": 7767.4,
+     "mean_ms": 96.063,
+     "median_ms": 96.063,
+     "p95_ms": 96.063,
+     "max_ms": 96.063,
+     "file_in_memory": 1.0
+    },
+    "load_format_3, warm, 1000 trips": {
+     "open_ms": 11263.938,
+     "first_answer_ms": 11378.764,
+     "resident_mb": 5166.3,
+     "footprint_mb": 7765.6,
+     "mean_ms": 15.12,
+     "median_ms": 13.381,
+     "p95_ms": 33.6,
+     "max_ms": 114.79,
+     "file_in_memory": 1.0
+    },
+    "open, cold, 1 trips": {
+     "open_ms": 7.034,
+     "first_answer_ms": 2954.183,
+     "resident_mb": 460.9,
+     "footprint_mb": 5.8,
+     "mean_ms": 2944.538,
+     "median_ms": 2944.538,
+     "p95_ms": 2944.538,
+     "max_ms": 2944.538,
+     "file_in_memory": 0.0
+    },
+    "open, cold, 1000 trips": {
+     "open_ms": 6.505,
+     "first_answer_ms": 2679.018,
+     "resident_mb": 4572.4,
+     "footprint_mb": 11.7,
+     "mean_ms": 37.73,
+     "median_ms": 17.586,
+     "p95_ms": 68.469,
+     "max_ms": 3005.297,
+     "file_in_memory": 0.0
+    },
+    "open, warm, 1 trips": {
+     "open_ms": 10.342,
+     "first_answer_ms": 45.266,
+     "resident_mb": 460.9,
+     "footprint_mb": 5.8,
+     "mean_ms": 34.71,
+     "median_ms": 34.71,
+     "p95_ms": 34.71,
+     "max_ms": 34.71,
+     "file_in_memory": 1.0
+    },
+    "open, warm, 1000 trips": {
+     "open_ms": 10.419,
+     "first_answer_ms": 43.794,
+     "resident_mb": 4573.1,
+     "footprint_mb": 11.5,
+     "mean_ms": 13.847,
+     "median_ms": 12.576,
+     "p95_ms": 30.867,
+     "max_ms": 50.581,
+     "file_in_memory": 1.0
+    },
+    "load, cold, 1 trips": {
+     "open_ms": 11637.152,
+     "first_answer_ms": 11714.041,
+     "resident_mb": 4231.9,
+     "footprint_mb": 7328.9,
+     "mean_ms": 85.189,
+     "median_ms": 85.189,
+     "p95_ms": 85.189,
+     "max_ms": 85.189,
+     "file_in_memory": 0.0
+    },
+    "load, cold, 1000 trips": {
+     "open_ms": 12199.151,
+     "first_answer_ms": 12305.261,
+     "resident_mb": 4819.2,
+     "footprint_mb": 7332.4,
+     "mean_ms": 15.303,
+     "median_ms": 13.356,
+     "p95_ms": 33.991,
+     "max_ms": 126.426,
+     "file_in_memory": 0.0
+    },
+    "load, warm, 1 trips": {
+     "open_ms": 10750.357,
+     "first_answer_ms": 10846.028,
+     "resident_mb": 4267.7,
+     "footprint_mb": 7328.7,
+     "mean_ms": 87.76,
+     "median_ms": 87.76,
+     "p95_ms": 87.76,
+     "max_ms": 87.76,
+     "file_in_memory": 1.0
+    },
+    "load, warm, 1000 trips": {
+     "open_ms": 11349.545,
+     "first_answer_ms": 11464.488,
+     "resident_mb": 4854.0,
+     "footprint_mb": 7333.0,
+     "mean_ms": 15.434,
+     "median_ms": 13.671,
+     "p95_ms": 33.831,
+     "max_ms": 114.659,
+     "file_in_memory": 1.0
+    }
+   }
+  },
+  "near": {
+   "whole": {
+    "open, cold, 1 trips": {
+     "open_ms": 22.839,
+     "first_answer_ms": 572.737,
+     "resident_mb": 20.9,
+     "footprint_mb": 3.7,
+     "mean_ms": 491.348,
+     "median_ms": 491.348,
+     "p95_ms": 491.348,
+     "max_ms": 491.348,
+     "file_in_memory": 0.0
+    },
+    "open, cold, 1000 trips": {
+     "open_ms": 7.461,
+     "first_answer_ms": 118.214,
+     "resident_mb": 4268.8,
+     "footprint_mb": 6.6,
+     "mean_ms": 25.191,
+     "median_ms": 12.866,
+     "p95_ms": 90.049,
+     "max_ms": 421.303,
+     "file_in_memory": 0.0
+    },
+    "open, warm, 1 trips": {
+     "open_ms": 11.551,
+     "first_answer_ms": 12.932,
+     "resident_mb": 20.9,
+     "footprint_mb": 3.7,
+     "mean_ms": 1.405,
+     "median_ms": 1.405,
+     "p95_ms": 1.405,
+     "max_ms": 1.405,
+     "file_in_memory": 1.0
+    },
+    "open, warm, 1000 trips": {
+     "open_ms": 14.095,
+     "first_answer_ms": 15.968,
+     "resident_mb": 4270.1,
+     "footprint_mb": 6.5,
+     "mean_ms": 0.761,
+     "median_ms": 0.66,
+     "p95_ms": 1.567,
+     "max_ms": 5.369,
+     "file_in_memory": 1.0
+    }
+   },
+   "car_only": {
+    "open, cold, 1 trips": {
+     "open_ms": 8.5,
+     "first_answer_ms": 127.88,
+     "resident_mb": 20.7,
+     "footprint_mb": 3.6,
+     "mean_ms": 121.497,
+     "median_ms": 121.497,
+     "p95_ms": 121.497,
+     "max_ms": 121.497,
+     "file_in_memory": 0.0
+    },
+    "open, cold, 1000 trips": {
+     "open_ms": 6.354,
+     "first_answer_ms": 118.373,
+     "resident_mb": 4163.0,
+     "footprint_mb": 6.5,
+     "mean_ms": 22.972,
+     "median_ms": 11.833,
+     "p95_ms": 78.784,
+     "max_ms": 401.426,
+     "file_in_memory": 0.0
+    },
+    "open, warm, 1 trips": {
+     "open_ms": 10.425,
+     "first_answer_ms": 11.898,
+     "resident_mb": 20.7,
+     "footprint_mb": 3.6,
+     "mean_ms": 1.434,
+     "median_ms": 1.434,
+     "p95_ms": 1.434,
+     "max_ms": 1.434,
+     "file_in_memory": 1.0
+    },
+    "open, warm, 1000 trips": {
+     "open_ms": 12.166,
+     "first_answer_ms": 13.754,
+     "resident_mb": 4164.1,
+     "footprint_mb": 6.5,
+     "mean_ms": 0.701,
+     "median_ms": 0.608,
+     "p95_ms": 1.429,
+     "max_ms": 5.173,
+     "file_in_memory": 1.0
+    }
+   }
+  },
+  "verify": {
+   "whole": {
+    "seconds": 12.51,
+    "resident_mb": 5366.9,
+    "footprint_mb": 5.6
+   },
+   "car_only": {
+    "seconds": 11.78,
+    "resident_mb": 5178.3,
+    "footprint_mb": 5.5
+   }
+  },
+  "car_only_compared": {
+   "pairs": 1000,
+   "trips": 965,
+   "of_other_seconds": 0,
+   "of_other_directions": 0,
+   "points_linked_elsewhere": 0
+  }
  }
 }

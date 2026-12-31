@@ -117,8 +117,9 @@ def pairs(name, a, near=False):
 
 
 def build(name, extract, a, r):
-    r["build"] = {}
-    for kind, more in KINDS.items():
+    r.setdefault("build", {})
+    for kind in a.kinds:
+        more = KINDS[kind]
         read, mapped = (network(name, kind, form, a) for form in ["read", "mapped"])
         out, seconds, memory = run("build", extract, "-q", "--street-names", "--car-hierarchy", *more,
                                    "--save-network", read)
@@ -129,8 +130,9 @@ def build(name, extract, a, r):
         r["build"][kind] = {**streets, "seconds": seconds, **memory, "bytes_read_whole": read.stat().st_size,
                             "bytes": mapped.stat().st_size,
                             "sections": {x["section"]: int(x["bytes"]) for x in rows}}
-    run("car-trips", network(name, "whole", "mapped", a), "--by", "hierarchy", "--threads", 1,
-        "--pairs", max(a.trips, a.compare), "--out", pairs(name, a))
+    if "whole" in a.kinds:
+        run("car-trips", network(name, "whole", "mapped", a), "--by", "hierarchy", "--threads", 1,
+            "--pairs", max(a.trips, a.compare), "--out", pairs(name, a))
 
 
 def answers(file, name, a, trips, load, cold, near=False):
@@ -158,10 +160,12 @@ def answers(file, name, a, trips, load, cold, near=False):
 
 
 def start(name, extract, a, r):
-    r["start"] = {}
-    for kind in KINDS:
-        r["start"][kind] = {}
+    r.setdefault("start", {})
+    for kind in a.kinds:
+        r["start"].setdefault(kind, {})
         for how, form, load in [("open", "mapped", False), ("load", "mapped", True), ("load_format_3", "read", True)]:
+            if form not in a.forms:
+                continue
             for cold in [True, False]:
                 for trips in [1, a.trips]:
                     key = f"{how}, {'cold' if cold else 'warm'}, {trips} trips"
@@ -170,10 +174,11 @@ def start(name, extract, a, r):
 
 
 def near(name, extract, a, r):
-    r["near"] = {}
-    run("car-trips", network(name, "whole", "mapped", a), "--by", "hierarchy", "--threads", 1, "--near", 20,
-        "--pairs", a.trips, "--out", pairs(name, a, True))
-    for kind in KINDS:
+    r.setdefault("near", {})
+    if "whole" in a.kinds:
+        run("car-trips", network(name, "whole", "mapped", a), "--by", "hierarchy", "--threads", 1, "--near", 20,
+            "--pairs", a.trips, "--out", pairs(name, a, True))
+    for kind in a.kinds:
         r["near"][kind] = {}
         for cold in [True, False]:
             for trips in [1, a.trips]:
@@ -183,8 +188,8 @@ def near(name, extract, a, r):
 
 
 def verify(name, extract, a, r):
-    r["verify"] = {}
-    for kind in KINDS:
+    r.setdefault("verify", {})
+    for kind in a.kinds:
         _, seconds, memory = run("verify", network(name, kind, "mapped", a))
         r["verify"][kind] = {"seconds": seconds, **memory}
 
@@ -211,6 +216,11 @@ def main():
     p.add_argument("--repeats", type=int, default=5)
     p.add_argument("--keep", action="store_true")
     p.add_argument("--steps", default=",".join(STEPS), help="some of them alone, on networks kept by an earlier run")
+    p.add_argument("--kinds", default=",".join(KINDS), type=lambda kinds: kinds.split(","),
+                   help="one of the two networks alone, `whole` before `car_only`, whose trips are the same: with "
+                        "--steps and --keep, for a country whose files do not fit the disk together")
+    p.add_argument("--forms", default="mapped,read", type=lambda forms: forms.split(","),
+                   help="for the step `start`, the file of one of the two formats alone, for the same reason")
     p.add_argument("--results", default=str(HERE / "results.json"))
     a = p.parse_args()
     Path(a.work).mkdir(parents=True, exist_ok=True)
