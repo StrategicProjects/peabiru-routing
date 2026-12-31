@@ -19,9 +19,9 @@ mod thresholds;
 
 use crate::itinerary::geom::{java_round, without_repeats, Line};
 use crate::itinerary::via::ViaOrders;
-use crate::itinerary::{direct_way, wkt, ItineraryParams};
+use crate::itinerary::{direct_way, wkt, ItineraryParams, NeedsSearch};
 use crate::street::geom::{brads_to_degrees, first_last_angles, radians_to_brads};
-use crate::street::{Mode, StreetNetwork};
+use crate::street::{Bearing, Mode, StreetNetwork};
 use crate::{CancelToken, RouteError};
 use classify::Told;
 use junction::{compass, Streets};
@@ -46,6 +46,27 @@ pub struct DrivingParams {
     /// Walking speed, km/h (default 3.6), of the stretches between the
     /// points and the streets.
     pub walk_speed: f64,
+    /// The bearing the car has at each origin, one element per origin (`None`
+    /// for one that is not known), or empty, the default, for none of them.
+    ///
+    /// The point meets its street as without it: the nearest one that is
+    /// open to cars in both directions
+    /// ([`snap_to_street`](crate::snap_to_street) says where). Of the two
+    /// the trip starts along the one whose bearing there is within the
+    /// tolerance of that of the car (see [`Bearing`]); when neither is, or
+    /// both are, it starts along either, as without a bearing. Going back is
+    /// then a turn at the next junction, with the cost of one, so that a
+    /// destination just behind the car is reached by going round or by a
+    /// U-turn there.
+    pub bearings: Vec<Option<Bearing>>,
+    /// Take the trips from the car hierarchy of the network
+    /// ([`BuildOptions::car_hierarchy`](crate::BuildOptions::car_hierarchy))
+    /// or not at all (default false): an error, instead of the search that
+    /// gives the same seconds, on a network without one, and with a
+    /// scenario, which needs a network of its own. The memory of the call
+    /// then grows with the trips and not with the network, whatever the
+    /// points are (see [`driving_directions`](crate::driving_directions)).
+    pub hierarchy_only: bool,
     /// Car speeds changed for this call (see [`Scenario`](crate::Scenario));
     /// the default changes nothing.
     pub scenario: crate::Scenario,
@@ -65,6 +86,8 @@ impl Default for DrivingParams {
             max_car_time: p.max_car_time,
             max_trip_duration: p.max_trip_duration,
             walk_speed: p.walk_speed,
+            bearings: Vec::new(),
+            hierarchy_only: false,
             scenario: p.scenario,
             drop_geometry: false,
             n_threads: p.n_threads,
@@ -87,6 +110,39 @@ impl DrivingParams {
             cancel: self.cancel.clone(),
             ..ItineraryParams::default()
         }
+    }
+
+    /// Check what the itineraries do not have.
+    fn check(&self, n_origins: usize) -> Result<(), RouteError> {
+        let n = self.bearings.len();
+        if n != 0 && n != n_origins {
+            return Err(RouteError::Invalid(format!(
+                "bearings must have one element per origin, or none: {n} bearings, {n_origins} \
+                 origins"
+            )));
+        }
+        for (i, bearing) in self.bearings.iter().enumerate() {
+            if let Some(Err(why)) = bearing.map(|b| b.check()) {
+                let i = i + 1;
+                return Err(RouteError::Invalid(format!("bearings: origin {i}: {why}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// An error when the trips are to be of the hierarchy alone and there
+    /// is none for them. Before anything the size of the network is made.
+    fn check_hierarchy(&self, net: &StreetNetwork) -> Result<(), RouteError> {
+        let why = if !self.hierarchy_only {
+            return Ok(());
+        } else if net.car_hierarchy.is_none() {
+            "this network was built without a car hierarchy: build it with car_hierarchy"
+        } else if !self.scenario.is_unchanged() {
+            "a scenario needs a network of its own: leave it out"
+        } else {
+            return Ok(());
+        };
+        Err(RouteError::Invalid(format!("hierarchy_only: {why}")))
     }
 }
 
@@ -311,7 +367,9 @@ pub(crate) fn driving_directions(
             destinations.len()
         )));
     }
+    p.check(origins.len())?;
     check_names(net)?;
+    p.check_hierarchy(net)?;
     let scen = crate::street::scenario::scenario_network(net, &p.scenario, true)?;
     let net = scen.as_ref().unwrap_or(net);
     let streets = Streets::new(net).expect("a scenario keeps the names");
@@ -319,7 +377,8 @@ pub(crate) fn driving_directions(
     let next = AtomicUsize::new(0);
     let threads = crate::street::router::worker_threads(p.n_threads, n);
     let cancel = &p.cancel;
-    let chunks: Vec<Vec<(usize, Vec<Maneuver>)>> = crate::sys::scoped(0..threads, |_| {
+    type Chunk = Result<Vec<(usize, Vec<Maneuver>)>, NeedsSearch>;
+    let chunks: Vec<Chunk> = crate::sys::scoped(0..threads, |_| {
         let mut out = Vec::new();
         let mut scratch = Vec::new();
         while !cancel.is_cancelled() {
@@ -327,19 +386,31 @@ pub(crate) fn driving_directions(
             if i >= n {
                 break;
             }
-            let path = car_path(net, &ip, origins[i], destinations[i], &mut scratch);
+            let origin = (origins[i], p.bearings.get(i).copied().flatten());
+            let search = !p.hierarchy_only;
+            let path = car_path(net, &ip, origin, destinations[i], &mut scratch, search)?;
             let rows = path.map_or_else(Vec::new, |path| {
                 let told = maneuvers(&streets, &path);
                 table(&streets, &path, &told, i, p.drop_geometry)
             });
             out.push((i, rows));
         }
-        out
+        Ok(out)
     });
     cancel.check()?;
     let mut pairs = vec![Vec::new(); n];
-    for (i, rows) in chunks.into_iter().flatten() {
-        pairs[i] = rows;
+    for chunk in chunks {
+        let chunk = chunk.map_err(|NeedsSearch| {
+            RouteError::Invalid(
+                "hierarchy_only: the car hierarchy of this network gives a trip that its streets \
+                 do not allow, so the file it was read from is damaged (Network::verify checks \
+                 one)"
+                    .into(),
+            )
+        })?;
+        for (i, rows) in chunk {
+            pairs[i] = rows;
+        }
     }
     Ok(pairs)
 }
@@ -369,20 +440,25 @@ pub(crate) fn directions_along(
     Some(table(&streets, path, &told, pair, drop_geometry))
 }
 
-/// The path of the car itinerary from `o` to `d`, `None` when there is no
-/// itinerary.
+/// The path of the car itinerary from `o`, a point and perhaps the bearing
+/// of the car there, to `d`, `None` when there is no itinerary. By the
+/// network's car hierarchy alone unless `search`.
 fn car_path(
     net: &StreetNetwork,
     p: &ItineraryParams,
-    o: (f64, f64),
+    o: ((f64, f64), Option<Bearing>),
     d: (f64, f64),
     scratch: &mut Vec<u32>,
-) -> Option<StreetPath> {
-    if ![o.0, o.1, d.0, d.1].iter().all(|v| v.is_finite()) {
-        return None;
+    search: bool,
+) -> Result<Option<StreetPath>, NeedsSearch> {
+    let (lat, lon) = o.0;
+    if ![lat, lon, d.0, d.1].iter().all(|v| v.is_finite()) {
+        return Ok(None);
     }
-    let way = direct_way(net, p, o, d, scratch, &mut ViaOrders::default())?;
-    (way.seconds() <= p.trip_limit_min() * 60).then(|| StreetPath::of(&way))
+    let via = &mut ViaOrders::default();
+    let way = direct_way(net, p, o, d, scratch, via, search)?;
+    let way = way.filter(|w| w.seconds() <= p.trip_limit_min() * 60);
+    Ok(way.map(|w| StreetPath::of(&w)))
 }
 
 /// The maneuvers of the path, its two ends included. Those between are of

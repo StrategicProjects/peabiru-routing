@@ -5,6 +5,7 @@
 //! (along the OSM way) and the backward edge `2k + 1`. Coordinates are
 //! fixed-point degrees (1e-7), lengths millimetres, times whole seconds.
 
+pub(crate) mod bearing;
 #[cfg(test)]
 mod bicycle_ends_tests;
 pub(crate) mod build;
@@ -24,6 +25,7 @@ pub(crate) mod saved;
 pub(crate) mod scenario;
 
 use crate::flat::Flat;
+pub use bearing::Bearing;
 pub use build::BuildOptions;
 use restrictions::Restrictions;
 #[cfg(test)]

@@ -47,7 +47,7 @@ fn fast_distance(a: (f64, f64), b: (f64, f64)) -> f64 {
 
 /// Initial bearing from `a` to `b`, radians, points as `(lon, lat)` degrees
 /// (R5 `DirectionUtils.getAzimuth`).
-fn azimuth(a: (f64, f64), b: (f64, f64)) -> f64 {
+pub(crate) fn azimuth(a: (f64, f64), b: (f64, f64)) -> f64 {
     let lat1 = a.1.to_radians();
     let lat2 = b.1.to_radians();
     let dlng = (b.0 - a.0).to_radians();

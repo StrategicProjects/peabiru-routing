@@ -349,6 +349,76 @@ fn same_trips(plain: &Network, fast: &Network, o: &[Pt], d: &[Pt], limits: &[i32
     n
 }
 
+/// Trips that start with a bearing, on the two networks of [`same_trips`]:
+/// the same pairs have one, of the same seconds, by the hierarchy alone and
+/// by the search. And against the trips without: those with a bearing and
+/// with the opposite one are the trips of the two directions, the faster of
+/// which is the trip without. Returns the trips compared, and how many are
+/// slower for their bearing.
+fn same_trips_by_bearing(
+    plain: &Network,
+    fast: &Network,
+    o: &[Pt],
+    d: &[Pt],
+    limit: i32,
+    rng: &mut Rng,
+) -> (usize, usize) {
+    use crate::itinerary::{direct_way, via::ViaOrders, DirectRoute};
+    use crate::Bearing;
+    let p = crate::ItineraryParams {
+        mode: Mode::Car,
+        max_car_time: limit,
+        max_trip_duration: limit,
+        ..crate::ItineraryParams::default()
+    };
+    let mut scratch = Vec::new();
+    let mut trip = |net: &Network, a: Pt, bearing, b: Pt, search: bool| {
+        let via = &mut ViaOrders::default();
+        let net = net.street();
+        let way = direct_way(net, &p, (a, bearing), b, &mut scratch, via, search);
+        let way = way.expect("the hierarchy answers")?;
+        let first = match &way.route {
+            DirectRoute::Along(a) => a.edge,
+            DirectRoute::Search(last) => {
+                let path = way.router.path(*last);
+                way.router.states[path[0] as usize].back_edge as u32
+            }
+        };
+        Some((way.seconds(), first))
+    };
+    let (mut trips, mut slower) = (0, 0);
+    for (i, (&a, &b)) in o.iter().zip(d).enumerate() {
+        let what = format!("pair {i}, {limit} min");
+        let of = |t: Option<(i32, u32)>| t.map(|t| t.0);
+        let free = of(trip(plain, a, None, b, true));
+        let degrees = 360.0 * rng.unit();
+        let mut each = Vec::new();
+        for degrees in [degrees, (degrees + 180.0) % 360.0] {
+            let bearing = Bearing::new(degrees);
+            let slow = trip(plain, a, Some(bearing), b, true);
+            let quick = trip(fast, a, Some(bearing), b, false);
+            assert_eq!(of(quick), of(slow), "{what}, {degrees}");
+            let snap = crate::SnapParams {
+                bearing: Some(bearing),
+            };
+            let on = crate::snap_to_street(fast, a.1, a.0, &snap).unwrap();
+            if let Some(on) = on {
+                assert!(on.bearing_agrees);
+                for first in [slow, quick].into_iter().flatten() {
+                    assert_eq!(first.1, on.edge_id, "{what}, {degrees}");
+                }
+            }
+            trips += usize::from(slow.is_some());
+            slower += usize::from(slow.is_some() && of(slow) > free);
+            each.push(of(slow));
+        }
+        assert_eq!(each.into_iter().flatten().min(), free, "{what}");
+    }
+    eprintln!("{trips} trips with a bearing, {slower} slower for it, {limit} min");
+    assert!(fast.street().car_bound.get().is_none());
+    (trips, slower)
+}
+
 fn all_pairs(pts: &[Pt]) -> (Vec<Pt>, Vec<Pt>) {
     pts.iter()
         .flat_map(|&a| pts.iter().map(move |&b| (a, b)))
@@ -373,6 +443,10 @@ fn itineraries_and_directions_on_the_sample_take_the_same_seconds() {
         .collect();
     let (o, d) = all_pairs(&pts);
     assert!(same_trips(&plain, &fast, &o, &d, &[5, 10, 60]) > 2_000);
+    for limit in [10, 60] {
+        let (trips, slower) = same_trips_by_bearing(&plain, &fast, &o, &d, limit, &mut rng);
+        assert!(trips > 1_500 && slower > 500, "{trips} {slower}");
+    }
 
     // with public transport too, the direct trip has the time limit of the
     // car alone
@@ -398,6 +472,80 @@ fn itineraries_and_directions_on_the_sample_take_the_same_seconds() {
     assert!(direct > 100);
 }
 
+/// [`crate::DrivingParams::hierarchy_only`]: the same trips, an error where the
+/// search would be made, and none of the tables of the network.
+#[test]
+fn directions_of_the_hierarchy_alone() {
+    let mut t = crate::guidance::tests::Town::default();
+    for k in 0..8 {
+        let along = f64::from(k) * 100.0;
+        let line = |f: fn(f64, f64) -> Pt| (0..8).map(|j| f(along, f64::from(j) * 100.0)).collect();
+        let streets: [Vec<Pt>; 2] = [line(|a, b| (a, b)), line(|a, b| (b, a))];
+        for (points, name) in streets.iter().zip(["Rua", "Avenida"]) {
+            t.way(&format!("highway=residential|name={name} {k}"), points);
+        }
+    }
+    let plain = Network::new(t.network(true), crate::TransitLayer::default());
+    let fast = with_hierarchy(t.network(true), 1);
+    let place = crate::guidance::tests::degrees;
+    let (o, d) = all_pairs(&[(10.0, 110.0), (650.0, 390.0), (320.0, 700.0)].map(place));
+    let mut p = crate::DrivingParams {
+        bearings: vec![Some(crate::Bearing::new(200.0)); o.len()],
+        ..crate::DrivingParams::default()
+    };
+    let any = crate::driving_directions(&fast, &o, &d, &p).unwrap();
+    p.hierarchy_only = true;
+    assert_eq!(crate::driving_directions(&fast, &o, &d, &p).unwrap(), any);
+    assert!(any.iter().all(|m| m.len() > 1));
+    let refused = |net: &Network, p: &crate::DrivingParams| {
+        let e = crate::driving_directions(net, &o, &d, p).unwrap_err();
+        assert!(net.street().car_bound.get().is_none());
+        e.to_string()
+    };
+    assert_eq!(
+        refused(&plain, &p),
+        "hierarchy_only: this network was built without a car hierarchy: build it with \
+         car_hierarchy"
+    );
+    let of_way = |speed: f32, lts| crate::Scenario {
+        car_speed_scale: speed,
+        lts,
+        ..crate::Scenario::default()
+    };
+    let by_way = crate::LtsChange::ByWay(vec![(1, 4)]);
+    for scenario in [
+        of_way(0.5, crate::LtsChange::Unchanged),
+        of_way(1.0, by_way),
+    ] {
+        let p = crate::DrivingParams {
+            scenario,
+            ..p.clone()
+        };
+        assert_eq!(
+            refused(&fast, &p),
+            "hierarchy_only: a scenario needs a network of its own: leave it out"
+        );
+    }
+    // a hierarchy whose shortcuts go nowhere, as reading a file refuses
+    let mut net = fast.street().clone();
+    let mut h = CarHierarchy::clone(net.car_hierarchy.as_ref().unwrap());
+    for side in [&mut h.up, &mut h.down] {
+        for x in 0..h.edge.len() as u32 {
+            for i in side.range(x) {
+                side.mid[i] = x;
+            }
+        }
+    }
+    net.car_hierarchy = Some(std::sync::Arc::new(h));
+    let damaged = Network::new(net, crate::TransitLayer::default());
+    assert!(refused(&damaged, &p).contains("damaged"));
+    p.hierarchy_only = false;
+    let seconds = |m: &Vec<crate::Maneuver>| -> i32 { m.iter().map(|m| m.duration).sum() };
+    let searched = crate::driving_directions(&damaged, &o, &d, &p).unwrap();
+    assert!(searched.iter().map(seconds).eq(any.iter().map(seconds)));
+    assert!(damaged.street().car_bound.get().is_some());
+}
+
 /// As the last, on grids with turn restrictions, through a saved network,
 /// and with a scenario: one that changes the speeds of cars is searched,
 /// on the same streets; one that changes levels of traffic stress alone
@@ -405,6 +553,7 @@ fn itineraries_and_directions_on_the_sample_take_the_same_seconds() {
 #[test]
 fn itineraries_with_turn_restrictions_and_scenarios() {
     let mut extra = 0;
+    let mut with_bearing = (0, 0);
     for seed in 1..=30 {
         let net = crate::street::p2p::tests::restricted_grid(seed);
         let (_, made) = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
@@ -418,6 +567,10 @@ fn itineraries_with_turn_restrictions_and_scenarios() {
         let fast = with_hierarchy(net, 2);
         let fast = Network::from_bytes(&fast.to_bytes()).unwrap();
         same_trips(&plain, &fast, &o, &d, &[1, 2, 120]);
+        for limit in [2, 120] {
+            let n = same_trips_by_bearing(&plain, &fast, &o, &d, limit, &mut rng);
+            with_bearing = (with_bearing.0 + n.0, with_bearing.1 + n.1);
+        }
 
         let lts = crate::Scenario {
             lts: crate::LtsChange::ByWay(vec![(100, 4)]),
@@ -444,6 +597,8 @@ fn itineraries_with_turn_restrictions_and_scenarios() {
         }
     }
     assert!(extra > 100, "{extra}");
+    eprintln!("{with_bearing:?}");
+    assert!(with_bearing.0 > 10_000 && with_bearing.1 > 2_000);
 }
 
 /// On the Porto Alegre sample, every pair of 60 points (when it is there).
@@ -462,6 +617,8 @@ fn itineraries_on_a_city_take_the_same_seconds() {
         .collect();
     let (o, d) = all_pairs(&pts);
     assert!(same_trips(&plain, &fast, &o, &d, &[10, 60]) > 3_000);
+    let (trips, slower) = same_trips_by_bearing(&plain, &fast, &o, &d, 60, &mut rng);
+    assert!(trips > 3_000 && slower > 1_000, "{trips} {slower}");
 }
 
 /// Shortcuts that go round in circles, which reading a file refuses, put

@@ -3,11 +3,12 @@
 //! routes, and the dates with service (the ported `SnapFinder`,
 //! `StreetNetwork`, `TransitNetwork` and `TransitServiceDates`).
 
+use crate::street::bearing::Taken;
 use crate::street::flags::{LINK, ROUNDABOUT};
 use crate::street::geom::FIXED_FACTOR;
-use crate::street::link::find_split_radius;
+use crate::street::link::{find_split, find_split_radius};
 use crate::street::vertex_flags::PARK_AND_RIDE;
-use crate::street::{class_name, Mode, StreetNetwork};
+use crate::street::{class_name, Bearing, Mode, StreetNetwork};
 use crate::transit::matrix::{check_date, weekday};
 use crate::{RouteError, TransitLayer};
 
@@ -57,6 +58,90 @@ pub(crate) fn find_snap(
             })
         })
         .collect())
+}
+
+/// Parameters of [`snap_to_street`](crate::snap_to_street). Fill it in by
+/// changing the fields of [`SnapParams::default()`].
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct SnapParams {
+    /// The bearing of the car (default `None`, not known), which tells the
+    /// two directions of the street apart as in
+    /// [`DrivingParams::bearings`](crate::DrivingParams::bearings).
+    pub bearing: Option<Bearing>,
+}
+
+/// A place on a street a car may use: the result of
+/// [`snap_to_street`](crate::snap_to_street).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct StreetPosition {
+    /// Longitude of the place on the street, degrees.
+    pub lon: f64,
+    /// Latitude of the place on the street, degrees.
+    pub lat: f64,
+    /// Metres from the point to the place, as
+    /// [`Snap::distance_m`] measures them.
+    pub distance_m: f64,
+    /// `name` of the street; `None` for a street without one and on a
+    /// network without names
+    /// ([`Network::has_street_names`](crate::Network::has_street_names)), as
+    /// the one that follows.
+    pub name: Option<String>,
+    /// `ref` of the street, the number of the road.
+    pub r#ref: Option<String>,
+    /// The bearing of the street at the place, in the direction of
+    /// [`edge_id`](Self::edge_id): degrees from north, from 0 to less than
+    /// 360. See [`Bearing`] for what is measured.
+    pub bearing: f64,
+    /// Whether a bearing was given and this is the only direction of the
+    /// street that agrees with it: the one a trip with the same bearing
+    /// starts along. When false such a trip may start along either.
+    pub bearing_agrees: bool,
+    /// The OpenStreetMap way the street is part of.
+    pub osm_id: i64,
+    /// The directed street edge: of the two directions, the one nearest to
+    /// the bearing given, or without one the direction the street is drawn
+    /// in, among those open to cars. For
+    /// [`street_edge_attributes`](crate::street_edge_attributes).
+    pub edge_id: u32,
+}
+
+/// The work of [`crate::snap_to_street`].
+pub(crate) fn snap_to_street(
+    net: &StreetNetwork,
+    lon: f64,
+    lat: f64,
+    p: &SnapParams,
+) -> Result<Option<StreetPosition>, RouteError> {
+    // a NaN is on no side of a limit
+    if !(lat.abs() <= 90.0 && lon.abs() <= 180.0) {
+        return Err(RouteError::Invalid(format!(
+            "the point is not a place in degrees: lon {lon}, lat {lat}"
+        )));
+    }
+    if let Some(Err(why)) = p.bearing.map(|b| b.check()) {
+        return Err(RouteError::Invalid(format!("bearing: {why}")));
+    }
+    // as the origin of a car trip
+    let Some(split) = find_split(net, lat, lon, Mode::Car, &mut Vec::new()) else {
+        return Ok(None);
+    };
+    let taken = Taken::at(net, &split, p.bearing);
+    let e = taken.edge as usize;
+    let names = net.names.as_ref().map(|n| n.edge(e)).unwrap_or_default();
+    let place = [split.fixed_lon, split.fixed_lat].map(|x| f64::from(x) / FIXED_FACTOR);
+    Ok(Some(StreetPosition {
+        lon: place[0],
+        lat: place[1],
+        distance_m: crate::fastmath_trig::haversine_m(lat, lon, place[1], place[0]),
+        name: names.name.map(str::to_string),
+        r#ref: names.way_ref.map(str::to_string),
+        bearing: taken.degrees,
+        bearing_agrees: taken.agreed,
+        osm_id: net.pair_way[e / 2],
+        edge_id: taken.edge,
+    }))
 }
 
 impl StreetNetwork {

@@ -223,6 +223,29 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   it is 20 % smaller. `bench/mapped-network/` has the numbers of Chile and
   Argentina.
 
+### Trips that start the way the car is going (Rust crate)
+
+- `DrivingParams::bearings` gives the bearing of the car at each origin of
+  `driving_directions()`, and so of `osrm_route()`, in degrees from north
+  with a tolerance (`Bearing`, 90 degrees by default). The point meets its
+  street as before, and the trip starts only along the direction of the
+  street that agrees with the bearing at that place; when neither direction
+  does, or both do, it starts along either, as without a bearing. Turning
+  back is a turn at the next junction. The times are the same with the car
+  hierarchy and without it.
+- `snap_to_street()` gives the place of a point on the nearest street a car
+  may use, by the rule of the origin of a car trip: where it is, the metres
+  to it, the name and number of the street, its bearing there in the
+  direction of the car, the OpenStreetMap way and the street edge.
+- As the ends of any car trip, both take the nearest street open to cars in
+  both directions, not a one-way one.
+- `DrivingParams::hierarchy_only` makes `driving_directions()` give an error
+  where it would leave the car hierarchy for the search, whose tables grow
+  with the network: for devices with little memory.
+- The memory of one call of these and of `match_trace()` on the network of
+  a country is in their documentation.
+- Without these no result changes.
+
 ## 0.1.10
 
 ### Isochrones: a ring inscribed in another no longer stops the polygons (all packages)

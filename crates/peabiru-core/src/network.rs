@@ -8,11 +8,11 @@ use crate::transit::matrix::TransitData;
 use crate::{
     Accessibility, AccessibilityParams, BuildOptions, Destinations, DrivingParams, ExpandedMatrix,
     FareStructure, Itinerary, ItineraryNotes, ItineraryParams, Maneuver, MatchParams, MatchedTrace,
-    Mode, NetworkError, OsrmParams, ParetoFrontier, RouteError, RouteParams, Snap,
-    StreetEdgeAttributes, StreetEdges, StreetMatrix, StreetNetwork, StreetVertices, SupplyParams,
-    Trace, TransitMatrix, TransitModification, TransitParams, TransitPatterns, TransitRoutes,
-    TransitScenarioSummary, TransitStops, TransitSupply, TransitVehicles, TravelTimeSurface,
-    VehiclesParams,
+    Mode, NetworkError, OsrmParams, ParetoFrontier, RouteError, RouteParams, Snap, SnapParams,
+    StreetEdgeAttributes, StreetEdges, StreetMatrix, StreetNetwork, StreetPosition, StreetVertices,
+    SupplyParams, Trace, TransitMatrix, TransitModification, TransitParams, TransitPatterns,
+    TransitRoutes, TransitScenarioSummary, TransitStops, TransitSupply, TransitVehicles,
+    TravelTimeSurface, VehiclesParams,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -882,9 +882,32 @@ pub fn detailed_itineraries_noted(
 /// [`ManeuverModifier`](crate::ManeuverModifier)) to write the instructions
 /// from, in any language.
 ///
+/// A car already under way sets off in the direction it is going when
+/// [`DrivingParams::bearings`] says which that is.
+///
 /// The streets must have names: [`RouteError::Invalid`] on a network built
 /// without [`BuildOptions::street_names`]
 /// ([`Network::has_street_names`]), as for invalid parameters.
+///
+/// # Memory
+///
+/// On a network with the car hierarchy ([`BuildOptions::car_hierarchy`]) the
+/// memory of a call grows with the trips and not with the network. Across
+/// Chile (1.7 million vertices, a file of 561 MB opened by
+/// [`Network::open`]) a call of one pair takes at most, besides the network,
+/// 66 KB for a trip of 6 km, 382 KB for one of 502 km and 1.9 MB for one of
+/// 3,059 km, of which it gives back all but the maneuvers (9, 108 and 600
+/// KB, most of it their lines). The pages of the file that the call reads
+/// are 34, 114 and 230 MB; they are never written to, so that the system can
+/// drop them and read them again.
+///
+/// The search, which answers on a network without the hierarchy and under a
+/// scenario of car speeds, looks at up to the whole network. The first one
+/// also makes tables of the whole network, which stay in the [`Network`]:
+/// 212 MB for Chile while it makes them, 53 MB from then on. A
+/// [`Scenario`](crate::Scenario) that changes anything also copies the tables
+/// of the streets that it changes, whole. With
+/// [`DrivingParams::hierarchy_only`] all these are errors.
 ///
 /// ```no_run
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -1018,6 +1041,23 @@ pub fn osrm_route(maneuvers: &[Maneuver], p: &OsrmParams) -> Result<String, Rout
 /// and, with [`directions`](crate::MatchParams::directions), a network built
 /// without [`BuildOptions::street_names`].
 ///
+/// # Memory
+///
+/// The ways between the points are searched around them, without the car
+/// hierarchy, and the memory of a call grows with the number of points and
+/// of the streets near them, not with the network, as long as the points
+/// that place the car are at most 1 km apart. In Chile a trace of a point
+/// per second takes at most, besides the network, 16 KB for a minute (a car
+/// all but standing in a city), 846 KB for ten (8 km) and 5.2 MB for an hour
+/// (92 km).
+///
+/// Between two such points more than 1 km apart (a tunnel, a phone that was
+/// off) the search needs tables of the whole network. The first one of a
+/// [`Network`] makes them and they stay in it: 212 MB for Chile while it
+/// makes them, 53 MB from then on. Where that is too much, cut the trace
+/// there and match the parts. A [`Scenario`](crate::Scenario) that changes
+/// anything copies the tables of the streets that it changes, whole.
+///
 /// ```no_run
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// use peabiru_core::{build_from_dir, match_trace, read_traces, BuildOptions, MatchParams};
@@ -1139,6 +1179,57 @@ pub fn find_snap(
 ) -> Result<Vec<Option<Snap>>, RouteError> {
     network.has_streets_for(mode)?;
     crate::inspect::find_snap(&network.street, points, radius_m, mode)
+}
+
+/// Where a car at a point (`lon`, `lat`, degrees, in this order) is on the
+/// streets: the place on the nearest one a car may use, with the name and
+/// the bearing of the street there. `None` when there is no street within
+/// 1,600 m.
+///
+/// The street is found as that of the origin of a car trip, so that a trip
+/// of [`driving_directions`] from the same point, with the same bearing,
+/// starts at this place, in this direction. (Give it the point and not the
+/// place: at a junction, the place is on every street that meets there.)
+/// Like the ends of a trip, a point only meets streets open to cars in both
+/// directions: a car on a one-way street, as is each side of a motorway, is
+/// placed on the nearest two-way one. [`match_trace`] places points on the
+/// one-way streets too.
+///
+/// With [`SnapParams::bearing`](crate::SnapParams::bearing) the direction is
+/// that of the car, when one of the two agrees with it
+/// ([`StreetPosition::bearing_agrees`](crate::StreetPosition::bearing_agrees)).
+/// See [`find_snap`] for the places of many points, of any mode and within
+/// a radius of your own.
+///
+/// One call looks only at the streets around the point, those within 300 m
+/// and, when there are none, within 1,600 m. Whatever the size of the
+/// network, it takes some tens of microseconds once these streets are in
+/// memory, and less than 100 KB while it runs (20,000 places across Chile:
+/// 34 microseconds on average, 76 KB at most).
+///
+/// [`RouteError::Invalid`] for a point that is not a longitude and a
+/// latitude in degrees and for a bearing out of range.
+///
+/// ```no_run
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use peabiru_core::{snap_to_street, Bearing, Network, SnapParams};
+/// let network = Network::open("sao-paulo.net")?;
+/// let mut p = SnapParams::default();
+/// p.bearing = Some(Bearing::new(135.0));
+/// if let Some(at) = snap_to_street(&network, -46.6290, -23.5563, &p)? {
+///     let street = at.name.as_deref().unwrap_or("(no name)");
+///     println!("on {street}, heading {:.0} degrees", at.bearing);
+/// }
+/// # Ok(())
+/// # }
+/// ```
+pub fn snap_to_street(
+    network: &Network,
+    lon: f64,
+    lat: f64,
+    p: &SnapParams,
+) -> Result<Option<StreetPosition>, RouteError> {
+    crate::inspect::snap_to_street(&network.street, lon, lat, p)
 }
 
 /// The street vertices at an end of some edge (see [`StreetVertices`]),

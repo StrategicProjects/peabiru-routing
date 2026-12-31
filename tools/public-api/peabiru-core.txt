@@ -795,6 +795,27 @@ impl core::marker::Unpin for peabiru_core::AssignedTrips
 impl core::marker::UnsafeUnpin for peabiru_core::AssignedTrips
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::AssignedTrips
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::AssignedTrips
+#[non_exhaustive] pub struct peabiru_core::Bearing
+pub peabiru_core::Bearing::degrees: f64
+pub peabiru_core::Bearing::tolerance: f64
+impl peabiru_core::Bearing
+pub fn peabiru_core::Bearing::new(f64) -> peabiru_core::Bearing
+impl core::clone::Clone for peabiru_core::Bearing
+pub fn peabiru_core::Bearing::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::Bearing
+pub fn peabiru_core::Bearing::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::Bearing
+pub fn peabiru_core::Bearing::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for peabiru_core::Bearing
+impl core::marker::StructuralPartialEq for peabiru_core::Bearing
+impl core::marker::Forget for peabiru_core::Bearing
+impl core::marker::Freeze for peabiru_core::Bearing
+impl core::marker::Send for peabiru_core::Bearing
+impl core::marker::Sync for peabiru_core::Bearing
+impl core::marker::Unpin for peabiru_core::Bearing
+impl core::marker::UnsafeUnpin for peabiru_core::Bearing
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::Bearing
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::Bearing
 #[non_exhaustive] pub struct peabiru_core::Breakdown
 pub peabiru_core::Breakdown::access_time: f64
 pub peabiru_core::Breakdown::egress_time: f64
@@ -1069,9 +1090,11 @@ impl core::marker::UnsafeUnpin for peabiru_core::DistancePairs
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::DistancePairs
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::DistancePairs
 #[non_exhaustive] pub struct peabiru_core::DrivingParams
+pub peabiru_core::DrivingParams::bearings: alloc::vec::Vec<core::option::Option<peabiru_core::Bearing>>
 pub peabiru_core::DrivingParams::cancel: peabiru_core::CancelToken
 pub peabiru_core::DrivingParams::departure_time: i32
 pub peabiru_core::DrivingParams::drop_geometry: bool
+pub peabiru_core::DrivingParams::hierarchy_only: bool
 pub peabiru_core::DrivingParams::max_car_time: i32
 pub peabiru_core::DrivingParams::max_trip_duration: i32
 pub peabiru_core::DrivingParams::n_threads: usize
@@ -2122,6 +2145,22 @@ impl core::marker::Unpin for peabiru_core::Snap
 impl core::marker::UnsafeUnpin for peabiru_core::Snap
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::Snap
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::Snap
+#[non_exhaustive] pub struct peabiru_core::SnapParams
+pub peabiru_core::SnapParams::bearing: core::option::Option<peabiru_core::Bearing>
+impl core::clone::Clone for peabiru_core::SnapParams
+pub fn peabiru_core::SnapParams::clone(&self) -> Self
+impl core::default::Default for peabiru_core::SnapParams
+pub fn peabiru_core::SnapParams::default() -> Self
+impl core::fmt::Debug for peabiru_core::SnapParams
+pub fn peabiru_core::SnapParams::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for peabiru_core::SnapParams
+impl core::marker::Freeze for peabiru_core::SnapParams
+impl core::marker::Send for peabiru_core::SnapParams
+impl core::marker::Sync for peabiru_core::SnapParams
+impl core::marker::Unpin for peabiru_core::SnapParams
+impl core::marker::UnsafeUnpin for peabiru_core::SnapParams
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::SnapParams
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::SnapParams
 #[non_exhaustive] pub struct peabiru_core::SpeedPolygon
 pub peabiru_core::SpeedPolygon::polygons: alloc::vec::Vec<peabiru_core::Polygon>
 pub peabiru_core::SpeedPolygon::priority: f64
@@ -2254,6 +2293,31 @@ impl core::marker::Unpin for peabiru_core::StreetNetwork
 impl core::marker::UnsafeUnpin for peabiru_core::StreetNetwork
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::StreetNetwork
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::StreetNetwork
+#[non_exhaustive] pub struct peabiru_core::StreetPosition
+pub peabiru_core::StreetPosition::bearing: f64
+pub peabiru_core::StreetPosition::bearing_agrees: bool
+pub peabiru_core::StreetPosition::distance_m: f64
+pub peabiru_core::StreetPosition::edge_id: u32
+pub peabiru_core::StreetPosition::lat: f64
+pub peabiru_core::StreetPosition::lon: f64
+pub peabiru_core::StreetPosition::name: core::option::Option<alloc::string::String>
+pub peabiru_core::StreetPosition::osm_id: i64
+pub peabiru_core::StreetPosition::ref: core::option::Option<alloc::string::String>
+impl core::clone::Clone for peabiru_core::StreetPosition
+pub fn peabiru_core::StreetPosition::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::StreetPosition
+pub fn peabiru_core::StreetPosition::eq(&self, &Self) -> bool
+impl core::fmt::Debug for peabiru_core::StreetPosition
+pub fn peabiru_core::StreetPosition::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::StreetPosition
+impl core::marker::Forget for peabiru_core::StreetPosition
+impl core::marker::Freeze for peabiru_core::StreetPosition
+impl core::marker::Send for peabiru_core::StreetPosition
+impl core::marker::Sync for peabiru_core::StreetPosition
+impl core::marker::Unpin for peabiru_core::StreetPosition
+impl core::marker::UnsafeUnpin for peabiru_core::StreetPosition
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::StreetPosition
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::StreetPosition
 #[non_exhaustive] pub struct peabiru_core::StreetVertices
 pub peabiru_core::StreetVertices::bike_sharing: alloc::vec::Vec<bool>
 pub peabiru_core::StreetVertices::index: alloc::vec::Vec<u32>
@@ -2869,6 +2933,7 @@ pub fn peabiru_core::pareto_frontier(&peabiru_core::Network, &[(f64, f64)], &[(f
 pub fn peabiru_core::read_fare_structure(&[u8], &str) -> core::result::Result<peabiru_core::FareStructure, peabiru_core::RouteError>
 pub fn peabiru_core::read_traces(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<alloc::vec::Vec<peabiru_core::Trace>, peabiru_core::RouteError>
 pub fn peabiru_core::setup_fare_structure(&peabiru_core::Network, f64, &str) -> core::result::Result<peabiru_core::FareStructure, peabiru_core::RouteError>
+pub fn peabiru_core::snap_to_street(&peabiru_core::Network, f64, f64, &peabiru_core::SnapParams) -> core::result::Result<core::option::Option<peabiru_core::StreetPosition>, peabiru_core::RouteError>
 pub fn peabiru_core::street_accessibility(&peabiru_core::Network, &[(f64, f64)], &peabiru_core::Destinations<'_>, peabiru_core::Mode, &peabiru_core::RouteParams, &[i32], &peabiru_core::AccessibilityParams) -> core::result::Result<peabiru_core::Accessibility, peabiru_core::RouteError>
 pub fn peabiru_core::street_edge_attributes(&peabiru_core::Network, &[u32]) -> core::result::Result<peabiru_core::StreetEdgeAttributes, peabiru_core::RouteError>
 pub fn peabiru_core::street_edges(&peabiru_core::Network) -> peabiru_core::StreetEdges

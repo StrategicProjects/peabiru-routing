@@ -1,6 +1,7 @@
 //! Maneuvers on streets made by hand, one case each, and what holds of the
 //! directions of any trip on many pairs of the São Paulo sample.
 
+mod bearing;
 pub(crate) mod osrm;
 
 use super::path::{PathEnd, PathStep};
@@ -29,12 +30,14 @@ pub(crate) fn degrees(p: At) -> (f64, f64) {
 }
 
 /// Streets drawn by hand. Every point of a way is a junction, whether or
-/// not another way meets it there.
+/// not another way meets it there, but for those of `bends`.
 #[derive(Default)]
 pub(crate) struct Town {
     pub(crate) ways: Vec<(OwnedTags, Vec<At>)>,
     /// `restriction`, from way, over the junction, to way.
     pub(crate) restrictions: Vec<(&'static str, usize, At, usize)>,
+    /// Points where a way bends and nothing meets it.
+    pub(crate) bends: Vec<At>,
 }
 
 impl Town {
@@ -116,7 +119,10 @@ impl Town {
         let node_ids: Vec<i64> = (1..=nodes.len() as i64).collect();
         network_from_extract_with(
             Extract {
-                ref_counts: vec![2; nodes.len()],
+                ref_counts: nodes
+                    .iter()
+                    .map(|&p| 2 - u32::from(self.bends.iter().any(|&b| fixed(b) == p)))
+                    .collect(),
                 member_nodes_present: node_ids.clone(),
                 member_ways_present: ways.iter().map(|w| w.id).collect(),
                 lat: nodes.iter().map(|p| p.0).collect(),
@@ -1253,7 +1259,9 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
         assert!(cut.abs() < 0.03, "pair {i}: {cut}");
 
         // where each one is, and that there is something to say there
-        let path = car_path(net, &p.itinerary(), from[i], to[i], &mut scratch).unwrap();
+        let origin = (from[i], None);
+        let path = car_path(net, &p.itinerary(), origin, to[i], &mut scratch, true);
+        let path = path.unwrap().unwrap();
         let degrees = |v: usize| [f64::from(net.v_lon[v]) / 1e7, f64::from(net.v_lat[v]) / 1e7];
         let corners: Vec<[f64; 2]> = path.steps[1..]
             .iter()

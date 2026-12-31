@@ -95,7 +95,7 @@
 //!
 //! Every parameter struct ([`BuildOptions`], [`RouteParams`],
 //! [`TransitParams`], [`AccessibilityParams`], [`ItineraryParams`],
-//! [`DrivingParams`], [`MatchParams`], [`LocationParams`],
+//! [`DrivingParams`], [`SnapParams`], [`MatchParams`], [`LocationParams`],
 //! [`FloatingCatchmentParams`]) starts from `Default`
 //! ([`BuildOptions::elevation`] is off by default) and is filled in by
 //! setting its public fields:
@@ -124,7 +124,8 @@
 //! # Inspecting a network
 //!
 //! What a network holds: where points snap to the streets
-//! ([`find_snap`]), the box of the street network
+//! ([`find_snap`], and [`snap_to_street`] for a car, with the street it is
+//! on), the box of the street network
 //! ([`Network::street`], [`StreetNetwork::bbox`]), its vertices and edges ([`street_vertices`],
 //! [`street_edges`]), the names, numbers and destinations of given edges
 //! ([`street_edge_attributes`], on a network built with
@@ -167,7 +168,9 @@
 //! line to the next. It needs a network built with
 //! [`BuildOptions::street_names`]. [`osrm_route`] writes the maneuvers of a
 //! pair in JSON, as the steps of OSRM's route answer, for the programs that
-//! read those.
+//! read those. A trip can start in the direction the car is going
+//! ([`DrivingParams::bearings`]), which [`snap_to_street`] shows on the
+//! street.
 //!
 //! # Map matching
 //!
@@ -299,7 +302,10 @@ pub use fares::{
 pub use gtfs::validate::{gtfs_errors, GtfsErrorPriority, GtfsFeedError};
 pub use guidance::osrm::{DrivingSide, OsrmGeometry, OsrmParams};
 pub use guidance::{DrivingParams, Maneuver, ManeuverJunction, ManeuverModifier, ManeuverType};
-pub use inspect::{Snap, StreetEdgeAttributes, StreetVertices, TransitRoutes, TransitStops};
+pub use inspect::{
+    Snap, SnapParams, StreetEdgeAttributes, StreetPosition, StreetVertices, TransitRoutes,
+    TransitStops,
+};
 pub use isochrone::{
     isochrone_cutoffs, isochrone_lines, isochrone_polygons, isochrone_trip_limit, IsochroneLine,
     IsochronePolygon, Polygon, StreetEdges, TravelTimeSurface, WebMercatorGrid,
@@ -320,7 +326,7 @@ pub use network::{
     apply_transit_scenario, arrival_travel_time_matrix, build_from_bytes,
     build_from_bytes_with_elevation, build_from_dir, build_network, detailed_itineraries,
     detailed_itineraries_noted, driving_directions, expanded_travel_time_matrix, find_snap,
-    match_trace, osrm_match, osrm_route, pareto_frontier, setup_fare_structure,
+    match_trace, osrm_match, osrm_route, pareto_frontier, setup_fare_structure, snap_to_street,
     street_accessibility, street_edge_attributes, street_edges, street_travel_time_matrix,
     street_travel_time_surface, street_vertices, transit_accessibility, transit_patterns,
     transit_routes, transit_scenario_summary, transit_service_dates, transit_stops, transit_supply,
@@ -336,8 +342,8 @@ pub use patterns::{
 };
 pub use saved::cache::{build_from_dir_cached, CacheParams, CachedNetwork, NETWORK_CACHE_FILE};
 pub use street::{
-    BuildOptions, CarSpeeds, LtsChange, LtsLine, Mode, RouteParams, Scenario, SpeedPolygon,
-    StreetEngine, StreetMatrix, StreetNetwork,
+    Bearing, BuildOptions, CarSpeeds, LtsChange, LtsLine, Mode, RouteParams, Scenario,
+    SpeedPolygon, StreetEngine, StreetMatrix, StreetNetwork,
 };
 pub use supply::{
     SupplyBy, SupplyParams, TransitSupply, TransitVehicles, VehicleBlocks, VehiclesInService,

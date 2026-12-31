@@ -42,7 +42,7 @@ pub(crate) use options::trip_options_impl;
 
 use crate::street::link::{find_split, Split};
 use crate::street::p2p::{AlongSegment, Req, Router};
-use crate::street::{Mode, StreetNetwork};
+use crate::street::{Bearing, Mode, StreetNetwork};
 use crate::transit::matrix::TransitData;
 use crate::transit::raptor::TransitMode;
 use crate::{CancelToken, FareStructure, RouteError, TransitLayer};
@@ -582,17 +582,27 @@ impl DirectWay<'_> {
     }
 }
 
+/// The trip needs the search, and it was not to be made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NeedsSearch;
+
 /// `TripPlanner.findDirectPaths` for one mode: the way of the direct trip,
 /// or `None` when a point cannot be linked or the destination is not
 /// reached.
+///
+/// `bearing` is that of a car at the origin: it starts along the direction
+/// of its street that agrees, if one does ([`Bearing::heading`]). Unless
+/// `search`, the trip is by the network's car hierarchy alone, and what that
+/// cannot answer is an error.
 pub(crate) fn direct_way<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
-    o: (f64, f64),
+    (o, bearing): ((f64, f64), Option<Bearing>),
     d: (f64, f64),
     scratch: &mut Vec<u32>,
     via: &mut via::ViaOrders,
-) -> Option<DirectWay<'a>> {
+    search: bool,
+) -> Result<Option<DirectWay<'a>>, NeedsSearch> {
     let mode = p.mode;
     let mut limit = p.trip_limit_min() * 60;
     if !p.transit_modes.is_empty() {
@@ -601,11 +611,17 @@ pub(crate) fn direct_way<'a>(
     let mut router = Router::new(net, mode, p.req(), false);
     router.time_limit = limit;
     via.prepare(&mut router);
-    let os = find_split(net, o.0, o.1, mode, scratch)?;
-    router.set_origin_split(os);
-    let ds = find_split(net, d.0, d.1, mode, scratch)?;
+    let Some(os) = find_split(net, o.0, o.1, mode, scratch) else {
+        return Ok(None);
+    };
+    let heading = bearing.and_then(|b| b.heading(net, &os));
+    router.set_origin_heading(os, heading);
+    let Some(ds) = find_split(net, d.0, d.1, mode, scratch) else {
+        return Ok(None);
+    };
     let last = match by_hierarchy(&mut router, via, &ds) {
         Some(last) => last,
+        None if !search => return Err(NeedsSearch),
         None => {
             router.set_destination(ds);
             router.route();
@@ -621,22 +637,32 @@ pub(crate) fn direct_way<'a>(
     // along the segment always goes straight along it, as the bicycle
     // matrices take it (the search's route can then be faster only by the
     // rounding of the origin's part to whole metres); one walked along it
-    // takes the faster of the two, as the matrices do too.
-    let along = router.along_segment(&os, &ds).filter(|a| match last {
+    // takes the faster of the two, as the matrices do too. A car with a
+    // heading does not go back along the segment, but at a destination at
+    // its own place it already is.
+    let along = router.along_segment(&os, &ds).and_then(|a| match heading {
+        Some(h) if h != a.edge => {
+            let there = os.distance0_mm == ds.distance0_mm;
+            there.then_some(AlongSegment { edge: h, ..a })
+        }
+        _ => Some(a),
+    });
+    let along = along.filter(|a| match last {
         _ if mode == Mode::Bicycle && a.mode == Mode::Bicycle => true,
         Some(l) => a.dur < router.states[l as usize].dur,
         None => true,
     });
-    let route = match along {
-        Some(a) => DirectRoute::Along(a),
-        None => DirectRoute::Search(last?),
+    let route = match (along, last) {
+        (Some(a), _) => DirectRoute::Along(a),
+        (None, Some(last)) => DirectRoute::Search(last),
+        (None, None) => return Ok(None),
     };
-    Some(DirectWay {
+    Ok(Some(DirectWay {
         router,
         origin: os,
         destination: ds,
         route,
-    })
+    }))
 }
 
 /// The search of `router`, whose origin is set, by the network's car
@@ -672,7 +698,8 @@ fn direct_trip(
     scratch: &mut Vec<u32>,
     via: &mut via::ViaOrders,
 ) -> Option<Trip> {
-    let way = direct_way(net, p, o, d, scratch, via)?;
+    // with the search there is no error
+    let way = direct_way(net, p, (o, None), d, scratch, via, true).ok()??;
     let mode = p.mode;
     let (os, ds) = (way.origin, way.destination);
     let (line, edges) = match &way.route {
