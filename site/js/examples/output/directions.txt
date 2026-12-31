@@ -1,41 +1,48 @@
-depart: Viela dos Estudantes, 94 m
-turn right: Rua Helena Zerrener, 87 m
-turn right: Rua Conde de Sarzedas, 74 m
-turn right: Rua Glicério, 151 m
-on ramp right: Zona Sul;Av. 23 de Maio;Zona Oeste, 483 m
+depart: Viaduto do Glicério, 351 m
+new name straight: Viaduto 31 de Março, 609 m
+turn slight left: Elevado;Zona Sul;Zona Oeste, 133 m
+new name straight: Viaduto Antônio Nakashima, 368 m
+turn left: Parque Dom Pedro II, 82 m
+new name straight: Rua Dom Pedro II, 237 m
+turn slight right: (no name), 104 m
+turn slight right: Avenida Prefeito Passos, 222 m
+turn slight right: Rua Teixeira Leite, 289 m
+on ramp slight left: Zona Sul;Av. 23 de Maio;Zona Oeste, 484 m
 new name straight: Avenida Radial Leste-Oeste, 678 m
 new name straight: Viaduto Júlio de Mesquita Filho, 406 m
 new name straight: Rua Quatorze de Julho, 225 m
 new name right: Rua São Domingos, 218 m
-turn left: Rua Major Quedinho, 178 m
-turn right: Rua Santo Antônio, 291 m
+turn left: Rua Major Quedinho, 177 m
+turn right: Rua Santo Antônio, 356 m
+turn right: (no name), 208 m
+turn left: (no name), 195 m
 arrive: Rua Santo Antônio, 0 m
 {
   from_id: '89a8100c00fffff',
   to_id: '89a8100c153ffff',
   step: 2,
-  type: 'turn',
-  modifier: 'right',
+  type: 'new name',
+  modifier: 'straight',
   exit: null,
-  name: 'Rua Helena Zerrener',
+  name: 'Viaduto 31 de Março',
   ref: null,
   destination: null,
   destination_ref: null,
   junction_ref: null,
-  distance: 87,
-  duration: 57,
-  bearing_before: 317,
-  bearing_after: 53,
-  lon: -46.6295382,
-  lat: -23.555208
+  distance: 609,
+  duration: 49,
+  bearing_before: 39,
+  bearing_after: 50,
+  lon: -46.6267876,
+  lat: -23.554261
 }
-Ok 2885 488 Avenida Radial Leste-Oeste, Viaduto Júlio de Mesquita Filho
+Ok 5342 632 Viaduto 31 de Março, Avenida Radial Leste-Oeste
 {
-  location: [ -46.6295382, -23.555208 ],
-  bearing_before: 317,
-  bearing_after: 53,
-  type: 'turn',
-  modifier: 'right'
+  location: [ -46.6267876, -23.554261 ],
+  bearing_before: 39,
+  bearing_after: 50,
+  type: 'new name',
+  modifier: 'straight'
 }
 true true
 true

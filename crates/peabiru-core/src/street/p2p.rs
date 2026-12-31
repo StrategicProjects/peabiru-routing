@@ -43,6 +43,7 @@ use super::labels::cms_to_ms;
 use super::link::Split;
 use super::router::{bicycle_end_mode, bicycle_mode_on, car_turn_cost, Mode};
 use super::StreetNetwork;
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 pub(crate) mod on_edges;
@@ -479,7 +480,9 @@ impl<'a> Router<'a> {
     /// [`Router::set_origin_split`] for a traveller who is on the directed
     /// edge `heading`, one of the two of the split, and goes on along it:
     /// the start state at that edge's end alone. Turning back there is a
-    /// turn like any other.
+    /// turn like any other. A car on a street open to cars one way only must
+    /// be given that way: `None` starts along both edges, whatever they
+    /// allow.
     pub(crate) fn set_origin_heading(&mut self, split: Split, heading: Option<u32>) {
         self.origin_split = Some(split);
         let fwd = split.edge as usize;
@@ -1124,7 +1127,10 @@ impl<'a> Router<'a> {
     /// the edges into `vertex1` onto its reverse. The part of the edge is
     /// timed at the speed of the arriving state's mode, as R5 times it, but
     /// for a bicycle, which travels it as the direction allows
-    /// ([`bicycle_end_mode`], as the travel-time matrices time it).
+    /// ([`bicycle_end_mode`], as the travel-time matrices time it). A car
+    /// comes only by an edge open to cars, which R5 does not ask: both are
+    /// where a point links by [`super::link::find_split`], and one may not
+    /// be by [`super::link::find_split_driving`].
     fn split_candidates(&mut self, split: &Split) -> Vec<St> {
         let net = self.net;
         let mut out = Vec::new();
@@ -1132,6 +1138,9 @@ impl<'a> Router<'a> {
             (split.edge, split.vertex0, split.distance0_mm),
             (split.edge + 1, split.vertex1, split.distance1_mm),
         ] {
+            if !self.may_arrive_by(edge) {
+                continue;
+            }
             for &inc in net.in_edges(from_v as usize) {
                 let Some(list) = self.at_edge.get(&inc).cloned() else {
                     continue;
@@ -1142,6 +1151,12 @@ impl<'a> Router<'a> {
             }
         }
         out
+    }
+
+    /// Whether the search may end on the directed edge `e`, along a part of
+    /// it: a car where cars may go; other modes where the split is.
+    fn may_arrive_by(&self, e: u32) -> bool {
+        self.mode != Mode::Car || self.net.edge_flags[e as usize] & ALLOWS_CAR != 0
     }
 
     /// The state at a split, from the state `id` at the start of the
@@ -1218,7 +1233,7 @@ impl<'a> Router<'a> {
         } else {
             (split.vertex1, split.distance1_mm)
         };
-        if self.states[at as usize].vertex != from {
+        if self.states[at as usize].vertex != from || !self.may_arrive_by(trip.onto) {
             return None;
         }
         let last = self.onto_split(at, trip.onto, dist)?;
@@ -1259,7 +1274,8 @@ impl<'a> Router<'a> {
     /// as for a state the search reaches). The directed edge's permissions
     /// decide as on any other edge (`traverse_with`): a car needs
     /// `ALLOWS_CAR` on it (a one-way street against its direction has no
-    /// such trip), at the edge's speed in that direction (the car matrices
+    /// such trip, but for that of no length, which is along the edge open),
+    /// at the edge's speed in that direction (the car matrices
     /// time the length at the forward direction's speed whatever the edge
     /// allows); a bicycle travels it as the partial edges at the start and
     /// end of a trip ([`bicycle_end_mode`], as the bicycle matrices do):
@@ -1273,7 +1289,10 @@ impl<'a> Router<'a> {
             return None;
         }
         let net = self.net;
-        let forward = d.distance0_mm >= o.distance0_mm;
+        let forward = match d.distance0_mm.cmp(&o.distance0_mm) {
+            Ordering::Equal => self.may_arrive_by(o.edge) || !self.may_arrive_by(o.edge + 1),
+            way => way == Ordering::Greater,
+        };
         let e = if forward { o.edge } else { o.edge + 1 } as usize;
         let flags = net.edge_flags[e];
         let mode = match self.mode {

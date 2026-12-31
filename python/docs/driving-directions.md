@@ -20,19 +20,26 @@ print(steps[["type", "modifier", "name", "destination", "distance", "duration"]]
 ```
 
 ```text
-        type  modifier                             name                         destination  distance  duration
-0     depart      None             Viela dos Estudantes                                None        94        87
-1       turn     right              Rua Helena Zerrener                                None        87        57
-2       turn     right            Rua Conde de Sarzedas                                None        74        17
-3       turn     right                     Rua Glicério                                None       151        24
-4    on ramp     right                             None  Zona Sul;Av. 23 de Maio;Zona Oeste       483        43
-5   new name  straight       Avenida Radial Leste-Oeste                                None       678        52
-6   new name  straight  Viaduto Júlio de Mesquita Filho                                None       406        30
-7   new name  straight            Rua Quatorze de Julho                                None       225        21
-8   new name     right                 Rua São Domingos                                None       218        31
-9       turn      left               Rua Major Quedinho                                None       178        46
-10      turn     right                Rua Santo Antônio                                None       291        81
-11    arrive      None                Rua Santo Antônio                                None         0         0
+        type      modifier                             name                                                destination  distance  duration
+0     depart          None              Viaduto do Glicério  Alternativa Radial Leste;Brás;Parque Dom Pedro;Zona Norte       351        33
+1   new name      straight              Viaduto 31 de Março                                                       None       609        49
+2       turn   slight left                             None                                Elevado;Zona Sul;Zona Oeste       133        10
+3   new name      straight        Viaduto Antônio Nakashima                                                       None       368        33
+4       turn          left              Parque Dom Pedro II                                Elevado;Zona Sul;Zona Oeste        82        35
+5   new name      straight                 Rua Dom Pedro II                                                       None       237        19
+6       turn  slight right                             None                                                       None       104        11
+7       turn  slight right          Avenida Prefeito Passos                                                       None       222        22
+8       turn  slight right               Rua Teixeira Leite                                                    Cambuci       289        38
+9    on ramp   slight left                             None                         Zona Sul;Av. 23 de Maio;Zona Oeste       484        33
+10  new name      straight       Avenida Radial Leste-Oeste                                                       None       678        52
+11  new name      straight  Viaduto Júlio de Mesquita Filho                                                       None       406        30
+12  new name      straight            Rua Quatorze de Julho                                                       None       225        21
+13  new name         right                 Rua São Domingos                                                       None       218        31
+14      turn          left               Rua Major Quedinho                                                       None       177        46
+15      turn         right                Rua Santo Antônio                                                       None       356        45
+16      turn         right                             None                                                       None       208        32
+17      turn          left                             None                                                       None       195        93
+18    arrive          None                Rua Santo Antônio                                                       None         0         0
 ```
 
 As in [Detailed itineraries](itineraries.md), points are paired row by row
@@ -61,20 +68,29 @@ for _, step in steps.iloc[:6].iterrows():
 ```
 
 ```text
-Start on Viela dos Estudantes (94 m)
-Take Rua Helena Zerrener, right (87 m)
-Take Rua Conde de Sarzedas, right (74 m)
-Take Rua Glicério, right (151 m)
-Take Zona Sul;Av. 23 de Maio;Zona Oeste, right (483 m)
-Go on along Avenida Radial Leste-Oeste (678 m)
+Start on Viaduto do Glicério (351 m)
+Go on along Viaduto 31 de Março (609 m)
+Take Elevado;Zona Sul;Zona Oeste, slight left (133 m)
+Go on along Viaduto Antônio Nakashima (368 m)
+Take Parque Dom Pedro II, left (82 m)
+Go on along Rua Dom Pedro II (237 m)
 ```
 
-The way is that of `detailed_itineraries()` with `mode="CAR"`, and the
-durations of a pair add up to the duration of that itinerary. The distances
-and the lines are of what is driven, from where the origin meets the street
-to where the destination does. What gets a maneuver and what does not is in
-the notes of [`driving_directions()`][peabiru.driving_directions]. For the
-directions along a GPS trace or a line, see [Map matching](map-matching.md).
+The way is the fastest one. Each point meets the nearest street that a car may
+use, one-way streets included but not motorways, tunnels and covered ways, and
+the car leaves a one-way street, or arrives by it, in its direction.
+`detailed_itineraries()` and the travel time matrices leave the one-way streets
+out: their points meet the nearest street with two ways. Where both points of a
+pair meet the same streets by either rule, the way is that of
+`detailed_itineraries()` with `mode="CAR"`, and the durations of the pair add
+up to the duration of that itinerary; near one-way streets the two trips can
+start and end on other streets and take other times.
+
+The distances and the lines are of what is driven, from where the origin meets
+the street to where the destination does. What gets a maneuver and what does
+not is in the notes of [`driving_directions()`][peabiru.driving_directions].
+For the directions along a GPS trace or a line, see [Map
+matching](map-matching.md).
 
 ## Large networks
 
@@ -224,16 +240,16 @@ print(json.dumps(route["legs"][0]["steps"][1]["maneuver"], indent=2))
 ```
 
 ```text
-Ok 2885 489 Avenida Radial Leste-Oeste, Viaduto Júlio de Mesquita Filho
+Ok 5342 633 Viaduto 31 de Março, Avenida Radial Leste-Oeste
 {
   "location": [
-    -46.6295382,
-    -23.555208
+    -46.6267876,
+    -23.554261
   ],
-  "bearing_before": 317,
-  "bearing_after": 53,
-  "type": "turn",
-  "modifier": "right"
+  "bearing_before": 39,
+  "bearing_after": 50,
+  "type": "new name",
+  "modifier": "straight"
 }
 ```
 

@@ -3,7 +3,8 @@
 use super::*;
 use crate::guidance::tests::scattered;
 use crate::itinerary::{compacted, detailed_itineraries_noted, ItineraryParams};
-use crate::street::link::tests::Rng;
+use crate::street::flags::ALLOWS_CAR;
+use crate::street::link::{find_split_driving, tests::Rng};
 
 /// Points along a line every `step` metres, each up to `off` metres away
 /// from it to the north or the south, and to the east or the west.
@@ -129,7 +130,10 @@ fn a_matched_line_takes_the_time_of_its_trip() {
     let trips =
         crate::guidance::driving_directions(net, &points[..300], &points[300..], &p).unwrap();
     let (mut compared, mut turns) = (0, 0);
-    for rows in trips.iter().filter(|rows| !rows.is_empty()) {
+    for (pair, rows) in trips.iter().enumerate() {
+        if rows.is_empty() {
+            continue;
+        }
         let line = rows.iter().flat_map(|m| &m.geometry);
         let line: Vec<(f64, f64)> = line.map(|p| (p[1], p[0])).collect();
         let mut p = MatchParams::default();
@@ -145,10 +149,18 @@ fn a_matched_line_takes_the_time_of_its_trip() {
             "{metres} {s:?}"
         );
         // a street that a trip ends on for less than a metre is left out,
-        // and with it the turn onto it, 10 or 30 seconds: so at both ends
+        // and with it the turn onto it, 10 or 30 seconds: so at both ends.
+        // Turning back, 90, is where the destination is at the junction that
+        // a one-way street leaves, and the car comes the other way
         let more = seconds - s.duration.unwrap();
+        let back = (90..=95).contains(&more) && {
+            let (lat, lon) = points[300 + pair];
+            let end = find_split_driving(net, lat, lon, &mut Vec::new()).unwrap();
+            let open = |e: u32| net.edge_flags[e as usize] & ALLOWS_CAR != 0;
+            open(end.edge) != open(end.edge + 1) && end.distance0_mm.min(end.distance1_mm) < 1000
+        };
         assert!(
-            (-1..=5).contains(&more) || (10..=70).contains(&more),
+            (-1..=5).contains(&more) || (10..=70).contains(&more) || back,
             "{more} {s:?}"
         );
         turns += usize::from(more > 5);

@@ -1522,12 +1522,16 @@ fn a_saved_network_stands_for_its_directory() {
 }
 
 /// Driving directions, as CSV and as GeoJSON, that take the time of the car
-/// itinerary; refused on a network without street names.
+/// itinerary, between points that meet no one-way street; refused on a
+/// network without street names.
 #[test]
 fn directions_of_a_car_trip() {
     let od = |name: &str, row: &str| file(name, &format!("id,lon,lat\n{row}\n"));
-    let o = od("way-o.csv", "a,-46.6290,-23.5563");
-    let d = od("way-d.csv", "b,-46.6421,-23.5677\nc,-46.6290,-23.5563");
+    let o = od("way-o.csv", "a,-46.6288744,-23.5532451");
+    let d = od(
+        "way-d.csv",
+        "b,-46.6378178,-23.5451540\nc,-46.6288744,-23.5532451",
+    );
     let call = |command: &str, extra: &[&str]| {
         let mut a = vec![command, SPO, "--origins", &o, "--destinations", &d, "-q"];
         a.extend(extra);
@@ -1633,11 +1637,12 @@ fn directions_of_a_car_trip() {
 }
 
 /// Map matching of the line of a car trip, from every kind of file: the
-/// edges and the directions of the trip come back.
+/// edges and the directions of the trip come back. (Its ends meet no one-way
+/// street, for the directions to be of the same trip.)
 #[test]
 fn a_trip_matched_to_the_streets() {
-    let o = file("match-o.csv", "id,lon,lat\na,-46.6290,-23.5563\n");
-    let d = file("match-d.csv", "id,lon,lat\nb,-46.6421,-23.5677\n");
+    let o = file("match-o.csv", "id,lon,lat\na,-46.6288744,-23.5532451\n");
+    let d = file("match-d.csv", "id,lon,lat\nb,-46.6378178,-23.5451540\n");
     let od = [SPO, "--origins", &o, "--destinations", &d, "-q"];
     let trip = ok(&run(&[
         &["itineraries"][..],

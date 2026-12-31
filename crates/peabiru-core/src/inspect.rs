@@ -6,7 +6,7 @@
 use crate::street::bearing::Taken;
 use crate::street::flags::{LINK, ROUNDABOUT};
 use crate::street::geom::FIXED_FACTOR;
-use crate::street::link::{find_split, find_split_radius};
+use crate::street::link::{find_split_driving, find_split_radius};
 use crate::street::vertex_flags::PARK_AND_RIDE;
 use crate::street::{class_name, Bearing, Mode, StreetNetwork};
 use crate::transit::matrix::{check_date, weekday};
@@ -94,9 +94,11 @@ pub struct StreetPosition {
     /// [`edge_id`](Self::edge_id): degrees from north, from 0 to less than
     /// 360. See [`Bearing`] for what is measured.
     pub bearing: f64,
-    /// Whether a bearing was given and this is the only direction of the
-    /// street that agrees with it: the one a trip with the same bearing
-    /// starts along. When false such a trip may start along either.
+    /// Whether a bearing was given and this is the only direction, of those
+    /// the street is open to cars in, that agrees with it: a trip with the
+    /// same bearing starts along it. When false such a trip may start along
+    /// either, or, on a one-way street, along this one all the same: the car
+    /// is then likely on another street.
     pub bearing_agrees: bool,
     /// The OpenStreetMap way the street is part of.
     pub osm_id: i64,
@@ -110,21 +112,21 @@ pub struct StreetPosition {
 /// The work of [`crate::snap_to_street`].
 pub(crate) fn snap_to_street(
     net: &StreetNetwork,
-    lon: f64,
     lat: f64,
+    lon: f64,
     p: &SnapParams,
 ) -> Result<Option<StreetPosition>, RouteError> {
     // a NaN is on no side of a limit
     if !(lat.abs() <= 90.0 && lon.abs() <= 180.0) {
         return Err(RouteError::Invalid(format!(
-            "the point is not a place in degrees: lon {lon}, lat {lat}"
+            "the point is not a place in degrees: lat {lat}, lon {lon}"
         )));
     }
     if let Some(Err(why)) = p.bearing.map(|b| b.check()) {
         return Err(RouteError::Invalid(format!("bearing: {why}")));
     }
     // as the origin of a car trip
-    let Some(split) = find_split(net, lat, lon, Mode::Car, &mut Vec::new()) else {
+    let Some(split) = find_split_driving(net, lat, lon, &mut Vec::new()) else {
         return Ok(None);
     };
     let taken = Taken::at(net, &split, p.bearing);

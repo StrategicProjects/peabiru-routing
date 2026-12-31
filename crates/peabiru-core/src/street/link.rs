@@ -324,6 +324,18 @@ pub fn link_flag(mode: super::Mode) -> u32 {
     }
 }
 
+/// The directions in which a mode must be allowed on a street for a point to
+/// link to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Open {
+    /// Both, as R5 has it: whoever starts there may go either way, and the
+    /// matrices, isochrones and itineraries need not ask which.
+    BothWays,
+    /// One at least: the ends of the driving directions
+    /// ([`find_split_driving`]).
+    OneWay,
+}
+
 /// Link a point to the nearest eligible edge, first within 300 m then within
 /// 1600 m (R5 `StreetLayer.findSplit`). `scratch` is a reusable buffer.
 pub fn find_split(
@@ -333,8 +345,35 @@ pub fn find_split(
     mode: super::Mode,
     scratch: &mut Vec<u32>,
 ) -> Option<Split> {
-    find_split_radius(net, lat, lon, INITIAL_LINK_RADIUS_M, mode, scratch)
-        .or_else(|| find_split_radius(net, lat, lon, LINK_RADIUS_M, mode, scratch))
+    find_split_open(net, lat, lon, mode, Open::BothWays, scratch)
+}
+
+/// [`find_split`] for a car that is told the way: the nearest edge that cars
+/// may use in one direction at least, by the same radii and the same rule
+/// between equals. Of a one-way street only the open direction may be left
+/// along and arrived by: [`Router::set_origin_heading`](super::p2p::Router::set_origin_heading)
+/// is told it ([`heading`](super::bearing::heading)), and the searches see
+/// to the destination.
+pub(crate) fn find_split_driving(
+    net: &StreetNetwork,
+    lat: f64,
+    lon: f64,
+    scratch: &mut Vec<u32>,
+) -> Option<Split> {
+    find_split_open(net, lat, lon, super::Mode::Car, Open::OneWay, scratch)
+}
+
+fn find_split_open(
+    net: &StreetNetwork,
+    lat: f64,
+    lon: f64,
+    mode: super::Mode,
+    open: Open,
+    scratch: &mut Vec<u32>,
+) -> Option<Split> {
+    [INITIAL_LINK_RADIUS_M, LINK_RADIUS_M]
+        .into_iter()
+        .find_map(|radius| find_split_within(net, lat, lon, radius, (mode, open), scratch))
 }
 
 /// Points linked per batch by [`link_points`].
@@ -380,6 +419,17 @@ pub fn find_split_radius(
     mode: super::Mode,
     scratch: &mut Vec<u32>,
 ) -> Option<Split> {
+    find_split_within(net, lat, lon, radius_m, (mode, Open::BothWays), scratch)
+}
+
+fn find_split_within(
+    net: &StreetNetwork,
+    lat: f64,
+    lon: f64,
+    radius_m: f64,
+    by: (super::Mode, Open),
+    scratch: &mut Vec<u32>,
+) -> Option<Split> {
     let fixed_lat = java_int(lat * FIXED_FACTOR);
     let fixed_lon = java_int(lon * FIXED_FACTOR);
     let cos_lat = lat.to_radians().cos();
@@ -394,7 +444,7 @@ pub fn find_split_radius(
     );
     scratch.sort_unstable();
     scratch.dedup();
-    select_split(net, lat, lon, radius_m, mode, scratch)
+    select_split(net, lat, lon, radius_m, by, scratch)
 }
 
 /// The nearest eligible pair among `candidates` within the radius, ties to
@@ -405,7 +455,7 @@ fn select_split(
     lat: f64,
     lon: f64,
     radius_m: f64,
-    mode: super::Mode,
+    (mode, open): (super::Mode, Open),
     candidates: &[u32],
 ) -> Option<Split> {
     let fixed_lat = java_int(lat * FIXED_FACTOR);
@@ -419,7 +469,12 @@ fn select_split(
     let mut best: Option<(i64, usize, usize, f64, i32, i32)> = None;
     for &k in candidates {
         let k = k as usize;
-        if net.edge_flags[2 * k] & flag != flag || net.edge_flags[2 * k + 1] & flag != flag {
+        let allowed = |e: usize| net.edge_flags[e] & flag == flag;
+        let eligible = match open {
+            Open::BothWays => allowed(2 * k) && allowed(2 * k + 1),
+            Open::OneWay => allowed(2 * k) || allowed(2 * k + 1),
+        };
+        if !eligible {
             continue;
         }
         let mut prev: Option<(i32, i32)> = None;
@@ -598,7 +653,8 @@ pub(crate) mod tests {
                 for mode in [Mode::Walk, Mode::Car] {
                     for radius in [INITIAL_LINK_RADIUS_M, LINK_RADIUS_M] {
                         let indexed = find_split_radius(&net, lat, lon, radius, mode, &mut scratch);
-                        let every = select_split(&net, lat, lon, radius, mode, &all);
+                        let every =
+                            select_split(&net, lat, lon, radius, (mode, Open::BothWays), &all);
                         assert_eq!(indexed, every, "({lat}, {lon}) radius {radius}");
                         checked += usize::from(every.is_some());
                     }
@@ -643,7 +699,7 @@ pub(crate) mod tests {
                 for radius in [INITIAL_LINK_RADIUS_M, LINK_RADIUS_M] {
                     assert_eq!(
                         find_split_radius(&net, lat, lon, radius, Mode::Walk, &mut scratch),
-                        select_split(&net, lat, lon, radius, Mode::Walk, &all)
+                        select_split(&net, lat, lon, radius, (Mode::Walk, Open::BothWays), &all)
                     );
                 }
             }

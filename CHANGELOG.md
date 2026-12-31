@@ -42,7 +42,7 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 ### Driving directions (all packages)
 
 - `driving_directions()` in the core and `peabiru directions` on the command
-  line give what a driver is told along the car itinerary of each pair, one
+  line give what a driver is told along the fastest car trip of each pair, one
   row per maneuver: `type` (`depart`, `turn`, `continue`, `new name`, `merge`,
   `on ramp`, `off ramp`, `fork`, `end of road`, `roundabout`, `exit
   roundabout`, `arrive`) and `modifier` (`slight left`, `right`, `uturn`, ...),
@@ -52,6 +52,14 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   line to the next one; the bearings before and after it, and where it
   happens. The core also gives the streets that meet there and which of them a
   car may take (`ManeuverJunction`).
+- Each point meets the nearest street that a car may use, one-way streets
+  included, and leaves or enters a one-way street in its direction only.
+  Motorways, tunnels and covered ways are not met, as in the itineraries and
+  matrices.
+  `detailed_itineraries()`, matrices, accessibility and isochrones go on
+  meeting the nearest street with two ways: the seconds of the directions are
+  those of the car itinerary where both points meet the same streets by either
+  rule, and near one-way streets they can differ.
 - A bend where no other street meets is not told, nor is going straight on,
   nor staying on a road that a ramp leaves; ramps are the links of motorways
   and trunk roads, and those of lesser roads are streets to turn onto;
@@ -230,15 +238,14 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   with a tolerance (`Bearing`, 90 degrees by default). The point meets its
   street as before, and the trip starts only along the direction of the
   street that agrees with the bearing at that place; when neither direction
-  does, or both do, it starts along either, as without a bearing. Turning
-  back is a turn at the next junction. The times are the same with the car
-  hierarchy and without it.
+  does, or both do, it starts along either, as without a bearing, and on a
+  one-way street in the direction of the street. Turning back is a turn at the
+  next junction. The times are the same with the car hierarchy and without it.
 - `snap_to_street()` gives the place of a point on the nearest street a car
-  may use, by the rule of the origin of a car trip: where it is, the metres
-  to it, the name and number of the street, its bearing there in the
-  direction of the car, the OpenStreetMap way and the street edge.
-- As the ends of any car trip, both take the nearest street open to cars in
-  both directions, not a one-way one.
+  may use, one-way or not, by the rule of the origin of the directions: where
+  it is, the metres to it, the name and number of the street, its bearing
+  there in the direction of the car, whether that of the car agrees with it,
+  the OpenStreetMap way and the street edge.
 - `DrivingParams::hierarchy_only` makes `driving_directions()` give an error
   where it would leave the car hierarchy for the search, whose tables grow
   with the network: for devices with little memory.

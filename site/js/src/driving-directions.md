@@ -33,11 +33,19 @@ language; the columns are described in
 [`ManeuverRow`](api.md#ManeuverRow), and what gets a maneuver and what does
 not in [`drivingDirections()`](api.md#drivingDirections).
 
-The way is that of `detailedItineraries()` with `mode: "CAR"`, and the
-durations of a pair add up to the duration of that itinerary. The distances
-and the lines are of what is driven, from where the origin meets the street
-to where the destination does. For the directions along a GPS trace or a
-line, see [Map matching](map-matching.md).
+The way is the fastest one. Each point meets the nearest street that a car may
+use, one-way streets included but not motorways, tunnels and covered ways, and
+the car leaves a one-way street, or arrives by it, in its direction.
+`detailedItineraries()` and the travel time matrices leave the one-way streets
+out: their points meet the nearest street with two ways. Where both points of a
+pair meet the same streets by either rule, the way is that of
+`detailedItineraries()` with `mode: "CAR"`, and the durations of the pair add
+up to the duration of that itinerary; near one-way streets the two trips can
+start and end on other streets and take other times.
+
+The distances and the lines are of what is driven, from where the origin meets
+the street to where the destination does. For the directions along a GPS trace
+or a line, see [Map matching](map-matching.md).
 
 ## Large networks
 

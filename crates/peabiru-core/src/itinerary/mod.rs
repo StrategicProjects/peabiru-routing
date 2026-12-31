@@ -40,7 +40,8 @@ pub(crate) use links::list_text as id_list;
 use options::expected_wait_itineraries;
 pub(crate) use options::trip_options_impl;
 
-use crate::street::link::{find_split, Split};
+use crate::street::bearing::heading;
+use crate::street::link::{find_split, find_split_driving, Split};
 use crate::street::p2p::{AlongSegment, Req, Router};
 use crate::street::{Bearing, Mode, StreetNetwork};
 use crate::transit::matrix::TransitData;
@@ -582,6 +583,20 @@ impl DirectWay<'_> {
     }
 }
 
+/// What the trip of a car that is told the way has of its own.
+///
+/// Its two points may be on one-way streets ([`find_split_driving`]), each
+/// left along and arrived by in the direction open to cars.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Drive {
+    /// The bearing of the car at the origin: of a street open both ways it
+    /// starts along the direction that agrees, if one does ([`heading`]).
+    pub(crate) bearing: Option<Bearing>,
+    /// Whether to search where the network's car hierarchy cannot answer.
+    /// If not, that is an error.
+    pub(crate) search: bool,
+}
+
 /// The trip needs the search, and it was not to be made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NeedsSearch;
@@ -590,18 +605,16 @@ pub(crate) struct NeedsSearch;
 /// or `None` when a point cannot be linked or the destination is not
 /// reached.
 ///
-/// `bearing` is that of a car at the origin: it starts along the direction
-/// of its street that agrees, if one does ([`Bearing::heading`]). Unless
-/// `search`, the trip is by the network's car hierarchy alone, and what that
-/// cannot answer is an error.
+/// With `drive`, the trip is that of a car that is told the way
+/// ([`Drive`]); without it, that of the itineraries.
 pub(crate) fn direct_way<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
-    (o, bearing): ((f64, f64), Option<Bearing>),
+    o: (f64, f64),
     d: (f64, f64),
     scratch: &mut Vec<u32>,
     via: &mut via::ViaOrders,
-    search: bool,
+    drive: Option<Drive>,
 ) -> Result<Option<DirectWay<'a>>, NeedsSearch> {
     let mode = p.mode;
     let mut limit = p.trip_limit_min() * 60;
@@ -611,17 +624,22 @@ pub(crate) fn direct_way<'a>(
     let mut router = Router::new(net, mode, p.req(), false);
     router.time_limit = limit;
     via.prepare(&mut router);
-    let Some(os) = find_split(net, o.0, o.1, mode, scratch) else {
+    debug_assert!(drive.is_none() || mode == Mode::Car);
+    let mut link = |p: (f64, f64)| match drive {
+        Some(_) => find_split_driving(net, p.0, p.1, scratch),
+        None => find_split(net, p.0, p.1, mode, scratch),
+    };
+    let Some(os) = link(o) else {
         return Ok(None);
     };
-    let heading = bearing.and_then(|b| b.heading(net, &os));
+    let heading = drive.and_then(|by| heading(net, &os, by.bearing));
     router.set_origin_heading(os, heading);
-    let Some(ds) = find_split(net, d.0, d.1, mode, scratch) else {
+    let Some(ds) = link(d) else {
         return Ok(None);
     };
     let last = match by_hierarchy(&mut router, via, &ds) {
         Some(last) => last,
-        None if !search => return Err(NeedsSearch),
+        None if drive.is_some_and(|by| !by.search) => return Err(NeedsSearch),
         None => {
             router.set_destination(ds);
             router.route();
@@ -699,7 +717,7 @@ fn direct_trip(
     via: &mut via::ViaOrders,
 ) -> Option<Trip> {
     // with the search there is no error
-    let way = direct_way(net, p, (o, None), d, scratch, via, true).ok()??;
+    let way = direct_way(net, p, o, d, scratch, via, None).ok()??;
     let mode = p.mode;
     let (os, ds) = (way.origin, way.destination);
     let (line, edges) = match &way.route {

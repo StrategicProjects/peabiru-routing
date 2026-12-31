@@ -196,9 +196,8 @@ impl CarHierarchy {
     /// `starts` are the search's own start states, one or two: a directed
     /// edge, at the end of which the car is after so many seconds, in no
     /// restriction but those that start on it. The trip ends on `to`'s
-    /// edge, entered from either end, after a turn that no restriction the
-    /// car is in may forbid; whether a car may use that edge in that
-    /// direction is not looked at, again as in the search.
+    /// edge, entered from either end that a car may enter it by, after a
+    /// turn that no restriction the car is in may forbid.
     ///
     /// The limit: the search keeps a state only when its time is below it,
     /// except the start states, and times only grow. So a trip counts when
@@ -223,6 +222,9 @@ impl CarHierarchy {
             (to.edge, to.vertex0, to.distance0_mm),
             (to.edge + 1, to.vertex1, to.distance1_mm),
         ] {
+            if net.edge_flags[onto as usize] & super::flags::ALLOWS_CAR == 0 {
+                continue;
+            }
             let speed = f64::from(cms_to_ms(net.edge_speed_cms[onto as usize]));
             let along = (f64::from(mm) / 1000.0 / speed + 0.5).floor() as i32;
             for &e in net.in_edges(vertex as usize) {

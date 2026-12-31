@@ -122,14 +122,28 @@ def test_the_osrm_format_is_the_text_of_the_command_line(way):
     assert way(format="osrm", geometry="polyline")["osrm"].iloc[0] != x["osrm"].iloc[0]
 
 
-def test_the_durations_are_those_of_the_car_itineraries(named):
+def test_the_durations_are_those_of_the_car_itineraries_with_the_same_ends(named):
     pts = peabiru.sample_points()
     options = dict(all_to_all=True, drop_geometry=True, walk_speed=5, n_threads=2)
-    x = peabiru.driving_directions(named, pts, pts.iloc[:4], **options)
-    trips = peabiru.detailed_itineraries(named, pts, pts.iloc[:4], mode="CAR", **options)
-    seconds = x.groupby(["from_id", "to_id"], sort=False)["duration"].sum()
+    x = peabiru.driving_directions(named, pts, pts, **options)
+    trips = peabiru.detailed_itineraries(named, pts, pts, mode="CAR", **options)
+    pairs = x.groupby(["from_id", "to_id"], sort=False)
+    seconds = pairs["duration"].sum()
     assert list(seconds.index) == list(zip(trips["from_id"], trips["to_id"]))
-    assert np.abs(seconds.to_numpy() / 60 - trips["total_duration"].to_numpy()).max() <= 0.0501
+    # an itinerary starts and ends where find_snap() says, on streets with two
+    # ways, and the directions on one-way streets too when these are nearer
+    snap = peabiru.find_snap(named, pts, mode="CAR").set_index("point_id")
+
+    def usual(ids, rows):
+        there = snap.loc[ids]
+        return ((np.abs(rows["lon"].to_numpy() - there["snap_lon"].to_numpy()) < 2e-7)
+                & (np.abs(rows["lat"].to_numpy() - there["snap_lat"].to_numpy()) < 2e-7))
+
+    same = usual(trips["from_id"], pairs.head(1)) & usual(trips["to_id"], pairs.tail(1))
+    assert same.sum() == 25
+    off = np.abs(seconds.to_numpy() / 60 - trips["total_duration"].to_numpy())
+    assert off[same].max() <= 0.0501
+    assert off[~same].max() > 1
 
 
 def test_limits_and_scenarios(way):

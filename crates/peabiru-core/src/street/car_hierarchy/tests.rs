@@ -112,14 +112,13 @@ pub(crate) fn random_network(rng: &mut Rng) -> StreetNetwork {
     net
 }
 
-/// A place on every pair a car may be on both ways, as points are linked,
-/// or at least one way (`any`), for the starts with a heading.
-fn places(net: &StreetNetwork, rng: &mut Rng, any: bool) -> Vec<Split> {
+/// A place on every pair a car may be on one way or both, as the points of
+/// the driving directions are linked.
+fn places(net: &StreetNetwork, rng: &mut Rng) -> Vec<Split> {
     let mut out = Vec::new();
     for k in 0..net.pair_from.len() {
         let (a, b) = (net.edge_flags[2 * k], net.edge_flags[2 * k + 1]);
-        let open = if any { a | b } else { a & b };
-        if open & ALLOWS_CAR == 0 || a & LINK != 0 {
+        if (a | b) & ALLOWS_CAR == 0 || a & LINK != 0 {
             continue;
         }
         let mm = net.pair_length_mm[k];
@@ -157,6 +156,8 @@ fn router<'a>(net: &'a StreetNetwork, o: &Split, heading: Option<u32>, limit: i3
 #[derive(Default, Debug)]
 struct Seen {
     trips: usize,
+    /// Of these, those that start or end on a one-way street.
+    one_way: usize,
     none: usize,
     /// Trips a limit makes slower than with none.
     slowed: usize,
@@ -170,14 +171,15 @@ fn compare(net: &StreetNetwork, rng: &mut Rng, seen: &mut Seen, seed: u64) {
     seen.extra_nodes += made.extra_nodes;
     seen.shortcuts += made.shortcuts;
     let mut s = Scratch::new();
-    let to = places(net, rng, false);
-    let mut from: Vec<(Split, Option<u32>)> = to.iter().map(|&o| (o, None)).collect();
-    for o in places(net, rng, true) {
-        for e in [o.edge, o.edge + 1] {
-            if net.edge_flags[e as usize] & ALLOWS_CAR != 0 {
-                from.push((o, Some(e)));
-            }
-        }
+    let to = places(net, rng);
+    let open = |e: u32| net.edge_flags[e as usize] & ALLOWS_CAR != 0;
+    let both = |s: &Split| open(s.edge) && open(s.edge + 1);
+    // with a heading or, where there are two ways, without
+    let mut from: Vec<(Split, Option<u32>)> = Vec::new();
+    from.extend(to.iter().filter(|o| both(o)).map(|&o| (o, None)));
+    for o in places(net, rng) {
+        let ways = [o.edge, o.edge + 1].into_iter().filter(|&e| open(e));
+        from.extend(ways.map(|e| (o, Some(e))));
     }
     for (o, heading) in &from {
         for d in &to {
@@ -210,6 +212,8 @@ fn compare(net: &StreetNetwork, rng: &mut Rng, seen: &mut Seen, seed: u64) {
                 assert_eq!(Some(replay.states[last as usize].dur), want);
                 let on = replay.path(last);
                 assert_eq!(on.len(), trip.edges.len() + 1);
+                assert!(open(trip.onto) && trip.edges.iter().all(|&e| open(e)));
+                seen.one_way += usize::from(!both(o) || !both(d));
             }
         }
     }
@@ -229,6 +233,7 @@ fn trips_equal_the_search_on_random_networks() {
     }
     println!("{seen:?}");
     assert!(seen.trips > 100_000 && seen.none > 1_000 && seen.slowed > 1_000);
+    assert!(seen.one_way > 100_000);
     assert!(seen.extra_nodes > 1_000 && seen.shortcuts > 10_000);
 }
 
@@ -353,8 +358,8 @@ fn same_trips(plain: &Network, fast: &Network, o: &[Pt], d: &[Pt], limits: &[i32
 /// the same pairs have one, of the same seconds, by the hierarchy alone and
 /// by the search. And against the trips without: those with a bearing and
 /// with the opposite one are the trips of the two directions, the faster of
-/// which is the trip without. Returns the trips compared, and how many are
-/// slower for their bearing.
+/// which is the trip without. Returns the trips compared, how many are
+/// slower for their bearing, and how many start on a one-way street.
 fn same_trips_by_bearing(
     plain: &Network,
     fast: &Network,
@@ -362,8 +367,8 @@ fn same_trips_by_bearing(
     d: &[Pt],
     limit: i32,
     rng: &mut Rng,
-) -> (usize, usize) {
-    use crate::itinerary::{direct_way, via::ViaOrders, DirectRoute};
+) -> (usize, usize, usize) {
+    use crate::itinerary::{direct_way, via::ViaOrders, DirectRoute, Drive};
     use crate::Bearing;
     let p = crate::ItineraryParams {
         mode: Mode::Car,
@@ -375,7 +380,8 @@ fn same_trips_by_bearing(
     let mut trip = |net: &Network, a: Pt, bearing, b: Pt, search: bool| {
         let via = &mut ViaOrders::default();
         let net = net.street();
-        let way = direct_way(net, &p, (a, bearing), b, &mut scratch, via, search);
+        let drive = Some(Drive { bearing, search });
+        let way = direct_way(net, &p, a, b, &mut scratch, via, drive);
         let way = way.expect("the hierarchy answers")?;
         let first = match &way.route {
             DirectRoute::Along(a) => a.edge,
@@ -386,7 +392,7 @@ fn same_trips_by_bearing(
         };
         Some((way.seconds(), first))
     };
-    let (mut trips, mut slower) = (0, 0);
+    let (mut trips, mut slower, mut one_way) = (0, 0, 0);
     for (i, (&a, &b)) in o.iter().zip(d).enumerate() {
         let what = format!("pair {i}, {limit} min");
         let of = |t: Option<(i32, u32)>| t.map(|t| t.0);
@@ -401,9 +407,12 @@ fn same_trips_by_bearing(
             let snap = crate::SnapParams {
                 bearing: Some(bearing),
             };
-            let on = crate::snap_to_street(fast, a.1, a.0, &snap).unwrap();
+            let on = crate::snap_to_street(fast, a.0, a.1, &snap).unwrap();
             if let Some(on) = on {
-                assert!(on.bearing_agrees);
+                let flags = &fast.street().edge_flags;
+                let back = flags[(on.edge_id ^ 1) as usize] & ALLOWS_CAR != 0;
+                assert!(on.bearing_agrees || !back);
+                one_way += usize::from(slow.is_some() && !back);
                 for first in [slow, quick].into_iter().flatten() {
                     assert_eq!(first.1, on.edge_id, "{what}, {degrees}");
                 }
@@ -414,9 +423,12 @@ fn same_trips_by_bearing(
         }
         assert_eq!(each.into_iter().flatten().min(), free, "{what}");
     }
-    eprintln!("{trips} trips with a bearing, {slower} slower for it, {limit} min");
+    eprintln!(
+        "{trips} trips with a bearing, {slower} slower for it, {one_way} from one-way streets, \
+         {limit} min"
+    );
     assert!(fast.street().car_bound.get().is_none());
-    (trips, slower)
+    (trips, slower, one_way)
 }
 
 fn all_pairs(pts: &[Pt]) -> (Vec<Pt>, Vec<Pt>) {
@@ -444,8 +456,8 @@ fn itineraries_and_directions_on_the_sample_take_the_same_seconds() {
     let (o, d) = all_pairs(&pts);
     assert!(same_trips(&plain, &fast, &o, &d, &[5, 10, 60]) > 2_000);
     for limit in [10, 60] {
-        let (trips, slower) = same_trips_by_bearing(&plain, &fast, &o, &d, limit, &mut rng);
-        assert!(trips > 1_500 && slower > 500, "{trips} {slower}");
+        let (trips, slower, _) = same_trips_by_bearing(&plain, &fast, &o, &d, limit, &mut rng);
+        assert!(trips > 1_500 && slower > 200, "{trips} {slower}");
     }
 
     // with public transport too, the direct trip has the time limit of the
@@ -553,9 +565,16 @@ fn directions_of_the_hierarchy_alone() {
 #[test]
 fn itineraries_with_turn_restrictions_and_scenarios() {
     let mut extra = 0;
-    let mut with_bearing = (0, 0);
+    let mut with_bearing = (0, 0, 0);
     for seed in 1..=30 {
-        let net = crate::street::p2p::tests::restricted_grid(seed);
+        let mut net = crate::street::p2p::tests::restricted_grid(seed);
+        // a third of the blocks one-way, on two grids of three
+        let mut ways = Rng(seed + 1000);
+        for k in 0..net.pair_from.len() {
+            if seed % 3 != 0 && below(&mut ways, 3) == 0 {
+                net.edge_flags[2 * k + below(&mut ways, 2)] &= !ALLOWS_CAR;
+            }
+        }
         let (_, made) = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
         extra += made.extra_nodes;
         let mut rng = Rng(seed + 100);
@@ -569,7 +588,8 @@ fn itineraries_with_turn_restrictions_and_scenarios() {
         same_trips(&plain, &fast, &o, &d, &[1, 2, 120]);
         for limit in [2, 120] {
             let n = same_trips_by_bearing(&plain, &fast, &o, &d, limit, &mut rng);
-            with_bearing = (with_bearing.0 + n.0, with_bearing.1 + n.1);
+            let sum = with_bearing;
+            with_bearing = (sum.0 + n.0, sum.1 + n.1, sum.2 + n.2);
         }
 
         let lts = crate::Scenario {
@@ -598,7 +618,7 @@ fn itineraries_with_turn_restrictions_and_scenarios() {
     }
     assert!(extra > 100, "{extra}");
     eprintln!("{with_bearing:?}");
-    assert!(with_bearing.0 > 10_000 && with_bearing.1 > 2_000);
+    assert!(with_bearing.0 > 10_000 && with_bearing.1 > 2_000 && with_bearing.2 > 2_000);
 }
 
 /// On the Porto Alegre sample, every pair of 60 points (when it is there).
@@ -617,7 +637,7 @@ fn itineraries_on_a_city_take_the_same_seconds() {
         .collect();
     let (o, d) = all_pairs(&pts);
     assert!(same_trips(&plain, &fast, &o, &d, &[10, 60]) > 3_000);
-    let (trips, slower) = same_trips_by_bearing(&plain, &fast, &o, &d, 60, &mut rng);
+    let (trips, slower, _) = same_trips_by_bearing(&plain, &fast, &o, &d, 60, &mut rng);
     assert!(trips > 3_000 && slower > 1_000, "{trips} {slower}");
 }
 

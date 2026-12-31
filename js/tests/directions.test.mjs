@@ -91,17 +91,39 @@ test("workers give the same directions, and can be stopped", async () => {
   }
 });
 
-test("the durations are those of the car itineraries", async () => {
+test("the durations are those of the car itineraries with the same ends", async () => {
   const net = await namedNetwork();
   const options = { allToAll: true, dropGeometry: true, walkSpeed: 5 };
-  const rows = await peabiru.drivingDirections(net, pts, pick([0, 1, 2, 3]), options);
-  const trips = await peabiru.detailedItineraries(net, pts, pick([0, 1, 2, 3]), { ...options, mode: "CAR" });
-  const seconds = new Map();
-  for (const r of rows) seconds.set(`${r.from_id} ${r.to_id}`, (seconds.get(`${r.from_id} ${r.to_id}`) ?? 0) + r.duration);
-  assert.deepEqual([...seconds.keys()], trips.map((t) => `${t.from_id} ${t.to_id}`));
-  for (const t of trips) {
-    assert.ok(Math.abs(seconds.get(`${t.from_id} ${t.to_id}`) / 60 - t.total_duration) <= 0.0501);
+  const rows = await peabiru.drivingDirections(net, pts, pts, options);
+  const trips = await peabiru.detailedItineraries(net, pts, pts, { ...options, mode: "CAR" });
+  const drives = new Map();
+  for (const r of rows) {
+    const pair = `${r.from_id} ${r.to_id}`;
+    const drive = drives.get(pair) ?? { seconds: 0, first: r };
+    drives.set(pair, { ...drive, seconds: drive.seconds + r.duration, last: r });
   }
+  assert.deepEqual([...drives.keys()], trips.map((t) => `${t.from_id} ${t.to_id}`));
+  // an itinerary starts and ends where findSnap() says, on streets with two
+  // ways, and the directions on one-way streets too when these are nearer
+  const snap = await peabiru.findSnap(net, pts, { mode: "CAR" });
+  const usual = (id, r) => {
+    const i = snap.point_id.indexOf(id);
+    return Math.abs(r.lon - snap.snap_lon[i]) < 2e-7 && Math.abs(r.lat - snap.snap_lat[i]) < 2e-7;
+  };
+  let same = 0;
+  let most = 0;
+  for (const t of trips) {
+    const { seconds, first, last } = drives.get(`${t.from_id} ${t.to_id}`);
+    const off = Math.abs(seconds / 60 - t.total_duration);
+    if (usual(t.from_id, first) && usual(t.to_id, last)) {
+      same += 1;
+      assert.ok(off <= 0.0501);
+    } else {
+      most = Math.max(most, off);
+    }
+  }
+  assert.equal(same, 25);
+  assert.ok(most > 1);
 });
 
 test("limits, scenarios and a single point", async () => {

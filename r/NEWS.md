@@ -17,10 +17,13 @@
   roundabout, the name, number and destinations of the street that follows,
   the metres driven and the seconds to the next maneuver, the bearings, and
   the line between the two (an `sf`, or a table with
-  `drop_geometry = TRUE`). The way is that of `detailed_itineraries()` with
-  `mode = "CAR"`. With `format = "osrm"`, one JSON text per pair, in the
-  format of a route answer of 'OSRM'. The network must be built with
-  `street_names = TRUE`; any other is an error.
+  `drop_geometry = TRUE`). The way is the fastest one, between the nearest
+  streets that a car may use, one-way streets included;
+  `detailed_itineraries()` with `mode = "CAR"`, whose points meet only streets
+  with two ways, gives the same trip where no one-way street is nearer. With
+  `format = "osrm"`, one JSON text per pair, in the format of a route answer of
+  'OSRM'. The network must be built with `street_names = TRUE`; any other is an
+  error.
 * New function `match_trace()`: map matching, the streets that lines and GPS
   traces follow by car. The traces are a table of points, an `sf` of lines or
   the path of a `.gpx`, `.kml`, `.geojson` or `.csv` file. With

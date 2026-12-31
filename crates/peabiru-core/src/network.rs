@@ -849,16 +849,29 @@ pub fn detailed_itineraries_noted(
 /// [`Maneuver`] for each thing a driver is told on the way, `depart` first
 /// and `arrive` last; none when there is no car trip.
 ///
-/// The way is that of the car itinerary of [`detailed_itineraries`] with the
-/// same parameters, the fastest one, and the durations of a pair add up to
-/// the duration of that itinerary. The distances and the lines are of what
-/// is driven, from the place where the origin meets the street to the one
-/// where the destination does, whereas an itinerary has the whole of its
-/// first and last street segments in its distance and line, and the metres
-/// between the points and the streets in its distance. The seconds of those
-/// two stretches, on foot at `p.walk_speed`, are in the durations of the
-/// first maneuver and of the last one before `arrive`; their metres are not
-/// counted.
+/// The way is the fastest one. Each point meets the nearest street that a
+/// car may use, be it one-way: within 300 m or, when there is none, within
+/// 1,600 m. The car leaves a one-way street, and arrives by it, in its
+/// direction, going round where the destination is behind. Motorways,
+/// tunnels and covered ways are driven but not met; the ramps of motorways
+/// are.
+///
+/// [`detailed_itineraries`], the matrices and the other functions of car
+/// trips but [`match_trace`] leave out the one-way streets too: their points
+/// meet the nearest street with two ways.
+/// So where both points of a pair meet the same streets by either rule, the
+/// way is that of the car itinerary of [`detailed_itineraries`] with the
+/// same parameters, and the durations of the pair add up to the duration of
+/// that itinerary; where a one-way street is nearer, the two trips have
+/// other ends and other seconds.
+///
+/// The distances and the lines are of what is driven, from the place where
+/// the origin meets the street to the one where the destination does,
+/// whereas an itinerary has the whole of its first and last street segments
+/// in its distance and line, and the metres between the points and the
+/// streets in its distance. The seconds of those two stretches, on foot at
+/// `p.walk_speed`, are in the durations of the first maneuver and of the
+/// last one before `arrive`; their metres are not counted.
 ///
 /// A junction gets a maneuver when there is something to say: not at a bend
 /// where no other street meets, nor where the way goes on as anyone would
@@ -895,10 +908,10 @@ pub fn detailed_itineraries_noted(
 /// memory of a call grows with the trips and not with the network. Across
 /// Chile (1.7 million vertices, a file of 561 MB opened by
 /// [`Network::open`]) a call of one pair takes at most, besides the network,
-/// 66 KB for a trip of 6 km, 382 KB for one of 502 km and 1.9 MB for one of
-/// 3,059 km, of which it gives back all but the maneuvers (9, 108 and 600
+/// 66 KB for a trip of 6 km, 381 KB for one of 501 km and 1.9 MB for one of
+/// 3,060 km, of which it gives back all but the maneuvers (9, 108 and 601
 /// KB, most of it their lines). The pages of the file that the call reads
-/// are 34, 114 and 230 MB; they are never written to, so that the system can
+/// are 42, 119 and 233 MB; they are never written to, so that the system can
 /// drop them and read them again.
 ///
 /// The search, which answers on a network without the hierarchy and under a
@@ -1181,23 +1194,26 @@ pub fn find_snap(
     crate::inspect::find_snap(&network.street, points, radius_m, mode)
 }
 
-/// Where a car at a point (`lon`, `lat`, degrees, in this order) is on the
-/// streets: the place on the nearest one a car may use, with the name and
-/// the bearing of the street there. `None` when there is no street within
-/// 1,600 m.
+/// Where a car at a point (`lat`, `lon`, degrees) is on the streets: the
+/// place on the nearest one a car may use, with the name and the bearing of
+/// the street there. `None` when there is no street within 1,600 m.
 ///
-/// The street is found as that of the origin of a car trip, so that a trip
-/// of [`driving_directions`] from the same point, with the same bearing,
-/// starts at this place, in this direction. (Give it the point and not the
-/// place: at a junction, the place is on every street that meets there.)
-/// Like the ends of a trip, a point only meets streets open to cars in both
-/// directions: a car on a one-way street, as is each side of a motorway, is
-/// placed on the nearest two-way one. [`match_trace`] places points on the
-/// one-way streets too.
+/// The street is found as that of the origin of [`driving_directions`],
+/// one-way streets included, so that a trip from the same point, with the
+/// same bearing, starts at this place, in this direction. (Give it the point
+/// and not the place: at a junction, the place is on every street that meets
+/// there.) As the ends of any trip, a point does not meet motorways, tunnels
+/// and covered ways: a car on one is placed on the nearest other street.
+/// [`match_trace`] places points on those too.
 ///
 /// With [`SnapParams::bearing`](crate::SnapParams::bearing) the direction is
-/// that of the car, when one of the two agrees with it
+/// that of the car, when one the street is open in agrees with it
 /// ([`StreetPosition::bearing_agrees`](crate::StreetPosition::bearing_agrees)).
+/// The bearing does not choose the street, which is the nearest one, even if
+/// it is a one-way street the other way. An app that gives the bearing of a
+/// moving car and finds that it does not agree has reason to think that the
+/// car is on another street: the other side of an avenue, one that is not
+/// met, one that crosses.
 /// See [`find_snap`] for the places of many points, of any mode and within
 /// a radius of your own.
 ///
@@ -1207,8 +1223,8 @@ pub fn find_snap(
 /// memory, and less than 100 KB while it runs (20,000 places across Chile:
 /// 34 microseconds on average, 76 KB at most).
 ///
-/// [`RouteError::Invalid`] for a point that is not a longitude and a
-/// latitude in degrees and for a bearing out of range.
+/// [`RouteError::Invalid`] for a point that is not a latitude and a
+/// longitude in degrees and for a bearing out of range.
 ///
 /// ```no_run
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -1216,7 +1232,7 @@ pub fn find_snap(
 /// let network = Network::open("sao-paulo.net")?;
 /// let mut p = SnapParams::default();
 /// p.bearing = Some(Bearing::new(135.0));
-/// if let Some(at) = snap_to_street(&network, -46.6290, -23.5563, &p)? {
+/// if let Some(at) = snap_to_street(&network, -23.5563, -46.6290, &p)? {
 ///     let street = at.name.as_deref().unwrap_or("(no name)");
 ///     println!("on {street}, heading {:.0} degrees", at.bearing);
 /// }
@@ -1225,11 +1241,11 @@ pub fn find_snap(
 /// ```
 pub fn snap_to_street(
     network: &Network,
-    lon: f64,
     lat: f64,
+    lon: f64,
     p: &SnapParams,
 ) -> Result<Option<StreetPosition>, RouteError> {
-    crate::inspect::snap_to_street(&network.street, lon, lat, p)
+    crate::inspect::snap_to_street(&network.street, lat, lon, p)
 }
 
 /// The street vertices at an end of some edge (see [`StreetVertices`]),

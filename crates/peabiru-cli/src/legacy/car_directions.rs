@@ -3,7 +3,9 @@
 //! network gives the same ones (`bench/mapped-network`).
 
 use super::cli::{self, runtime_error, usage_error};
-use peabiru_core::{driving_directions, find_snap, DrivingParams, Maneuver, Mode, Network};
+use peabiru_core::{
+    driving_directions, snap_to_street, DrivingParams, Maneuver, Network, SnapParams,
+};
 use std::time::Instant;
 
 pub const USAGE: &str =
@@ -98,11 +100,15 @@ fn compare(
     told: impl Fn(&Network, (Point, Point)) -> Vec<Maneuver>,
 ) {
     let points: Vec<Point> = pairs.iter().flat_map(|p| [p.0, p.1]).collect();
-    let snaps = |net: &Network| {
-        find_snap(net, &points, 1600.0, Mode::Car).unwrap_or_else(|e| runtime_error(cmd, e))
+    // not by the number of the street, which is another in each network
+    let place = |net: &Network| -> Vec<Option<(f64, f64)>> {
+        let at = |&(lat, lon): &Point| {
+            let on = snap_to_street(net, lat, lon, &SnapParams::default());
+            on.unwrap_or_else(|e| runtime_error(cmd, e))
+                .map(|s| (s.lat, s.lon))
+        };
+        points.iter().map(at).collect()
     };
-    let place =
-        |net: &Network| -> Vec<String> { snaps(net).iter().map(|s| format!("{s:?}")).collect() };
     let (pa, pb) = (place(a), place(b));
     let linked = pa.iter().zip(&pb).filter(|(a, b)| a != b).count();
     let (mut seconds, mut differ, mut trips) = (0, 0, 0);

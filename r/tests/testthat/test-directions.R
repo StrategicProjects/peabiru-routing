@@ -82,19 +82,31 @@ test_that("format = \"osrm\" gives the texts of the command line", {
   expect_false(identical(directions(format = "osrm", geometry = "polyline")$osrm, x$osrm))
 })
 
-test_that("the durations are those of the car itineraries", {
+test_that("the durations are those of the car itineraries with the same ends", {
   local_output("data.frame")
   pts <- fixture_points()
-  x <- driving_directions(named_network(), pts, pts[1:4, ], all_to_all = TRUE,
+  x <- driving_directions(named_network(), pts, pts, all_to_all = TRUE,
                           drop_geometry = TRUE, walk_speed = 5, n_threads = 2)
-  trips <- detailed_itineraries(named_network(), pts, pts[1:4, ], mode = "CAR",
+  trips <- detailed_itineraries(named_network(), pts, pts, mode = "CAR",
                                 all_to_all = TRUE, drop_geometry = TRUE, walk_speed = 5,
                                 n_threads = 2)
   pair <- paste(x$from_id, x$to_id)
   expect_identical(unique(pair), paste(trips$from_id, trips$to_id))
-  minutes <- as.vector(rowsum(x$duration, pair, reorder = FALSE)) / 60
-  expect_lte(max(abs(minutes - trips$total_duration)), 0.0501)
   expect_identical(x$type[!duplicated(pair)], rep("depart", nrow(trips)))
+  # an itinerary starts and ends where find_snap() says, on streets with two
+  # ways, and the directions on one-way streets too when these are nearer
+  snap <- find_snap(named_network(), pts, mode = "CAR")
+  usual <- function(id, rows) {
+    i <- match(id, snap$point_id)
+    abs(rows$lon - snap$snap_lon[i]) < 2e-7 & abs(rows$lat - snap$snap_lat[i]) < 2e-7
+  }
+  first <- x[!duplicated(pair), ]
+  last <- x[!duplicated(pair, fromLast = TRUE), ]
+  same <- usual(first$from_id, first) & usual(last$to_id, last)
+  expect_identical(sum(same), 25L)
+  off <- abs(as.vector(rowsum(x$duration, pair, reorder = FALSE)) / 60 - trips$total_duration)
+  expect_lte(max(off[same]), 0.0501)
+  expect_gt(max(off[!same]), 1)
 })
 
 test_that("a scenario of car speeds changes the durations", {

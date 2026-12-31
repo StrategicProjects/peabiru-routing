@@ -64,14 +64,20 @@ impl Bearing {
         let d = (self.degrees - other).rem_euclid(360.0);
         d.min(360.0 - d)
     }
+}
 
-    /// The directed edge of the street of `split` that a car with this
-    /// bearing is on: of the two, the only one that a car may take and that
-    /// agrees; `None` when neither or both do.
-    pub(crate) fn heading(&self, net: &StreetNetwork, split: &Split) -> Option<u32> {
-        let taken = Taken::at(net, split, Some(*self));
-        taken.agreed.then_some(taken.edge)
-    }
+/// The directed edge of the street of `split` that a car there starts
+/// along: the one open to cars where only one is, whatever the bearing;
+/// where both are, the only one that agrees with `bearing`, and `None`,
+/// either, when there is no bearing, or neither or both agree.
+pub(crate) fn heading(net: &StreetNetwork, split: &Split, bearing: Option<Bearing>) -> Option<u32> {
+    let taken = Taken::at(net, split, bearing);
+    (taken.agreed || !open(net, taken.edge ^ 1)).then_some(taken.edge)
+}
+
+/// Whether a car may go along a directed edge.
+fn open(net: &StreetNetwork, e: u32) -> bool {
+    net.edge_flags[e as usize] & ALLOWS_CAR != 0
 }
 
 /// The direction taken along the street a point meets.
@@ -92,12 +98,11 @@ impl Taken {
         let forward = degrees_at(net, split);
         let backward = (forward + 180.0) % 360.0;
         let sides = [(split.edge, forward), (split.edge + 1, backward)];
-        let open = |e: u32| net.edge_flags[e as usize] & ALLOWS_CAR != 0;
         let away = |degrees: f64| bearing.map_or(0.0, |b| b.away_from(degrees));
         let agrees =
-            |s: &(u32, f64)| open(s.0) && bearing.is_some_and(|b| away(s.1) <= b.tolerance);
+            |s: &(u32, f64)| open(net, s.0) && bearing.is_some_and(|b| away(s.1) <= b.tolerance);
         let [a, b] = sides;
-        let second = open(b.0) && (!open(a.0) || away(b.1) < away(a.1));
+        let second = open(net, b.0) && (!open(net, a.0) || away(b.1) < away(a.1));
         let (edge, degrees) = if second { b } else { a };
         Taken {
             edge,

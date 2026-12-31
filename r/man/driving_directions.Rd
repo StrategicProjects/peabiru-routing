@@ -144,15 +144,24 @@ network built with \code{build_network(street_names = TRUE)}; any other is an
 error.
 }
 \details{
-The way is that of \code{\link[=detailed_itineraries]{detailed_itineraries()}} with \code{mode = "CAR"} and the
-same arguments, and the durations of a pair add up to the duration of
-that itinerary. The distances and the lines are of what is driven, from
-the place where the origin meets the street to the one where the
-destination does: an itinerary has the whole of its first and last street
-segments in its distance and line, and the metres between the points and
-the streets in its distance. The seconds of those two stretches, on foot
-at \code{walk_speed}, are in the durations of the first maneuver and of the
-last one before \code{arrive}; their metres are not counted.
+The way is the fastest one. Each point meets the nearest street that a car
+may use, one-way streets included but not motorways, tunnels and covered
+ways, and the car leaves a one-way street, or arrives by it, in its
+direction. \code{\link[=detailed_itineraries]{detailed_itineraries()}} and the travel time matrices leave the
+one-way streets out: their points meet the nearest street with two ways.
+Where both points of a pair meet the same streets by either rule, the way is
+that of \code{\link[=detailed_itineraries]{detailed_itineraries()}} with \code{mode = "CAR"} and the same
+arguments, and the durations of the pair add up to the duration of that
+itinerary; near one-way streets the two trips can start and end on other
+streets and take other times.
+
+The distances and the lines are of what is driven, from the place where the
+origin meets the street to the one where the destination does: an itinerary
+has the whole of its first and last street segments in its distance and
+line, and the metres between the points and the streets in its distance.
+The seconds of those two stretches, on foot at \code{walk_speed}, are in the
+durations of the first maneuver and of the last one before \code{arrive}; their
+metres are not counted.
 
 A junction gets a maneuver when there is something to say: not at a bend
 where no other street meets, nor where the way goes on as anyone would

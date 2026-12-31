@@ -126,16 +126,25 @@ def driving_directions(
     network built with ``build_network(street_names=True)``; any other is
     an error.
 
-    The way is that of [`detailed_itineraries()`][peabiru.detailed_itineraries]
-    with ``mode="CAR"`` and the same arguments, and the durations of a pair
-    add up to the duration of that itinerary. The distances and the lines
-    are of what is driven, from the place where the origin meets the street
-    to the one where the destination does: an itinerary has the whole of
-    its first and last street segments in its distance and line, and the
-    metres between the points and the streets in its distance. The seconds
-    of those two stretches, on foot at ``walk_speed``, are in the durations
-    of the first maneuver and of the last one before ``arrive``; their
-    metres are not counted.
+    The way is the fastest one. Each point meets the nearest street that a car
+    may use, one-way streets included but not motorways, tunnels and covered
+    ways, and the car leaves a one-way street, or arrives by it, in its
+    direction. [`detailed_itineraries()`][peabiru.detailed_itineraries] and
+    the travel time matrices leave the one-way streets out: their points meet
+    the nearest street with two ways. Where both points of a pair meet the
+    same streets by either rule, the way is that of
+    [`detailed_itineraries()`][peabiru.detailed_itineraries] with
+    ``mode="CAR"`` and the same arguments, and the durations of the pair add
+    up to the duration of that itinerary; near one-way streets the two trips
+    can start and end on other streets and take other times.
+
+    The distances and the lines are of what is driven, from the place where
+    the origin meets the street to the one where the destination does: an
+    itinerary has the whole of its first and last street segments in its
+    distance and line, and the metres between the points and the streets in
+    its distance. The seconds of those two stretches, on foot at
+    ``walk_speed``, are in the durations of the first maneuver and of the last
+    one before ``arrive``; their metres are not counted.
 
     Parameters
     ----------

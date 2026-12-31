@@ -1,8 +1,9 @@
 //! Driving directions: what a driver is told along a car path, one row per
 //! maneuver ([`driving_directions`](crate::driving_directions)).
 //!
-//! The path ([`path`]) is that of the car leg of `detailed_itineraries()`,
-//! taken from the states of its search. Each junction on it is looked at on
+//! The path ([`path`]) is found as the car leg of `detailed_itineraries()`
+//! is, and taken from the states of its search, but its ends may be on
+//! one-way streets ([`crate::itinerary::Drive`]). Each junction on it is looked at on
 //! its own ([`junction`], [`classify`]), then those close to each other
 //! together, and the names of the streets last ([`collapse`]). The angles
 //! and lengths that decide are in [`thresholds`]. [`osrm`] writes the
@@ -19,7 +20,7 @@ mod thresholds;
 
 use crate::itinerary::geom::{java_round, without_repeats, Line};
 use crate::itinerary::via::ViaOrders;
-use crate::itinerary::{direct_way, wkt, ItineraryParams, NeedsSearch};
+use crate::itinerary::{direct_way, wkt, Drive, ItineraryParams, NeedsSearch};
 use crate::street::geom::{brads_to_degrees, first_last_angles, radians_to_brads};
 use crate::street::{Bearing, Mode, StreetNetwork};
 use crate::{CancelToken, RouteError};
@@ -49,12 +50,13 @@ pub struct DrivingParams {
     /// The bearing the car has at each origin, one element per origin (`None`
     /// for one that is not known), or empty, the default, for none of them.
     ///
-    /// The point meets its street as without it: the nearest one that is
-    /// open to cars in both directions
-    /// ([`snap_to_street`](crate::snap_to_street) says where). Of the two
-    /// the trip starts along the one whose bearing there is within the
-    /// tolerance of that of the car (see [`Bearing`]); when neither is, or
-    /// both are, it starts along either, as without a bearing. Going back is
+    /// The point meets its street as without it, the nearest one
+    /// ([`snap_to_street`](crate::snap_to_street) says where). Of its two
+    /// directions the trip starts along the one whose bearing there is
+    /// within the tolerance of that of the car (see [`Bearing`]); when
+    /// neither is, or both are, it starts along either, as without a
+    /// bearing. On a one-way street it starts in the direction of the
+    /// street, whatever the bearing. Going back is
     /// then a turn at the next junction, with the cost of one, so that a
     /// destination just behind the car is reached by going round or by a
     /// U-turn there.
@@ -386,9 +388,11 @@ pub(crate) fn driving_directions(
             if i >= n {
                 break;
             }
-            let origin = (origins[i], p.bearings.get(i).copied().flatten());
-            let search = !p.hierarchy_only;
-            let path = car_path(net, &ip, origin, destinations[i], &mut scratch, search)?;
+            let drive = Drive {
+                bearing: p.bearings.get(i).copied().flatten(),
+                search: !p.hierarchy_only,
+            };
+            let path = car_path(net, &ip, origins[i], destinations[i], &mut scratch, drive)?;
             let rows = path.map_or_else(Vec::new, |path| {
                 let told = maneuvers(&streets, &path);
                 table(&streets, &path, &told, i, p.drop_geometry)
@@ -440,23 +444,20 @@ pub(crate) fn directions_along(
     Some(table(&streets, path, &told, pair, drop_geometry))
 }
 
-/// The path of the car itinerary from `o`, a point and perhaps the bearing
-/// of the car there, to `d`, `None` when there is no itinerary. By the
-/// network's car hierarchy alone unless `search`.
+/// The path of a car from `o` to `d`, `None` when there is no trip.
 fn car_path(
     net: &StreetNetwork,
     p: &ItineraryParams,
-    o: ((f64, f64), Option<Bearing>),
+    o: (f64, f64),
     d: (f64, f64),
     scratch: &mut Vec<u32>,
-    search: bool,
+    drive: Drive,
 ) -> Result<Option<StreetPath>, NeedsSearch> {
-    let (lat, lon) = o.0;
-    if ![lat, lon, d.0, d.1].iter().all(|v| v.is_finite()) {
+    if ![o.0, o.1, d.0, d.1].iter().all(|v| v.is_finite()) {
         return Ok(None);
     }
     let via = &mut ViaOrders::default();
-    let way = direct_way(net, p, o, d, scratch, via, search)?;
+    let way = direct_way(net, p, o, d, scratch, via, Some(drive))?;
     let way = way.filter(|w| w.seconds() <= p.trip_limit_min() * 60);
     Ok(way.map(|w| StreetPath::of(&w)))
 }
