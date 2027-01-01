@@ -8,6 +8,7 @@ use crate::gtfs::zip::{Limits, ZipError};
 use crate::gtfs::GtfsError;
 use crate::shared::Shared;
 use crate::street::geom::{haversine_m, java_int, FIXED_FACTOR};
+use crate::street::restrictions::Cuts;
 use crate::street::{parkride, Mode, StreetNetwork};
 use crate::transit::matrix::weekday;
 use std::borrow::Cow;
@@ -1124,6 +1125,7 @@ impl TransitLayer {
     /// `build_from_dir`, links before the network is handed out.
     pub(crate) fn link_stops(&mut self, net: &mut StreetNetwork) {
         net.forget_kept();
+        let mut cuts = Cuts::default();
         for s in 0..self.stop_ids.len() {
             let (lat, lon) = (self.stop_lat[s], self.stop_lon[s]);
             let stop_vertex = parkride::add_vertex_fixed(
@@ -1132,7 +1134,8 @@ impl TransitLayer {
                 java_int(lon * FIXED_FACTOR),
             );
             self.stop_vertex[s] = stop_vertex as i32;
-            let Some(street) = parkride::get_or_create_vertex_near(net, lat, lon, Mode::Walk)
+            let Some(street) =
+                parkride::get_or_create_vertex_near(net, &mut cuts, lat, lon, Mode::Walk)
             else {
                 self.stop_vertex[s] = -1;
                 continue;
@@ -1147,6 +1150,7 @@ impl TransitLayer {
             parkride::add_link_pair(net, stop_vertex, street, (length_m * 1000.0) as i32, -1);
         }
         crate::street::build::build_adjacency(net);
+        cuts.mend(net);
     }
 
     /// Link the stops from `first` on, added to a layer whose other stops
@@ -1166,6 +1170,7 @@ impl TransitLayer {
         first: usize,
     ) -> Result<Vec<u32>, usize> {
         net.forget_kept();
+        let mut cuts = Cuts::default();
         let mut touched = Vec::new();
         let mut scratch = Vec::new();
         for s in first..self.stop_ids.len() {
@@ -1182,7 +1187,8 @@ impl TransitLayer {
                 java_int(lat * FIXED_FACTOR),
                 java_int(lon * FIXED_FACTOR),
             );
-            let Some(street) = parkride::get_or_create_vertex_near(net, lat, lon, Mode::Walk)
+            let Some(street) =
+                parkride::get_or_create_vertex_near(net, &mut cuts, lat, lon, Mode::Walk)
             else {
                 return Err(s);
             };
@@ -1197,6 +1203,7 @@ impl TransitLayer {
             parkride::add_link_pair(net, stop_vertex, street, (length_m * 1000.0) as i32, -1);
         }
         crate::street::build::build_adjacency(net);
+        cuts.mend(net);
         touched.sort_unstable();
         touched.dedup();
         Ok(touched)

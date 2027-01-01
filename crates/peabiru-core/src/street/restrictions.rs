@@ -210,20 +210,111 @@ pub(crate) fn apply_turn_restrictions(
 ) {
     for rel in relations {
         if let Some(r) = restriction_from_relation(net, present, &ways.nodes, vertex_of, rel) {
-            // StreetLayer.addReverseTurnRestriction
-            if r.only {
-                for r in remap(net, &r) {
-                    net.reverse_restrictions.push(r.rule());
-                }
-            } else {
-                net.reverse_restrictions.push(r.rule());
-            }
             net.restrictions.push(r.rule());
         }
     }
+    net.reverse_restrictions = reversed(net);
     net.restriction_starts = net.restrictions.starts().into();
     for &[e, _] in &net.restriction_starts {
         net.edge_flags[e as usize] |= super::flags::RESTRICTION_START;
+    }
+}
+
+/// The restrictions of reverse searches (R5
+/// `StreetLayer.addReverseTurnRestriction`), made of the others.
+fn reversed(net: &StreetNetwork) -> Restrictions {
+    let mut out = Restrictions::default();
+    for r in net.restrictions.iter() {
+        if r.only {
+            for r in remap(net, r) {
+                out.push(r.rule());
+            }
+        } else {
+            out.push(r);
+        }
+    }
+    out
+}
+
+/// The streets that were cut in two since the restrictions were made, which
+/// are about the edges there were then, until [`Cuts::mend`] makes them mean
+/// the same turns on the edges there are. R5 leaves them as they are: a cut
+/// then lets a car make a forbidden turn (the edge the restriction starts on
+/// no longer ends at the junction), or closes a street on which an `only_`
+/// restriction starts or goes on (no edge goes from there onto the next one).
+#[derive(Debug, Default)]
+#[must_use = "the restrictions are wrong until `mend`"]
+pub(crate) struct Cuts {
+    /// Of a pair that is a part of a street cut, the pair of the next part,
+    /// in the forward direction. The first part has the number that the
+    /// whole had.
+    next: HashMap<u32, u32>,
+}
+
+impl Cuts {
+    /// Pair `k` now ends where the new pair `n` starts, which ends where `k`
+    /// did.
+    pub(super) fn cut(&mut self, k: usize, n: usize) {
+        let (k, n) = (k as u32, n as u32);
+        if let Some(after) = self.next.insert(k, n) {
+            self.next.insert(n, after);
+        }
+    }
+
+    /// The edges that edge `e` of before the cuts is now, in the order of
+    /// travel, which is the other one for a backward edge.
+    fn parts(&self, e: u32) -> Vec<u32> {
+        let mut parts = vec![e];
+        let mut k = e / 2;
+        while let Some(&n) = self.next.get(&k) {
+            parts.push(2 * n + e % 2);
+            k = n;
+        }
+        if e % 2 == 1 {
+            parts.reverse();
+        }
+        parts
+    }
+
+    /// Make the restrictions of `net`, those of reverse searches and where
+    /// they start be about the parts of the streets: a turn is from the last
+    /// part of its edge onto the first part of the other, along every part
+    /// of the edges in between. To be called once the lists of the edges of
+    /// each vertex are those of after the cuts.
+    pub(crate) fn mend(self, net: &mut StreetNetwork) {
+        let is_cut = |&e: &u32| self.next.contains_key(&(e / 2));
+        let concerns = |list: &Restrictions| {
+            let edges = list.from_edge.iter().chain(&list.via);
+            edges.chain(&list.to_edge).any(is_cut)
+        };
+        if !concerns(&net.restrictions) && !concerns(&net.reverse_restrictions) {
+            return;
+        }
+        let mut mended = Restrictions::default();
+        for r in net.restrictions.iter() {
+            let via_edges: Vec<u32> = r.via_edges.iter().flat_map(|&e| self.parts(e)).collect();
+            let (from, to) = (self.parts(r.from_edge), self.parts(r.to_edge));
+            mended.push(Rule {
+                from_edge: from[from.len() - 1],
+                via_edges: &via_edges,
+                to_edge: to[0],
+                ..r
+            });
+        }
+        net.restriction_starts = mended.starts().into();
+        net.restrictions = mended;
+        net.reverse_restrictions = reversed(net);
+        // both parts of a cut edge were given its flags
+        for k in self.next.iter().flat_map(|(&k, &n)| [k, n]) {
+            for e in [2 * k, 2 * k + 1] {
+                let starts = net.restrictions_starting_at(e).next().is_some();
+                let flags = &mut net.edge_flags[e as usize];
+                *flags &= !super::flags::RESTRICTION_START;
+                if starts {
+                    *flags |= super::flags::RESTRICTION_START;
+                }
+            }
+        }
     }
 }
 
@@ -231,11 +322,11 @@ pub(crate) fn apply_turn_restrictions(
 /// R5's reverse searches use instead. From the end of the from edge and of
 /// each via edge, every edge out of it that cars or bicycles may use and
 /// that is not the next one of the restriction gets a `no_` restriction
-/// from the from edge, through the via edges so far, onto that edge. The
-/// edges out of a vertex are the lists as they are when restrictions are
-/// built (R5's `outgoingEdges` before they are rebuilt).
-fn remap(net: &StreetNetwork, r: &TurnRestriction) -> Vec<TurnRestriction> {
-    use super::flags::{ALLOWS_BIKE, ALLOWS_CAR};
+/// from the from edge, through the via edges so far, onto that edge. But for
+/// the connectors of stops and park-and-rides, of which R5 has none yet when
+/// it makes these: a search passes by no stop.
+fn remap(net: &StreetNetwork, r: Rule) -> Vec<TurnRestriction> {
+    use super::flags::{ALLOWS_BIKE, ALLOWS_CAR, LINK};
     let mut out = Vec::new();
     let n = r.via_edges.len();
     for pos in 0..=n {
@@ -248,10 +339,11 @@ fn remap(net: &StreetNetwork, r: &TurnRestriction) -> Vec<TurnRestriction> {
         let next = if pos < n { r.via_edges[pos] } else { r.to_edge };
         let v = net.edge_to(current as usize);
         for &e in net.out_edges(v) {
-            if e == next {
+            let flags = net.edge_flags[e as usize];
+            if e == next || flags & LINK != 0 {
                 continue;
             }
-            if net.edge_flags[e as usize] & (ALLOWS_CAR | ALLOWS_BIKE) != 0 {
+            if flags & (ALLOWS_CAR | ALLOWS_BIKE) != 0 {
                 out.push(TurnRestriction {
                     relation: r.relation,
                     only: false,

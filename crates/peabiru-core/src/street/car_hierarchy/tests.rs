@@ -798,6 +798,27 @@ fn itineraries_with_turn_restrictions_and_scenarios() {
     assert!(with_bearing.0 > 8_000 && with_bearing.1 > 2_000 && with_bearing.2 > 1_500);
 }
 
+/// As the last, on towns whose streets park-and-rides and transit stops cut,
+/// with the turn restrictions on them.
+#[test]
+fn itineraries_with_turn_restrictions_on_streets_that_were_cut() {
+    let (mut trips, mut extra) = (0, 0);
+    for seed in 1..=12 {
+        let net = crate::street::cuts_tests::cut_town(seed);
+        let (_, made) = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
+        extra += made.extra_nodes;
+        let mut rng = Rng(seed + 100);
+        let pts: Vec<Pt> = (0..14)
+            .map(|_| (0.006 * rng.unit(), 0.006 * rng.unit()))
+            .collect();
+        let (o, d) = all_pairs(&pts);
+        let plain = Network::new(net.clone(), crate::TransitLayer::default());
+        let fast = with_hierarchy(net, 2);
+        trips += same_trips(&plain, &fast, &o, &d, &[2, 120]);
+    }
+    assert!(trips > 2_000 && extra > 500, "{trips} {extra}");
+}
+
 /// On the Porto Alegre sample, every pair of 60 points (when it is there).
 #[test]
 fn itineraries_on_a_city_take_the_same_seconds() {

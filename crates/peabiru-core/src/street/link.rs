@@ -726,6 +726,7 @@ pub(crate) mod tests {
     use crate::osm::pbf::{Extract, Tags, Way};
     use crate::street::build::network_from_extract;
     use crate::street::parkride::get_or_create_vertex_near;
+    use crate::street::restrictions::Cuts;
     use crate::street::Mode;
 
     /// Deterministic pseudo-random numbers for the tests (xorshift).
@@ -825,7 +826,7 @@ pub(crate) mod tests {
         let mut checked = 0;
         for i in 0..1500 {
             let (lat, lon) = point(&mut rng);
-            get_or_create_vertex_near(&mut net, lat, lon, Mode::Walk);
+            get_or_create_vertex_near(&mut net, &mut Cuts::default(), lat, lon, Mode::Walk);
             if i % 50 != 0 {
                 continue;
             }

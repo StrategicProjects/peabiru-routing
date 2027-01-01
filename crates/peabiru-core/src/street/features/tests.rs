@@ -7,6 +7,7 @@ use super::*;
 use crate::street::build::{network_from_extract_as, BuildOptions};
 use crate::street::link::tests::{jittered_grid, Rng};
 use crate::street::parkride::get_or_create_vertex_near;
+use crate::street::restrictions::Cuts;
 use crate::{
     DrivingParams, ItineraryParams, Maneuver, Mode, Network, OsrmParams, Scenario, TransitLayer,
 };
@@ -286,7 +287,7 @@ fn a_cut_street_keeps_its_features() {
     let old = street.pair_from.len();
     let (from, _) = points(30, 8);
     for p in from {
-        get_or_create_vertex_near(&mut street, p.0, p.1, Mode::Walk);
+        get_or_create_vertex_near(&mut street, &mut Cuts::default(), p.0, p.1, Mode::Walk);
     }
     let new = street.features.as_ref().unwrap();
     assert!(street.pair_from.len() > old + 10);

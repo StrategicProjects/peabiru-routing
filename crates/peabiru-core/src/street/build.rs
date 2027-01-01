@@ -688,21 +688,9 @@ fn network_from_packed(ex: Packed, how: &BuildOptions) -> StreetNetwork {
     }
     net.index = link::EdgeIndex::build(&net, n_threads);
 
-    // Park-and-ride: areas (ways, in id order) then nodes (in id order).
-    let pr_nodes: Vec<(f64, f64)> = ex
-        .pois
-        .iter()
-        .map(|&(_, lat, lon, _)| {
-            (
-                f64::from(node_fixed(lat)) / FIXED_FACTOR,
-                f64::from(node_fixed(lon)) / FIXED_FACTOR,
-            )
-        })
-        .collect();
-    super::parkride::apply_park_and_ride(&mut net, &areas, &pr_nodes);
-
-    // R5 builds turn restrictions with the edge lists from before the
-    // park-and-ride splits (they are rebuilt only afterwards), so do the same.
+    // The turn restrictions, with the streets whole; then what the cuts of
+    // the park-and-rides make of them. (R5 makes them after the cuts, with
+    // the lists of edges from before.)
     let members = MembersPresent {
         nodes: &ex.member_nodes_present,
         ways: &ex.member_ways_present,
@@ -715,7 +703,21 @@ fn network_from_packed(ex: Packed, how: &BuildOptions) -> StreetNetwork {
         &rules,
         &vertex_for_node,
     );
+
+    // Park-and-ride: areas (ways, in id order) then nodes (in id order).
+    let pr_nodes: Vec<(f64, f64)> = ex
+        .pois
+        .iter()
+        .map(|&(_, lat, lon, _)| {
+            (
+                f64::from(node_fixed(lat)) / FIXED_FACTOR,
+                f64::from(node_fixed(lon)) / FIXED_FACTOR,
+            )
+        })
+        .collect();
+    let cuts = super::parkride::apply_park_and_ride(&mut net, &areas, &pr_nodes);
     build_adjacency(&mut net);
+    cuts.mend(&mut net);
     net
 }
 

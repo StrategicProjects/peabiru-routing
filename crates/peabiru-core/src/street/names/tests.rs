@@ -7,6 +7,7 @@ use crate::street::build::{network_from_extract, network_from_extract_with};
 use crate::street::labels::{is_way_routable, permissions};
 use crate::street::link::tests::{jittered_grid, Rng};
 use crate::street::parkride::{add_link_pair, get_or_create_vertex_near};
+use crate::street::restrictions::Cuts;
 use crate::street::{Mode, StreetNetwork};
 use crate::{BuildOptions, Network, NewStop, TransitModification};
 
@@ -202,7 +203,8 @@ fn splits_keep_the_names_and_connectors_have_none() {
     for _ in 0..60 {
         let lat = -30.0 + rng.unit() * 0.014;
         let lon = -51.2 + rng.unit() * 0.014;
-        let v = get_or_create_vertex_near(&mut net, lat, lon, Mode::Walk).unwrap();
+        let v = get_or_create_vertex_near(&mut net, &mut Cuts::default(), lat, lon, Mode::Walk)
+            .unwrap();
         add_link_pair(&mut net, v, 0, 1000, -1);
     }
     let after = check_grid(&net);

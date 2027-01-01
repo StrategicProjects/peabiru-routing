@@ -13,6 +13,8 @@ pub(crate) mod build;
 pub(crate) mod car_hierarchy;
 pub(crate) mod car_only;
 mod ch;
+#[cfg(test)]
+pub(crate) mod cuts_tests;
 pub(crate) mod features;
 pub(crate) mod geom;
 pub(crate) mod labels;

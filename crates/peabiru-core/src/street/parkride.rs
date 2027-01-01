@@ -11,6 +11,7 @@
 use super::flags::*;
 use super::geom::{first_last_angles, java_int, radians_to_brads, segment_fraction, FIXED_FACTOR};
 use super::link::{find_split, Split};
+use super::restrictions::Cuts;
 use super::{Mode, StreetNetwork};
 
 /// Splits closer than this to an edge end reuse the end vertex (R5 `SNAP_RADIUS_MM`).
@@ -125,9 +126,12 @@ fn index_pair(net: &mut StreetNetwork, n: usize) {
 }
 
 /// R5 `getOrCreateVertexNear`: link a point for `mode` and, unless the split
-/// is within 5 m of an end, cut the edge there keeping its geometry.
+/// is within 5 m of an end, cut the edge there keeping its geometry. The cut
+/// is noted in `cuts`, which the caller is to [`Cuts::mend`] the turn
+/// restrictions with.
 pub(crate) fn get_or_create_vertex_near(
     net: &mut StreetNetwork,
+    cuts: &mut Cuts,
     lat: f64,
     lon: f64,
     mode: Mode,
@@ -162,6 +166,7 @@ pub(crate) fn get_or_create_vertex_near(
     let n = add_second_half(net, k, v, old_to, s.distance1_mm);
     set_geometry(net, n, &post);
     index_pair(net, n);
+    cuts.cut(k, n);
     Some(v)
 }
 
@@ -210,7 +215,7 @@ fn find_on_edge(net: &StreetNetwork, lat: f64, lon: f64, k: usize) -> Split {
 
 /// R5 `splitEdge`: like [`get_or_create_vertex_near`] but both halves lose
 /// their geometry.
-fn split_edge(net: &mut StreetNetwork, s: &Split) -> u32 {
+fn split_edge(net: &mut StreetNetwork, cuts: &mut Cuts, s: &Split) -> u32 {
     let k = s.edge as usize / 2;
     if s.distance0_mm < SNAP_RADIUS_MM || s.distance1_mm < SNAP_RADIUS_MM {
         return if s.distance0_mm < s.distance1_mm {
@@ -226,6 +231,7 @@ fn split_edge(net: &mut StreetNetwork, s: &Split) -> u32 {
     set_geometry(net, k, &[]);
     let n = add_second_half(net, k, v, old_to, s.distance1_mm);
     index_pair(net, n);
+    cuts.cut(k, n);
     v
 }
 
@@ -372,11 +378,13 @@ fn line_centroid(pts: &[(f64, f64)]) -> (f64, f64) {
 /// Add park-and-ride connectors. `areas` are the node coordinates of each
 /// park-and-ride way as `(lat, lon)` R5 fixed-point, in way id order;
 /// `nodes` are park-and-ride nodes as `(lat, lon)` degrees, in node id order.
+/// Returns the streets it cuts, for the turn restrictions.
 pub(crate) fn apply_park_and_ride(
     net: &mut StreetNetwork,
     areas: &[Vec<(i32, i32)>],
     nodes: &[(f64, f64)],
-) {
+) -> Cuts {
+    let mut cuts = Cuts::default();
     let mut next_id = 1i64;
     let mut scratch = Vec::new();
     for area in areas {
@@ -427,7 +435,7 @@ pub(crate) fn apply_park_and_ride(
                 };
                 for (x, y) in targets {
                     let s = find_on_edge(net, y, x, k);
-                    let target = split_edge(net, &s);
+                    let target = split_edge(net, &mut cuts, &s);
                     add_link(net, center, target, &mut next_id);
                 }
             }
@@ -440,11 +448,11 @@ pub(crate) fn apply_park_and_ride(
             java_int(lon * FIXED_FACTOR),
         );
         net.v_flags[center as usize] |= super::vertex_flags::PARK_AND_RIDE;
-        let Some(walking) = get_or_create_vertex_near(net, lat, lon, Mode::Walk) else {
+        let Some(walking) = get_or_create_vertex_near(net, &mut cuts, lat, lon, Mode::Walk) else {
             continue;
         };
         add_link(net, center, walking, &mut next_id);
-        let Some(driving) = get_or_create_vertex_near(net, lat, lon, Mode::Car) else {
+        let Some(driving) = get_or_create_vertex_near(net, &mut cuts, lat, lon, Mode::Car) else {
             continue; // R5 links the car side only if one is found
         };
         if driving == walking {
@@ -452,6 +460,7 @@ pub(crate) fn apply_park_and_ride(
         }
         add_link(net, center, driving, &mut next_id);
     }
+    cuts
 }
 
 #[cfg(test)]
@@ -489,7 +498,7 @@ mod tests {
 
 #[cfg(test)]
 mod network_tests {
-    use super::{find_on_edge, split_edge, FIXED_FACTOR};
+    use super::{find_on_edge, split_edge, Cuts, FIXED_FACTOR};
     use crate::osm::pbf::{Extract, Tags, Way};
     use crate::street::build::network_from_extract;
     use crate::street::flags::LINK;
@@ -591,7 +600,7 @@ mod network_tests {
                     / FIXED_FACTOR;
                 let s = find_on_edge(&net, lat, lon, k);
                 assert_eq!((s.distance0_mm, s.distance1_mm), (0, net.pair_length_mm[k]));
-                assert_eq!(split_edge(&mut net, &s), a as u32);
+                assert_eq!(split_edge(&mut net, &mut Cuts::default(), &s), a as u32);
             }
         }
         assert_eq!((net.pair_from.len(), net.n_vertices()), (pairs, vertices));
