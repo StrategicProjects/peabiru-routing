@@ -96,20 +96,26 @@ pub(super) fn step_weight(net: &StreetNetwork, e: u32, f: u32) -> u32 {
     }
 }
 
+/// The edges that cars may use where restrictions with via edges start, in
+/// order and each once, however many start there: the progress of one is as
+/// long as they are many.
+pub(super) fn starts_with_via(net: &StreetNetwork) -> Vec<u32> {
+    let rules = net.restrictions.iter().filter(|r| !r.via_edges.is_empty());
+    let by_car = |e: &u32| net.edge_flags[*e as usize] & ALLOWS_CAR != 0;
+    let mut starts: Vec<u32> = rules.map(|r| r.from_edge).filter(by_car).collect();
+    starts.sort_unstable();
+    starts.dedup();
+    starts
+}
+
 /// The extra nodes, edge and progress, in order. They come of following the
 /// restrictions with via edges from where they start: from a plain node
 /// whose restrictions have none, the next progress is plain already, and so
 /// is that from a node in no restriction.
 pub(crate) fn extra_nodes(net: &StreetNetwork) -> Vec<(u32, Progress)> {
     let mut extra: std::collections::BTreeSet<(u32, Progress)> = Default::default();
-    let mut todo: Vec<(u32, Progress)> = net
-        .restrictions
-        .iter()
-        .filter(|r| {
-            !r.via_edges.is_empty() && net.edge_flags[r.from_edge as usize] & ALLOWS_CAR != 0
-        })
-        .map(|r| (r.from_edge, plain_progress(net, r.from_edge)))
-        .collect();
+    let starts = starts_with_via(net).into_iter();
+    let mut todo: Vec<(u32, Progress)> = starts.map(|e| (e, plain_progress(net, e))).collect();
     while let Some((e, at)) = todo.pop() {
         steps(net, e, &at, |f, m| {
             if m != plain_progress(net, f) && !extra.contains(&(f, m.clone())) {

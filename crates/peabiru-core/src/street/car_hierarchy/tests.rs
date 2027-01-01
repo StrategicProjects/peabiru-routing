@@ -1098,3 +1098,35 @@ fn shortcuts_by_a_node_with_many_arcs_are_checked_in_no_time() {
     let took = start.elapsed().as_secs_f64();
     assert!(took < 3.0, "{took} s");
 }
+
+/// The same restriction, with a via edge, many times on one edge, as a file
+/// made to take memory may have: the edge is followed once, and the nodes
+/// are those of one restriction, with the progress through all of them.
+#[test]
+fn restrictions_repeated_on_an_edge_are_followed_together() {
+    use states::{extra_nodes, starts_with_via};
+    let nodes = |n: usize| {
+        let ex = jittered_grid(&mut Rng(1), 8, -8.0, -34.9, 0.002);
+        let mut net = crate::street::build::network_from_extract(ex);
+        let out = net.out_edges(net.edge_to(0));
+        let via = *out.iter().find(|&&e| e != 1).unwrap();
+        let to = net.out_edges(net.edge_to(via as usize))[0];
+        for relation in 0..n as i64 {
+            net.restrictions.push(Rule {
+                relation,
+                only: false,
+                from_edge: 0,
+                via_edges: &[via],
+                to_edge: to,
+            });
+        }
+        net.restriction_starts = net.restrictions.starts().into();
+        net.edge_flags[0] |= RESTRICTION_START;
+        assert_eq!(starts_with_via(&net), [0], "{n} restrictions");
+        extra_nodes(&net)
+    };
+    let (one, many) = (nodes(1), nodes(2_000));
+    let edges = |nodes: &[(u32, Progress)]| nodes.iter().map(|x| x.0).collect::<Vec<u32>>();
+    assert_eq!(edges(&one), edges(&many));
+    assert!(!one.is_empty() && many.iter().all(|x| x.1.len() == 2_000));
+}
