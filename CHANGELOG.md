@@ -32,10 +32,10 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   JavaScript, printing a network says so in R and Python, and the core has
   `Network::has_street_names()`.
 - **Saved networks**: a network with names is saved in format 2, which is
-  format 1 with one more section; peabiru 0.1.10 and earlier refuse it. A
-  network without names is saved in format 1, the same bytes as before, and
-  both formats are read. The cache of a build with names does not stand for
-  one without, nor the other way round.
+  format 1 with one more section and another checksum; peabiru 0.1.10 and
+  earlier refuse it. A network without names is saved in format 1, the same
+  bytes as before, and both formats are read. The cache of a build with names
+  does not stand for one without, nor the other way round.
 - Without the option no result, array or file changes; with it, no result of
   any other function does.
 

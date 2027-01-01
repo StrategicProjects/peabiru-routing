@@ -31,12 +31,12 @@ pub(crate) struct Checksum {
 const ROUND: [u64; 2] = [0xc2b2_ae3d_27d4_eb4f, 0x9e37_79b1_85eb_ca87];
 
 impl Checksum {
-    /// That of formats 1 and 2, the first of which released versions of
-    /// peabiru write and read: 64-bit FNV-1a, a word at a time. What a
-    /// multiplication does to a bit never comes down to lower ones, so this
-    /// does not see every change of two words or more: the highest bit of a
-    /// word changes the highest bit of the state and nothing else, and that
-    /// of any other word changes it back.
+    /// That of format 1, which released versions of peabiru write and read:
+    /// 64-bit FNV-1a, a word at a time. What a multiplication does to a bit
+    /// never comes down to lower ones, so this does not see every change of
+    /// two words or more: the highest bit of a word changes the highest bit
+    /// of the state and nothing else, and that of any other word changes it
+    /// back.
     pub(crate) fn plain() -> Self {
         Checksum {
             state: 0xcbf2_9ce4_8422_2325,
@@ -685,7 +685,7 @@ mod tests {
     }
 
     /// Every two bits of a few words, those of one word and of two: the sum
-    /// of the first formats misses some, the other none.
+    /// of the first format misses some, the other none.
     #[test]
     fn two_changed_bits_never_cancel_out() {
         let words = 12;

@@ -22,7 +22,7 @@
 //! body, a whole number of 8-byte words. The checksum is that of everything
 //! after the header followed by the header's first 56 bytes, so it covers
 //! every byte of the file but itself. It goes over the 8-byte words by 64-bit
-//! FNV-1a in versions 1 and 2 and by the round of XXH64 from 3 on, which sees
+//! FNV-1a in version 1 and by the round of XXH64 from 2 on, which sees
 //! changes that the other does not ([`Checksum`]). The sections, in this
 //! order:
 //!
@@ -184,7 +184,7 @@ fn sections_of(format: u32) -> Option<&'static [[u8; 4]]> {
 /// The checksum that a file of version `format` has, of nothing yet.
 fn checksum_of(format: u32) -> Checksum {
     match format {
-        FORMAT | FORMAT_NAMES => Checksum::plain(),
+        FORMAT => Checksum::plain(),
         _ => Checksum::mixed(),
     }
 }

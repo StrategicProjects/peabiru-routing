@@ -1247,14 +1247,20 @@ fn a_failed_save_keeps_the_file_that_was_there() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Two bits changed anywhere in a file of format 3 or 4 are always seen,
-/// those at the top of two words among them, which the checksum of the first
-/// two formats never sees.
+/// Two bits changed anywhere in a file of format 2, 3 or 4 are always seen,
+/// those at the top of two words among them, which the checksum of format 1
+/// never sees.
 #[test]
 fn two_changed_bits_are_always_seen() {
     let (net, _) = restricted_with_hierarchy();
     let mut rng = Rng(23);
-    for bytes in [net.to_bytes(), net.to_mappable_bytes()] {
+    let files = [
+        tiny_with(false, true).to_bytes(),
+        net.to_bytes(),
+        net.to_mappable_bytes(),
+    ];
+    for (format, bytes) in (2..).zip(files) {
+        assert_eq!(bytes[8], format);
         let words = bytes.len() / 8;
         let mut b = bytes.clone();
         let (mut tried, mut missed) = (0, 0);
@@ -1277,7 +1283,7 @@ fn two_changed_bits_are_always_seen() {
                 from_bytes(&b).is_err(),
                 "bits {x} and {y} of words {v}, {w}"
             );
-            // what formats 1 and 2 would say of the sections
+            // what format 1 would say of the sections
             let plain = |b: &[u8]| {
                 let mut sum = Checksum::plain();
                 sum.update(&b[HEADER..]);
@@ -1293,16 +1299,29 @@ fn two_changed_bits_are_always_seen() {
     }
 }
 
-/// A file of format 3 or 4 from before they had a checksum of their own, which
-/// no release wrote: it is not taken for a good one.
+/// A file of format 2, 3 or 4 with the checksum of format 1, from before they
+/// had one of their own, which no release wrote: it is not taken for a good
+/// one. One of format 1 is, which releases wrote.
 #[test]
 fn files_with_the_first_checksum_are_refused_in_the_later_formats() {
     let net = tiny_with_hierarchy(true);
-    for mut bytes in [net.to_bytes(), net.to_mappable_bytes()] {
+    let files = [
+        tiny_with(false, false).to_bytes(),
+        tiny_with(false, true).to_bytes(),
+        net.to_bytes(),
+        net.to_mappable_bytes(),
+    ];
+    for (format, mut bytes) in (1..).zip(files) {
+        assert_eq!(bytes[8], format);
+        let right = bytes.clone();
         let mut sum = Checksum::plain();
         sum.update(&bytes[HEADER..]);
         sum.update(&bytes[..56]);
         bytes[56..HEADER].copy_from_slice(&sum.value().to_le_bytes());
+        if format == 1 {
+            assert!(bytes == right && from_bytes(&bytes).is_ok());
+            continue;
+        }
         let said = refused(&bytes);
         assert!(said.contains("build the network again"), "{said}");
         // used where it is, the checksum is for `verify` to see
@@ -1315,10 +1334,10 @@ fn files_with_the_first_checksum_are_refused_in_the_later_formats() {
 }
 
 /// The bytes of formats 1 to 3 are those that peabiru wrote before there
-/// was a format 4, but for the order of some in format 3 and for its checksum
-/// ([`WRITTEN`]): made-up networks of every table that the streets have, in
-/// whole numbers alone, and two sums of what was then written after the
-/// header (which has the version).
+/// was a format 4, but for the order of some in format 3 and for the
+/// checksum of formats 2 and 3 ([`WRITTEN`]): made-up networks of every table
+/// that the streets have, in whole numbers alone, and two sums of what was
+/// then written after the header (which has the version).
 #[test]
 fn the_formats_are_written_as_they_were() {
     use crate::street::car_hierarchy::tests::random_network;
@@ -1353,10 +1372,11 @@ fn the_formats_are_written_as_they_were() {
 }
 
 /// The format and the bytes of each network, whole and then to be used where
-/// it is, and its sums: the one that files of formats 1 and 2 have, by which
-/// those of formats 1 to 3 are as in peabiru before format 4 (commit fbab8ae5;
-/// format 3, which no release had written, with the arcs of each node of the
-/// car hierarchy put in order since), and the one of its own format.
+/// it is, and its sums: the one that files of format 1 have, by which those
+/// of formats 1 to 3 are as in peabiru before format 4 (commit fbab8ae5, when
+/// all had that sum; format 3, which no release had written, with the arcs of
+/// each node of the car hierarchy put in order since), and the one of its own
+/// format.
 const WRITTEN: [(u8, usize, [u64; 2]); 12] = [
     (
         1,
@@ -1368,7 +1388,11 @@ const WRITTEN: [(u8, usize, [u64; 2]); 12] = [
         2856,
         [5_174_319_669_537_694_660, 18_270_378_404_256_741_461],
     ),
-    (2, 3376, [544_560_560_883_158_609, 544_560_560_883_158_609]),
+    (
+        2,
+        3376,
+        [544_560_560_883_158_609, 8_456_841_904_629_874_889],
+    ),
     (
         4,
         3776,
@@ -1387,7 +1411,7 @@ const WRITTEN: [(u8, usize, [u64; 2]); 12] = [
     (
         2,
         2896,
-        [6_702_155_188_878_385_533, 6_702_155_188_878_385_533],
+        [6_702_155_188_878_385_533, 435_521_788_753_199_711],
     ),
     (
         4,
