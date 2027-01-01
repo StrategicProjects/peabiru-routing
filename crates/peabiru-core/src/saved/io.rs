@@ -469,7 +469,8 @@ impl<'a> Source<'a> {
     /// decreasing.
     pub(crate) fn offsets(&mut self, n: usize, what: &str) -> Read<Offsets> {
         let v: Vec<u64> = self.vec()?;
-        if v.len() != n.wrapping_add(1) {
+        // (`n` may be any number, the last of other offsets)
+        if n.checked_add(1) != Some(v.len()) {
             return Err(format!(
                 "{what}: offsets of {} lists for {n}",
                 v.len().max(1) - 1

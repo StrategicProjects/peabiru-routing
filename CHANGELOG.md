@@ -246,6 +246,9 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   byte, as before, and all four are read. The cache of a build for cars alone
   does not stand for one of all streets, nor the other way round, and is kept
   in the formats that are read whole.
+- A saved network that says it has as many GTFS tables or trips as a number can
+  count is refused with an error. Reading one, made up or damaged in two places
+  at once, panicked, in every format (since 0.1.8).
 - The first directions of a process, across Chile, with the car hierarchy:
   0.02 s instead of 0.9 when the system has the file in memory, 0.7 s
   instead of 1.0 when it has not, with 3 MB of memory and 105 MB of pages of the

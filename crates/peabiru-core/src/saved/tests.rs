@@ -922,6 +922,146 @@ fn every_flipped_byte_and_every_cut_is_refused() {
     assert!(matches!(from_reader(&bytes[..], 0), Ok(Ok(_))));
 }
 
+/// The file with another body for the section `tag`.
+fn with_body(bytes: &[u8], tag: &str, body: &[u8]) -> Vec<u8> {
+    let all = sections(bytes);
+    let at = all.into_iter().find(|s| s.0 == tag).unwrap().1;
+    let mut b = bytes[..at.start].to_vec();
+    b[at.start - 8..at.start].copy_from_slice(&(body.len() as u64).to_le_bytes());
+    b.extend_from_slice(body);
+    b.extend_from_slice(&bytes[at.end..]);
+    sealed(b)
+}
+
+/// A table of offsets may say that there are as many things as a number can
+/// count, of which another table has the offsets, one more than that: an
+/// error, in every format and by every reader, whether the checksum is right
+/// or, from a stream, not known yet to be wrong.
+#[test]
+fn lists_of_more_things_than_can_be_counted_are_refused() {
+    // one feed, with so many tables
+    let mut feeds = Sink::default();
+    feeds.strings(1, ["f"].into_iter());
+    feeds.strings(1, ["p"].into_iter());
+    feeds.bools(1, [false].into_iter());
+    feeds.offsets(1, [usize::MAX].into_iter());
+    feeds.vec::<u64>(&[]);
+    // one route, of one pattern, with so many trips
+    let mut trips = Sink::default();
+    let text = || [Some("a")].into_iter();
+    trips.opt_strings(1, text());
+    trips.opt_strings(1, text());
+    trips.strings(1, ["a"].into_iter());
+    trips.opt_strings(1, text());
+    trips.opt_strings(1, text());
+    trips.vec(&[3i32]);
+    trips.strings(1, ["r"].into_iter());
+    trips.vec(&[3i32]);
+    trips.vec(&[0u32]);
+    trips.offsets(1, [0].into_iter());
+    trips.vec::<u32>(&[]);
+    trips.vec::<u8>(&[]);
+    trips.vec::<u8>(&[]);
+    trips.offsets(1, [0].into_iter());
+    trips.vec::<u32>(&[]);
+    trips.vec(&[0u8]);
+    trips.vec(&[0u8]);
+    trips.bool(false);
+    trips.bool(false);
+    trips.offsets(1, [usize::MAX].into_iter());
+    trips.vec::<u64>(&[]);
+    let made_up = [
+        ("FEED", feeds.into_bytes(), "feed tables"),
+        ("PATT", trips.into_bytes(), "trips"),
+    ];
+    let hierarchy = tiny_with_hierarchy(true);
+    let files = [
+        tiny(false).to_bytes(),
+        tiny_with(false, true).to_bytes(),
+        hierarchy.to_bytes(),
+        hierarchy.to_mappable_bytes(),
+    ];
+    for (file, format) in files.iter().zip(1..) {
+        assert_eq!(file[8], format);
+        for (tag, body, what) in &made_up {
+            let mut b = with_body(file, tag, body);
+            let e = refused(&b);
+            let says = format!("{what}: offsets of 0 lists for {}", usize::MAX);
+            assert!(e.contains(&says), "{e}");
+            let open = Network::open_bytes(b.clone()).map(|_| ());
+            assert_eq!(open.unwrap_err().to_string(), e);
+            b[60] ^= 1;
+            assert!(refused(&b).contains("checksum"));
+        }
+    }
+}
+
+/// Two or three words near each other changed at once in any section, for
+/// numbers that are wrong together where one alone is seen: a file is refused
+/// or read, and read whole saved again, without a panic.
+/// (`PEABIRU_SAVED_TRIES=200000` tries as many.)
+#[test]
+fn words_changed_together_are_refused_or_read() {
+    let tries = std::env::var("PEABIRU_SAVED_TRIES").ok();
+    let tries: usize = tries.map_or(24_000, |n| n.parse().expect("a number"));
+    let mut rng = Rng(99);
+    let (mut read, mut refusals, mut panics) = (0, 0, Vec::new());
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let files = [
+        tiny(true).to_bytes(),
+        tiny_with_hierarchy(true).to_bytes(),
+        tiny_with_hierarchy(true).to_mappable_bytes(),
+    ];
+    for bytes in &files {
+        let all = sections(bytes);
+        for _ in 0..tries / files.len() {
+            let s = &all[rng.next() as usize % all.len()].1;
+            let words = s.len() / 8;
+            let first = rng.next() as usize % words;
+            let mut b = bytes.clone();
+            let mut changes = Vec::new();
+            // in one try of three, the largest number and no values after it
+            let extremes = rng.next() % 3 == 0;
+            for k in 0..2 + rng.next() as usize % 2 {
+                let near = match extremes {
+                    true => first + k,
+                    false => first + (rng.next() as usize % 12) * k.min(1),
+                };
+                let at = s.start + 8 * (near % words);
+                let other = s.start + 8 * (rng.next() as usize % words);
+                let new = match rng.next() % 7 {
+                    _ if extremes => [u64::MAX, 0, 0][k],
+                    0 | 1 => u64::MAX,
+                    2 | 3 => 0,
+                    4 => 1 << 63,
+                    5 => rng.next() % 4,
+                    _ => u64::from_le_bytes(bytes[other..other + 8].try_into().unwrap()),
+                };
+                b[at..at + 8].copy_from_slice(&new.to_le_bytes());
+                changes.push((at, new));
+            }
+            let b = resealed(b);
+            let done = std::panic::catch_unwind(|| {
+                // (what is left to `verify` is not looked at here)
+                let _ = Network::open_bytes(b.clone());
+                from_bytes(&b).map(|net| net.to_bytes().len())
+            });
+            match done {
+                Ok(Ok(_)) => read += 1,
+                Ok(Err(_)) => refusals += 1,
+                Err(_) => panics.push((bytes[8], changes)),
+            }
+        }
+    }
+    std::panic::set_hook(hook);
+    assert!(panics.is_empty(), "{} panics: {panics:?}", panics.len());
+    assert!(
+        read > tries / 20 && refusals > tries / 20,
+        "{read}, {refusals}"
+    );
+}
+
 /// Files made up on purpose, with a checksum that matches: each either is
 /// refused or gives a network on which every call returns (a result or an
 /// error) without panicking. One byte in `PEABIRU_SAVED_STRIDE` is tried
