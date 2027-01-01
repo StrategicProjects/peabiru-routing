@@ -662,8 +662,8 @@ impl DirectWay<'_> {
 /// left along and arrived by in the direction open to cars. With a bearing,
 /// the origin is where a car that moves that way is likely to be
 /// ([`find_split_moving`]). A destination on a one-way street that no trip
-/// gets to in time is looked for once more, on the nearest street with two
-/// ways; one at a junction is reached with the junction ([`at_ends`]).
+/// gets to in time, be it one that gives up all that it was to keep off, is
+/// looked for once more, on the nearest street with two ways; one at a junction is reached with the junction ([`at_ends`]).
 ///
 /// The limit of the trip is of what is driven: the seconds on the streets,
 /// without those on foot at the two ends.
@@ -719,22 +719,43 @@ pub(crate) fn direct_way<'a>(
         }
     };
     let Some(ds) = ds else { return Ok(None) };
-    // what is given up is as little as can be: see `features::given_up`
-    let mut nearest_two_ways = None;
+    let way = way_to(net, p, from, ds, via, drive, ban)?;
+    if way.is_some() || drive.is_none() || !is_one_way(net, &ds) {
+        return Ok(way);
+    }
+    match find_split(net, d.0, d.1, mode, scratch) {
+        Some(ds) => way_to(net, p, from, ds, via, drive, ban),
+        None => Ok(None),
+    }
+}
+
+/// The way of [`way_between`] that gives up as little as can be of keeping
+/// off the marks `ban` ([`features::given_up`]).
+fn way_to<'a>(
+    net: &'a StreetNetwork,
+    p: &ItineraryParams,
+    from: (Split, Option<u32>),
+    ds: Split,
+    via: &mut via::ViaOrders,
+    drive: Option<Drive>,
+    ban: u8,
+) -> Result<Option<DirectWay<'a>>, NeedsSearch> {
+    let mut by_all_streets = None;
     for up in features::given_up(ban) {
+        if up == ban && by_all_streets.is_some() {
+            return Ok(by_all_streets);
+        }
         let way = way_between(net, p, from, ds, via, drive, (ban & !up, up))?;
         if way.is_some() {
             return Ok(way);
         }
-        if drive.is_none() || !is_one_way(net, &ds) {
-            continue;
-        }
-        let two_ways =
-            nearest_two_ways.get_or_insert_with(|| find_split(net, d.0, d.1, mode, scratch));
-        if let Some(ds) = *two_ways {
-            let way = way_between(net, p, from, ds, via, drive, (ban & !up, up))?;
-            if way.is_some() {
-                return Ok(way);
+        // A trip that keeps off something is one over all streets too, and
+        // the limit of a drive is the same for both: when there is none of
+        // these, nothing else is to be tried.
+        if drive.is_some() && up == 0 && ban != 0 {
+            by_all_streets = way_between(net, p, from, ds, via, drive, (0, ban))?;
+            if by_all_streets.is_none() {
+                break;
             }
         }
     }

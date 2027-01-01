@@ -1433,8 +1433,9 @@ pub struct DirectionsArgs {
     /// streets, or off several of them: toll,ferry,unpaved. Only the streets
     /// of the two points, and the way from or to a point that has no others
     /// around it, may have them. When there is no such trip, as few as
-    /// possible are given up, which the column not_avoided says. Needs a
-    /// network built with --road-features
+    /// possible are given up, which the column not_avoided says; only then is
+    /// a destination on a one-way street taken to another street, the nearest
+    /// with two ways. Needs a network built with --road-features
     #[arg(
         long,
         value_name = "FEATURE",

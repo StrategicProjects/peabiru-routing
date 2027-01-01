@@ -892,7 +892,9 @@ pub fn detailed_itineraries_noted(
 /// limits (nothing leads into the street, or only a long way round) is looked
 /// for once more, on the nearest street with two ways: the place of the
 /// `arrive` row is then on that street. When there is no trip to it either,
-/// the pair has none.
+/// the pair has none. With [`DrivingParams::avoid`], this comes after all that
+/// can be given up: a trip to the street of the destination that has to break
+/// the ban, and says so, is given before one to another street that keeps it.
 ///
 /// A car already under way may also be on a motorway or in a tunnel, and on
 /// the farther side of an avenue. With its bearing

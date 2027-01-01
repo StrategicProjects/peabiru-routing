@@ -339,8 +339,10 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   of the two points may have them, and so may the way out of a place
   that has no other: the fastest to a part of the network large enough,
   which the documentation of `DrivingParams::avoid` defines. When there is no such
-  trip as few as possible are given up, and the trip says which. On a network
-  built without `road_features` it is an error.
+  trip as few as possible are given up, and the trip says which. In the
+  directions, a destination on a one-way street meets the nearest street with
+  two ways instead only when no trip gets to its own, whatever is given up. On a
+  network built without `road_features` `avoid` is an error.
 - On a network with `road_features` maneuvers and direct car itineraries have
   `toll_distance`, `ferry_distance`, `unpaved_distance` (metres) and
   `not_avoided`, as do the tables of the command line and

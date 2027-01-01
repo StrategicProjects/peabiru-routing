@@ -179,6 +179,9 @@ still no trip within the time limits, as few as possible are given up, tolls
 first and unpaved streets last, and `not_avoided` says which: `"toll"`, or
 `"toll;ferry"` for two.
 
+A destination on a one-way street meets the nearest street with two ways instead
+only when no trip gets to its own within the time limits, whatever is given up.
+
 [`detailedItineraries()`](api.md#detailedItineraries) takes `avoid` too, with
 `mode: "CAR"`, and has the same four properties, of the whole trip. The travel
 time matrices, `accessibility()`, `isochrone()`, `tripOptions()` and

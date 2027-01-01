@@ -100,6 +100,11 @@ pub struct DrivingParams {
     ///   ferries before unpaved streets, and the first trip found is the
     ///   answer. [`Maneuver::not_avoided`] says what was given up.
     ///
+    /// A destination on a one-way street is on that street in all of this. It
+    /// is only when no trip gets there within the limits, whatever is given
+    /// up, that it is looked for on the nearest street with two ways (see
+    /// [`driving_directions`](crate::driving_directions)), in the same order.
+    ///
     /// The metres of each that the trip has are in
     /// [`Maneuver::toll_distance`], [`Maneuver::ferry_distance`] and
     /// [`Maneuver::unpaved_distance`], those of the first two exceptions

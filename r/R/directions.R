@@ -66,6 +66,10 @@
 #'   possible are given up, tolls before ferries and ferries before unpaved
 #'   streets. `not_avoided` says which.
 #'
+#' A destination on a one-way street meets the nearest street with two ways
+#' instead only when no trip gets to its own within the time limits, whatever is
+#' given up: a trip to its street that has to break the ban is given first.
+#'
 #' The columns `toll_distance`, `ferry_distance` and `unpaved_distance` have
 #' the metres driven on each, those of the exceptions too.
 #'

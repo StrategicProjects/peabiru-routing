@@ -14,7 +14,7 @@ use crate::street::car_hierarchy::tests::{below, chance, places, random_network,
 use crate::street::features::{given_up, RoadFeatures, SETS, TOLL, UNPAVED};
 use crate::street::flags::LINKABLE;
 use crate::street::link::tests::{jittered_grid, Rng};
-use crate::street::link::{at_ends, find_split_driving};
+use crate::street::link::{at_ends, find_split, find_split_driving};
 use crate::street::{Mode, RoadFeature};
 use crate::CancelToken;
 
@@ -461,6 +461,9 @@ fn trips_give_up_as_little_as_can_be() {
         .unwrap_or(60);
     let mut seen = Seen::default();
     let (mut all_kept, mut along) = (0, 0);
+    // Trips that give up something for a destination on a one-way street, and
+    // those that end on another for it.
+    let mut one_ways = [0; 2];
     for seed in 1..=n {
         let mut rng = Rng(u64::wrapping_mul(seed, 0xe703_7ed1_a0b4_28db));
         let (size, large) = (7 + below(&mut rng, 2), 2 + below(&mut rng, 40));
@@ -493,26 +496,37 @@ fn trips_give_up_as_little_as_can_be() {
                 let open = |e: u32| net.edge_flags[e as usize] & ALLOWS_CAR != 0;
                 !open(s.edge) || !open(s.edge + 1)
             };
-            // (its destination may be looked for once more elsewhere)
-            if one_way(&ds) {
-                continue;
-            }
             let heading = one_way(&os)
                 .then(|| os.edge + u32::from(net.edge_flags[os.edge as usize] & ALLOWS_CAR == 0));
             let r = router(&net, &os, heading, 0);
             let starts = r.starts();
             // all of it is of what is driven, however fast one walks
             let walked = off_street_s(&os, r.req.walk) as u64;
-            let ends = said.ends((&starts, walked), &ds, at_ends(&net, &ds));
-            let straight = r.along_segment(&os, &ds);
-            let straight = straight.map(|a| (a.edge, a.dur as u64 - walked));
-            let straight = straight.filter(|a| heading.map_or(true, |h| h == a.0));
+            let to = |ds: &Split| {
+                let ends = said.ends((&starts, walked), ds, at_ends(&net, ds));
+                let straight = r.along_segment(&os, ds);
+                let straight = straight.map(|a| (a.edge, a.dur as u64 - walked));
+                (
+                    ends,
+                    straight.filter(|a| heading.map_or(true, |h| h == a.0)),
+                )
+            };
+            // the street of the destination, whatever has to be given up to
+            // get there; then, when it is a one-way street, the nearest with
+            // two ways
+            let mut places = vec![to(&ds)];
+            if one_way(&ds) {
+                let two_ways = find_split(&net, d.0, d.1, Mode::Car, &mut scratch);
+                places.extend(two_ways.map(|ds| to(&ds)));
+            }
             let limit = (p.max_trip_duration.min(p.max_car_time) * 60) as u64;
             for ban in 1..SETS as u8 {
                 let mut want = (Said::None, 0);
-                for up in given_up(ban) {
+                let tries = (0..places.len()).flat_map(|i| given_up(ban).map(move |up| (i, up)));
+                for (i, up) in tries {
+                    let (ends, straight) = &places[i];
                     let ban = ban & !up;
-                    let mut said = said.trip(&ends, ban, limit);
+                    let mut said = said.trip(ends, ban, limit);
                     if let Some((_, secs)) = straight.filter(|a| a.1 <= limit) {
                         // no street is entered
                         said = match said {
@@ -522,6 +536,7 @@ fn trips_give_up_as_little_as_can_be() {
                     }
                     want = (said, up);
                     if said != Said::None {
+                        one_ways[i] += usize::from(places.len() > 1 && up != 0);
                         break;
                     }
                 }
@@ -565,7 +580,7 @@ fn trips_give_up_as_little_as_can_be() {
         // whole network, are never made
         assert!(net.car_bound.get().is_none(), "seed {seed}");
     }
-    println!("{seen:?}, {all_kept} without any of it, {along} along a street");
+    println!("{seen:?}, {all_kept} without any of it, {along} along a street, {one_ways:?}");
     assert!(seen.kept > 2_000 && seen.ways_out > 200 && seen.near > 50 && seen.none > 50);
     assert!(seen.given_up[1..].iter().all(|&n| n > 50));
 }

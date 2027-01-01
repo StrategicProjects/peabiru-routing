@@ -106,7 +106,8 @@ let matched = try await network.matchTrace(points: trace, options: MatchOptions(
   longer the way is. The streets of the two points may have it, and so may the
   fastest way out of a place that has nothing else around it; when there is still no
   route, as few of them as possible are given up, tolls first and unpaved
-  streets last, and `notAvoided` says which. Routes and maneuvers have the metres of
+  streets last, and `notAvoided` says which. Only when no route gets to the one-way
+  street of a destination even so does it meet another, the nearest with two ways. Routes and maneuvers have the metres of
   each, `nil` on a network built without `--road-features`, where a route that is
   to avoid something is the error `NoRoadFeatures`. Many unpaved streets are a guess,
   because OpenStreetMap does not say what most small roads are made of.

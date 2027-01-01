@@ -132,6 +132,8 @@ pub struct RouteOptions {
     /// goes, backwards, for the destination. And when there is still no route,
     /// as few of them as possible are given up, tolls before ferries and
     /// ferries before unpaved streets: `Route.notAvoided` says which.
+    /// A destination on a one-way street meets the nearest street with two
+    /// ways instead only when no route gets to its own, whatever is given up.
     #[uniffi(default)]
     pub avoid: HashSet<RoadFeature>,
 }
