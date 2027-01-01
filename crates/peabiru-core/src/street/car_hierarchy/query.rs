@@ -253,8 +253,8 @@ impl CarHierarchy {
                 continue;
             }
             // the two halves, as `mid` left them behind
-            let down = self.down.to(mid, u, self.marked);
-            let up = self.up.to(mid, v, self.marked);
+            let down = self.down.to(mid, u);
+            let up = self.up.to(mid, v);
             let halves = down.flat_map(|a| up.clone().map(move |b| (a, b)));
             let mut halves = halves.filter(|(a, b)| weights.sum(a.0, b.0) == weight);
             let Some((first, second)) = halves.next() else {

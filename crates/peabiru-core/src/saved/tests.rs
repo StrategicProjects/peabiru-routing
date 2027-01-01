@@ -1108,9 +1108,10 @@ fn a_failed_save_keeps_the_file_that_was_there() {
 }
 
 /// The bytes of formats 1 to 3 are those that peabiru wrote before there
-/// was a format 4: made-up networks of every table that the streets have,
-/// in whole numbers alone, and the checksum of what was then written after
-/// the header (which has the version).
+/// was a format 4, but for the order of some in format 3 ([`WRITTEN`]):
+/// made-up networks of every table that the streets have, in whole numbers
+/// alone, and the checksum of what was then written after the header (which
+/// has the version).
 #[test]
 fn the_first_three_formats_are_written_as_they_were() {
     use crate::street::car_hierarchy::tests::random_network;
@@ -1142,12 +1143,13 @@ fn the_first_three_formats_are_written_as_they_were() {
 }
 
 /// The format, the bytes and the checksum of each, from peabiru as it was
-/// before format 4 (commit fbab8ae5).
+/// before format 4 (commit fbab8ae5); those of format 3, which no release had
+/// written, with the arcs of each node of the car hierarchy put in order since.
 const WRITTEN: [(u8, usize, u64); 6] = [
     (1, 2560, 12_262_148_573_307_802_466),
     (2, 3376, 544_560_560_883_158_609),
-    (3, 4944, 13_600_328_199_671_983_516),
+    (3, 4944, 6_354_618_166_870_425_530),
     (2, 2896, 6_702_155_188_878_385_533),
     (1, 2544, 13_620_775_344_780_084_693),
-    (3, 4008, 8_127_333_313_710_014_678),
+    (3, 4008, 13_506_968_430_362_600_706),
 ];

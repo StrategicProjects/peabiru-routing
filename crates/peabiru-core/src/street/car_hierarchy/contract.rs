@@ -291,7 +291,8 @@ impl<A: Link> Lists<A> {
 pub(crate) struct Side {
     /// The arcs of node `x` are `arcs[off[x]..off[x + 1]]`.
     pub(super) off: Flat<u32>,
-    /// The node at the other end, which outranks `x`, and the weight.
+    /// The node at the other end, which outranks `x`, and the weight: in
+    /// the order of these, for [`parallel`].
     pub(super) arcs: Flat<[u32; 2]>,
     /// The middle node of each arc, `NONE` when it is one of the graph's.
     pub(super) mid: Flat<u32>,
@@ -314,22 +315,11 @@ impl Side {
     }
 
     /// The arcs between `x` and `y`, weight and middle node: one, or with
-    /// marks at most [`PARALLEL`], whatever the file they come from says.
-    pub(super) fn to(
-        &self,
-        x: u32,
-        y: u32,
-        marked: bool,
-    ) -> impl Iterator<Item = (u32, u32)> + Clone + '_ {
+    /// marks some, and at most [`PARALLEL`] whatever the file they come from
+    /// says.
+    pub(super) fn to(&self, x: u32, y: u32) -> impl Iterator<Item = (u32, u32)> + Clone + '_ {
         let (from, arcs) = (self.range(x).start, self.of(x));
-        let those = match marked {
-            true => parallel(arcs, y),
-            false => match arcs.iter().position(|a| a[0] == y) {
-                Some(i) => i..i + 1,
-                None => 0..0,
-            },
-        };
-        those.map(move |i| (arcs[i][1], self.mid[from + i]))
+        parallel(arcs, y).map(move |i| (arcs[i][1], self.mid[from + i]))
     }
 }
 
@@ -338,9 +328,10 @@ impl Side {
 /// other.
 pub(super) const PARALLEL: usize = 8;
 
-/// Where the arcs to `y` are among those of a node in a hierarchy with
-/// marks, which are in the order of the nodes they go to and then of their
-/// weights. At most [`PARALLEL`] of them, in any order that they are.
+/// Where the arcs to `y` are among those of a node, which are in the order
+/// of the nodes they go to and then of their weights: one at most without
+/// marks. At most [`PARALLEL`] of them, in any order that they are, found
+/// without a look at all the others: a file may say that a node has millions.
 #[inline]
 pub(super) fn parallel(arcs: &[[u32; 2]], y: u32) -> std::ops::Range<usize> {
     let first = arcs.partition_point(|a| a[0] < y);
@@ -381,26 +372,24 @@ impl Kept {
         self.off.push(self.arcs.len() as u32);
     }
 
-    /// The side they make, the nodes by their numbers `rank`. With marks,
-    /// the arcs of each node are put in order, for [`parallel`].
-    fn finish<W: Weight>(mut self, rank: &[u32]) -> Side {
+    /// The side they make, the nodes by their numbers `rank`, with the arcs
+    /// of each node put in order, for [`parallel`].
+    fn finish(mut self, rank: &[u32]) -> Side {
         for a in &mut self.arcs {
             a[0] = rank[a[0] as usize];
         }
         for x in self.mid.iter_mut().filter(|x| **x != NONE) {
             *x = rank[*x as usize];
         }
-        if W::MARKED {
-            let mut list: Vec<([u32; 2], u32)> = Vec::new();
-            for w in self.off.windows(2) {
-                let range = w[0] as usize..w[1] as usize;
-                let (arcs, mid) = (&mut self.arcs[range.clone()], &mut self.mid[range]);
-                list.clear();
-                list.extend(arcs.iter().copied().zip(mid.iter().copied()));
-                list.sort_unstable();
-                for ((a, m), l) in arcs.iter_mut().zip(mid).zip(&list) {
-                    (*a, *m) = *l;
-                }
+        let mut list: Vec<([u32; 2], u32)> = Vec::new();
+        for w in self.off.windows(2) {
+            let range = w[0] as usize..w[1] as usize;
+            let (arcs, mid) = (&mut self.arcs[range.clone()], &mut self.mid[range]);
+            list.clear();
+            list.extend(arcs.iter().copied().zip(mid.iter().copied()));
+            list.sort_unstable();
+            for ((a, m), l) in arcs.iter_mut().zip(mid).zip(&list) {
+                (*a, *m) = *l;
             }
         }
         self.arcs.shrink_to_fit();
@@ -806,7 +795,7 @@ pub(super) fn contract<W: Weight>(
         rank[x as usize] = r as u32;
     }
     drop(order);
-    let (up, down) = (up.finish::<W>(&rank), down.finish::<W>(&rank));
+    let (up, down) = (up.finish(&rank), down.finish(&rank));
     Some(Contracted {
         rank,
         up,

@@ -101,10 +101,12 @@ impl Reading {
         (u32::from(ban) << BITS) & !self.secs
     }
 
-    /// [`Weight::as_good`] with marks.
     #[inline]
-    pub(super) fn as_good(a: u32, b: u32) -> bool {
-        Marked::as_good(a, b)
+    pub(super) fn as_good(self, a: u32, b: u32) -> bool {
+        match self.secs {
+            SECS => Marked::as_good(a, b),
+            _ => Plain::as_good(a, b),
+        }
     }
 
     #[inline]

@@ -35,10 +35,9 @@ impl Side {
         let mid: Flat<u32> = from.flat_of(arcs.len(), what)?;
         let side = Side { off, arcs, mid };
         if from.checks() {
-            side.check(n, Reading::of(marked))?;
-            if marked {
-                side.check_parallel()?;
-            }
+            let weights = Reading::of(marked);
+            side.check(n, weights)?;
+            side.check_order(weights)?;
         }
         Ok(side)
     }
@@ -65,12 +64,12 @@ impl Side {
 }
 
 impl Side {
-    /// With marks, whether the arcs of each node are in the order of the
-    /// nodes they go to and then of their weights, and no two to the same
-    /// node are one as good as the other. Those to a node then have other
-    /// marks each, so that there are at most eight and this looks at each
-    /// arc at most that many times.
-    fn check_parallel(&self) -> Read<()> {
+    /// Whether the arcs of each node are in the order of the nodes they go
+    /// to and then of their weights, and no two to the same node are one as
+    /// good as the other. Without marks there is then one to a node at most;
+    /// with them those to a node have other marks each, so that there are at
+    /// most eight and this looks at each arc at most that many times.
+    fn check_order(&self, weights: Reading) -> Read<()> {
         let wrong = |why| Err(format!("car hierarchy arcs: {why}"));
         for w in self.off.windows(2) {
             let arcs = &self.arcs[w[0] as usize..w[1] as usize];
@@ -82,7 +81,7 @@ impl Side {
                     if a[0] != b[0] {
                         break;
                     }
-                    if Reading::as_good(a[1], b[1]) || Reading::as_good(b[1], a[1]) {
+                    if weights.as_good(a[1], b[1]) || weights.as_good(b[1], a[1]) {
                         return wrong("two between the same nodes, one as good as the other");
                     }
                 }
@@ -117,8 +116,9 @@ impl CarHierarchy {
     ///   one, and every node is that of an edge, once;
     /// - every arc goes up, or comes from above, and takes a second or
     ///   more;
-    /// - on a network with road features, the arcs of a node are in order,
-    ///   and of two to the same one none is as good as the other;
+    /// - the arcs of a node are in the order of the nodes they go to, one to
+    ///   each, or on a network with road features several, of which none is as
+    ///   good as another;
     /// - every shortcut goes round by a node before both its ends, where it
     ///   stands for two arcs that are there and take its seconds together,
     ///   and, on a network with road features, have its marks between them.
@@ -132,6 +132,10 @@ impl CarHierarchy {
     /// make, or not in its seconds, is found out when it is driven
     /// ([`Router::drive`](crate::street::p2p::Router::drive)), and searched
     /// for instead. Nor is it that no arc is missing.
+    ///
+    /// The time this takes grows with the file and no faster, but for the
+    /// logarithm of a binary search: as the arcs are in order, those of a
+    /// shortcut are found without a look at all that its middle node has.
     pub(crate) fn load_nodes(from: &mut Source, net: &StreetNetwork) -> Read<CarHierarchy> {
         let n_edges = net.n_edges();
         let what = "car hierarchy nodes";
@@ -282,30 +286,16 @@ impl CarHierarchy {
                     .to_string(),
             )
         };
-        if self.marked {
-            // the middle node may have several arcs to the same one, up to
-            // eight ([`Side::check_parallel`])
-            let weights = Reading::of(true);
-            for (l, &[u, v, _, weight]) in lists.iter().zip(shortcuts) {
-                let (down, up) = (&l.0[parallel(l.0, u)], &l.1[parallel(l.1, v)]);
-                let halves = |a: &[u32; 2]| up.iter().any(|b| weights.sum(a[1], b[1]) == weight);
-                if !down.iter().any(halves) {
-                    return wrong();
-                }
-            }
-            return Ok(());
-        }
-        for (l, &[u, v, _, secs]) in lists.iter().zip(shortcuts) {
-            // every arc is looked at: a loop that stops at the right one
-            // costs more, as the processor cannot foresee where that is
-            let half = |list: Arcs, y: u32| {
-                list.iter().fold((0u32, 0u32), |(n, secs), a| {
-                    let here = u32::from(a[0] == y);
-                    (n + here, secs.wrapping_add(here * a[1]))
-                })
+        let weights = Reading::of(self.marked);
+        for (l, &[u, v, _, weight]) in lists.iter().zip(shortcuts) {
+            // one arc to each of the two, or with marks up to eight
+            // ([`Side::check_order`])
+            let (down, up) = (&l.0[parallel(l.0, u)], &l.1[parallel(l.1, v)]);
+            let halves = |a: u32, b: u32| {
+                let fits = weights.secs(a).checked_add(weights.secs(b)).is_some();
+                fits && weights.sum(a, b) == weight
             };
-            let ((n, a), (m, b)) = (half(l.0, u), half(l.1, v));
-            if (n, m) != (1, 1) || a.checked_add(b) != Some(secs) {
+            if !down.iter().any(|a| up.iter().any(|b| halves(a[1], b[1]))) {
                 return wrong();
             }
         }

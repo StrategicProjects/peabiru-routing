@@ -311,7 +311,7 @@ fn trips_that_keep_off_some_streets_equal_the_search_on_random_networks() {
 }
 
 /// On a network without any mark, the hierarchy with marks has the arcs of
-/// the one without, those of each node in order.
+/// the one without.
 #[test]
 fn marks_that_no_street_has_change_no_arc() {
     for seed in 1..=300 {
@@ -325,21 +325,10 @@ fn marks_that_no_street_has_change_no_arc() {
         known.find_large_parts();
         let (marked, _) = CarHierarchy::of(&known, 1, &never, |_, _| ()).unwrap();
         assert!(marked.marked && !plain.marked);
-        let mut plain = CarHierarchy {
+        let plain = CarHierarchy {
             marked: true,
             ..plain
         };
-        for side in [&mut plain.up, &mut plain.down] {
-            for x in 0..plain.edge.len() as u32 {
-                let range = side.range(x);
-                let arcs = side.of(x).iter().zip(&side.mid[range.clone()]);
-                let mut list: Vec<_> = arcs.map(|(&a, &m)| (a, m)).collect();
-                list.sort_unstable();
-                for (i, (a, m)) in range.zip(list) {
-                    (side.arcs[i], side.mid[i]) = (a, m);
-                }
-            }
-        }
         assert!(marked == plain, "seed {seed}");
     }
 }
@@ -903,51 +892,50 @@ fn unpacking_ends_whatever_the_shortcuts_are() {
     assert!(lost > 1_000, "{lost}");
 }
 
-/// Files of a network with marks in which a node has arcs that none made
-/// here has, the checksums right: many to the same node, which every
-/// shortcut by it would have to be looked for among, or some out of order.
-/// Reading them whole and `verify` refuse them, and the routes of one that
-/// is opened without end.
-#[test]
-fn arcs_that_no_hierarchy_with_marks_has_are_refused() {
-    let net = with_marks(town(8, 2), &mut Rng(5), 20);
-    let good = with_hierarchy(net, 1);
-    let h = good.street().car_hierarchy.as_ref().unwrap();
-    assert!(Network::from_bytes(&good.to_bytes()).is_ok());
-    // a node with arcs to two others at least, in each direction
+/// The arcs of a node, with their middle nodes.
+type List = Vec<([u32; 2], u32)>;
+
+/// `good` with the arcs up, or down, of one node of its hierarchy changed: a
+/// node with arcs to two others at least.
+fn with_arcs(good: &Network, up: bool, change: &dyn Fn(&mut List)) -> Network {
+    let mut net = good.street().clone();
+    let mut h = CarHierarchy::clone(net.car_hierarchy.as_ref().unwrap());
     let n = h.edge.len() as u32;
-    let node = |side: &Side| {
-        let several = |x: &u32| {
-            let arcs = side.of(*x);
-            arcs.len() > 2 && arcs[0][0] != arcs[1][0]
-        };
-        (0..n).rev().find(several).unwrap()
+    let side = if up { &mut h.up } else { &mut h.down };
+    let several = |x: &u32| {
+        let arcs = side.of(*x);
+        arcs.len() > 2 && arcs[0][0] != arcs[1][0]
     };
-    type List = Vec<([u32; 2], u32)>;
-    let changed = |up: bool, change: &dyn Fn(&mut List)| {
-        let mut h = CarHierarchy::clone(h);
-        let side = if up { &mut h.up } else { &mut h.down };
-        let at = node(side);
-        let mut all = (vec![0], Vec::new(), Vec::new());
-        for x in 0..n {
-            let mids = side.mid[side.range(x)].iter();
-            let mut list: List = side.of(x).iter().copied().zip(mids.copied()).collect();
-            if x == at {
-                change(&mut list);
-            }
-            all.1.extend(list.iter().map(|a| a.0));
-            all.2.extend(list.iter().map(|a| a.1));
-            all.0.push(all.1.len() as u32);
+    let at = (0..n).rev().find(several).unwrap();
+    let lists = (0..n).map(|x| {
+        let mids = side.mid[side.range(x)].iter();
+        let mut list: List = side.of(x).iter().copied().zip(mids.copied()).collect();
+        if x == at {
+            change(&mut list);
         }
-        *side = Side {
-            off: all.0.into(),
-            arcs: all.1.into(),
-            mid: all.2.into(),
-        };
-        let mut net = good.street().clone();
-        net.car_hierarchy = Some(std::sync::Arc::new(h));
-        Network::new(net, crate::TransitLayer::default())
-    };
+        list
+    });
+    *side = side_of(lists.collect());
+    net.car_hierarchy = Some(std::sync::Arc::new(h));
+    Network::new(net, crate::TransitLayer::default())
+}
+
+fn side_of(lists: Vec<List>) -> Side {
+    let mut off = vec![0];
+    for list in &lists {
+        off.push(off[off.len() - 1] + list.len() as u32);
+    }
+    let all = || lists.iter().flatten();
+    Side {
+        off: off.into(),
+        arcs: all().map(|a| a.0).collect::<Vec<_>>().into(),
+        mid: all().map(|a| a.1).collect::<Vec<_>>().into(),
+    }
+}
+
+/// Reading the file of `net` whole and `verify` refuse it, and say `why`; the
+/// routes of one that is opened without end.
+fn refused(net: &Network, why: &str) {
     let pts: Vec<Pt> = (0..5)
         .map(|i| (-7.999 + 0.001 * i as f64, -34.897))
         .collect();
@@ -956,31 +944,42 @@ fn arcs_that_no_hierarchy_with_marks_has_are_refused() {
         mode: Mode::Car,
         ..crate::ItineraryParams::default()
     };
-    let refused = |net: &Network, why: &str| {
-        let e = Network::from_bytes(&net.to_bytes())
-            .map(|_| ())
-            .unwrap_err();
+    let e = Network::from_bytes(&net.to_bytes())
+        .map(|_| ())
+        .unwrap_err();
+    assert!(e.to_string().contains(why), "{e}, and not {why}");
+    let opened = Network::open_bytes(net.to_mappable_bytes());
+    // (where nothing is mapped, opening reads the file whole)
+    if let Ok(opened) = opened {
+        let e = opened.verify().unwrap_err();
         assert!(e.to_string().contains(why), "{e}, and not {why}");
-        let opened = Network::open_bytes(net.to_mappable_bytes());
-        // (where nothing is mapped, opening reads the file whole)
-        if let Ok(opened) = opened {
-            let e = opened.verify().unwrap_err();
-            assert!(e.to_string().contains(why), "{e}, and not {why}");
-            crate::detailed_itineraries(&opened, &o, &d, &p).unwrap();
-        }
-    };
-    let as_good = "one as good as the other";
+        crate::detailed_itineraries(&opened, &o, &d, &p).unwrap();
+    }
+}
+
+const OUT_OF_ORDER: &str = "out of order";
+const AS_GOOD: &str = "one as good as the other";
+
+/// Files of a network with marks in which a node has arcs that none made
+/// here has, the checksums right: many to the same node, which every
+/// shortcut by it would have to be looked for among, or some out of order.
+#[test]
+fn arcs_that_no_hierarchy_with_marks_has_are_refused() {
+    let net = with_marks(town(8, 2), &mut Rng(5), 20);
+    let good = with_hierarchy(net, 1);
+    assert!(Network::from_bytes(&good.to_bytes()).is_ok());
+    let changed = |up, change: &dyn Fn(&mut List)| with_arcs(&good, up, change);
     let secs = |w: u32| w & ((1 << 29) - 1);
     for up in [true, false] {
         assert!(changed(up, &|_| ()).to_bytes() == good.to_bytes());
-        refused(&changed(up, &|l| l.swap(0, 1)), "out of order");
-        refused(&changed(up, &|l| l.insert(0, l[0])), "out of order");
+        refused(&changed(up, &|l| l.swap(0, 1)), OUT_OF_ORDER);
+        refused(&changed(up, &|l| l.insert(0, l[0])), OUT_OF_ORDER);
         // a second more, with the same marks or more
         refused(
             &changed(up, &|l| {
                 l.insert(1, ([l[0].0[0], l[0].0[1] + 1], NONE));
             }),
-            as_good,
+            AS_GOOD,
         );
         refused(
             &changed(up, &|l| {
@@ -989,7 +988,7 @@ fn arcs_that_no_hierarchy_with_marks_has_are_refused() {
                 l.retain(|a| a.0[0] != y);
                 l.splice(0..0, [([y, w], NONE), ([y, 7 << 29 | w], NONE)]);
             }),
-            as_good,
+            AS_GOOD,
         );
         // and so many that a look at every pair would not end
         refused(
@@ -999,7 +998,69 @@ fn arcs_that_no_hierarchy_with_marks_has_are_refused() {
                 let many = (0..8u32).flat_map(|m| (1..50_000).map(move |s| m << 29 | s));
                 l.splice(0..0, many.map(|w| ([y, w], NONE)));
             }),
-            as_good,
+            AS_GOOD,
         );
     }
+}
+
+/// The same without marks, where a node has one arc to another at most: some
+/// out of order, or two to the same node, whatever their seconds.
+#[test]
+fn arcs_that_no_hierarchy_without_marks_has_are_refused() {
+    let good = with_hierarchy(town(8, 2), 1);
+    assert!(Network::from_bytes(&good.to_bytes()).is_ok());
+    let changed = |up, change: &dyn Fn(&mut List)| with_arcs(&good, up, change);
+    for up in [true, false] {
+        assert!(changed(up, &|_| ()).to_bytes() == good.to_bytes());
+        refused(&changed(up, &|l| l.swap(0, 1)), OUT_OF_ORDER);
+        refused(&changed(up, &|l| l.reverse()), OUT_OF_ORDER);
+        refused(&changed(up, &|l| l.insert(0, l[0])), OUT_OF_ORDER);
+        // slower, by a second or by so many that the highest bits, the marks
+        // of other networks, are set
+        for more in [1, 1 << 29, 7 << 29] {
+            let change = |l: &mut List| l.insert(1, ([l[0].0[0], l[0].0[1] + more], NONE));
+            refused(&changed(up, &change), AS_GOOD);
+        }
+        refused(
+            &changed(up, &|l| {
+                let y = l[0].0[0];
+                l.splice(0..1, (1..400_000).map(|secs| ([y, secs], NONE)));
+            }),
+            AS_GOOD,
+        );
+    }
+}
+
+/// A file in which one node has arcs to and from all the others, in order,
+/// and a million shortcuts go round by it. Nothing is wrong with it, and
+/// reading it takes some hundredths of a second: with a look at all the arcs
+/// of that node for each shortcut it took seven, a hundred times as long.
+#[test]
+fn shortcuts_by_a_node_with_many_arcs_are_checked_in_no_time() {
+    let mut net = town(80, 2);
+    let nodes = Nodes::of(&net);
+    assert!(nodes.extra.is_empty());
+    let n = nodes.edge.len() as u32;
+    assert!(n > 20_000, "{n}");
+    let hub = || (1..n).map(|y| ([y, 1], NONE)).collect::<List>();
+    let round = |x: u32| (x + 1..n.min(x + 25)).map(|y| ([y, 2], 0)).collect();
+    let side = || {
+        let others = (1..n).map(round);
+        side_of(std::iter::once(hub()).chain(others).collect())
+    };
+    let h = CarHierarchy {
+        plain: nodes.plain.into(),
+        edge: nodes.edge.into(),
+        up: side(),
+        down: side(),
+        ..CarHierarchy::default()
+    };
+    assert!(h.up.len() + h.down.len() > 1_000_000);
+    net.car_hierarchy = Some(std::sync::Arc::new(h));
+    let net = Network::new(net, crate::TransitLayer::default());
+    let bytes = net.to_bytes();
+    let start = std::time::Instant::now();
+    assert!(Network::from_bytes(&bytes).is_ok());
+    let took = start.elapsed().as_secs_f64();
+    assert!(took < 3.0, "{took} s");
 }

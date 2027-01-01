@@ -179,6 +179,9 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   three more sections; earlier versions refuse it. Without it, the file is the
   same as before, and all formats are read. The cache of a build with it
   does not stand for one without, nor the other way round.
+- The hierarchy of a file is checked when it is read, in a time that grows with
+  the size of the file whatever is in it: a file made up to take long, with one
+  place that most of the hierarchy goes round by, does not.
 - The network of Brazil takes 4.6 minutes to build instead of 1.4, in no more
   memory, and its file is of 4.8 GB instead of 1.8; a trip across the country
   then takes 1.5 ms instead of 9 s, and the first one of a process 13 s
