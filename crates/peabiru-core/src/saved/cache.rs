@@ -72,7 +72,9 @@ pub struct CachedNetwork {
 /// file beside it), each by its name, size and modification time;
 /// [`BuildOptions::elevation`], [`BuildOptions::ignore_gtfs_errors`],
 /// [`BuildOptions::street_names`], [`BuildOptions::car_hierarchy`],
-/// [`BuildOptions::car_only`] and [`CacheParams::notes`]. A network read from a valid cache gives the same results as the one built, in
+/// [`BuildOptions::car_only`], [`BuildOptions::surface_speeds`],
+/// [`BuildOptions::road_features`], [`BuildOptions::untagged_streets`]
+/// and [`CacheParams::notes`]. A network read from a valid cache gives the same results as the one built, in
 /// every function (it is the network that was saved, see
 /// [`Network::save`]). Size and modification time are what is compared,
 /// not the contents: a file replaced by another of the same size and
@@ -205,6 +207,22 @@ fn input_key(
     // and for a network for cars alone
     if opts.car_only {
         let _ = writeln!(key, "option\tcar_only=true");
+    }
+    if let Some(speeds) = &opts.surface_speeds {
+        let _ = write!(key, "option\tsurface_speeds=");
+        for (name, value) in speeds.values() {
+            let _ = write!(key, "{name}:{value:?},");
+        }
+        key.push('\n');
+    }
+    if opts.road_features {
+        let _ = writeln!(key, "option\troad_features=true");
+    }
+    if (opts.surface_speeds.is_some() || opts.road_features)
+        && opts.untagged_streets != Default::default()
+    {
+        let rows = &opts.untagged_streets.unpaved_below;
+        let _ = writeln!(key, "option\tuntagged_streets={rows:?}");
     }
     let mut notes: Vec<_> = notes.iter().collect();
     notes.sort();

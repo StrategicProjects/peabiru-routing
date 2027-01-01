@@ -73,6 +73,13 @@ From a checkout of the repository: `cargo build --release -p peabiru-cli`
   car may use and nothing else, for a smaller file (by a fifth for Chile, by
   more than two fifths for Helsinki, which has more paths): car trips are those
   of the same `.pbf` file without feeds, and other modes, GTFS feeds and rasters are refused.
+  `--road-features` makes the network know the streets with a toll, the unpaved ones and
+  the ferries that take cars, which become streets for them: `peabiru directions` and
+  `peabiru itineraries --mode CAR` then say how many metres of each a trip has, and
+  `--avoid toll,ferry,unpaved`, or any of the three, keeps trips off them (the
+  column `not_avoided` says what could not be avoided). `--surface-speeds` slows cars
+  down on streets with a bad surface, by a table of this project's own that
+  `--surface-speeds=gravel=0.7,earth=0.5` changes.
 - **Points**: CSV files with a header and the columns `id`, `lon` and `lat`
   (WGS 84), found by name, quoted fields allowed (RFC 4180). Accessibility
   reads its opportunity columns from the destinations.

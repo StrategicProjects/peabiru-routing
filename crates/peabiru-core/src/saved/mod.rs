@@ -12,7 +12,7 @@
 //! |---|---|
 //! | 0..8 | the signature `\x89PEABIRU` |
 //! | 8..12 | the format version, `u32` |
-//! | 12..16 | flags, `u32`: zero in versions 1 and 2; from 3 on, bit 0 is a network for cars alone |
+//! | 12..16 | flags, `u32`: zero in versions 1 and 2; from 3 on, bit 0 is a network for cars alone, and bit 1 one with road features |
 //! | 16..48 | the version of peabiru-core that wrote the file, UTF-8, padded with zeros |
 //! | 48..56 | the length of everything after the header, `u64` |
 //! | 56..64 | the checksum, `u64` |
@@ -43,6 +43,7 @@
 //! | `NOTE` | `NOTE` | the caller's notes ([`Network::set_note`]) |
 //! | `SCEN` | `SCEN` | the summary of the scenarios the network was derived with |
 //! | `NAME` | `NAME` | the names of the streets, in a network that has them |
+//! | `ROAD` | `ROAD` | tolls, ferries, unpaved streets and surfaces, in a network that has them |
 //! | `CARH`, `CARU`, `CARD` | the same | the hierarchy of the car trips, in a network that has it: its nodes, and the arcs up and down |
 //!
 //! A network built with neither street names
@@ -52,11 +53,21 @@
 //! written in version 1, the first twelve sections; one with names alone in
 //! version 2, the same twelve and `NAME`; and one with a car hierarchy, or
 //! for cars alone
-//! ([`BuildOptions::car_only`](crate::BuildOptions::car_only)), in version
-//! 3, the twelve and those of the others that it has (without a hierarchy
-//! only when it is for cars alone). Any network is written in version 4
-//! when it is to be used where it is. All are read; a file with other
-//! sections than those of its version is refused.
+//! ([`BuildOptions::car_only`](crate::BuildOptions::car_only)), or with road
+//! features
+//! ([`BuildOptions::road_features`](crate::BuildOptions::road_features)), in
+//! version 3, the twelve and those of the others that it has (without a
+//! hierarchy only when it is one of the last two). Any network is written in
+//! version 4 when it is to be used where it is. All are read; a file with
+//! other sections than those of its version is refused, and so is one with
+//! a flag that is not known.
+//!
+//! With bit 1 of the flags there is a section `ROAD`, and the seconds of the
+//! arcs in `CARU` and `CARD` have the marks of what they go along in their
+//! three highest bits; without it there is neither. The arcs of a node are
+//! then in the order of the nodes they go to and of their weights, and of two
+//! to the same node none is as fast as the other with no more marks, which is
+//! checked: so they are eight at most.
 //!
 //! A table of numbers is its length (`u64`) and its values in bulk,
 //! padded with zeros to a multiple of 8 bytes; lists of lists are a table
@@ -100,6 +111,7 @@ mod map;
 
 use crate::flat::{Held, Owner};
 use crate::street::car_hierarchy::CarHierarchy;
+use crate::street::features::RoadFeatures;
 use crate::street::names::StreetNames;
 use crate::street::saved as street;
 use crate::transit::saved as transit;
@@ -122,23 +134,26 @@ const IN_PLACE_BYTES: [u8; 4] = FORMAT_IN_PLACE.to_le_bytes();
 /// The flag of the header, from version [`FORMAT_CAR`] on, of a network
 /// built with [`BuildOptions::car_only`](crate::BuildOptions::car_only).
 const CAR_ONLY: u32 = 1;
+/// That of one built with
+/// [`BuildOptions::road_features`](crate::BuildOptions::road_features).
+const ROAD_FEATURES: u32 = 2;
 const HEADER: usize = 64;
 const SECTION_HEADER: usize = 16;
 /// Bytes of the header kept for the version of the crate.
 const VERSION_BYTES: usize = 32;
 
 /// The sections of versions 1 to 3, in the order of the file.
-const TAGS: [[u8; 4]; 16] = [
+const TAGS: [[u8; 4]; 17] = [
     *b"STRT", *b"SIDX", *b"RULE", *b"FEED", *b"STOP", *b"SERV", *b"PATT", *b"SHAP", *b"XFER",
-    *b"TREE", *b"NOTE", *b"SCEN", *b"NAME", *b"CARH", *b"CARU", *b"CARD",
+    *b"TREE", *b"NOTE", *b"SCEN", *b"NAME", *b"ROAD", *b"CARH", *b"CARU", *b"CARD",
 ];
 /// The place of `NAME` in [`TAGS`].
 const NAMES: usize = 12;
 /// The sections of version [`FORMAT_IN_PLACE`].
-const TAGS_IN_PLACE: [[u8; 4]; 20] = [
+const TAGS_IN_PLACE: [[u8; 4]; 21] = [
     *b"VERT", *b"EDGE", *b"GEOM", *b"ADJC", *b"SIDX", *b"TURN", *b"SLOP", *b"FEED", *b"STOP",
-    *b"SERV", *b"PATT", *b"SHAP", *b"XFER", *b"TREE", *b"NOTE", *b"SCEN", *b"NAME", *b"CARH",
-    *b"CARU", *b"CARD",
+    *b"SERV", *b"PATT", *b"SHAP", *b"XFER", *b"TREE", *b"NOTE", *b"SCEN", *b"NAME", *b"ROAD",
+    *b"CARH", *b"CARU", *b"CARD",
 ];
 
 /// The sections of a file of version `format`, `None` for a version this
@@ -153,13 +168,16 @@ fn sections_of(format: u32) -> Option<&'static [[u8; 4]]> {
     }
 }
 
-/// How many sections, from `tag` on, a file of version `format` may be
-/// without, all of them or none: the names in versions 3 and 4, and the
-/// three of the car hierarchy in version 4 and in version 3 for cars alone.
-fn may_lack(format: u32, car_only: bool, tag: &[u8; 4]) -> usize {
+/// How many sections, from `tag` on, a file of version `format` with these
+/// flags may be without, all of them or none: the names in versions 3 and 4,
+/// the road features where no flag says that they are there, and the three
+/// of the car hierarchy in version 4 and, for cars alone or with road
+/// features, in version 3.
+fn may_lack(format: u32, flags: u32, tag: &[u8; 4]) -> usize {
     match tag {
         b"NAME" if format >= FORMAT_CAR => 1,
-        b"CARH" if format == FORMAT_IN_PLACE || (format == FORMAT_CAR && car_only) => 3,
+        b"ROAD" if flags & ROAD_FEATURES == 0 => 1,
+        b"CARH" if format == FORMAT_IN_PLACE || (format == FORMAT_CAR && flags != 0) => 3,
         _ => 0,
     }
 }
@@ -186,6 +204,7 @@ fn what_is(tag: &[u8; 4]) -> &'static str {
         b"NOTE" => "notes",
         b"SCEN" => "scenarios",
         b"NAME" => "street names",
+        b"ROAD" => "tolls, ferries and surfaces",
         b"CARH" => "car hierarchy: nodes",
         b"CARU" => "car hierarchy: arcs up",
         b"CARD" => "car hierarchy: arcs down",
@@ -256,6 +275,10 @@ fn section(net: &Network, tag: &[u8; 4], to: &mut Sink) {
             let names = streets.names.as_ref();
             names.expect("a file with names").save(to);
         }
+        b"ROAD" => {
+            let features = streets.features.as_ref();
+            features.expect("a file with road features").save(to);
+        }
         b"CARH" => car().save_nodes(to),
         b"CARU" => car().sides()[0].save(to),
         b"CARD" => car().sides()[1].save(to),
@@ -274,15 +297,17 @@ fn write_sections(
 ) -> std::io::Result<[u8; HEADER]> {
     let streets = net.street();
     let (names, car) = (streets.names.is_some(), streets.car_hierarchy.is_some());
+    let features = streets.features.is_some();
     let format = match in_place {
         true => FORMAT_IN_PLACE,
         // (the earlier versions, which peabiru 0.1.10 reads one of, have no
-        // place to say that a network is for cars alone)
-        false if car || streets.car_only => FORMAT_CAR,
+        // place to say that a network is for cars alone, or has features)
+        false if car || streets.car_only || features => FORMAT_CAR,
         false if names => FORMAT_NAMES,
         false => FORMAT,
     };
-    let flags = if streets.car_only { CAR_ONLY } else { 0 };
+    let flag = |there, flag| if there { flag } else { 0 };
+    let flags = flag(streets.car_only, CAR_ONLY) | flag(features, ROAD_FEATURES);
     let tags = sections_of(format).expect("a version this crate reads");
     let mut sum = Checksum::new();
     let mut payload = 0u64;
@@ -294,6 +319,7 @@ fn write_sections(
     for tag in tags {
         let there = match tag {
             b"NAME" => names,
+            b"ROAD" => features,
             b"CARH" | b"CARU" | b"CARD" => car,
             _ => true,
         };
@@ -344,13 +370,16 @@ fn read_header(h: &[u8]) -> Result<(Loader, u64, u64), Bad> {
         ));
     };
     let flags = (word(8) >> 32) as u32;
-    let known = if format >= FORMAT_CAR { CAR_ONLY } else { 0 };
+    let known = match format {
+        FORMAT_CAR.. => CAR_ONLY | ROAD_FEATURES,
+        _ => 0,
+    };
     if flags & !known != 0 {
         return Err(damaged());
     }
     let loader = Loader {
         format,
-        car_only: flags & CAR_ONLY != 0,
+        flags,
         tags,
         ..Loader::default()
     };
@@ -394,7 +423,7 @@ fn cut_short() -> Bad {
 #[derive(Default)]
 struct Loader {
     format: u32,
-    car_only: bool,
+    flags: u32,
     /// The sections of the file's version.
     tags: &'static [[u8; 4]],
     /// Sections read so far.
@@ -420,7 +449,7 @@ impl Loader {
     /// Go past the next sections if the file may be without them.
     fn go_past(&mut self) -> bool {
         let next = self.tags.get(self.done);
-        let n = next.map_or(0, |tag| may_lack(self.format, self.car_only, tag));
+        let n = next.map_or(0, |tag| may_lack(self.format, self.flags, tag));
         self.done += n;
         n > 0
     }
@@ -532,6 +561,13 @@ impl Loader {
                 let street = self.street.as_mut().ok_or_else(missing)?;
                 street.names = Some(StreetNames::load(from, street.pair_from.len())?);
             }
+            b"ROAD" => {
+                if self.flags & ROAD_FEATURES == 0 {
+                    return Err(inconsistent("road features that its header does not say"));
+                }
+                let street = self.street.as_mut().ok_or_else(missing)?;
+                street.features = Some(RoadFeatures::load(from, street.pair_from.len())?);
+            }
             b"CARH" => {
                 let street = self.street.as_mut().ok_or_else(missing)?;
                 self.car = Some(CarHierarchy::load_nodes(from, street)?);
@@ -557,8 +593,8 @@ impl Loader {
         }
         let mut street = self.street.ok_or_else(cut_short)?;
         let layer = self.layer.ok_or_else(cut_short)?;
-        street.car_only = self.car_only;
-        if self.car_only && !layer.feed_ids().is_empty() {
+        street.car_only = self.flags & CAR_ONLY != 0;
+        if street.car_only && !layer.feed_ids().is_empty() {
             return Err(inconsistent("public transport in a network for cars alone"));
         }
         Ok(Network::from_parts(
@@ -652,8 +688,9 @@ fn in_place(owner: &Owner, whole: bool) -> Result<Network, Bad> {
     Ok(net)
 }
 
-/// The one thing that reading a network whole does not look at.
+/// The two things that reading a network whole does not look at.
 fn check_steps(net: &Network) -> Result<(), Bad> {
+    net.street().check_large_parts().map_err(in_section)?;
     match &net.street().car_hierarchy {
         Some(h) => h.check_steps(net.street()).map_err(in_section),
         None => Ok(()),
@@ -772,9 +809,11 @@ impl Network {
     /// in peabiru's own format. Saving the same network twice gives the
     /// same bytes.
     ///
-    /// A network with a car hierarchy, or for cars alone
-    /// ([`BuildOptions::car_only`](crate::BuildOptions::car_only)), is
-    /// written in format 3, one with street names alone in format 2, and any
+    /// A network with a car hierarchy, for cars alone
+    /// ([`BuildOptions::car_only`](crate::BuildOptions::car_only)) or with
+    /// road features
+    /// ([`BuildOptions::road_features`](crate::BuildOptions::road_features))
+    /// is written in format 3, one with street names alone in format 2, and any
     /// other in format 1, the only one that peabiru 0.1.10 and earlier read.
     /// [`Network::to_mappable_bytes`] writes format 4, which is used without
     /// being read whole.
@@ -1055,7 +1094,7 @@ pub(crate) fn contents(path: &Path) -> Result<crate::unstable::SavedNetwork, Net
     Ok(SavedNetwork {
         format: loader.format,
         version: written_by(&h).unwrap_or("").to_string(),
-        car_only: loader.car_only,
+        car_only: loader.flags & CAR_ONLY != 0,
         sections,
     })
 }

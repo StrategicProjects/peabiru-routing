@@ -113,8 +113,9 @@ pub fn pair_bbox(net: &StreetNetwork, k: usize) -> (i32, i32, i32, i32) {
 }
 
 impl EdgeIndex {
-    /// The index of all the pairs of `net`, made over up to `n_threads`
-    /// threads.
+    /// The index of all the pairs of `net` but the ferries, made over up to
+    /// `n_threads` threads. (Nothing is linked to a ferry, and those of a few
+    /// segments across the sea would be in most of the cells.)
     pub fn build(net: &StreetNetwork, n_threads: usize) -> Self {
         let n_pairs = net.pair_from.len();
         if n_pairs == 0 {
@@ -124,17 +125,21 @@ impl EdgeIndex {
             .step_by(1 << 14)
             .map(|k| k..(k + (1 << 14)).min(n_pairs))
             .collect();
+        let indexed = |k: &usize| !net.is_ferry(2 * k);
         let mut all = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
         par::in_order(
             &blocks,
             n_threads,
             |pairs| {
-                let boxes = pairs.clone().map(|k| pair_bbox(net, k));
+                let boxes = pairs.clone().filter(indexed).map(|k| pair_bbox(net, k));
                 boxes.fold((i32::MAX, i32::MAX, i32::MIN, i32::MIN), joined)
             },
             |b| all = joined(all, b),
         );
         let (min_lat, min_lon, max_lat, max_lon) = all;
+        if min_lat > max_lat {
+            return EdgeIndex::default();
+        }
         let n_rows = ((i64::from(max_lat) - i64::from(min_lat)) / CELL + 1) as usize;
         let n_cols = ((i64::from(max_lon) - i64::from(min_lon)) / CELL + 1) as usize;
         let cells_of = |k: usize| {
@@ -146,21 +151,22 @@ impl EdgeIndex {
             (r0..=r1).flat_map(move |r| (c0..=c1).map(move |c| r * n_cols as i64 + c))
         };
         let cells = IdSet::of(&blocks, n_threads, |pairs, found| {
-            pairs.clone().flat_map(cells_of).for_each(found);
+            let pairs = pairs.clone().filter(indexed);
+            pairs.flat_map(cells_of).for_each(found);
         });
         // how many pairs each cell has, and then where the next one goes:
         // the pairs of a cell are in the order of their numbers
         let mut finder = cells.finder();
         let mut cell_at = |cell: i64| finder.index(cell).expect("a cell of the grid");
         let mut offsets = vec![0u32; cells.len() + 1];
-        for cell in (0..n_pairs).flat_map(cells_of) {
+        for cell in (0..n_pairs).filter(indexed).flat_map(cells_of) {
             offsets[cell_at(cell) + 1] += 1;
         }
         for i in 0..cells.len() {
             offsets[i + 1] += offsets[i];
         }
         let mut pairs = vec![0u32; offsets[cells.len()] as usize];
-        for k in 0..n_pairs {
+        for k in (0..n_pairs).filter(indexed) {
             for cell in cells_of(k) {
                 let next = &mut offsets[cell_at(cell)];
                 pairs[*next as usize] = k as u32;
@@ -691,7 +697,7 @@ pub(crate) fn find_split_moving(
                 let k = k as usize;
                 // connectors to stops and car parks are no streets
                 let street = |e: usize| net.edge_flags[e] & (ALLOWS_CAR | LINK) == ALLOWS_CAR;
-                if !street(2 * k) && !street(2 * k + 1) {
+                if (!street(2 * k) && !street(2 * k + 1)) || net.is_ferry(2 * k) {
                     return None;
                 }
                 let near = point.near(net, k)?;

@@ -15,6 +15,7 @@
 //! edges of its restrictions.
 
 use super::contract::{with_room, Arc, Lists};
+use super::weight::{Marked, Weight};
 use super::NONE;
 use crate::street::flags::{ALLOWS_CAR, LINK};
 use crate::street::labels::cms_to_ms;
@@ -26,7 +27,7 @@ use std::collections::HashMap;
 
 /// Progress through turn restrictions: `(restriction, position)` by
 /// restriction, as the searches keep it.
-pub(super) type Progress = Vec<(u32, u32)>;
+pub(crate) type Progress = Vec<(u32, u32)>;
 
 /// The nodes: the plain one of each edge, in the order of the edges, then
 /// the extra ones by edge and progress.
@@ -42,7 +43,7 @@ pub(super) struct Nodes {
 
 /// The progress of a car that has just entered `f` and was in no
 /// restriction before.
-pub(super) fn plain_progress(net: &StreetNetwork, f: u32) -> Progress {
+pub(crate) fn plain_progress(net: &StreetNetwork, f: u32) -> Progress {
     let mut m = Progress::new();
     start_restrictions(net, &mut m, f);
     m
@@ -51,7 +52,12 @@ pub(super) fn plain_progress(net: &StreetNetwork, f: u32) -> Progress {
 /// Call `step(f, progress)` for every edge `f` a car at the end of `e`
 /// with that progress may go on to, with the progress it then has. Two
 /// connectors in a row are not allowed, as in every search.
-fn steps(net: &StreetNetwork, e: u32, at: &Progress, mut step: impl FnMut(u32, Progress)) {
+pub(crate) fn steps(
+    net: &StreetNetwork,
+    e: u32,
+    at: &Progress,
+    mut step: impl FnMut(u32, Progress),
+) {
     let link = net.edge_flags[e as usize] & LINK;
     for &f in net.out_edges(net.edge_to(e as usize)) {
         let flags = net.edge_flags[f as usize];
@@ -70,13 +76,49 @@ fn steps(net: &StreetNetwork, e: u32, at: &Progress, mut step: impl FnMut(u32, P
 /// 1 at least, as [`Router`](crate::street::p2p::Router) and the matrix
 /// count a step.
 #[inline]
-pub(super) fn step_seconds(net: &StreetNetwork, e: u32, f: u32) -> u32 {
+pub(crate) fn step_seconds(net: &StreetNetwork, e: u32, f: u32) -> u32 {
     let (e, f) = (e as usize, f as usize);
     let along = traversal_seconds(net.pair_length_mm[f / 2], cms_to_ms(net.edge_speed_cms[f]));
     let turn = car_turn_cost(net.out_angle(e), net.in_angle(f));
     // speeds are 1 cm/s or more and lengths fit an i32 of millimetres, so
     // the sum is far from the largest i32
     (along + turn).max(1) as u32
+}
+
+/// The weight of the arc of that step: its seconds and, on a network with
+/// road features, the marks of the edge it enters.
+#[inline]
+pub(super) fn step_weight(net: &StreetNetwork, e: u32, f: u32) -> u32 {
+    let secs = step_seconds(net, e, f);
+    match &net.features {
+        Some(features) => Marked::weight(secs, features.marks(f as usize / 2)),
+        None => secs,
+    }
+}
+
+/// The extra nodes, edge and progress, in order. They come of following the
+/// restrictions with via edges from where they start: from a plain node
+/// whose restrictions have none, the next progress is plain already, and so
+/// is that from a node in no restriction.
+pub(crate) fn extra_nodes(net: &StreetNetwork) -> Vec<(u32, Progress)> {
+    let mut extra: std::collections::BTreeSet<(u32, Progress)> = Default::default();
+    let mut todo: Vec<(u32, Progress)> = net
+        .restrictions
+        .iter()
+        .filter(|r| {
+            !r.via_edges.is_empty() && net.edge_flags[r.from_edge as usize] & ALLOWS_CAR != 0
+        })
+        .map(|r| (r.from_edge, plain_progress(net, r.from_edge)))
+        .collect();
+    while let Some((e, at)) = todo.pop() {
+        steps(net, e, &at, |f, m| {
+            if m != plain_progress(net, f) && !extra.contains(&(f, m.clone())) {
+                extra.insert((f, m.clone()));
+                todo.push((f, m));
+            }
+        });
+    }
+    extra.into_iter().collect()
 }
 
 impl Nodes {
@@ -94,32 +136,9 @@ impl Nodes {
                 edge.push(e as u32);
             }
         }
-        // Follow the restrictions with via edges from where they start.
-        // From a plain node whose restrictions have none, the next progress
-        // is plain already, and so is that from a node in no restriction.
-        let mut extra: std::collections::BTreeSet<(u32, Progress)> = Default::default();
-        let mut todo: Vec<(u32, Progress)> = net
-            .restrictions
-            .iter()
-            .filter(|r| {
-                !r.via_edges.is_empty() && net.edge_flags[r.from_edge as usize] & ALLOWS_CAR != 0
-            })
-            .map(|r| (r.from_edge, plain_progress(net, r.from_edge)))
-            .collect();
-        while let Some((e, at)) = todo.pop() {
-            steps(net, e, &at, |f, m| {
-                if m != plain_progress(net, f) && !extra.contains(&(f, m.clone())) {
-                    extra.insert((f, m.clone()));
-                    todo.push((f, m));
-                }
-            });
-        }
+        let extra = extra_nodes(net);
         edge.extend(extra.iter().map(|x| x.0));
-        Nodes {
-            plain,
-            edge,
-            extra: extra.into_iter().collect(),
-        }
+        Nodes { plain, edge, extra }
     }
 
     /// The arcs out of every node. Two nodes have at most one arc between
@@ -163,7 +182,7 @@ impl Nodes {
                 if node != x as u32 {
                     arcs.push(Arc {
                         node,
-                        secs: step_seconds(net, e, f),
+                        secs: step_weight(net, e, f),
                         mid: NONE,
                     });
                 }

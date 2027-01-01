@@ -55,6 +55,9 @@ fn add_pair(net: &mut StreetNetwork, from: u32, to: u32, length_mm: i32, way: i6
     if let Some(names) = &mut net.names {
         names.push_unnamed();
     }
+    if let Some(features) = &mut net.features {
+        features.push_unmarked();
+    }
     let at = net.geom.len() as u32;
     net.pair_geom.push([at, at]);
     net.pair_in_brad.push(0);
@@ -91,7 +94,7 @@ pub(crate) fn add_link_pair(net: &mut StreetNetwork, from: u32, to: u32, length_
 }
 
 /// Second half of a split pair: copies flags and speeds of both directions,
-/// and the class and names of the way.
+/// and the class, the names and the features of the way.
 fn add_second_half(
     net: &mut StreetNetwork,
     k: usize,
@@ -108,6 +111,9 @@ fn add_second_half(
     net.pair_class[n] = net.pair_class[k];
     if let Some(names) = &mut net.names {
         names.copy(k, n);
+    }
+    if let Some(features) = &mut net.features {
+        features.copy(k, n);
     }
     n
 }

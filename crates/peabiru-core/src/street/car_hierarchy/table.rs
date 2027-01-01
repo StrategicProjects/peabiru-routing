@@ -4,7 +4,7 @@
 
 /// Open addressing with linear probing; a slot counts only when its stamp
 /// is the current one. Nothing depends on the order of the slots.
-pub(super) struct Table<V> {
+pub(crate) struct Table<V> {
     slots: Vec<(u32, u32, V)>,
     shift: u32,
     stamp: u32,
@@ -14,7 +14,7 @@ pub(super) struct Table<V> {
 const FIRST_BITS: u32 = 10;
 
 impl<V: Copy + Default> Table<V> {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Table {
             slots: vec![(0, 0, V::default()); 1 << FIRST_BITS],
             shift: 32 - FIRST_BITS,
@@ -23,7 +23,7 @@ impl<V: Copy + Default> Table<V> {
         }
     }
 
-    pub(super) fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.len = 0;
         self.stamp = self.stamp.wrapping_add(1);
         if self.stamp == 0 {
@@ -44,14 +44,14 @@ impl<V: Copy + Default> Table<V> {
     }
 
     #[inline]
-    pub(super) fn get(&self, key: u32) -> Option<V> {
+    pub(crate) fn get(&self, key: u32) -> Option<V> {
         let s = &self.slots[self.slot(key)];
         (s.0 == self.stamp).then_some(s.2)
     }
 
     /// The value of `key`, `new` when it had none.
     #[inline]
-    pub(super) fn entry(&mut self, key: u32, new: V) -> &mut V {
+    pub(crate) fn entry(&mut self, key: u32, new: V) -> &mut V {
         let mut i = self.slot(key);
         if self.slots[i].0 != self.stamp {
             // at most half full, so that a free slot is always near

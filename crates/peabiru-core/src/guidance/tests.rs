@@ -202,7 +202,7 @@ impl Town {
             steps,
         };
         let told = maneuvers(&streets, &path);
-        table(&streets, &path, &told, 0, false)
+        table(&streets, &path, &told, (0, 0), false)
     }
 
     /// The directions as text, without the two ends: what happens, which way
@@ -1285,7 +1285,7 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
             search: true,
         };
         let path = car_path(net, &p.itinerary(), from[i], to[i], &mut scratch, drive);
-        let path = path.unwrap().unwrap();
+        let (path, _) = path.unwrap().unwrap();
         // every step is one a car may take, those at the two ends too, but
         // for one onto the street of a destination at its junction, along
         // nothing; and the seconds are those told

@@ -21,8 +21,9 @@ mod thresholds;
 use crate::itinerary::geom::{java_round, without_repeats, Line};
 use crate::itinerary::via::ViaOrders;
 use crate::itinerary::{direct_way, wkt, Drive, ItineraryParams, NeedsSearch};
+use crate::street::features::{self, FERRY, TOLL, UNPAVED};
 use crate::street::geom::{brads_to_degrees, first_last_angles, radians_to_brads};
-use crate::street::{Bearing, Mode, StreetNetwork};
+use crate::street::{Bearing, Mode, RoadFeature, StreetNetwork};
 use crate::{CancelToken, RouteError};
 use classify::Told;
 use junction::{compass, Streets};
@@ -62,6 +63,46 @@ pub struct DrivingParams {
     /// turn at the next junction, with the cost of one, so that a destination
     /// just behind the car is reached by going round or by a U-turn there.
     pub bearings: Vec<Option<Bearing>>,
+    /// What the trips are to keep off (default nothing): tolls, ferries,
+    /// unpaved streets, or any of them together, on a network built with
+    /// [`BuildOptions::road_features`](crate::BuildOptions::road_features);
+    /// an error on another.
+    ///
+    /// It is a ban, and not a matter of how much longer the trip may be: no
+    /// street with one of the features is entered, whatever the seconds.
+    /// There are three exceptions.
+    ///
+    /// - *The streets that the two points are on* may have any of them.
+    /// - *The way out of where a point is.* Some points have only streets of
+    ///   the kind to avoid around them, as a farm on an unpaved road has.
+    ///   Take the streets that are left without what is avoided. A part of
+    ///   them is large when it has 1,000 street edges or more, each direction
+    ///   of a street being one, and when a car gets from any of its
+    ///   junctions to any other and back (on a network where no part has as
+    ///   many, the one that has the most). When no trip keeps the ban all
+    ///   the way, and the origin cannot get to a large part without breaking
+    ///   it, the car first takes the fastest way from the origin to the end
+    ///   of any street of a large part, over streets of every kind but
+    ///   ferries that are to be avoided. From there on the ban holds. The
+    ///   same goes, backwards, for a destination that no large part can get
+    ///   to. Should the fastest way between the two points, over the streets
+    ///   those ways may use, take no longer than both together, the trip
+    ///   goes that way instead.
+    /// - *What cannot be avoided.* When there is still no trip within the
+    ///   limits, as few of the features as possible are given up: one, then
+    ///   two, then all. Of as many, tolls are given up before ferries, and
+    ///   ferries before unpaved streets, and the first trip found is the
+    ///   answer. [`Maneuver::not_avoided`] says what was given up.
+    ///
+    /// The metres of each that the trip has are in
+    /// [`Maneuver::toll_distance`], [`Maneuver::ferry_distance`] and
+    /// [`Maneuver::unpaved_distance`], those of the first two exceptions
+    /// too.
+    ///
+    /// On a network without a car hierarchy a trip that keeps off something
+    /// may look at all of the network, and more than once when something is
+    /// given up.
+    pub avoid: Vec<RoadFeature>,
     /// Take the trips from the car hierarchy of the network
     /// ([`BuildOptions::car_hierarchy`](crate::BuildOptions::car_hierarchy))
     /// or not at all (default false): an error, instead of the search that
@@ -90,6 +131,7 @@ impl Default for DrivingParams {
             max_trip_duration: p.max_trip_duration,
             walk_speed: p.walk_speed,
             bearings: Vec::new(),
+            avoid: Vec::new(),
             hierarchy_only: false,
             scenario: p.scenario,
             drop_geometry: false,
@@ -109,6 +151,7 @@ impl DrivingParams {
             max_trip_duration: self.max_trip_duration,
             walk_speed: self.walk_speed,
             scenario: self.scenario.clone(),
+            avoid: self.avoid.clone(),
             n_threads: self.n_threads,
             cancel: self.cancel.clone(),
             ..ItineraryParams::default()
@@ -312,6 +355,21 @@ pub struct Maneuver {
     /// its street are in the first maneuver, and those between the
     /// destination and its street in the last one before `arrive`.
     pub duration: i32,
+    /// Of the metres of [`distance`](Self::distance), those on streets with
+    /// a toll, on ferries and on unpaved streets (a street may be more than
+    /// one of them). `None` on a network built without
+    /// [`BuildOptions::road_features`](crate::BuildOptions::road_features).
+    pub toll_distance: Option<i32>,
+    #[allow(missing_docs)]
+    pub ferry_distance: Option<i32>,
+    #[allow(missing_docs)]
+    pub unpaved_distance: Option<i32>,
+    /// What the trip was to keep off ([`DrivingParams::avoid`]) and could
+    /// not, in the order of [`RoadFeature::ALL`]: the features given up that
+    /// it has some metres of. The same in every maneuver of a pair; empty
+    /// when all was kept, whatever the ways out of where the two points are
+    /// have of it.
+    pub not_avoided: Vec<RoadFeature>,
     /// The bearing the junction is reached by and the one it is left by,
     /// degrees from north, 0 to 359. `None` before the first maneuver and
     /// after the last. Where two junctions make one maneuver, they are those
@@ -372,6 +430,7 @@ pub(crate) fn driving_directions(
     }
     p.check(origins.len())?;
     check_names(net)?;
+    features::banned(net, &p.avoid)?;
     p.check_hierarchy(net)?;
     let scen = crate::street::scenario::scenario_network(net, &p.scenario, true)?;
     let net = scen.as_ref().unwrap_or(net);
@@ -394,9 +453,9 @@ pub(crate) fn driving_directions(
                 search: !p.hierarchy_only,
             };
             let path = car_path(net, &ip, origins[i], destinations[i], &mut scratch, drive)?;
-            let rows = path.map_or_else(Vec::new, |path| {
+            let rows = path.map_or_else(Vec::new, |(path, given_up)| {
                 let told = maneuvers(&streets, &path);
-                table(&streets, &path, &told, i, p.drop_geometry)
+                table(&streets, &path, &told, (i, given_up), p.drop_geometry)
             });
             out.push((i, rows));
         }
@@ -442,10 +501,11 @@ pub(crate) fn directions_along(
 ) -> Option<Vec<Maneuver>> {
     let streets = Streets::new(net)?;
     let told = maneuvers(&streets, path);
-    Some(table(&streets, path, &told, pair, drop_geometry))
+    Some(table(&streets, path, &told, (pair, 0), drop_geometry))
 }
 
-/// The path of a car from `o` to `d`, `None` when there is no trip.
+/// The path of a car from `o` to `d`, and the marks that it gave up keeping
+/// off; `None` when there is no trip.
 fn car_path(
     net: &StreetNetwork,
     p: &ItineraryParams,
@@ -453,13 +513,13 @@ fn car_path(
     d: (f64, f64),
     scratch: &mut Vec<u32>,
     drive: Drive,
-) -> Result<Option<StreetPath>, NeedsSearch> {
+) -> Result<Option<(StreetPath, u8)>, NeedsSearch> {
     if ![o.0, o.1, d.0, d.1].iter().all(|v| v.is_finite()) {
         return Ok(None);
     }
     let via = &mut ViaOrders::default();
     let way = direct_way(net, p, o, d, scratch, via, Some(drive))?;
-    Ok(way.map(|w| StreetPath::of(&w)))
+    Ok(way.map(|w| (StreetPath::of(&w), w.given_up)))
 }
 
 /// The maneuvers of the path, its two ends included. Those between are of
@@ -492,23 +552,48 @@ fn maneuvers(streets: &Streets, path: &StreetPath) -> Vec<Told> {
     out
 }
 
-/// The rows of the maneuvers `told` of a path.
+/// The rows of the maneuvers `told` of a path, which gave up keeping off
+/// some marks.
 fn table(
     streets: &Streets,
     path: &StreetPath,
     told: &[Told],
-    pair: usize,
+    (pair, given_up): (usize, u8),
     drop_geometry: bool,
 ) -> Vec<Maneuver> {
     let net = streets.net;
     let n = path.steps.len();
     let lines: Vec<Line> = (0..n).map(|i| path.line(net, i)).collect();
     // metres rounded from the start, so that the differences add up
-    let progress: Vec<(i32, i64)> = path
-        .progress(&lines)
-        .into_iter()
-        .map(|(s, m)| (s, java_round(m)))
-        .collect();
+    let exact = path.progress(&lines);
+    let progress: Vec<(i32, i64)> = exact.iter().map(|&(s, m)| (s, java_round(m))).collect();
+    let marks: Vec<u8> = (0..n).map(|i| net.marks(path.edge(i))).collect();
+    // the metres with a mark from one junction of the path to another, in
+    // the same way, and never more than there are
+    let marked = |mark: u8| {
+        let mut sum = 0.0;
+        let mut so_far = vec![0];
+        for (i, marks) in marks.iter().enumerate() {
+            if marks & mark != 0 {
+                sum += exact[i + 1].1 - exact[i].1;
+            }
+            so_far.push(java_round(sum));
+        }
+        let marks = &marks;
+        let all = progress.iter().map(|p| p.1).collect::<Vec<i64>>();
+        move |from: usize, to: usize| {
+            let metres = all[to] - all[from];
+            match marks[from..to].iter().all(|m| m & mark != 0) {
+                true => metres as i32,
+                false => (so_far[to] - so_far[from]).min(metres) as i32,
+            }
+        }
+    };
+    let (toll, ferry, unpaved) = (marked(TOLL), marked(FERRY), marked(UNPAVED));
+    let known = net.features.is_some();
+    let used = marks.iter().zip(&path.steps).filter(|(_, s)| s.mm > 0);
+    let used = used.fold(0, |all, (marks, _)| all | marks);
+    let not_avoided = RoadFeature::of_marks(given_up & used);
     let owned = |t: Option<&str>| t.map(str::to_string);
     told.iter()
         .enumerate()
@@ -561,6 +646,10 @@ fn table(
                 junction_ref: owned(names.junction_ref),
                 distance: (progress[to].1 - progress[t.at].1) as i32,
                 duration: progress[to].0 - progress[t.at].0,
+                toll_distance: known.then(|| toll(t.at, to)),
+                ferry_distance: known.then(|| ferry(t.at, to)),
+                unpaved_distance: known.then(|| unpaved(t.at, to)),
+                not_avoided: not_avoided.clone(),
                 bearing_before: before,
                 bearing_after: after,
                 lon,

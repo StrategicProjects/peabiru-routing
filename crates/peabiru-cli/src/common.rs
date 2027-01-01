@@ -3,13 +3,14 @@
 //! scenarios and fare structures, and writing CSV and GeoJSON.
 
 use crate::app::{
-    DrawArgs, ElevationArg, FareArgs, ModeArgs, NetworkArgs, ScenarioArgs, StreetArgs, TransitArgs,
+    AvoidArg, DrawArgs, ElevationArg, FareArgs, ModeArgs, NetworkArgs, ScenarioArgs, StreetArgs,
+    TransitArgs,
 };
 use peabiru_core::unstable::make_car_hierarchy;
 use peabiru_core::{
     build_from_bytes, build_from_bytes_with_elevation, build_from_dir, build_network, BuildOptions,
-    CancelToken, Elevation, FareStructure, Mode, Network, NetworkError, RouteError, RouteParams,
-    Scenario, TransitMode, TransitParams,
+    CancelToken, Elevation, FareStructure, Mode, Network, NetworkError, RoadFeature, RouteError,
+    RouteParams, Scenario, SurfaceSpeeds, TransitMode, TransitParams,
 };
 use std::fmt::Display;
 use std::io::Write;
@@ -676,6 +677,8 @@ fn load_saved(a: &NetworkArgs) -> Res<(Network, bool)> {
         (a.ignore_gtfs_errors, "--ignore-gtfs-errors"),
         (a.street_names, "--street-names"),
         (a.car_hierarchy, "--car-hierarchy"),
+        (a.road_features, "--road-features"),
+        (a.surface_speeds.is_some(), "--surface-speeds"),
         (a.car_only, "--car-only"),
     ];
     if let Some((_, option)) = given.iter().find(|g| g.0) {
@@ -739,6 +742,44 @@ fn car_hierarchy(ctx: &Ctx, net: &mut Network, n_threads: usize) -> Res<()> {
     Ok(())
 }
 
+/// The table of `--surface-speeds`: the values given, and those of its own.
+fn surface_speeds(given: &[String]) -> Res<SurfaceSpeeds> {
+    let mut speeds = SurfaceSpeeds::default();
+    for text in given {
+        let wrong = || {
+            let all = SurfaceSpeeds::default().values();
+            let names: Vec<&str> = all.iter().map(|v| v.0).collect();
+            usage(format!(
+                "--surface-speeds must be NAME=VALUE with a name among {}, got '{text}'",
+                names.join(", ")
+            ))
+        };
+        let (name, value) = text.split_once('=').ok_or_else(wrong)?;
+        let value: f64 = value.trim().parse().map_err(|_| wrong())?;
+        if !speeds.set(name.trim(), value) {
+            return Err(wrong());
+        }
+    }
+    speeds.check().map_err(usage)?;
+    Ok(speeds)
+}
+
+/// The features of `--avoid`, which the network must know.
+pub fn avoid(given: &[AvoidArg], net: &Network) -> Res<Vec<RoadFeature>> {
+    if !given.is_empty() && !net.has_road_features() {
+        return Err(usage(
+            "--avoid needs the tolls, ferries and unpaved streets, and the network was built \
+             without them: build it with --road-features",
+        ));
+    }
+    let feature = |a: &AvoidArg| match a {
+        AvoidArg::Toll => RoadFeature::Toll,
+        AvoidArg::Ferry => RoadFeature::Ferry,
+        AvoidArg::Unpaved => RoadFeature::Unpaved,
+    };
+    Ok(given.iter().map(feature).collect())
+}
+
 /// Build the network of `a`, with its warnings on standard error.
 pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
     let read = |p: &Path| {
@@ -749,6 +790,12 @@ pub fn build(ctx: &Ctx, a: &NetworkArgs) -> Res<Built> {
     opts.ignore_gtfs_errors = a.ignore_gtfs_errors;
     opts.street_names = a.street_names;
     opts.car_only = a.car_only;
+    opts.road_features = a.road_features;
+    opts.surface_speeds = a
+        .surface_speeds
+        .as_deref()
+        .map(surface_speeds)
+        .transpose()?;
     // a cache is written by the build, so with everything in it; otherwise
     // the hierarchy comes after, with what it says on the way
     opts.car_hierarchy = a.car_hierarchy && a.cache;

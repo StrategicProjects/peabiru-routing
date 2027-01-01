@@ -10,6 +10,7 @@ use super::labels::{
 };
 use super::names::NamesBuilder;
 use super::restrictions::{MembersPresent, RestrictionWays};
+use super::surface::{self, SurfaceSpeeds, UntaggedStreets, WayNote};
 use super::vertex_flags::*;
 use super::{link, StreetNetwork};
 use crate::flat::Flat;
@@ -100,12 +101,65 @@ pub struct BuildOptions {
     /// [`BuildOptions::elevation`] is not used: slopes change the times of
     /// walking and cycling alone.
     pub car_only: bool,
+    /// Slow the cars down by the surface of the streets (`None`, the
+    /// default, leaves their speeds as the class and the speed limit give
+    /// them): the speed of each street is multiplied by the factor of its
+    /// `surface`, or of its `tracktype` where there is none, and is not above
+    /// the highest speed of its `smoothness` ([`SurfaceSpeeds`]). Streets
+    /// with neither tag that are taken for unpaved
+    /// ([`BuildOptions::untagged_streets`]) are slowed as gravel is. Every
+    /// function gives the times of these speeds, and the saved network keeps
+    /// them.
+    pub surface_speeds: Option<SurfaceSpeeds>,
+    /// Keep of each street whether it has a toll, is a ferry or is unpaved,
+    /// and take the ferries for streets that a car goes along (`false` by
+    /// default). [`driving_directions`](crate::driving_directions) and the
+    /// direct car trips of
+    /// [`detailed_itineraries`](crate::detailed_itineraries) then say how
+    /// many metres of each there are, and can keep off them
+    /// ([`DrivingParams::avoid`](crate::DrivingParams::avoid)).
+    ///
+    /// - A toll is a way with `toll=yes`. Toll booths on a way without it
+    ///   are not counted.
+    /// - Ferries are the ways with `route=ferry`, for cars alone: those
+    ///   whose `motorcar`, `motor_vehicle`, `vehicle` or `access` tag, the
+    ///   first there is, lets cars on, and those with none of them, unless
+    ///   they have only people on foot or by bicycle. A crossing takes its
+    ///   `duration`; without that tag it is made at 10 km/h when it is
+    ///   shorter than 2 km, at 20 km/h below 8 km and at 30 km/h from there
+    ///   on. No wait is added. Points are never linked to a ferry.
+    /// - Unpaved are the streets whose `surface` (or `tracktype`, where
+    ///   there is none) is compacted earth, gravel or worse, and those with
+    ///   neither that are taken for unpaved
+    ///   ([`BuildOptions::untagged_streets`]).
+    ///
+    /// Every function for cars may take the ferries, so that trips and
+    /// times change where there is one, with no feature to keep off. The car
+    /// hierarchy ([`BuildOptions::car_hierarchy`]) is larger by a hundredth
+    /// or two. The saved network can only be read by a peabiru that knows of
+    /// these features.
+    pub road_features: bool,
+    /// Which streets with neither `surface` nor `tracktype` are taken for
+    /// unpaved, by `surface_speeds` and by `road_features`. Not used without
+    /// either.
+    pub untagged_streets: UntaggedStreets,
     /// Stops the making of the car hierarchy, the one long step of a build
     /// that can be stopped, from another thread: the build then fails with
     /// an error for which
     /// [`NetworkError::is_cancelled`](crate::NetworkError::is_cancelled) is
     /// true.
     pub cancel: crate::CancelToken,
+}
+
+impl BuildOptions {
+    /// An error when what the options hold makes no sense.
+    pub(crate) fn check(&self) -> Result<(), NetworkError> {
+        let speeds = self.surface_speeds.as_ref();
+        speeds
+            .map_or(Ok(()), SurfaceSpeeds::check)
+            .and_then(|()| self.untagged_streets.check())
+            .map_err(NetworkError::options)
+    }
 }
 
 /// The work of [`crate::build_network`].
@@ -143,7 +197,9 @@ pub(crate) fn build_network_from(
     };
     // Routable ways become edges; park-and-ride ways (routable or not) are
     // linked to the streets afterwards.
-    let ways = |t: &[(&str, &str)]| is_way_routable(t) || park_ride(t);
+    let ways = |t: &[(&str, &str)]| {
+        is_way_routable(t) || park_ride(t) || (opts.road_features && surface::is_ferry(t))
+    };
     let read = ReadOptions {
         way_filter: &ways,
         relation_filter: Some(&super::restrictions::is_restriction),
@@ -154,10 +210,12 @@ pub(crate) fn build_network_from(
     };
     let extract = read_packed(&file, &read).map_err(|e| in_file(name, e))?;
     drop(file);
-    let net = network_from_packed(extract, opts.street_names, opts.n_threads);
+    let net = network_from_packed(extract, opts);
     // Connectors (park-and-ride links) are the only pairs that do not come
-    // from a way, and splits only exist where a street pair does.
-    if net.edge_flags.iter().step_by(2).all(|&f| f & LINK != 0) {
+    // from a way, and splits only exist where a street pair does. Ferries
+    // alone are no streets either.
+    let mut pairs = net.edge_flags.iter().step_by(2).zip(0..);
+    if pairs.all(|(&f, k)| f & LINK != 0 || net.is_ferry(2 * k)) {
         return Err(in_file(name, PbfError::NoStreets));
     }
     if !opts.car_only {
@@ -198,6 +256,18 @@ impl Nodes {
         (node_fixed(self.lat[i]), node_fixed(self.lon[i]))
     }
 
+    /// The length of a way, as far as the file has its `nodes`.
+    fn metres(&self, nodes: &[u32]) -> f64 {
+        let there = nodes.iter().take_while(|&&i| i != ABSENT);
+        let deg = |fixed: i32| f64::from(fixed) / FIXED_FACTOR;
+        let places = there.map(|&i| self.fixed(i as usize));
+        let places: Vec<(f64, f64)> = places.map(|(lat, lon)| (deg(lat), deg(lon))).collect();
+        let steps = places.windows(2);
+        steps
+            .map(|w| haversine_m(w[0].0, w[0].1, w[1].0, w[1].1))
+            .sum()
+    }
+
     /// Call `segment(begin, end)` for the parts a way is cut into, by the
     /// places of their ends among its `nodes`, which are [`ABSENT`] when the
     /// file does not have them: the first of a segment may be, no other.
@@ -224,10 +294,44 @@ struct WayEdges {
     flags: [u32; 2],
     speed_cms: [i16; 2],
     class: u8,
+    /// What it says of its surface, toll and ferry, when that is asked for.
+    note: WayNote,
 }
 
 impl WayEdges {
-    fn of(id: i64, tags: &[(&str, &str)]) -> Self {
+    /// Those of a way of `metres` (asked for when it is a ferry).
+    fn of(id: i64, tags: &[(&str, &str)], how: &BuildOptions, metres: impl Fn() -> f64) -> Self {
+        let ferry = how.road_features && surface::is_ferry(tags);
+        let note = match how.road_features || how.surface_speeds.is_some() {
+            true => WayNote::of(tags, &how.untagged_streets, ferry),
+            false => WayNote::default(),
+        };
+        let mut edges = match ferry && !is_way_routable(tags) {
+            false => Self::of_street(id, tags),
+            true => WayEdges {
+                way: id,
+                flags: [ALLOWS_CAR; 2],
+                speed_cms: [1; 2],
+                class: 4,
+                note,
+            },
+        };
+        edges.note = note;
+        if ferry {
+            // (that of a street too: one may walk onto it, not link to it)
+            let (open, speed) = surface::ferry_of(tags, metres());
+            for (flags, open) in edges.flags.iter_mut().zip(open) {
+                *flags &= !LINKABLE;
+                if !open {
+                    *flags &= !ALLOWS_CAR;
+                }
+            }
+            edges.speed_cms = [speed; 2];
+        }
+        edges
+    }
+
+    fn of_street(id: i64, tags: &[(&str, &str)]) -> Self {
         let speed = |back| speed_to_cms(car_speed_ms(tags, back));
         let (mut fwd, mut bwd) = permissions(tags);
         if (fwd | bwd) & ALL_PERMISSIONS != 0 {
@@ -254,6 +358,7 @@ impl WayEdges {
                 Some("tertiary") => 3,
                 _ => 4,
             },
+            note: WayNote::default(),
         }
     }
 
@@ -295,7 +400,7 @@ struct Cut {
 }
 
 impl Cut {
-    fn of(chunk: &Chunk, nodes: &Nodes) -> Cut {
+    fn of(chunk: &Chunk, nodes: &Nodes, how: &BuildOptions) -> Cut {
         let mut cut = Cut::default();
         let mut finder = nodes.ids.finder();
         let (mut tags, mut at) = (Vec::new(), Vec::new());
@@ -313,13 +418,20 @@ impl Cut {
                     cut.areas.push(outline.collect());
                 }
             }
-            if is_way_routable(&tags) {
-                let edges = WayEdges::of(way.id, &tags);
+            let street = is_way_routable(&tags);
+            if street || (how.road_features && surface::is_ferry(&tags)) {
+                let edges = WayEdges::of(way.id, &tags, how, || nodes.metres(&at));
                 let before = cut.segments.len();
+                let envelope = cut.envelope;
                 nodes.segments(&at, |begin, end| {
                     let segment = cut.segment(nodes, &at[begin..=end], edges.any());
                     cut.segments.push(segment);
                 });
+                if !street {
+                    // the box is that of the streets, which grids are made
+                    // over, and not of the sea
+                    cut.envelope = envelope;
+                }
                 let n = cut.segments.len() - before;
                 cut.ways.push((i, edges, n));
             }
@@ -416,11 +528,10 @@ impl Vertices {
 
 /// Build the network from what was read of a file with [`build_network`]'s
 /// options (routable ways, reference counts over non-building ways, node
-/// tags), over up to `n_threads` threads, whose number changes nothing.
-///
-/// With `street_names` the network keeps the names of its ways
-/// ([`BuildOptions::street_names`]).
-fn network_from_packed(ex: Packed, street_names: bool, n_threads: usize) -> StreetNetwork {
+/// tags), over up to `how.n_threads` threads, whose number changes nothing.
+/// Of the other options, those of the streets' names and features count.
+fn network_from_packed(ex: Packed, how: &BuildOptions) -> StreetNetwork {
+    let n_threads = how.n_threads;
     let n = ex.node_ids.len();
     assert!(n < ABSENT as usize, "streets of more than 2^32 nodes");
     let n_threads = read_threads(n_threads, usize::MAX);
@@ -482,7 +593,9 @@ fn network_from_packed(ex: Packed, street_names: bool, n_threads: usize) -> Stre
         ends,
     };
 
-    let mut names = street_names.then(NamesBuilder::default);
+    let mut names = how.street_names.then(NamesBuilder::default);
+    let asked = how.road_features || how.surface_speeds.is_some();
+    let mut notes = asked.then(Vec::new);
     let mut areas: Vec<Vec<(i32, i32)>> = Vec::new();
     let mut chunks = ex.ways.chunks.into_iter();
     loop {
@@ -495,7 +608,7 @@ fn network_from_packed(ex: Packed, street_names: bool, n_threads: usize) -> Stre
         par::in_order(
             &some,
             n_threads,
-            |chunk| Cut::of(chunk, &nodes),
+            |chunk| Cut::of(chunk, &nodes, how),
             |cut| {
                 let chunk = done.next().expect("a result per chunk");
                 areas.extend(cut.areas);
@@ -509,7 +622,11 @@ fn network_from_packed(ex: Packed, street_names: bool, n_threads: usize) -> Stre
                     let record = names.as_mut().map(|names| {
                         let mut tags = Vec::new();
                         chunk.way(i).tags(&mut tags);
-                        names.record(&tags, permissions(&tags))
+                        let may = match edges.note.is_ferry() {
+                            true => (edges.flags[0], edges.flags[1]),
+                            false => permissions(&tags),
+                        };
+                        names.record(&tags, may)
                     });
                     for Segment { ends, pair } in segments.by_ref().take(n) {
                         // Vertices are created first, even if there is no pair.
@@ -522,6 +639,9 @@ fn network_from_packed(ex: Packed, street_names: bool, n_threads: usize) -> Stre
                         at += pair.n_geom;
                         if let Some((names, record)) = names.as_mut().zip(record) {
                             names.push(record);
+                        }
+                        if let Some(notes) = &mut notes {
+                            notes.push(edges.note);
                         }
                     }
                 }
@@ -550,6 +670,11 @@ fn network_from_packed(ex: Packed, street_names: bool, n_threads: usize) -> Stre
         (ALLOWS_BIKE, true),
     ] {
         prune_islands(&mut net, mode_flag, walk_counts);
+    }
+    if let Some(notes) = notes {
+        let speeds = how.surface_speeds.as_ref();
+        let features = surface::apply(&mut net, &notes, speeds, &how.untagged_streets);
+        net.features = how.road_features.then_some(features);
     }
     net.index = link::EdgeIndex::build(&net, n_threads);
 
@@ -588,8 +713,25 @@ fn network_from_packed(ex: Packed, street_names: bool, n_threads: usize) -> Stre
 /// [`Packed`]).
 #[cfg(test)]
 pub(crate) fn network_from_extract_with(ex: Extract, street_names: bool) -> StreetNetwork {
-    let one = network_from_packed(ex.clone().into(), street_names, 1);
-    let many = network_from_packed(ex.into(), street_names, 3);
+    let how = BuildOptions {
+        street_names,
+        ..BuildOptions::default()
+    };
+    network_from_extract_as(ex, &how)
+}
+
+/// [`network_from_extract_with`] the options of `how` that say what is made
+/// of the ways.
+#[cfg(test)]
+pub(crate) fn network_from_extract_as(ex: Extract, how: &BuildOptions) -> StreetNetwork {
+    let over = |ex: Extract, n_threads| {
+        let how = BuildOptions {
+            n_threads,
+            ..how.clone()
+        };
+        network_from_packed(ex.into(), &how)
+    };
+    let (one, many) = (over(ex.clone(), 1), over(ex, 3));
     let bytes = |net: &StreetNetwork| {
         let mut to = crate::saved::io::Sink::default();
         super::saved::save_arrays(net, &mut to);
@@ -603,6 +745,7 @@ pub(crate) fn network_from_extract_with(ex: Extract, street_names: bool) -> Stre
         "the threads change the network"
     );
     assert_eq!(one.names, many.names);
+    assert_eq!(one.features, many.features);
     many
 }
 
@@ -760,7 +903,10 @@ fn apply_intersection_lts(net: &mut StreetNetwork) {
 /// smaller than [`MIN_SUBGRAPH_SIZE`] (R5 `TarjanIslandPruner`). For bikes the
 /// component graph also follows walkable edges (`walk_counts`).
 fn prune_islands(net: &mut StreetNetwork, mode_flag: u32, walk_counts: bool) {
-    let usable = |f: u32| f & mode_flag != 0 || (walk_counts && f & ALLOWS_PEDESTRIAN != 0);
+    let usable = |e: usize| {
+        let f = net.edge_flags[e];
+        f & mode_flag != 0 || (walk_counts && f & ALLOWS_PEDESTRIAN != 0)
+    };
     let comp = strongly_connected_components(net, &usable);
     let mut size = vec![0usize; comp.iter().copied().max().map_or(0, |m| m as usize + 1)];
     for &c in &comp {
@@ -783,7 +929,10 @@ fn prune_islands(net: &mut StreetNetwork, mode_flag: u32, walk_counts: bool) {
 
 /// Iterative Tarjan: component id of every vertex over the edges `usable`
 /// accepts.
-fn strongly_connected_components(net: &StreetNetwork, usable: &dyn Fn(u32) -> bool) -> Vec<u32> {
+pub(super) fn strongly_connected_components(
+    net: &StreetNetwork,
+    usable: &dyn Fn(usize) -> bool,
+) -> Vec<u32> {
     const UNVISITED: u32 = u32::MAX;
     let nv = net.n_vertices();
     let mut index = vec![UNVISITED; nv];
@@ -813,7 +962,7 @@ fn strongly_connected_components(net: &StreetNetwork, usable: &dyn Fn(u32) -> bo
             while pos < edges.len() {
                 let e = edges[pos] as usize;
                 pos += 1;
-                if !usable(net.edge_flags[e]) {
+                if !usable(e) {
                     continue;
                 }
                 let w = net.edge_to(e);

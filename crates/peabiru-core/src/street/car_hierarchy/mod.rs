@@ -18,6 +18,10 @@
 //!
 //! Among ways of the same seconds, the two may take different ones.
 //!
+//! That of a network with road features knows the tolls, the ferries and the
+//! unpaved streets of its arcs ([`weight`]), and so has the trips that keep
+//! off any of them too.
+//!
 //! The hierarchy of the car matrices ([`ch`](super::ch)) is another one:
 //! it has no turn restrictions, keeps no middle nodes and is made when a
 //! matrix is worth it.
@@ -27,10 +31,11 @@ pub(crate) mod check;
 mod contract;
 mod query;
 mod saved;
-mod states;
-mod table;
+pub(crate) mod states;
+pub(crate) mod table;
 #[cfg(test)]
 pub(crate) mod tests;
+mod weight;
 
 pub(crate) use ahead::SecondsTo;
 pub(crate) use query::Scratch;
@@ -44,6 +49,7 @@ use crate::flat::Flat;
 use crate::CancelToken;
 use contract::Side;
 use states::{plain_progress, Nodes, Progress};
+use weight::{Marked, Plain};
 
 /// No node, no arc.
 const NONE: u32 = u32::MAX;
@@ -63,6 +69,9 @@ pub(crate) struct CarHierarchy {
     extra_node: Flat<u32>,
     extra_end: Flat<u32>,
     extra_progress: Flat<[u32; 2]>,
+    /// Whether the weights of the arcs have marks beside the seconds: those
+    /// of a network with road features do, and no others.
+    marked: bool,
     /// The arcs from each node to higher ones, and into it from them.
     up: Side,
     down: Side,
@@ -79,6 +88,44 @@ pub(crate) struct Made {
     /// Arcs kept.
     pub(crate) kept: usize,
     pub(crate) rounds: usize,
+}
+
+/// The ends of the trips to the place `to`, as [`CarHierarchy::trip`] says
+/// them: the node at which the last whole edge ends, of those that `nodes_on`
+/// an edge gives with their progress, the seconds from it on, and the
+/// directed edge that the place is on, as entered.
+pub(crate) fn ends_at(
+    net: &StreetNetwork,
+    to: &Split,
+    there: AtEnds,
+    nodes_on: impl Fn(u32) -> Vec<(u32, Progress)>,
+) -> Vec<(u32, u32, u32)> {
+    let mut ends = Vec::new();
+    for (onto, vertex, mm) in [
+        (to.edge, to.vertex0, to.distance0_mm),
+        (to.edge + 1, to.vertex1, to.distance1_mm),
+    ] {
+        let there = there[onto as usize % 2];
+        if net.edge_flags[onto as usize] & super::flags::ALLOWS_CAR == 0 && !there {
+            continue;
+        }
+        let speed = f64::from(cms_to_ms(net.edge_speed_cms[onto as usize]));
+        let along = (f64::from(mm) / 1000.0 / speed + 0.5).floor() as i32;
+        for &e in net.in_edges(vertex as usize) {
+            if there {
+                let nodes = nodes_on(e).into_iter();
+                ends.extend(nodes.map(|(node, _)| (node, 0, onto)));
+                continue;
+            }
+            let turn = car_turn_cost(net.out_angle(e as usize), net.in_angle(onto as usize));
+            for (node, at) in nodes_on(e) {
+                if advance_restrictions(net, &at, onto).is_some() {
+                    ends.push((node, (turn + along) as u32, onto));
+                }
+            }
+        }
+    }
+    ends
 }
 
 /// A trip the hierarchy found.
@@ -132,7 +179,11 @@ impl CarHierarchy {
             ..Made::default()
         };
         let n_threads = super::router::worker_threads(n_threads, usize::MAX);
-        let c = contract::contract(graph, n_threads, cancel, progress)?;
+        let marked = net.features.is_some();
+        let c = match marked {
+            true => contract::contract::<Marked>(graph, n_threads, cancel, progress)?,
+            false => contract::contract::<Plain>(graph, n_threads, cancel, progress)?,
+        };
         made.shortcuts = c.shortcuts;
         made.rounds = c.rounds;
         made.kept = c.up.len() + c.down.len();
@@ -153,6 +204,7 @@ impl CarHierarchy {
             plain: plain.into(),
             edge: edge.into(),
             extra_node: c.rank[first_extra..].to_vec().into(),
+            marked,
             up: c.up,
             down: c.down,
             ..CarHierarchy::default()
@@ -178,13 +230,8 @@ impl CarHierarchy {
             .take_while(move |&&x| x == e)
             .enumerate()
             .map(move |(k, _)| {
-                let i = from + k;
-                let start = i.checked_sub(1).map_or(0, |j| self.extra_end[j]);
-                let at = &self.extra_progress[start as usize..self.extra_end[i] as usize];
-                (
-                    self.extra_node[i],
-                    at.iter().map(|a| (a[0], a[1])).collect(),
-                )
+                let (_, node, at) = self.extra(from + k);
+                (node, at)
             });
         (plain != NONE)
             .then(|| (plain, plain_progress(net, e)))
@@ -192,9 +239,34 @@ impl CarHierarchy {
             .chain(extra)
     }
 
+    /// The edge of a node.
+    pub(crate) fn edge_of(&self, node: u32) -> u32 {
+        self.edge[node as usize]
+    }
+
+    /// The node of the plain progress on an edge that a car may use.
+    pub(crate) fn plain_node(&self, e: u32) -> Option<u32> {
+        let node = self.plain[e as usize];
+        (node != NONE).then_some(node)
+    }
+
+    /// The extra nodes there are ([`states::extra_nodes`], in that order).
+    pub(crate) fn n_extra(&self) -> usize {
+        self.extra_edge.len()
+    }
+
+    /// The edge, the node and the progress of the `i`-th.
+    pub(crate) fn extra(&self, i: usize) -> (u32, u32, Progress) {
+        let start = i.checked_sub(1).map_or(0, |j| self.extra_end[j]);
+        let at = &self.extra_progress[start as usize..self.extra_end[i] as usize];
+        let at = at.iter().map(|a| (a[0], a[1])).collect();
+        (self.extra_edge[i], self.extra_node[i], at)
+    }
+
     /// The fastest trip from `starts` to `to`, within `limit` seconds (0:
-    /// no limit) as the search of [`p2p`](super::p2p) counts it; `None`
-    /// when there is none.
+    /// no limit) as the search of [`p2p`](super::p2p) counts it, that enters
+    /// no street with one of the marks `ban` between those of the two ends;
+    /// `None` when there is none.
     ///
     /// `starts` are the search's own start states, one or two: a directed
     /// edge, at the end of which the car is after so many seconds, in no
@@ -215,38 +287,14 @@ impl CarHierarchy {
         starts: &[(u32, i32)],
         (to, there): (&Split, AtEnds),
         limit: i32,
+        ban: u8,
         s: &mut Scratch,
     ) -> Option<Trip> {
         let limit = match limit {
             0 => u32::MAX,
             l => l.max(0) as u32,
         };
-        // the ends: node, seconds from it on, the edge entered
-        let mut ends: Vec<(u32, u32, u32)> = Vec::new();
-        for (onto, vertex, mm) in [
-            (to.edge, to.vertex0, to.distance0_mm),
-            (to.edge + 1, to.vertex1, to.distance1_mm),
-        ] {
-            let there = there[onto as usize % 2];
-            if net.edge_flags[onto as usize] & super::flags::ALLOWS_CAR == 0 && !there {
-                continue;
-            }
-            let speed = f64::from(cms_to_ms(net.edge_speed_cms[onto as usize]));
-            let along = (f64::from(mm) / 1000.0 / speed + 0.5).floor() as i32;
-            for &e in net.in_edges(vertex as usize) {
-                if there {
-                    let nodes = self.nodes_on(net, e);
-                    ends.extend(nodes.map(|(node, _)| (node, 0, onto)));
-                    continue;
-                }
-                let turn = car_turn_cost(net.out_angle(e as usize), net.in_angle(onto as usize));
-                for (node, at) in self.nodes_on(net, e) {
-                    if advance_restrictions(net, &at, onto).is_some() {
-                        ends.push((node, (turn + along) as u32, onto));
-                    }
-                }
-            }
-        }
+        let ends = ends_at(net, to, there, |e| self.nodes_on(net, e).collect());
         let starts: Vec<(u32, u32)> = starts
             .iter()
             .map(|&(e, secs)| (self.plain[e as usize], secs as u32))
@@ -272,7 +320,7 @@ impl CarHierarchy {
         if let Some(b) = &best {
             below = below.min(b.0);
         }
-        if let Some(way) = self.fastest(&starts, &seeds, below, s) {
+        if let Some(way) = self.fastest(&starts, &seeds, below, ban, s) {
             // the faster of the ends at that node, if it has two
             let taken = ends.iter().filter(|x| x.0 == way.end);
             let &(_, rest, onto) = taken.min_by_key(|x| x.1)?;
@@ -283,7 +331,7 @@ impl CarHierarchy {
                 // one of the others may be in time with a longer end: each
                 // is asked for on its own.
                 for &(x, rest, onto) in &ends {
-                    let Some(way) = self.fastest(&starts, &[(x, 0)], limit, s) else {
+                    let Some(way) = self.fastest(&starts, &[(x, 0)], limit, ban, s) else {
                         continue;
                     };
                     let secs = way.secs.saturating_add(rest);

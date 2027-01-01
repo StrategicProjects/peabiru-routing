@@ -391,6 +391,37 @@ impl core::marker::Unpin for peabiru_core::OsrmGeometry
 impl core::marker::UnsafeUnpin for peabiru_core::OsrmGeometry
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::OsrmGeometry
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::OsrmGeometry
+pub enum peabiru_core::RoadFeature
+pub peabiru_core::RoadFeature::Ferry
+pub peabiru_core::RoadFeature::Toll
+pub peabiru_core::RoadFeature::Unpaved
+impl peabiru_core::RoadFeature
+pub const peabiru_core::RoadFeature::ALL: &'static [peabiru_core::RoadFeature]
+pub fn peabiru_core::RoadFeature::name(self) -> &'static str
+pub fn peabiru_core::RoadFeature::names(&[peabiru_core::RoadFeature]) -> alloc::string::String
+impl core::clone::Clone for peabiru_core::RoadFeature
+pub fn peabiru_core::RoadFeature::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::RoadFeature
+impl core::cmp::Ord for peabiru_core::RoadFeature
+pub fn peabiru_core::RoadFeature::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for peabiru_core::RoadFeature
+pub fn peabiru_core::RoadFeature::eq(&self, &Self) -> bool
+impl core::cmp::PartialOrd for peabiru_core::RoadFeature
+pub fn peabiru_core::RoadFeature::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for peabiru_core::RoadFeature
+pub fn peabiru_core::RoadFeature::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for peabiru_core::RoadFeature
+pub fn peabiru_core::RoadFeature::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for peabiru_core::RoadFeature
+impl core::marker::StructuralPartialEq for peabiru_core::RoadFeature
+impl core::marker::Forget for peabiru_core::RoadFeature
+impl core::marker::Freeze for peabiru_core::RoadFeature
+impl core::marker::Send for peabiru_core::RoadFeature
+impl core::marker::Sync for peabiru_core::RoadFeature
+impl core::marker::Unpin for peabiru_core::RoadFeature
+impl core::marker::UnsafeUnpin for peabiru_core::RoadFeature
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::RoadFeature
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::RoadFeature
 #[non_exhaustive] pub enum peabiru_core::RouteError
 pub peabiru_core::RouteError::Cancelled
 pub peabiru_core::RouteError::Invalid(alloc::string::String)
@@ -913,7 +944,10 @@ pub peabiru_core::BuildOptions::car_only: bool
 pub peabiru_core::BuildOptions::elevation: peabiru_core::Elevation
 pub peabiru_core::BuildOptions::ignore_gtfs_errors: bool
 pub peabiru_core::BuildOptions::n_threads: usize
+pub peabiru_core::BuildOptions::road_features: bool
 pub peabiru_core::BuildOptions::street_names: bool
+pub peabiru_core::BuildOptions::surface_speeds: core::option::Option<peabiru_core::SurfaceSpeeds>
+pub peabiru_core::BuildOptions::untagged_streets: peabiru_core::UntaggedStreets
 impl core::clone::Clone for peabiru_core::BuildOptions
 pub fn peabiru_core::BuildOptions::clone(&self) -> Self
 impl core::default::Default for peabiru_core::BuildOptions
@@ -1091,6 +1125,7 @@ impl core::marker::UnsafeUnpin for peabiru_core::DistancePairs
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::DistancePairs
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::DistancePairs
 #[non_exhaustive] pub struct peabiru_core::DrivingParams
+pub peabiru_core::DrivingParams::avoid: alloc::vec::Vec<peabiru_core::RoadFeature>
 pub peabiru_core::DrivingParams::bearings: alloc::vec::Vec<core::option::Option<peabiru_core::Bearing>>
 pub peabiru_core::DrivingParams::cancel: peabiru_core::CancelToken
 pub peabiru_core::DrivingParams::departure_time: i32
@@ -1442,13 +1477,17 @@ impl core::panic::unwind_safe::UnwindSafe for peabiru_core::IsochronePolygon
 #[non_exhaustive] pub struct peabiru_core::Itinerary
 pub peabiru_core::Itinerary::departure_s: i32
 pub peabiru_core::Itinerary::departure_time: alloc::string::String
+pub peabiru_core::Itinerary::ferry_distance: core::option::Option<i32>
 pub peabiru_core::Itinerary::legs: alloc::vec::Vec<peabiru_core::ItineraryLeg>
+pub peabiru_core::Itinerary::not_avoided: alloc::vec::Vec<peabiru_core::RoadFeature>
 pub peabiru_core::Itinerary::option: u32
 pub peabiru_core::Itinerary::pair: usize
+pub peabiru_core::Itinerary::toll_distance: core::option::Option<i32>
 pub peabiru_core::Itinerary::total_distance: i32
 pub peabiru_core::Itinerary::total_duration: f64
 pub peabiru_core::Itinerary::total_duration_s: i32
 pub peabiru_core::Itinerary::total_fare: core::option::Option<f64>
+pub peabiru_core::Itinerary::unpaved_distance: core::option::Option<i32>
 impl core::clone::Clone for peabiru_core::Itinerary
 pub fn peabiru_core::Itinerary::clone(&self) -> Self
 impl core::cmp::PartialEq for peabiru_core::Itinerary
@@ -1469,6 +1508,7 @@ pub peabiru_core::ItineraryColumns::drop_geometry: bool
 pub peabiru_core::ItineraryColumns::expected_wait: bool
 pub peabiru_core::ItineraryColumns::osm_link_ids: bool
 pub peabiru_core::ItineraryColumns::ride_details: bool
+pub peabiru_core::ItineraryColumns::road_features: bool
 impl core::clone::Clone for peabiru_core::ItineraryColumns
 pub fn peabiru_core::ItineraryColumns::clone(&self) -> Self
 impl core::cmp::Eq for peabiru_core::ItineraryColumns
@@ -1553,6 +1593,7 @@ impl core::marker::UnsafeUnpin for peabiru_core::ItineraryNotes
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::ItineraryNotes
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::ItineraryNotes
 #[non_exhaustive] pub struct peabiru_core::ItineraryParams
+pub peabiru_core::ItineraryParams::avoid: alloc::vec::Vec<peabiru_core::RoadFeature>
 pub peabiru_core::ItineraryParams::bike_speed: f64
 pub peabiru_core::ItineraryParams::cancel: peabiru_core::CancelToken
 pub peabiru_core::ItineraryParams::date: u32
@@ -1678,6 +1719,7 @@ pub peabiru_core::Maneuver::destination_ref: core::option::Option<alloc::string:
 pub peabiru_core::Maneuver::distance: i32
 pub peabiru_core::Maneuver::duration: i32
 pub peabiru_core::Maneuver::exit: core::option::Option<u32>
+pub peabiru_core::Maneuver::ferry_distance: core::option::Option<i32>
 pub peabiru_core::Maneuver::geometry: alloc::vec::Vec<[f64; 2]>
 pub peabiru_core::Maneuver::junction: peabiru_core::ManeuverJunction
 pub peabiru_core::Maneuver::junction_ref: core::option::Option<alloc::string::String>
@@ -1685,10 +1727,13 @@ pub peabiru_core::Maneuver::lat: f64
 pub peabiru_core::Maneuver::lon: f64
 pub peabiru_core::Maneuver::modifier: core::option::Option<peabiru_core::ManeuverModifier>
 pub peabiru_core::Maneuver::name: core::option::Option<alloc::string::String>
+pub peabiru_core::Maneuver::not_avoided: alloc::vec::Vec<peabiru_core::RoadFeature>
 pub peabiru_core::Maneuver::pair: usize
 pub peabiru_core::Maneuver::ref: core::option::Option<alloc::string::String>
 pub peabiru_core::Maneuver::step: u32
+pub peabiru_core::Maneuver::toll_distance: core::option::Option<i32>
 pub peabiru_core::Maneuver::type: peabiru_core::ManeuverType
+pub peabiru_core::Maneuver::unpaved_distance: core::option::Option<i32>
 impl core::clone::Clone for peabiru_core::Maneuver
 pub fn peabiru_core::Maneuver::clone(&self) -> Self
 impl core::cmp::PartialEq for peabiru_core::Maneuver
@@ -1834,6 +1879,7 @@ pub struct peabiru_core::Network
 impl peabiru_core::Network
 pub fn peabiru_core::Network::build_warnings(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn peabiru_core::Network::has_car_hierarchy(&self) -> bool
+pub fn peabiru_core::Network::has_road_features(&self) -> bool
 pub fn peabiru_core::Network::has_street_names(&self) -> bool
 pub fn peabiru_core::Network::is_car_only(&self) -> bool
 pub fn peabiru_core::Network::note(&self, &str) -> core::option::Option<&str>
@@ -2363,6 +2409,42 @@ impl core::marker::Unpin for peabiru_core::SupplyParams
 impl core::marker::UnsafeUnpin for peabiru_core::SupplyParams
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::SupplyParams
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::SupplyParams
+#[non_exhaustive] pub struct peabiru_core::SurfaceSpeeds
+pub peabiru_core::SurfaceSpeeds::bad: f64
+pub peabiru_core::SurfaceSpeeds::cobble: f64
+pub peabiru_core::SurfaceSpeeds::compacted: f64
+pub peabiru_core::SurfaceSpeeds::earth: f64
+pub peabiru_core::SurfaceSpeeds::gravel: f64
+pub peabiru_core::SurfaceSpeeds::horrible: f64
+pub peabiru_core::SurfaceSpeeds::impassable: f64
+pub peabiru_core::SurfaceSpeeds::intermediate: f64
+pub peabiru_core::SurfaceSpeeds::paved: f64
+pub peabiru_core::SurfaceSpeeds::rough_paved: f64
+pub peabiru_core::SurfaceSpeeds::soft: f64
+pub peabiru_core::SurfaceSpeeds::very_bad: f64
+pub peabiru_core::SurfaceSpeeds::very_horrible: f64
+impl peabiru_core::SurfaceSpeeds
+pub fn peabiru_core::SurfaceSpeeds::check(&self) -> core::result::Result<(), alloc::string::String>
+pub fn peabiru_core::SurfaceSpeeds::set(&mut self, &str, f64) -> bool
+pub fn peabiru_core::SurfaceSpeeds::values(&self) -> alloc::vec::Vec<(&'static str, f64)>
+impl core::clone::Clone for peabiru_core::SurfaceSpeeds
+pub fn peabiru_core::SurfaceSpeeds::clone(&self) -> Self
+impl core::cmp::PartialEq for peabiru_core::SurfaceSpeeds
+pub fn peabiru_core::SurfaceSpeeds::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::SurfaceSpeeds
+pub fn peabiru_core::SurfaceSpeeds::default() -> Self
+impl core::fmt::Debug for peabiru_core::SurfaceSpeeds
+pub fn peabiru_core::SurfaceSpeeds::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for peabiru_core::SurfaceSpeeds
+impl core::marker::StructuralPartialEq for peabiru_core::SurfaceSpeeds
+impl core::marker::Forget for peabiru_core::SurfaceSpeeds
+impl core::marker::Freeze for peabiru_core::SurfaceSpeeds
+impl core::marker::Send for peabiru_core::SurfaceSpeeds
+impl core::marker::Sync for peabiru_core::SurfaceSpeeds
+impl core::marker::Unpin for peabiru_core::SurfaceSpeeds
+impl core::marker::UnsafeUnpin for peabiru_core::SurfaceSpeeds
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::SurfaceSpeeds
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::SurfaceSpeeds
 #[non_exhaustive] pub struct peabiru_core::Trace
 pub peabiru_core::Trace::id: alloc::string::String
 pub peabiru_core::Trace::points: alloc::vec::Vec<(f64, f64)>
@@ -2775,6 +2857,26 @@ impl core::marker::Unpin for peabiru_core::TripOptionsParams
 impl core::marker::UnsafeUnpin for peabiru_core::TripOptionsParams
 impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::TripOptionsParams
 impl core::panic::unwind_safe::UnwindSafe for peabiru_core::TripOptionsParams
+#[non_exhaustive] pub struct peabiru_core::UntaggedStreets
+pub peabiru_core::UntaggedStreets::unpaved_below: alloc::vec::Vec<(alloc::string::String, u32)>
+impl core::clone::Clone for peabiru_core::UntaggedStreets
+pub fn peabiru_core::UntaggedStreets::clone(&self) -> Self
+impl core::cmp::Eq for peabiru_core::UntaggedStreets
+impl core::cmp::PartialEq for peabiru_core::UntaggedStreets
+pub fn peabiru_core::UntaggedStreets::eq(&self, &Self) -> bool
+impl core::default::Default for peabiru_core::UntaggedStreets
+pub fn peabiru_core::UntaggedStreets::default() -> Self
+impl core::fmt::Debug for peabiru_core::UntaggedStreets
+pub fn peabiru_core::UntaggedStreets::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for peabiru_core::UntaggedStreets
+impl core::marker::Forget for peabiru_core::UntaggedStreets
+impl core::marker::Freeze for peabiru_core::UntaggedStreets
+impl core::marker::Send for peabiru_core::UntaggedStreets
+impl core::marker::Sync for peabiru_core::UntaggedStreets
+impl core::marker::Unpin for peabiru_core::UntaggedStreets
+impl core::marker::UnsafeUnpin for peabiru_core::UntaggedStreets
+impl core::panic::unwind_safe::RefUnwindSafe for peabiru_core::UntaggedStreets
+impl core::panic::unwind_safe::UnwindSafe for peabiru_core::UntaggedStreets
 #[non_exhaustive] pub struct peabiru_core::VehicleBlocks
 pub peabiru_core::VehicleBlocks::arrival: alloc::vec::Vec<i32>
 pub peabiru_core::VehicleBlocks::block_id: alloc::vec::Vec<core::option::Option<alloc::string::String>>

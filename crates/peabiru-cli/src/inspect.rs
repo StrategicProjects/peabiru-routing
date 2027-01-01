@@ -145,6 +145,9 @@ pub fn info(a: InfoArgs) -> Res<()> {
         s.elevation().name(),
         yes(net.has_car_hierarchy())
     );
+    if net.has_road_features() {
+        text.push_str("road features: yes\n");
+    }
     match net.transit() {
         Some(t) => {
             let dates = transit_service_dates(net)?;
@@ -668,6 +671,8 @@ fn check_network(ctx: &Ctx, c: &CheckNetwork) -> Res<Option<peabiru_core::Networ
         ignore_gtfs_errors: false,
         street_names: false,
         car_hierarchy: false,
+        road_features: false,
+        surface_speeds: None,
         car_only: false,
         save_network: None,
         mappable: false,

@@ -4,7 +4,7 @@
 //! every platform.
 
 use super::{Maneuver, ManeuverType};
-use crate::RouteError;
+use crate::{RoadFeature, RouteError};
 use std::fmt::Write as _;
 
 /// How [`osrm_route`](crate::osrm_route) writes the lines.
@@ -263,6 +263,19 @@ fn step(out: &mut String, m: &Maneuver, exit: Option<u32>, p: &OsrmParams) {
         if let Some(way) = way {
             let _ = write!(out, r#","{key}":{way}"#);
         }
+    }
+    let classes = [
+        (RoadFeature::Toll, m.toll_distance),
+        (RoadFeature::Ferry, m.ferry_distance),
+        (RoadFeature::Unpaved, m.unpaved_distance),
+    ];
+    let classes = classes
+        .iter()
+        .filter(|c| c.1.is_some_and(|metres| metres > 0));
+    let classes: Vec<String> = classes.map(|c| format!("\"{}\"", c.0.name())).collect();
+    if !classes.is_empty() {
+        out.push_str(r#","classes":"#);
+        list(out, &classes);
     }
     out.push_str("}]}");
 }

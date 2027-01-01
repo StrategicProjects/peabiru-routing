@@ -8,6 +8,7 @@
 //! at some hundreds or thousands of nodes whatever the network.
 
 use super::table::Table;
+use super::weight::Reading;
 use super::{CarHierarchy, NONE};
 use crate::street::StreetNetwork;
 use std::cmp::Reverse;
@@ -15,6 +16,7 @@ use std::collections::BinaryHeap;
 
 pub(crate) struct SecondsTo<'a> {
     h: &'a CarHierarchy,
+    weights: Reading,
     /// Of the nodes a way down to a junction starts at: its seconds.
     down: Table<u32>,
     /// The seconds from the nodes looked at, `NONE` where no way is.
@@ -27,6 +29,7 @@ impl<'a> SecondsTo<'a> {
         net: &StreetNetwork,
         junctions: &[usize],
     ) -> SecondsTo<'a> {
+        let weights = Reading::of(h.marked);
         let mut down = Table::<u32>::new();
         let mut heap = BinaryHeap::new();
         let offer = |down: &mut Table<u32>, heap: &mut BinaryHeap<_>, x: u32, secs: u32| {
@@ -48,11 +51,17 @@ impl<'a> SecondsTo<'a> {
                 continue;
             }
             for &[y, w] in h.down.of(x) {
-                offer(&mut down, &mut heap, y, secs.saturating_add(w));
+                offer(
+                    &mut down,
+                    &mut heap,
+                    y,
+                    secs.saturating_add(weights.secs(w)),
+                );
             }
         }
         SecondsTo {
             h,
+            weights,
             down,
             known: Table::new(),
         }
@@ -82,7 +91,7 @@ impl<'a> SecondsTo<'a> {
             let before = todo.len();
             for &[y, w] in self.h.up.of(x).iter().filter(|a| a[0] > x) {
                 match self.known.get(y) {
-                    Some(secs) => least = least.min(secs.saturating_add(w)),
+                    Some(secs) => least = least.min(secs.saturating_add(self.weights.secs(w))),
                     None => todo.push(y),
                 }
             }

@@ -3,7 +3,8 @@
 use crate::app::{DirectionsFormat, MatchArgs, MatchTable};
 use crate::common::*;
 use crate::trips::{
-    check_osrm_options, check_street_names, maneuver_values, osrm_params, MANEUVER_COLS,
+    check_osrm_options, check_street_names, maneuver_cols, maneuver_values, not_avoided,
+    osrm_params,
 };
 use peabiru_core::unstable::read_traces_with_note;
 use peabiru_core::{match_trace, osrm_match, MatchParams, MatchedTrace, Trace};
@@ -63,7 +64,7 @@ pub fn match_traces(a: MatchArgs) -> Res<()> {
         out.finish()?;
     } else {
         let geojson = a.format == DirectionsFormat::Geojson;
-        write_table(&res, table, out, geojson, !a.drop_geometry)?;
+        write_table(&built.net, &res, table, out, geojson, !a.drop_geometry)?;
     }
     let stretches = res.iter().flat_map(|t| &t.stretches);
     let (on, gaps): (Vec<_>, Vec<_>) = stretches.partition(|s| s.matched);
@@ -77,6 +78,7 @@ pub fn match_traces(a: MatchArgs) -> Res<()> {
 }
 
 fn write_table(
+    net: &peabiru_core::Network,
     res: &[MatchedTrace],
     table: MatchTable,
     out: Out,
@@ -159,13 +161,14 @@ fn write_table(
             t.finish()
         }
         MatchTable::Directions => {
-            let cols = [&["trace_id", "stretch"][..], &MANEUVER_COLS].concat();
+            let cols = [&["trace_id", "stretch"][..], &maneuver_cols(net)].concat();
             let mut t = Table::start(out, &cols, geojson, geometry)?;
             for trace in res {
                 for s in &trace.stretches {
                     for m in &s.maneuvers {
                         let ids = [J::S(&trace.id), n(s.stretch)];
-                        let vals = ids.into_iter().chain(maneuver_values(m)).collect();
+                        let left = not_avoided(m);
+                        let vals = ids.into_iter().chain(maneuver_values(m, &left)).collect();
                         t.row(vals, Geom::Line(&m.geometry))?;
                     }
                 }

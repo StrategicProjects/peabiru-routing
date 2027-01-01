@@ -1,16 +1,16 @@
 //! The fastest car trip between two places, by the hierarchy.
 
 use super::table::Table;
+use super::weight::Reading;
 use super::{CarHierarchy, NONE};
-use crate::street::car_hierarchy::contract::Side;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 /// Where a trip starts: a node, and the seconds to it.
-pub(super) type Start = (u32, u32);
+pub(crate) type Start = (u32, u32);
 
 /// Where a trip can end: a node, and the seconds from it on.
-pub(super) type End = (u32, u32);
+pub(crate) type End = (u32, u32);
 
 /// A label: seconds, the node before, and the arc between the two in the
 /// arrays of its side.
@@ -85,19 +85,25 @@ impl Scratch {
 
 /// A fastest way through the graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Way {
+pub(crate) struct Way {
     /// Seconds, those before the first node and after the last included.
-    pub(super) secs: u32,
+    pub(crate) secs: u32,
     /// The end it takes.
-    pub(super) end: u32,
+    pub(crate) end: u32,
     /// The nodes from the start to the end; none when an arc could not be
     /// unpacked, which no hierarchy made or read here has.
-    pub(super) nodes: Vec<u32>,
+    pub(crate) nodes: Vec<u32>,
 }
 
 impl CarHierarchy {
     /// The fastest way from one of `starts` to one of `ends` of less than
-    /// `below` seconds, `None` when there is none.
+    /// `below` seconds that enters no street with one of the marks `ban`
+    /// (the start may be on one), `None` when there is none.
+    ///
+    /// An arc with one of the marks is as if it were not there, here and in
+    /// what follows: without those arcs, what is left is a hierarchy of the
+    /// streets without the marks ([`weight`](super::weight)). One without
+    /// marks is only asked for `ban` 0.
     ///
     /// Two searches, one from the starts along the arcs to higher nodes and
     /// one from the ends back along the arcs from higher nodes. For any two
@@ -118,13 +124,17 @@ impl CarHierarchy {
     /// so none of these is ever stalled. This holds for any costs of 0 or
     /// more, whatever they stand for: turn costs and restrictions are in
     /// the nodes and the arcs.
-    pub(super) fn fastest(
+    pub(crate) fn fastest(
         &self,
         starts: &[Start],
         ends: &[End],
         below: u32,
+        ban: u8,
         s: &mut Scratch,
     ) -> Option<Way> {
+        debug_assert!(self.marked || ban == 0);
+        let weights = Reading::of(self.marked);
+        let banned = weights.banned(ban);
         let Scratch { out, back, settled } = s;
         for (half, seeds) in [(&mut *out, starts), (&mut *back, ends)] {
             half.labels.clear();
@@ -163,15 +173,20 @@ impl CarHierarchy {
                 }
             }
             let stalled = against.of(x).iter().any(|&[y, w]| {
-                this.labels
-                    .get(y)
-                    .is_some_and(|l| l.secs.saturating_add(w) < secs)
+                w & banned == 0
+                    && this
+                        .labels
+                        .get(y)
+                        .is_some_and(|l| l.secs.saturating_add(weights.secs(w)) < secs)
             });
             if stalled {
                 continue;
             }
             for (i, &[y, w]) in go.range(x).zip(go.of(x)) {
-                let to = secs.saturating_add(w);
+                if w & banned != 0 {
+                    continue;
+                }
+                let to = secs.saturating_add(weights.secs(w));
                 if to < best {
                     let (from, arc) = (x, i as u32);
                     let secs = to;
@@ -190,13 +205,13 @@ impl CarHierarchy {
         nodes.push(upward.first().map_or(top, |a| a.0));
         for (k, &(from, arc)) in upward.iter().enumerate() {
             let to = upward.get(k + 1).map_or(top, |a| a.0);
-            let mid = self.up.mid[arc as usize];
-            whole = whole && self.unpack(from, to, mid, &mut steps, &mut nodes);
+            let arc = (self.up.arcs[arc as usize][1], self.up.mid[arc as usize]);
+            whole = whole && self.unpack((from, to, arc), &mut steps, &mut nodes);
         }
         let mut at = top;
         for (to, arc) in back.back(top) {
-            let mid = self.down.mid[arc as usize];
-            whole = whole && self.unpack(at, to, mid, &mut steps, &mut nodes);
+            let arc = (self.down.arcs[arc as usize][1], self.down.mid[arc as usize]);
+            whole = whole && self.unpack((at, to, arc), &mut steps, &mut nodes);
             at = to;
         }
         if !whole {
@@ -209,8 +224,12 @@ impl CarHierarchy {
         })
     }
 
-    /// Append the nodes after `from` of the arc to `to` round by `mid`:
-    /// whether it could be done.
+    /// Append the nodes after the first of an arc: from, to, and its weight
+    /// and middle node. Whether it could be done.
+    ///
+    /// The middle node may have several arcs to one of the two, with other
+    /// marks, though never more than eight: the halves are those whose
+    /// weights make that of the arc.
     ///
     /// A shortcut stands for two arcs of its middle node, which comes
     /// before both its ends, so this ends. Reading a file checks that
@@ -221,16 +240,10 @@ impl CarHierarchy {
     /// there are nodes, and fewer shortcuts than that were taken apart for
     /// them. No number of the file sets that bound, nor, as a step puts
     /// two arcs on the stack at most, how far the stack grows.
-    fn unpack(
-        &self,
-        from: u32,
-        to: u32,
-        mid: u32,
-        steps: &mut usize,
-        nodes: &mut Vec<u32>,
-    ) -> bool {
-        let mut todo = vec![(from, to, mid)];
-        while let Some((u, v, mid)) = todo.pop() {
+    fn unpack(&self, arc: (u32, u32, (u32, u32)), steps: &mut usize, nodes: &mut Vec<u32>) -> bool {
+        let weights = Reading::of(self.marked);
+        let mut todo = vec![arc];
+        while let Some((u, v, (weight, mid))) = todo.pop() {
             if *steps == 0 {
                 return false;
             }
@@ -240,11 +253,11 @@ impl CarHierarchy {
                 continue;
             }
             // the two halves, as `mid` left them behind
-            let half = |side: &Side, y: u32| {
-                let mut arcs = side.range(mid).zip(side.of(mid));
-                arcs.find(|(_, a)| a[0] == y).map(|(i, _)| side.mid[i])
-            };
-            let (Some(first), Some(second)) = (half(&self.down, u), half(&self.up, v)) else {
+            let down = self.down.to(mid, u, self.marked);
+            let up = self.up.to(mid, v, self.marked);
+            let halves = down.flat_map(|a| up.clone().map(move |b| (a, b)));
+            let mut halves = halves.filter(|(a, b)| weights.sum(a.0, b.0) == weight);
+            let Some((first, second)) = halves.next() else {
                 return false;
             };
             todo.push((mid, v, second));

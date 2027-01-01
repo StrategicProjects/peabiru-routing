@@ -3327,3 +3327,115 @@ fn a_transit_scenario_with_new_stops_and_lines() {
         "modification 1 (add_route): the network already has a route with the route_id 'CPTM L07'",
     );
 }
+
+/// `--road-features`, `--avoid` and `--surface-speeds`: the columns they
+/// add, what they leave as it was, and their errors.
+#[test]
+fn road_features_and_surface_speeds() {
+    let pbf = format!("{SPO}/spo_osm.pbf");
+    let pts = points();
+    let file = |name: &str| tmp(name).to_str().unwrap().to_string();
+    let directions = |net: &str, extra: &[&str]| {
+        let mut a = vec!["directions", net, "--origins", &pts, "--all-to-all", "-q"];
+        a.extend(extra);
+        run(&a)
+    };
+    let itineraries = |net: &str, extra: &[&str]| {
+        let mut a = vec!["itineraries", net, "--origins", &pts, "--all-to-all", "-q"];
+        a.extend(DEP);
+        a.extend(extra);
+        run(&a)
+    };
+    let nets = [file("features.network"), file("features-mapped.network")];
+    for (net, mappable) in nets.iter().zip([false, true]) {
+        let mut a = vec!["build", &pbf, "--street-names", "--road-features"];
+        a.extend(["--car-hierarchy", "--save-network", net]);
+        a.extend(mappable.then_some("--mappable"));
+        assert!(ok(&run(&a)).contains("\nroad features: yes\n"));
+        ok(&run(&["verify", net, "-q"]));
+        let sections = ok(&run(&["info", net, "--sections"]));
+        assert!(sections.contains("\nROAD,"), "{sections}");
+    }
+    assert!(!ok(&run(&["info", &pbf])).contains("road features"));
+
+    // (no street of the sample has any of the three)
+    let plain = ["--street-names"];
+    let without = file("no-features.network");
+    let a = ["build", &pbf, "--street-names", "--car-hierarchy"];
+    ok(&run(&[&a[..], &["--save-network", &without]].concat()));
+    let columns = ",toll_distance,ferry_distance,unpaved_distance,not_avoided";
+    let wider = |table: &str, with: &str| {
+        let mut rows: Vec<String> = table.lines().map(str::to_string).collect();
+        rows[0].push_str(columns);
+        for row in &mut rows[1..] {
+            row.push_str(with);
+        }
+        rows.join("\n") + "\n"
+    };
+    let told = wider(&ok(&directions(&without, &["--drop-geometry"])), ",0,0,0,");
+    let trips = ["--mode", "CAR", "--drop-geometry"];
+    let gone = wider(&ok(&itineraries(&without, &trips)), ",0,0,0,");
+    for net in &nets {
+        for avoid in [&[][..], &["--avoid", "toll,ferry,unpaved"]] {
+            let extra = [&["--drop-geometry"][..], avoid].concat();
+            assert!(ok(&directions(net, &extra)) == told, "{net} {avoid:?}");
+            let extra = [&trips[..], avoid].concat();
+            assert!(ok(&itineraries(net, &extra)) == gone, "{net} {avoid:?}");
+        }
+    }
+    // those of other modes have no such metres
+    let walks = ok(&itineraries(
+        &nets[0],
+        &["--mode", "WALK", "--drop-geometry"],
+    ));
+    assert!(walks.lines().next().unwrap().ends_with(columns));
+    assert!(walks.lines().skip(1).all(|l| l.ends_with(",,,,")));
+
+    let avoid = ["--avoid", "unpaved"];
+    let named = [&plain[..], &avoid].concat();
+    fails(
+        &directions(&pbf, &named),
+        2,
+        "build it with --road-features",
+    );
+    fails(&directions(&nets[0], &["--avoid", "sand"]), 2, "sand");
+    let car = ["--mode", "CAR", "--avoid", "toll"];
+    fails(&itineraries(&pbf, &car), 2, "build it with --road-features");
+    for mode in ["WALK", "CAR,TRANSIT"] {
+        let extra = ["--mode", mode, "--avoid", "toll"];
+        fails(&itineraries(&nets[0], &extra), 2, "--mode CAR alone");
+    }
+    for option in ["--road-features", "--surface-speeds"] {
+        let e = run(&["info", &nets[0], option]);
+        fails(
+            &e,
+            2,
+            &format!("{option} goes with a network that is built"),
+        );
+    }
+
+    // every street of the sample is paved or taken for it
+    let seconds = |extra: &[&str]| {
+        let extra = [&["--drop-geometry"][..], &plain, extra].concat();
+        let table = ok(&directions(&pbf, &extra));
+        let of = |l: &str| l.rsplit(',').nth(4).unwrap().parse::<i64>().unwrap();
+        table.lines().skip(1).map(of).sum::<i64>()
+    };
+    let usual = seconds(&[]);
+    assert!(usual > 100_000);
+    assert!(seconds(&["--surface-speeds"]) >= usual);
+    assert_eq!(seconds(&["--surface-speeds=gravel=0.5, earth=0.1"]), {
+        seconds(&["--surface-speeds"])
+    });
+    assert!(seconds(&["--surface-speeds=paved=0.5,rough_paved=0.5"]) > usual * 5 / 4);
+    for (wrong, needle) in [
+        ("gravel", "NAME=VALUE"),
+        ("gravel=much", "NAME=VALUE"),
+        ("stone=0.5", "a name among paved, rough_paved"),
+        ("gravel=5", "gravel must be"),
+        ("bad=0", "bad must be"),
+    ] {
+        let e = run(&["info", &pbf, &format!("--surface-speeds={wrong}")]);
+        fails(&e, 2, needle);
+    }
+}

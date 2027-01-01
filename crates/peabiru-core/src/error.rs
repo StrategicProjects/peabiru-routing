@@ -28,6 +28,8 @@ enum Repr {
     /// The name of a GTFS feed given to a build with
     /// [`BuildOptions::car_only`](crate::BuildOptions::car_only).
     CarOnly(std::path::PathBuf),
+    /// Build options that make no sense.
+    Options(String),
     /// A saved network that cannot be read, and its file if it is one.
     Saved(Option<std::path::PathBuf>, String),
 }
@@ -51,6 +53,10 @@ impl NetworkError {
 
     pub(crate) fn car_only(feed: &std::path::Path) -> Self {
         NetworkError(Repr::CarOnly(feed.to_path_buf()))
+    }
+
+    pub(crate) fn options(msg: String) -> Self {
+        NetworkError(Repr::Options(msg))
     }
 
     pub(crate) fn cancelled() -> Self {
@@ -103,6 +109,7 @@ impl fmt::Display for NetworkError {
                  GTFS feeds out, or build it without car_only",
                 feed.display()
             ),
+            Repr::Options(msg) => write!(f, "{msg}"),
             Repr::Cancelled => write!(f, "the build was cancelled"),
             Repr::NoPbf(dir) => {
                 write!(f, "{}: the directory has no .pbf file", dir.display())

@@ -41,6 +41,7 @@ fn in_place_arrays(net: &Network) -> Vec<(&'static str, bool)> {
     all.extend(s.reverse_restrictions.in_place());
     all.extend(s.index.in_place());
     all.extend(s.names.iter().flat_map(|n| n.in_place()));
+    all.extend(s.features.iter().flat_map(|f| f.in_place()));
     all.extend(s.car_hierarchy.iter().flat_map(|h| h.in_place()));
     all
 }
@@ -330,7 +331,7 @@ fn a_file_that_lies_about_its_lengths_does_not_open() {
     let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
     const WRONG: [u64; 6] = [1 << 40, 1 << 61, 1 << 63, u64::MAX - 7, u64::MAX, 7];
     says(&changed(8, 5), "saved in format 5");
-    says(&changed(8, 1 << 32 | 1 << 33 | 4), "damaged");
+    says(&changed(8, 1 << 34 | 4), "damaged");
     for wrong in WRONG {
         says(&changed(48, wrong), "incomplete");
     }
@@ -590,8 +591,15 @@ fn a_network_for_cars_alone_stays_one() {
             let mut b = bytes.clone();
             b[12] = 0;
             assert!(Network::from_bytes(&b).is_err());
-            b[12] = 3;
-            assert!(refused(&resealed(b)).contains("damaged"));
+            b[12] = 1 | 4;
+            assert!(refused(&resealed(b.clone())).contains("damaged"));
+            // one with road features has their section
+            b[12] = 1 | 2;
+            let said = refused(&resealed(b));
+            assert!(
+                said.contains("not the one expected") || said.contains("incomplete"),
+                "{said}"
+            );
         }
         let mut b = whole.clone();
         (b[8], b[12]) = (3, 0);

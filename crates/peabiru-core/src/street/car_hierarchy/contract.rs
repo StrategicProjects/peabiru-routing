@@ -8,11 +8,17 @@
 //! nodes that are left never change, and what a node leaves behind are its
 //! arcs to and from the nodes that outlast it.
 //!
+//! The arcs of a network with road features have marks beside their seconds
+//! ([`weight`](super::weight)). Everything here is then true of the ways that
+//! have none but the marks of a set, for every set: what is kept is every
+//! way that may be the only one as fast with no other marks.
+//!
 //! The graph of a country has tens of millions of nodes, so everything here
 //! is laid out in a few flat arrays: the arcs of the nodes still there
 //! ([`Lists`]), which shrink as the arrays of the hierarchy grow.
 
 use super::table::Table;
+use super::weight::Weight;
 use super::NONE;
 use crate::flat::Flat;
 use crate::CancelToken;
@@ -25,11 +31,12 @@ use std::sync::Mutex;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Arc {
     pub(super) node: u32,
+    /// Its weight: seconds and, with marks, those.
     pub(super) secs: u32,
     pub(super) mid: u32,
 }
 
-/// What a list is of: an [`Arc`], or the node and seconds of one whose
+/// What a list is of: an [`Arc`], or the node and weight of one whose
 /// middle node is kept at its other end.
 pub(super) trait Link: Copy {
     fn node(&self) -> u32;
@@ -140,7 +147,7 @@ impl<A: Link> Lists<A> {
         &self.arcs[start as usize..(start + len) as usize]
     }
 
-    /// Take the arc of `x` to `node` out, if there is one.
+    /// Take the first arc of `x` to `node` out, if there is one.
     fn remove(&mut self, x: u32, node: u32) -> Option<A> {
         let (start, len) = self.span[x as usize];
         let list = &mut self.arcs[start as usize..(start + len) as usize];
@@ -158,18 +165,42 @@ impl<A: Link> Lists<A> {
         self.span[x as usize] = (0, 0);
     }
 
-    /// Add an arc to the list of `x`, or make the one to the same node as
-    /// fast as it when it is slower.
-    fn add(&mut self, x: u32, arc: A) {
+    /// Add an arc to the list of `x`, unless one to the same node is as good;
+    /// those that it is as good as go. (Without marks: there is one arc to a
+    /// node at most, the fastest.)
+    fn add<W: Weight>(&mut self, x: u32, arc: A) {
         let (start, len) = self.span[x as usize];
-        let (from, n) = (start as usize, len as usize);
-        if let Some(a) = self.arcs[from..from + n]
-            .iter_mut()
-            .find(|a| a.node() == arc.node())
-        {
-            if arc.secs() < a.secs() {
-                *a = arc;
+        let (from, mut n) = (start as usize, len as usize);
+        let list = &mut self.arcs[from..from + n];
+        let (mut put, mut i) = (false, 0);
+        while i < n {
+            if list[i].node() != arc.node() {
+                i += 1;
+                continue;
             }
+            // (no two of the list are as good as each other, so none is as
+            // good as an arc that has just taken the place of one)
+            if W::as_good(list[i].secs(), arc.secs()) {
+                return;
+            }
+            if W::as_good(arc.secs(), list[i].secs()) {
+                if put {
+                    n -= 1;
+                    list.swap(i, n);
+                    self.live -= 1;
+                    continue;
+                }
+                list[i] = arc;
+                put = true;
+            }
+            if !W::MARKED {
+                break;
+            }
+            i += 1;
+        }
+        let len = n as u32;
+        self.span[x as usize].1 = len;
+        if put {
             return;
         }
         let room = if from < self.packed {
@@ -260,7 +291,7 @@ impl<A: Link> Lists<A> {
 pub(crate) struct Side {
     /// The arcs of node `x` are `arcs[off[x]..off[x + 1]]`.
     pub(super) off: Flat<u32>,
-    /// The node at the other end, which outranks `x`, and the seconds.
+    /// The node at the other end, which outranks `x`, and the weight.
     pub(super) arcs: Flat<[u32; 2]>,
     /// The middle node of each arc, `NONE` when it is one of the graph's.
     pub(super) mid: Flat<u32>,
@@ -281,6 +312,40 @@ impl Side {
     pub(super) fn of(&self, x: u32) -> &[[u32; 2]] {
         &self.arcs[self.range(x)]
     }
+
+    /// The arcs between `x` and `y`, weight and middle node: one, or with
+    /// marks at most [`PARALLEL`], whatever the file they come from says.
+    pub(super) fn to(
+        &self,
+        x: u32,
+        y: u32,
+        marked: bool,
+    ) -> impl Iterator<Item = (u32, u32)> + Clone + '_ {
+        let (from, arcs) = (self.range(x).start, self.of(x));
+        let those = match marked {
+            true => parallel(arcs, y),
+            false => match arcs.iter().position(|a| a[0] == y) {
+                Some(i) => i..i + 1,
+                None => 0..0,
+            },
+        };
+        those.map(move |i| (arcs[i][1], self.mid[from + i]))
+    }
+}
+
+/// The most arcs there are between two nodes of a hierarchy with marks: one
+/// for each set of marks, as of two with the same one is as good as the
+/// other.
+pub(super) const PARALLEL: usize = 8;
+
+/// Where the arcs to `y` are among those of a node in a hierarchy with
+/// marks, which are in the order of the nodes they go to and then of their
+/// weights. At most [`PARALLEL`] of them, in any order that they are.
+#[inline]
+pub(super) fn parallel(arcs: &[[u32; 2]], y: u32) -> std::ops::Range<usize> {
+    let first = arcs.partition_point(|a| a[0] < y);
+    let those = arcs[first..].iter().take(PARALLEL);
+    first..first + those.take_while(|a| a[0] == y).count()
 }
 
 /// The arcs of a [`Side`] as they come, by the first numbers of the nodes.
@@ -316,13 +381,27 @@ impl Kept {
         self.off.push(self.arcs.len() as u32);
     }
 
-    /// The side they make, the nodes by their numbers `rank`.
-    fn finish(mut self, rank: &[u32]) -> Side {
+    /// The side they make, the nodes by their numbers `rank`. With marks,
+    /// the arcs of each node are put in order, for [`parallel`].
+    fn finish<W: Weight>(mut self, rank: &[u32]) -> Side {
         for a in &mut self.arcs {
             a[0] = rank[a[0] as usize];
         }
         for x in self.mid.iter_mut().filter(|x| **x != NONE) {
             *x = rank[*x as usize];
+        }
+        if W::MARKED {
+            let mut list: Vec<([u32; 2], u32)> = Vec::new();
+            for w in self.off.windows(2) {
+                let range = w[0] as usize..w[1] as usize;
+                let (arcs, mid) = (&mut self.arcs[range.clone()], &mut self.mid[range]);
+                list.clear();
+                list.extend(arcs.iter().copied().zip(mid.iter().copied()));
+                list.sort_unstable();
+                for ((a, m), l) in arcs.iter_mut().zip(mid).zip(&list) {
+                    (*a, *m) = *l;
+                }
+            }
         }
         self.arcs.shrink_to_fit();
         self.mid.shrink_to_fit();
@@ -365,8 +444,20 @@ const BATCH: usize = 1 << 16;
 const SEARCHES: usize = 64;
 const LOOKS: usize = 4_096;
 
-/// A shortcut to add: from, to, seconds, middle.
+/// A shortcut to add: from, to, weight, middle.
 type Shortcut = (u32, u32, u32, u32);
+
+/// A way round by the middle node, that may be needed.
+#[derive(Clone, Copy)]
+struct Round {
+    to: u32,
+    weight: u32,
+    /// Another way as good is known.
+    known: bool,
+}
+
+/// The sets of marks, each after those that it holds.
+const SETS: [u32; 8] = [0, 1, 2, 4, 3, 5, 6, 7];
 
 /// The scratch of the searches for another way.
 ///
@@ -379,6 +470,7 @@ struct Witness {
     /// is one looked for (0 when it is not).
     reached: Table<(u32, u32)>,
     heap: BinaryHeap<Reverse<u64>>,
+    rounds: Vec<Round>,
 }
 
 impl Witness {
@@ -386,19 +478,24 @@ impl Witness {
         Witness {
             reached: Table::new(),
             heap: BinaryHeap::new(),
+            rounds: Vec::new(),
         }
     }
 
-    /// Call `found(u, v, seconds)` for each way `u -> x -> v` for which no
-    /// other of no more seconds is found, one that keeps off `x` and off
-    /// the nodes before it in the round it goes in (`gone`), by a search
-    /// that settles `settle` nodes at most.
+    /// Call `found(u, v, weight)` for each way `u -> x -> v` for which no
+    /// other as good is found, one that keeps off `x` and off the nodes
+    /// before it in the round it goes in (`gone`), by a search that settles
+    /// `settle` nodes at most.
+    ///
+    /// There is a search for every set of marks that the ways round from `u`
+    /// have, over the arcs that have no other marks; the ways that one finds
+    /// serve the sets that hold its own too.
     ///
     /// A search that gives up has only missed ways, and every time it
     /// holds is that of a way there is: a shortcut may then be added that
     /// is not needed, which changes no time, and none that is needed is
     /// ever left out.
-    fn shortcuts(
+    fn shortcuts<W: Weight>(
         &mut self,
         g: &Graph,
         gone: &[bool],
@@ -406,66 +503,104 @@ impl Witness {
         settle: usize,
         mut found: impl FnMut(u32, u32, u32),
     ) {
-        let outs = g.out.of(x);
-        for into in g.inn.of(x) {
-            let [u, into_secs] = *into;
-            self.reached.clear();
-            self.heap.clear();
-            let mut bound = 0;
-            // the nodes looked for that no other way is known to
-            let mut left = 0;
-            for o in outs {
-                // a way from a node back to itself is never the fastest
-                // (its seconds are 1 or more)
-                if o.node != u {
-                    let round = into_secs.saturating_add(o.secs);
-                    bound = bound.max(round);
-                    self.reached.entry(o.node, (NONE, round));
-                    left += 1;
-                }
+        for &[u, into] in g.inn.of(x) {
+            self.rounds.clear();
+            // a bit for each set of marks that the ways have
+            let mut sets = 0u32;
+            // a way from a node back to itself is never the fastest (its
+            // seconds are 1 or more)
+            for o in g.out.of(x).iter().filter(|o| o.node != u) {
+                let weight = W::sum(into, o.secs);
+                sets |= 1 << W::marks(weight);
+                self.rounds.push(Round {
+                    to: o.node,
+                    weight,
+                    known: false,
+                });
             }
-            self.reached.entry(u, (0, 0));
-            self.heap.push(Reverse(u64::from(u)));
-            let mut settled = 0;
-            'search: while let Some(Reverse(next)) = self.heap.pop() {
-                let (d, a) = ((next >> 32) as u32, next as u32);
-                if self.reached.get(a).is_some_and(|r| d > r.0) {
+            for marks in SETS.into_iter().filter(|m| sets >> m & 1 != 0) {
+                self.search::<W>(g, gone, (x, u), marks, settle);
+            }
+            for r in self.rounds.iter().filter(|r| !r.known) {
+                found(u, r.to, r.weight);
+            }
+        }
+    }
+
+    /// Look for the ways round by `x` from `u` that have the set `marks`,
+    /// and see which others are then known.
+    fn search<W: Weight>(
+        &mut self,
+        g: &Graph,
+        gone: &[bool],
+        (x, u): (u32, u32),
+        marks: u32,
+        settle: usize,
+    ) {
+        self.reached.clear();
+        self.heap.clear();
+        let mut bound = 0;
+        // the nodes looked for that no other way is known to
+        let mut left = 0;
+        let these = |r: &&Round| !r.known && W::marks(r.weight) == marks;
+        for r in self.rounds.iter().filter(these) {
+            let secs = W::secs(r.weight);
+            bound = bound.max(secs);
+            let (_, round) = self.reached.entry(r.to, (NONE, 0));
+            // of two ways to a node with these marks, the faster
+            if *round == 0 {
+                left += 1;
+                *round = secs;
+            } else {
+                *round = secs.min(*round);
+            }
+        }
+        if left == 0 {
+            return;
+        }
+        self.reached.entry(u, (0, 0));
+        self.heap.push(Reverse(u64::from(u)));
+        let mut settled = 0;
+        'search: while let Some(Reverse(next)) = self.heap.pop() {
+            let (d, a) = ((next >> 32) as u32, next as u32);
+            if self.reached.get(a).is_some_and(|r| d > r.0) {
+                continue;
+            }
+            if left == 0 || d >= bound || settled >= settle {
+                break;
+            }
+            settled += 1;
+            for o in g.out.of(a) {
+                if W::marks(o.secs) & !marks != 0
+                    || o.node == x
+                    || (o.node < x && gone[o.node as usize])
+                {
                     continue;
                 }
-                if left == 0 || d >= bound || settled >= settle {
-                    break;
+                let d = d.saturating_add(W::secs(o.secs));
+                if d > bound {
+                    continue;
                 }
-                settled += 1;
-                for o in g.out.of(a) {
-                    if o.node == x || (o.node < x && gone[o.node as usize]) {
-                        continue;
-                    }
-                    let d = d.saturating_add(o.secs);
-                    if d > bound {
-                        continue;
-                    }
-                    let r = self.reached.entry(o.node, (NONE, 0));
-                    if d < r.0 {
-                        if d <= r.1 && r.0 > r.1 {
-                            left -= 1;
-                            if left == 0 {
-                                r.0 = d;
-                                break 'search;
-                            }
+                let r = self.reached.entry(o.node, (NONE, 0));
+                if d < r.0 {
+                    if d <= r.1 && r.0 > r.1 {
+                        left -= 1;
+                        if left == 0 {
+                            r.0 = d;
+                            break 'search;
                         }
-                        r.0 = d;
-                        self.heap
-                            .push(Reverse(u64::from(d) << 32 | u64::from(o.node)));
                     }
+                    r.0 = d;
+                    self.heap
+                        .push(Reverse(u64::from(d) << 32 | u64::from(o.node)));
                 }
             }
-            for o in outs {
-                if let Some((secs, round)) = self.reached.get(o.node) {
-                    if round > 0 && secs > round {
-                        found(u, o.node, round);
-                    }
-                }
-            }
+        }
+        let reached = &self.reached;
+        let served = |r: &&mut Round| !r.known && marks & !W::marks(r.weight) == 0;
+        for r in self.rounds.iter_mut().filter(served) {
+            let secs = reached.get(r.to).map_or(NONE, |x| x.0);
+            r.known = secs <= W::secs(r.weight);
         }
     }
 }
@@ -506,8 +641,8 @@ fn share<T: Send + Default + Clone>(
 }
 
 /// Contract the graph whose arcs leaving each node are `out` (at most one
-/// from a node to another, none to itself, of 1 second or more each), over
-/// `n_threads` threads. `None` when `cancel` is cancelled first.
+/// from a node to another, none to itself, of 1 second or more each, with the
+/// weights of `W`), over `n_threads` threads. `None` when `cancel` is cancelled first.
 ///
 /// Each round takes the nodes that come before all their neighbours in the
 /// order of importance (ties by number), so that no two of them are
@@ -525,7 +660,7 @@ fn share<T: Send + Default + Clone>(
 /// The importance of a node is worked out when the contraction starts, and
 /// again when a neighbour has gone since the last time and it would be its
 /// turn: it waits if it has become more important than a neighbour.
-pub(super) fn contract(
+pub(super) fn contract<W: Weight>(
     out: Lists,
     n_threads: usize,
     cancel: &CancelToken,
@@ -547,7 +682,7 @@ pub(super) fn contract(
     let mut stale = vec![true; n];
     let weigh = |g: &Graph, gone: &[bool], lost: &[(u16, u16)], w: &mut Witness, settle, x: u32| {
         let mut added = 0i32;
-        w.shortcuts(g, gone, x, settle, |_, _, _| added += 1);
+        w.shortcuts::<W>(g, gone, x, settle, |_, _, _| added += 1);
         let degree = (g.out.of(x).len() + g.inn.of(x).len()) as i32;
         let (deleted, level) = lost[x as usize];
         2 * added - degree + i32::from(deleted) + i32::from(level)
@@ -619,7 +754,7 @@ pub(super) fn contract(
                 &mut workers,
                 |w, xs, out: &mut Vec<Shortcut>| {
                     for &x in xs {
-                        w.shortcuts(&g, &gone, x, settle, |u, v, secs| {
+                        w.shortcuts::<W>(&g, &gone, x, settle, |u, v, secs| {
                             out.push((u, v, secs, x));
                         });
                     }
@@ -637,6 +772,7 @@ pub(super) fn contract(
                 for k in 0..g.out.of(x).len() {
                     let arc = g.out.of(x)[k];
                     up.push(arc);
+                    // (one of several, when there are: they all go)
                     g.inn.remove(arc.node, x);
                     leave(arc.node);
                 }
@@ -644,7 +780,7 @@ pub(super) fn contract(
                 for k in 0..g.inn.of(x).len() {
                     let [y, secs] = g.inn.of(x)[k];
                     let there = g.out.remove(y, x).expect("an arc is in both lists");
-                    debug_assert_eq!(there.secs, secs);
+                    debug_assert!(W::MARKED || there.secs == secs);
                     down.push(Arc { node: y, ..there });
                     leave(y);
                 }
@@ -653,8 +789,8 @@ pub(super) fn contract(
                 g.inn.drop_list(x);
             }
             for &(u, v, secs, mid) in found.iter().flatten() {
-                g.out.add(u, Arc { node: v, secs, mid });
-                g.inn.add(v, [u, secs]);
+                g.out.add::<W>(u, Arc { node: v, secs, mid });
+                g.inn.add::<W>(v, [u, secs]);
                 shortcuts += 1;
             }
         }
@@ -670,7 +806,7 @@ pub(super) fn contract(
         rank[x as usize] = r as u32;
     }
     drop(order);
-    let (up, down) = (up.finish(&rank), down.finish(&rank));
+    let (up, down) = (up.finish::<W>(&rank), down.finish::<W>(&rank));
     Some(Contracted {
         rank,
         up,
@@ -682,51 +818,65 @@ pub(super) fn contract(
 
 #[cfg(test)]
 mod tests {
+    use super::super::weight::{Marked, Plain};
     use super::*;
     use crate::street::link::tests::Rng;
 
     /// The lists hold what as many vectors do, whatever is added, removed
     /// and packed, and take no more room than they need once slimmed.
-    #[test]
-    fn lists_are_those_of_as_many_vectors() {
+    fn compare_lists<W: Weight>() {
         let n = 1_000;
         let mut rng = Rng(77);
         let mut below = |n: usize| (rng.unit() * n as f64) as usize;
         let mut lists = Lists::<[u32; 2]>::packed(Vec::new(), vec![(0, 0); n]);
         let mut plain: Vec<Vec<[u32; 2]>> = vec![Vec::new(); n];
-        let mut shrunk = 0;
+        let (mut largest, mut most) = (0, 0);
         for step in 0..200_000 {
             // (they grow, and then most of them go)
             let (x, y) = (below(n), below(40) as u32);
             if below(10) < if step < 100_000 { 9 } else { 1 } {
-                let arc = [y, below(1_000) as u32];
-                lists.add(x as u32, arc);
-                match plain[x].iter_mut().find(|a| a[0] == y) {
-                    Some(a) => a[1] = a[1].min(arc[1]),
-                    None => plain[x].push(arc),
+                let weight = W::weight(below(1_000) as u32, below(8) as u8);
+                lists.add::<W>(x as u32, [y, weight]);
+                let same = |a: &&[u32; 2]| a[0] == y;
+                let to = plain[x].iter().filter(same);
+                if !to.clone().any(|a| W::as_good(a[1], weight)) {
+                    most = most.max(to.count());
+                    plain[x].retain(|a| a[0] != y || !W::as_good(weight, a[1]));
+                    plain[x].push([y, weight]);
                 }
             } else if below(20) == 0 {
                 lists.drop_list(x as u32);
                 plain[x].clear();
             } else {
-                let there = plain[x].iter().position(|a| a[0] == y);
-                let there = there.map(|i| plain[x].swap_remove(i));
-                assert_eq!(lists.remove(x as u32, y), there);
+                let there = lists.remove(x as u32, y);
+                let i = plain[x].iter().position(|a| Some(*a) == there);
+                assert_eq!(i.is_some(), plain[x].iter().any(|a| a[0] == y));
+                i.map(|i| plain[x].swap_remove(i));
             }
             if step % 97 == 0 {
-                let room = lists.arcs.capacity();
+                largest = largest.max(lists.arcs.capacity());
                 lists.slim();
-                shrunk += usize::from(lists.arcs.capacity() < room);
                 let needed = with_room(lists.len());
                 assert!(2 * lists.arcs.capacity() <= 3 * needed, "step {step}");
             }
             if step % 500 == 0 {
                 assert_eq!(lists.len(), plain.iter().map(Vec::len).sum::<usize>());
                 for (x, plain) in (0..).zip(&plain) {
-                    assert_eq!(lists.of(x), &plain[..], "step {step}");
+                    let (mut a, mut b) = (lists.of(x).to_vec(), plain.clone());
+                    a.sort_unstable();
+                    b.sort_unstable();
+                    assert_eq!(a, b, "step {step}");
                 }
             }
         }
-        assert!(shrunk > 0);
+        assert!(2 * lists.arcs.capacity() < largest);
+        // (several arcs between two nodes, where there are marks)
+        assert_eq!(most > 1, W::MARKED);
+    }
+
+    #[test]
+    fn lists_are_those_of_as_many_vectors() {
+        compare_lists::<Plain>();
+        compare_lists::<Marked>();
     }
 }

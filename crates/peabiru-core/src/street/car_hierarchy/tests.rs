@@ -3,6 +3,7 @@
 
 use super::check::cost;
 use super::*;
+use crate::street::features::RoadFeatures;
 use crate::street::flags::{ALLOWS_CAR, LINK, LINKABLE, RESTRICTION_START};
 use crate::street::link::tests::{jittered_grid, Rng};
 use crate::street::p2p::{Req, Router};
@@ -10,11 +11,11 @@ use crate::street::restrictions::Rule;
 use crate::street::Mode;
 use crate::Network;
 
-fn below(rng: &mut Rng, n: usize) -> usize {
+pub(crate) fn below(rng: &mut Rng, n: usize) -> usize {
     (rng.next() % n as u64) as usize
 }
 
-fn chance(rng: &mut Rng, one_in: usize) -> bool {
+pub(crate) fn chance(rng: &mut Rng, one_in: usize) -> bool {
     below(rng, one_in) == 0
 }
 
@@ -114,7 +115,7 @@ pub(crate) fn random_network(rng: &mut Rng) -> StreetNetwork {
 
 /// A place on every pair a car may be on one way or both, as the points of
 /// the driving directions are linked.
-fn places(net: &StreetNetwork, rng: &mut Rng) -> Vec<Split> {
+pub(crate) fn places(net: &StreetNetwork, rng: &mut Rng) -> Vec<Split> {
     let mut out = Vec::new();
     for k in 0..net.pair_from.len() {
         let (a, b) = (net.edge_flags[2 * k], net.edge_flags[2 * k + 1]);
@@ -142,7 +143,12 @@ fn places(net: &StreetNetwork, rng: &mut Rng) -> Vec<Split> {
     out
 }
 
-fn router<'a>(net: &'a StreetNetwork, o: &Split, heading: Option<u32>, limit: i32) -> Router<'a> {
+pub(crate) fn router<'a>(
+    net: &'a StreetNetwork,
+    o: &Split,
+    heading: Option<u32>,
+    limit: i32,
+) -> Router<'a> {
     let mut r = Router::new(net, Mode::Car, Req::new(3.6, 12.0, 2), false);
     r.time_limit = limit;
     // the lengths are not those of any map, so no distance on one bounds
@@ -166,9 +172,30 @@ struct Seen {
     slowed: usize,
     extra_nodes: usize,
     shortcuts: usize,
+    /// Trips that a ban makes slower.
+    detours: usize,
 }
 
+/// The network with tolls, ferries and unpaved streets drawn at random, a
+/// part of `large` edges being a large one.
+pub(crate) fn with_marks(mut net: StreetNetwork, rng: &mut Rng, large: usize) -> StreetNetwork {
+    let one_in = [0, 1, 2].map(|_| 2 + below(rng, 8));
+    let pairs: Vec<(u8, u8)> = (0..net.pair_from.len())
+        .map(|k| {
+            let link = net.edge_flags[2 * k] & LINK != 0;
+            let marks = (0..3).filter(|&i| !link && chance(rng, one_in[i]));
+            (marks.fold(0, |all, i| all | 1 << i), 0)
+        })
+        .collect();
+    net.features = Some(RoadFeatures::of_pairs(pairs.into_iter()));
+    net.find_parts_of(large);
+    net
+}
+
+/// The hierarchy against the search, for a car that keeps off every set of
+/// marks there is on the network.
 fn compare(net: &StreetNetwork, rng: &mut Rng, seen: &mut Seen, seed: u64) {
+    let bans = if net.features.is_some() { 0..8 } else { 0..1 };
     let never = CancelToken::new();
     let (h, made) = CarHierarchy::of(net, 1, &never, |_, _| ()).unwrap();
     seen.extra_nodes += made.extra_nodes;
@@ -191,42 +218,55 @@ fn compare(net: &StreetNetwork, rng: &mut Rng, seen: &mut Seen, seed: u64) {
                 true => [false; 2],
                 false => [d.distance0_mm == 0, d.distance1_mm == 0],
             };
-            let mut free = None;
-            // no limit, then one that cuts close to the trip
-            for _ in 0..4 {
-                let limit = free.map_or(0, |t: i32| 1 + below(rng, t as usize + 1) as i32);
-                let mut plain = router(net, o, *heading, limit);
-                plain.set_there(there);
-                plain.set_destination(*d);
-                plain.route();
-                let want = plain.final_state(d).map(|i| plain.states[i as usize].dur);
-                let mut replay = router(net, o, *heading, limit);
-                replay.set_there(there);
-                let starts = replay.starts();
-                let got = h.trip(net, &starts, (d, there), limit, &mut s);
-                let about =
-                    || format!("seed {seed}, {o:?} {heading:?} to {d:?}, limit {limit}: {got:?}");
-                assert_eq!(got.as_ref().map(|t| t.secs), want, "{}", about());
-                let Some(trip) = &got else {
-                    seen.none += 1;
-                    continue;
-                };
-                seen.trips += 1;
-                seen.slowed += usize::from(free.is_some_and(|f| f < trip.secs));
-                if limit == 0 {
-                    free = Some(trip.secs);
+            for ban in bans.clone() {
+                let mut free = None;
+                // no limit, then one that cuts close to the trip
+                for _ in 0..if ban == 0 { 4 } else { 2 } {
+                    let limit = free.map_or(0, |t: i32| 1 + below(rng, t as usize + 1) as i32);
+                    let mut plain = router(net, o, *heading, limit);
+                    plain.set_there(there);
+                    plain.set_destination(*d);
+                    plain.ban = ban;
+                    plain.route();
+                    let want = plain.final_state(d).map(|i| plain.states[i as usize].dur);
+                    let mut replay = router(net, o, *heading, limit);
+                    replay.set_there(there);
+                    let starts = replay.starts();
+                    let got = h.trip(net, &starts, (d, there), limit, ban, &mut s);
+                    let about = || {
+                        format!(
+                        "seed {seed}, {o:?} {heading:?} to {d:?}, limit {limit}, ban {ban}: {got:?}"
+                    )
+                    };
+                    assert_eq!(got.as_ref().map(|t| t.secs), want, "{}", about());
+                    let Some(trip) = &got else {
+                        seen.none += 1;
+                        continue;
+                    };
+                    seen.trips += 1;
+                    seen.slowed += usize::from(free.is_some_and(|f| f < trip.secs));
+                    if limit == 0 {
+                        free = Some(trip.secs);
+                    }
+                    let start = *starts.iter().find(|x| x.0 == trip.edges[0]).unwrap();
+                    assert_eq!(cost(net, trip, start, d, there), want, "{}", about());
+                    let last = replay.drive(trip, d).expect("a trip the search may take");
+                    assert_eq!(Some(replay.states[last as usize].dur), want);
+                    let on = replay.path(last);
+                    assert_eq!(on.len(), trip.edges.len() + 1);
+                    let ends_there = there[trip.onto as usize % 2];
+                    seen.there += usize::from(ends_there);
+                    assert!(open(trip.onto) || ends_there);
+                    assert!(trip.edges.iter().all(|&e| open(e)));
+                    seen.one_way += usize::from(!both(o) || !both(d));
+                    let marks = |e: &u32| net.marks(*e as usize) & ban;
+                    assert!(trip.edges[1..].iter().all(|e| marks(e) == 0), "{}", about());
+                    let slower = ban != 0 && limit == 0 && {
+                        let any = h.trip(net, &starts, (d, there), 0, 0, &mut s);
+                        any.unwrap().secs < trip.secs
+                    };
+                    seen.detours += usize::from(slower);
                 }
-                let start = *starts.iter().find(|x| x.0 == trip.edges[0]).unwrap();
-                assert_eq!(cost(net, trip, start, d, there), want, "{}", about());
-                let last = replay.drive(trip, d).expect("a trip the search may take");
-                assert_eq!(Some(replay.states[last as usize].dur), want);
-                let on = replay.path(last);
-                assert_eq!(on.len(), trip.edges.len() + 1);
-                let ends_there = there[trip.onto as usize % 2];
-                seen.there += usize::from(ends_there);
-                assert!(open(trip.onto) || ends_there);
-                assert!(trip.edges.iter().all(|&e| open(e)));
-                seen.one_way += usize::from(!both(o) || !both(d));
             }
         }
     }
@@ -248,6 +288,60 @@ fn trips_equal_the_search_on_random_networks() {
     assert!(seen.trips > 100_000 && seen.none > 1_000 && seen.slowed > 1_000);
     assert!(seen.one_way > 100_000 && seen.there > 100_000);
     assert!(seen.extra_nodes > 1_000 && seen.shortcuts > 10_000);
+}
+
+/// The same on networks with tolls, ferries and unpaved streets, for the
+/// eight sets of them that a car may keep off.
+#[test]
+fn trips_that_keep_off_some_streets_equal_the_search_on_random_networks() {
+    let n = std::env::var("PEABIRU_RANDOM_NETWORKS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1_000);
+    let mut seen = Seen::default();
+    for seed in 1..=n {
+        let mut rng = Rng(u64::wrapping_mul(seed, 0xd1b5_4a32_d192_ed03));
+        let net = random_network(&mut rng);
+        let net = with_marks(net, &mut rng, 6);
+        compare(&net, &mut rng, &mut seen, seed);
+    }
+    println!("{seen:?}");
+    assert!(seen.trips > 100_000 && seen.none > 10_000 && seen.slowed > 1_000);
+    assert!(seen.detours > 10_000 && seen.extra_nodes > 300);
+}
+
+/// On a network without any mark, the hierarchy with marks has the arcs of
+/// the one without, those of each node in order.
+#[test]
+fn marks_that_no_street_has_change_no_arc() {
+    for seed in 1..=300 {
+        let mut rng = Rng(u64::wrapping_mul(seed, 0x9e37_79b9_7f4a_7c15));
+        let net = random_network(&mut rng);
+        let never = CancelToken::new();
+        let (plain, _) = CarHierarchy::of(&net, 1, &never, |_, _| ()).unwrap();
+        let mut known = net.clone();
+        let none = (0..net.pair_from.len()).map(|_| (0, 0));
+        known.features = Some(RoadFeatures::of_pairs(none));
+        known.find_large_parts();
+        let (marked, _) = CarHierarchy::of(&known, 1, &never, |_, _| ()).unwrap();
+        assert!(marked.marked && !plain.marked);
+        let mut plain = CarHierarchy {
+            marked: true,
+            ..plain
+        };
+        for side in [&mut plain.up, &mut plain.down] {
+            for x in 0..plain.edge.len() as u32 {
+                let range = side.range(x);
+                let arcs = side.of(x).iter().zip(&side.mid[range.clone()]);
+                let mut list: Vec<_> = arcs.map(|(&a, &m)| (a, m)).collect();
+                list.sort_unstable();
+                for (i, (a, m)) in range.zip(list) {
+                    (side.arcs[i], side.mid[i]) = (a, m);
+                }
+            }
+        }
+        assert!(marked == plain, "seed {seed}");
+    }
 }
 
 /// The seconds left that a search aims by, against the trips to a place at
@@ -284,7 +378,7 @@ fn the_seconds_left_to_a_junction_are_those_of_the_trips() {
                 let mut left = SecondsTo::new(&h, &net, &junctions);
                 for e in 0..net.n_edges() as u32 {
                     let mut trip = |k: usize| {
-                        let trip = h.trip(&net, &[(e, 0)], (&at(k), [true, false]), 0, &mut s);
+                        let trip = h.trip(&net, &[(e, 0)], (&at(k), [true, false]), 0, 0, &mut s);
                         trip.map(|t| t.secs as u32)
                     };
                     let trip = ks.iter().filter_map(|&k| trip(k)).min();
@@ -795,7 +889,7 @@ fn unpacking_ends_whatever_the_shortcuts_are() {
             let (a, b) = (on(a), on(b));
             let starts = [(a.edge, 3), (a.edge + 1, 4)];
             let trip = h
-                .trip(&net, &starts, (&b, [false; 2]), 0, &mut scratch)
+                .trip(&net, &starts, (&b, [false; 2]), 0, 0, &mut scratch)
                 .unwrap();
             assert!(trip.edges.len() <= n as usize);
             lost += usize::from(trip.edges.is_empty());
@@ -807,4 +901,105 @@ fn unpacking_ends_whatever_the_shortcuts_are() {
         );
     }
     assert!(lost > 1_000, "{lost}");
+}
+
+/// Files of a network with marks in which a node has arcs that none made
+/// here has, the checksums right: many to the same node, which every
+/// shortcut by it would have to be looked for among, or some out of order.
+/// Reading them whole and `verify` refuse them, and the routes of one that
+/// is opened without end.
+#[test]
+fn arcs_that_no_hierarchy_with_marks_has_are_refused() {
+    let net = with_marks(town(8, 2), &mut Rng(5), 20);
+    let good = with_hierarchy(net, 1);
+    let h = good.street().car_hierarchy.as_ref().unwrap();
+    assert!(Network::from_bytes(&good.to_bytes()).is_ok());
+    // a node with arcs to two others at least, in each direction
+    let n = h.edge.len() as u32;
+    let node = |side: &Side| {
+        let several = |x: &u32| {
+            let arcs = side.of(*x);
+            arcs.len() > 2 && arcs[0][0] != arcs[1][0]
+        };
+        (0..n).rev().find(several).unwrap()
+    };
+    type List = Vec<([u32; 2], u32)>;
+    let changed = |up: bool, change: &dyn Fn(&mut List)| {
+        let mut h = CarHierarchy::clone(h);
+        let side = if up { &mut h.up } else { &mut h.down };
+        let at = node(side);
+        let mut all = (vec![0], Vec::new(), Vec::new());
+        for x in 0..n {
+            let mids = side.mid[side.range(x)].iter();
+            let mut list: List = side.of(x).iter().copied().zip(mids.copied()).collect();
+            if x == at {
+                change(&mut list);
+            }
+            all.1.extend(list.iter().map(|a| a.0));
+            all.2.extend(list.iter().map(|a| a.1));
+            all.0.push(all.1.len() as u32);
+        }
+        *side = Side {
+            off: all.0.into(),
+            arcs: all.1.into(),
+            mid: all.2.into(),
+        };
+        let mut net = good.street().clone();
+        net.car_hierarchy = Some(std::sync::Arc::new(h));
+        Network::new(net, crate::TransitLayer::default())
+    };
+    let pts: Vec<Pt> = (0..5)
+        .map(|i| (-7.999 + 0.001 * i as f64, -34.897))
+        .collect();
+    let (o, d) = all_pairs(&pts);
+    let p = crate::ItineraryParams {
+        mode: Mode::Car,
+        ..crate::ItineraryParams::default()
+    };
+    let refused = |net: &Network, why: &str| {
+        let e = Network::from_bytes(&net.to_bytes())
+            .map(|_| ())
+            .unwrap_err();
+        assert!(e.to_string().contains(why), "{e}, and not {why}");
+        let opened = Network::open_bytes(net.to_mappable_bytes());
+        // (where nothing is mapped, opening reads the file whole)
+        if let Ok(opened) = opened {
+            let e = opened.verify().unwrap_err();
+            assert!(e.to_string().contains(why), "{e}, and not {why}");
+            crate::detailed_itineraries(&opened, &o, &d, &p).unwrap();
+        }
+    };
+    let as_good = "one as good as the other";
+    let secs = |w: u32| w & ((1 << 29) - 1);
+    for up in [true, false] {
+        assert!(changed(up, &|_| ()).to_bytes() == good.to_bytes());
+        refused(&changed(up, &|l| l.swap(0, 1)), "out of order");
+        refused(&changed(up, &|l| l.insert(0, l[0])), "out of order");
+        // a second more, with the same marks or more
+        refused(
+            &changed(up, &|l| {
+                l.insert(1, ([l[0].0[0], l[0].0[1] + 1], NONE));
+            }),
+            as_good,
+        );
+        refused(
+            &changed(up, &|l| {
+                let y = l[0].0[0];
+                let w = secs(l[0].0[1]) + 1;
+                l.retain(|a| a.0[0] != y);
+                l.splice(0..0, [([y, w], NONE), ([y, 7 << 29 | w], NONE)]);
+            }),
+            as_good,
+        );
+        // and so many that a look at every pair would not end
+        refused(
+            &changed(up, &|l| {
+                let y = l[0].0[0];
+                l.retain(|a| a.0[0] != y);
+                let many = (0..8u32).flat_map(|m| (1..50_000).map(move |s| m << 29 | s));
+                l.splice(0..0, many.map(|w| ([y, w], NONE)));
+            }),
+            as_good,
+        );
+    }
 }

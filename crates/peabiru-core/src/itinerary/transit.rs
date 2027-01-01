@@ -361,6 +361,7 @@ impl<'a> Planner<'a> {
         }
         let duration = out.iter().map(|l| l.duration + l.wait).sum();
         Ok(Some(Trip {
+            marked: None,
             direct: false,
             departure,
             sort_duration: total,

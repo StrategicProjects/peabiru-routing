@@ -14,9 +14,10 @@
 //! which edges were split while building, which the arrays alone do not give
 //! back. Not saved: the contraction hierarchies and grid links kept by
 //! earlier calls, which a network read back makes again when it first needs
-//! them. The names of the streets and the car hierarchy, when the network
-//! has them, are sections of their own at the end of the file
-//! (`street/names.rs`, `street/car_hierarchy/saved.rs`).
+//! them. The names of the streets, their features and the car hierarchy,
+//! when the network has them, are sections of their own at the end of the
+//! file (`street/names.rs`, `street/features.rs`,
+//! `street/car_hierarchy/saved.rs`).
 
 use super::link::EdgeIndex;
 use super::restrictions::Restrictions;
@@ -524,6 +525,7 @@ pub(crate) fn load_slopes(
         out_edges,
         // read from its own section, at the end of the files that have it
         names: None,
+        features: None,
         in_offsets,
         in_edges,
         index,
@@ -570,6 +572,7 @@ pub(crate) fn same(a: &StreetNetwork, b: &StreetNetwork) -> Result<(), &'static 
         pair_way,
         pair_class,
         names,
+        features,
         envelope,
         pair_geom,
         geom,

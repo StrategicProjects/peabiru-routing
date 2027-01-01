@@ -172,6 +172,18 @@
 //! ([`DrivingParams::bearings`]), which [`snap_to_street`] shows on the
 //! street.
 //!
+//! # Tolls, ferries and the surface of the streets
+//!
+//! A network built with [`BuildOptions::road_features`] knows which streets
+//! have a toll or are unpaved, and has the ferries that take cars. The car
+//! trips of [`driving_directions`] and [`detailed_itineraries`] can then
+//! keep off any of these ([`DrivingParams::avoid`],
+//! [`ItineraryParams::avoid`]), and say how many metres of each they have and
+//! what could not be avoided ([`RoadFeature`]). With
+//! [`BuildOptions::surface_speeds`] cars are slower on streets with a bad
+//! surface, in every function ([`SurfaceSpeeds`]). Both are off unless asked
+//! for.
+//!
 //! # Map matching
 //!
 //! [`match_trace`] finds the streets that lines or the points of GPS traces
@@ -342,8 +354,8 @@ pub use patterns::{
 };
 pub use saved::cache::{build_from_dir_cached, CacheParams, CachedNetwork, NETWORK_CACHE_FILE};
 pub use street::{
-    Bearing, BuildOptions, CarSpeeds, LtsChange, LtsLine, Mode, RouteParams, Scenario,
-    SpeedPolygon, StreetEngine, StreetMatrix, StreetNetwork,
+    Bearing, BuildOptions, CarSpeeds, LtsChange, LtsLine, Mode, RoadFeature, RouteParams, Scenario,
+    SpeedPolygon, StreetEngine, StreetMatrix, StreetNetwork, SurfaceSpeeds, UntaggedStreets,
 };
 pub use supply::{
     SupplyBy, SupplyParams, TransitSupply, TransitVehicles, VehicleBlocks, VehiclesInService,
@@ -742,7 +754,7 @@ pub mod unstable {
                 let h = net.car_hierarchy.as_ref();
                 let h = h.ok_or("the network has no car hierarchy")?;
                 let mut s = ch::Scratch::new();
-                let trip = h.trip(net, &starts, (d, [false; 2]), limit, &mut s);
+                let trip = h.trip(net, &starts, (d, [false; 2]), limit, 0, &mut s);
                 let last = match &trip {
                     None => None,
                     Some(t) => Some(r.drive(t, d).ok_or("a trip that no car may make")?),

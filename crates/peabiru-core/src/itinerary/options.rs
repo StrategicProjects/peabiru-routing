@@ -465,6 +465,7 @@ fn itinerary_params(p: &TripOptionsParams) -> ItineraryParams {
         cancel: p.cancel.clone(),
         osm_link_ids: p.osm_link_ids,
         scenario: p.scenario.clone(),
+        avoid: Vec::new(),
         fail_fast_raptor: false,
     }
 }

@@ -228,6 +228,20 @@ fn directional_tree(tags: &[(&str, &str)]) -> [OneWay; N_NODES] {
     t
 }
 
+/// The directions, forward and backward, that the one-way tags of a way
+/// leave to cars.
+pub(crate) fn car_directions(tags: &[(&str, &str)]) -> [bool; 2] {
+    let way = directional_tree(tags)[CAR];
+    [way != OneWay::Reverse, way != OneWay::Yes]
+}
+
+/// Whether the value of an access tag keeps the public out.
+pub(crate) fn is_refusal(value: &str) -> bool {
+    let first = value.split(';').next().unwrap_or("").trim().to_lowercase();
+    let for_few = ["private", "military", "agricultural", "forestry"];
+    Label::from_tag(&first) == Label::No || for_few.contains(&first.as_str())
+}
+
 /// Forward and backward permission flags of a way (ALLOWS_* and the unused
 /// NO_THRU_TRAFFIC_* markers).
 pub fn permissions(tags: &[(&str, &str)]) -> (u32, u32) {

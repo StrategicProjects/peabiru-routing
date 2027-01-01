@@ -5,6 +5,7 @@
 //! (along the OSM way) and the backward edge `2k + 1`. Coordinates are
 //! fixed-point degrees (1e-7), lengths millimetres, times whole seconds.
 
+pub(crate) mod avoid;
 pub(crate) mod bearing;
 #[cfg(test)]
 mod bicycle_ends_tests;
@@ -12,6 +13,7 @@ pub(crate) mod build;
 pub(crate) mod car_hierarchy;
 pub(crate) mod car_only;
 mod ch;
+pub(crate) mod features;
 pub(crate) mod geom;
 pub(crate) mod labels;
 mod landmarks;
@@ -23,15 +25,18 @@ pub(crate) mod restrictions;
 pub(crate) mod router;
 pub(crate) mod saved;
 pub(crate) mod scenario;
+pub(crate) mod surface;
 
 use crate::flat::Flat;
 pub use bearing::Bearing;
 pub use build::BuildOptions;
+pub use features::RoadFeature;
 use restrictions::Restrictions;
 #[cfg(test)]
 pub(crate) use restrictions::TurnRestriction;
 pub use router::{Mode, RouteParams, StreetEngine, StreetMatrix};
 pub use scenario::{CarSpeeds, LtsChange, LtsLine, Scenario, SpeedPolygon};
+pub use surface::{SurfaceSpeeds, UntaggedStreets};
 
 /// Edge flags (bit set per directed edge).
 #[allow(missing_docs)]
@@ -115,6 +120,9 @@ pub struct StreetNetwork {
     /// Per pair: the names of its way, when the network was built with
     /// them ([`BuildOptions::street_names`]), copied by splits.
     pub(crate) names: Option<names::StreetNames>,
+    /// Tolls, ferries, unpaved streets and surfaces, when the network was
+    /// built with them ([`BuildOptions::road_features`]), copied by splits.
+    pub(crate) features: Option<features::RoadFeatures>,
     /// R5 `StreetLayer.envelope`: the OSM nodes of every way segment an edge
     /// was attempted for, as `(min_lat, max_lat, min_lon, max_lon)` in node
     /// fixed-point degrees; `None` when no node was seen.

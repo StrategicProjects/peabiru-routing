@@ -104,6 +104,12 @@ impl Network {
         opts: &BuildOptions,
     ) -> Result<Self, NetworkError> {
         let mut net = Network::new(street, layer);
+        // (after the stops: they cut the streets that they are on)
+        if opts.road_features {
+            // the streets of a network just built are held once, so they are
+            // not copied, here or below
+            Arc::make_mut(&mut net.street).find_large_parts();
+        }
         if opts.car_hierarchy {
             let made = net.make_car_hierarchy(opts.n_threads, &opts.cancel, |_, _| ());
             made.ok_or_else(NetworkError::cancelled)?;
@@ -177,8 +183,13 @@ impl Network {
         data: TransitData,
         scenario: TransitScenarioSummary,
     ) -> Self {
+        let own = |mut street: StreetNetwork| {
+            // the streets cut are more, and a part of them may now be large
+            street.find_large_parts();
+            Arc::new(street)
+        };
         Network {
-            street: street.map_or_else(|| Arc::clone(&self.street), Arc::new),
+            street: street.map_or_else(|| Arc::clone(&self.street), own),
             layer,
             data: Some(Arc::new(data)),
             notes: self.notes.clone(),
@@ -278,6 +289,14 @@ impl Network {
         self.street.car_hierarchy.is_some()
     }
 
+    /// Whether the network knows its tolls, ferries and unpaved streets, for
+    /// car trips to keep off and to count ([`RoadFeature`](crate::RoadFeature)):
+    /// whether it was built with [`BuildOptions::road_features`], or read from
+    /// the file of one that was.
+    pub fn has_road_features(&self) -> bool {
+        self.street.features.is_some()
+    }
+
     /// Whether the network has only what a car needs: whether it was built
     /// with [`BuildOptions::car_only`], or read from the file of one that
     /// was. The functions that route on foot, by bicycle or by public
@@ -371,6 +390,7 @@ pub fn build_network(
     path: impl AsRef<std::path::Path>,
     opts: &BuildOptions,
 ) -> Result<Network, NetworkError> {
+    opts.check()?;
     let street = crate::street::build::build_network(path, opts)?;
     Network::built(street, TransitLayer::default(), opts)
 }
@@ -400,6 +420,7 @@ pub fn build_network(
 /// errors name the files by their path. The `.pbf` file is read a piece at a
 /// time, twice, and must not change until the network is built.
 pub fn build_from_dir(dir: impl AsRef<Path>, opts: &BuildOptions) -> Result<Network, NetworkError> {
+    opts.check()?;
     let (street, layer) = crate::transit::build_from_dir(dir, opts)?;
     Network::built(street, layer, opts)
 }
@@ -447,6 +468,7 @@ pub fn build_from_bytes(
     feeds: &[(&str, &[u8])],
     opts: &BuildOptions,
 ) -> Result<Network, NetworkError> {
+    opts.check()?;
     let (street, layer) = crate::transit::build_from_bytes(pbf, feeds, opts)?;
     Network::built(street, layer, opts)
 }
@@ -481,6 +503,7 @@ pub fn build_from_bytes_with_elevation(
     raster: &[u8],
     opts: &BuildOptions,
 ) -> Result<Network, NetworkError> {
+    opts.check()?;
     let (street, layer) =
         crate::transit::build_from_bytes_with_elevation(pbf, feeds, raster, opts)?;
     Network::built(street, layer, opts)
@@ -912,6 +935,11 @@ pub fn detailed_itineraries_noted(
 /// [`ManeuverModifier`](crate::ManeuverModifier)) to write the instructions
 /// from, in any language.
 ///
+/// The trips can keep off tolls, ferries and unpaved streets
+/// ([`DrivingParams::avoid`], which says exactly what that means), and on a
+/// network built with [`BuildOptions::road_features`] each maneuver has its
+/// metres of each.
+///
 /// The streets must have names: [`RouteError::Invalid`] on a network built
 /// without [`BuildOptions::street_names`]
 /// ([`Network::has_street_names`]), as for invalid parameters.
@@ -1063,6 +1091,10 @@ pub fn osrm_route(maneuvers: &[Maneuver], p: &OsrmParams) -> Result<String, Rout
 ///
 /// Turn restrictions that go through a street in between are only seen where
 /// all of it is between two points that say where the car goes.
+///
+/// A trace is matched to the streets it follows, whatever they are: there is
+/// nothing here to avoid tolls, ferries or unpaved streets with. Ferries
+/// ([`BuildOptions::road_features`]) have no point of a trace on them.
 ///
 /// [`RouteError::Invalid`] for a point that is not a latitude and a
 /// longitude in degrees, a mode other than the car, parameters out of range

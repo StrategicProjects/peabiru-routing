@@ -282,6 +282,11 @@ impl Scenario {
                 CarSpeeds::ScaleByWay(v) => speeds_by_way(&mut net, v, false, self.car_speed_scale),
                 CarSpeeds::KmhByWay(v) => speeds_by_way(&mut net, v, true, self.car_speed_scale),
             }
+            // a street closed to cars may cut a part of the network in two
+            let closed = |(new, old): (&u32, &u32)| (new ^ old) & ALLOWS_CAR != 0;
+            if net.edge_flags.iter().zip(&base.edge_flags).any(closed) {
+                net.find_large_parts();
+            }
         }
         match &self.lts {
             LtsChange::Unchanged => {}

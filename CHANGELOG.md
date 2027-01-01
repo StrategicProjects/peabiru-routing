@@ -279,6 +279,52 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   a country is in their documentation.
 - Without these no result changes.
 
+### Tolls, ferries and unpaved streets (Rust crate and command line)
+
+- `BuildOptions::road_features` (`--road-features`; off by default) makes a
+  network know which streets have a toll (`toll=yes`), which are unpaved, and
+  the ferries that take cars (`route=ferry`), which become streets for cars
+  alone. A ferry takes cars unless its tags refuse them or name only other
+  users, and takes the time of its `duration` tag, or that of a speed by its
+  length; no point is linked to one. As ferries are ways to go, every result of the
+  mode CAR can change where there is one.
+- A street is paved or not by its `surface`, or `tracktype` without one. One
+  with neither is taken for unpaved by its class and by how many
+  streets there are around it: always for `track` and `unclassified`; for
+  `service`, `residential`, `living_street` and `tertiary` where there are few. It is a
+  guess, and `BuildOptions::untagged_streets` (`UntaggedStreets`) replaces its
+  table.
+- `DrivingParams::avoid` and `ItineraryParams::avoid` (`--avoid
+  toll,ferry,unpaved` of `peabiru directions` and `peabiru itineraries --mode
+  CAR`) keep the trips off any of the three, as a ban and not as a cost. The streets
+  of the two points may have them, and so may the way out of a place
+  that has no other: the fastest to a part of the network large enough,
+  which the documentation of `DrivingParams::avoid` defines. When there is no such
+  trip as few as possible are given up, and the trip says which. On a network
+  built without `road_features` it is an error.
+- On a network with `road_features` maneuvers and direct car itineraries have
+  `toll_distance`, `ferry_distance`, `unpaved_distance` (metres) and
+  `not_avoided`, as do the tables of the command line and
+  `write_itineraries_csv_with()`, and the steps of `osrm_route()` have the
+  `classes` of their intersection. `Network::has_road_features()` and the
+  line `road features` of `peabiru info` tell such a network.
+- With the car hierarchy, one hierarchy answers with any of the three
+  avoided, and the times are those of the search to the second. Matrices,
+  accessibility, isochrones and `match_trace()` avoid nothing. The network of
+  Brazil with names and hierarchy takes 4.8 minutes to build instead of 4.1 and
+  7.2 GB of memory instead of 6.5, and its file is 2 % larger.
+- `BuildOptions::surface_speeds` (`SurfaceSpeeds`, `--surface-speeds`; off by
+  default) slows cars down by the surface of the streets: the speed is
+  multiplied by 0.9 on rough paving, 0.7 on cobblestones, 0.8 on compacted
+  ground, 0.65 on gravel, 0.55 on earth and 0.35 on sand, mud and the like,
+  and `smoothness` sets a highest speed. Streets taken for unpaved without a
+  tag count as gravel. The values are this project's own choice, and can be replaced
+  one by one (`--surface-speeds=gravel=0.7,earth=0.5`).
+- **Saved networks**: a network with `road_features` is saved in format 3
+  (or 4, when it is to be used from its file) with one more section and a mark
+  that says so. Without the option files are the same, byte for byte.
+- Without these options no result, array or file changes.
+
 ### Swift package for car navigation on iOS
 
 - `mobile/` has a new crate, `peabiru-mobile`, and the Swift package `Peabiru`

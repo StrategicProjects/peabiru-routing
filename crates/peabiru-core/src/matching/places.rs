@@ -208,7 +208,8 @@ impl Seen {
         let mut out: Vec<Place> = Vec::new();
         for &k in scratch.iter() {
             let k = k as usize;
-            if !open_to_cars(net, 2 * k) && !open_to_cars(net, 2 * k + 1) {
+            let open = open_to_cars(net, 2 * k) || open_to_cars(net, 2 * k + 1);
+            if !open || net.is_ferry(2 * k) {
                 continue;
             }
             let (lat0, lon0, lat1, lon1) = pair_bbox(net, k);

@@ -143,6 +143,7 @@ pub(crate) fn keep_what_a_car_needs(mut net: StreetNetwork, n_threads: usize) ->
         pair_way: only(net.pair_way, pair),
         pair_class: only(net.pair_class, pair),
         names: net.names.as_ref().map(|names| names.only(pair)),
+        features: net.features.as_ref().map(|all| all.only(pair)),
         // the box of the data, as in the whole network: grids over it are
         // the same
         envelope: net.envelope,

@@ -9,8 +9,8 @@ use crate::common::*;
 use peabiru_core::{
     detailed_itineraries_noted, driving_directions, osrm_route, pareto_frontier, trip_options,
     write_itineraries_csv_with, write_trip_options_csv_with, Criterion, DrivingParams, DrivingSide,
-    ItineraryColumns, ItineraryLeg, ItineraryParams, Maneuver, OsrmGeometry, OsrmParams,
-    TripOptionsParams,
+    ItineraryColumns, ItineraryLeg, ItineraryParams, Maneuver, Mode, Network, OsrmGeometry,
+    OsrmParams, RoadFeature, TripOptionsParams,
 };
 use std::path::Path;
 
@@ -58,6 +58,15 @@ fn pair_dir(dir: &Path, o: &Points, d: &Points) -> Res<String> {
     Ok(dir)
 }
 
+/// What is told of tolls, ferries and unpaved streets, on a network that
+/// knows them.
+const FEATURE_COLS: [&str; 4] = [
+    "toll_distance",
+    "ferry_distance",
+    "unpaved_distance",
+    "not_avoided",
+];
+
 /// The optional columns of a leg after `route` (the geometry apart), as
 /// the files of `--output-dir` have them: the ride with `--ride-details`,
 /// the ids of `--osm-link-ids` (their two stop columns written once).
@@ -72,6 +81,9 @@ fn leg_columns(c: &ItineraryColumns) -> Vec<&'static str> {
         "alight_stop_sequence",
     ];
     let mut cols = Vec::new();
+    if c.road_features {
+        cols.extend(FEATURE_COLS);
+    }
     if c.ride_details {
         cols.extend(RIDE);
     }
@@ -199,7 +211,13 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
         .as_deref()
         .map(|p| pair_dir(p, &o, &d))
         .transpose()?;
+    if !a.avoid.is_empty() && (m.street != Mode::Car || m.has_transit()) {
+        return Err(usage(
+            "--avoid is for car trips: it goes with --mode CAR alone",
+        ));
+    }
     let built = build(&ctx, &a.net)?;
+    let avoid = avoid(&a.avoid, &built.net)?;
     if m.has_transit() {
         check_service(&ctx, &built.net, call.when.date)?;
     }
@@ -221,6 +239,7 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
     let scen = scenario(&ctx, &a.scenario, &built.net)?;
     let mut p = ItineraryParams::default();
     p.scenario = scen;
+    p.avoid = avoid;
     p.mode = m.street;
     p.transit_modes = m.transit.clone();
     if m.has_transit() {
@@ -252,6 +271,7 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
     }
     // the column `expected_wait`, and a note that says why it is there
     leg_cols.expected_wait = notes.expected_waits;
+    leg_cols.road_features = built.net.has_road_features();
     if let Some(note) = notes.expected_wait_note() {
         ctx.note(note);
     }
@@ -339,6 +359,12 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
                 }
                 vals.push((l.distance.to_string(), false));
                 vals.push((l.route.clone(), true));
+                if leg_cols.road_features {
+                    for metres in [it.toll_distance, it.ferry_distance, it.unpaved_distance] {
+                        vals.push((metres.map_or_else(String::new, |m| m.to_string()), false));
+                    }
+                    vals.push((RoadFeature::names(&it.not_avoided), true));
+                }
                 vals.extend(leg_values(&leg_cols, l));
                 let geom = if a.drop_geometry {
                     Geom::None
@@ -383,7 +409,7 @@ pub fn itineraries(a: ItinerariesArgs) -> Res<()> {
 }
 
 /// The columns of a maneuver, after those that say whose it is.
-pub const MANEUVER_COLS: [&str; 15] = [
+const MANEUVER_COLS: [&str; 15] = [
     "step",
     "type",
     "modifier",
@@ -401,9 +427,25 @@ pub const MANEUVER_COLS: [&str; 15] = [
     "lat",
 ];
 
-pub fn maneuver_values(m: &Maneuver) -> [J<'_>; 15] {
+/// Those, and what is told of tolls, ferries and unpaved streets on a
+/// network that knows them.
+pub fn maneuver_cols(net: &Network) -> Vec<&'static str> {
+    let more: &[&str] = match net.has_road_features() {
+        true => &FEATURE_COLS,
+        false => &[],
+    };
+    [&MANEUVER_COLS[..], more].concat()
+}
+
+/// The text of the last of these columns.
+pub fn not_avoided(m: &Maneuver) -> String {
+    RoadFeature::names(&m.not_avoided)
+}
+
+/// The values of a maneuver in [`maneuver_cols`].
+pub fn maneuver_values<'a>(m: &'a Maneuver, not_avoided: &'a str) -> Vec<J<'a>> {
     let whole = |v: Option<i32>| v.map_or(J::Null, |v| J::N(f64::from(v)));
-    [
+    let mut values = vec![
         J::N(f64::from(m.step)),
         J::S(m.r#type.name()),
         js(m.modifier.map(|w| w.name())),
@@ -419,7 +461,13 @@ pub fn maneuver_values(m: &Maneuver) -> [J<'_>; 15] {
         whole(m.bearing_after),
         J::N(m.lon),
         J::N(m.lat),
-    ]
+    ];
+    if m.toll_distance.is_some() {
+        let metres = [m.toll_distance, m.ferry_distance, m.unpaved_distance];
+        values.extend(metres.map(whole));
+        values.push(J::S(not_avoided));
+    }
+    values
 }
 
 /// The parameters of `--geometry` and `--driving-side`.
@@ -498,6 +546,7 @@ pub fn directions(a: DirectionsArgs) -> Res<()> {
     p.cancel = cancel_token().clone();
     let built = build(&ctx, &a.net)?;
     check_street_names(&built.net)?;
+    p.avoid = avoid(&a.avoid, &built.net)?;
     p.scenario = scenario(&ctx, &a.scenario, &built.net)?;
     let res = driving_directions(&built.net, &o.coords, &d.coords, &p)?;
     if osrm {
@@ -517,7 +566,7 @@ pub fn directions(a: DirectionsArgs) -> Res<()> {
     }
     let mut table = Table::start(
         Out::open(a.out.output.as_deref())?,
-        &[&["from_id", "to_id"][..], &MANEUVER_COLS].concat(),
+        &[&["from_id", "to_id"][..], &maneuver_cols(&built.net)].concat(),
         a.format == DirectionsFormat::Geojson,
         !a.drop_geometry,
     )?;
@@ -525,7 +574,8 @@ pub fn directions(a: DirectionsArgs) -> Res<()> {
     for (k, rows) in res.iter().enumerate() {
         for m in rows {
             let ids = [J::S(&o.ids[k]), J::S(&d.ids[k])];
-            let vals = ids.into_iter().chain(maneuver_values(m)).collect();
+            let left = not_avoided(m);
+            let vals = ids.into_iter().chain(maneuver_values(m, &left)).collect();
             table.row(vals, Geom::Line(&m.geometry))?;
             n += 1;
         }

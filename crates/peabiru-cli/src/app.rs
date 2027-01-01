@@ -392,6 +392,27 @@ pub struct NetworkArgs {
     /// build takes longer, the network and its file more room)
     #[arg(long, help_heading = "Network")]
     pub car_hierarchy: bool,
+    /// Know the tolls, the ferries and the unpaved streets, for --avoid of
+    /// `peabiru directions` and `peabiru itineraries`, which then say the
+    /// metres of each. The ferries that take cars become streets for them,
+    /// so that the results of the mode CAR change where there is one
+    #[arg(long, help_heading = "Network")]
+    pub road_features: bool,
+    /// Slow cars down by the surface of the streets: on each, the speed is
+    /// multiplied by the factor of its surface (or tracktype), and has the
+    /// speed of its smoothness, in km/h, for its highest. With values, in
+    /// place of these of its own: paved=1, rough_paved=0.9, cobble=0.7,
+    /// compacted=0.8, gravel=0.65, earth=0.55, soft=0.35, intermediate=80,
+    /// bad=40, very_bad=20, horrible=10, very_horrible=5, impassable=5
+    #[arg(
+        long,
+        value_name = "NAME=VALUE,...",
+        value_delimiter = ',',
+        num_args = 0..=1,
+        require_equals = true,
+        help_heading = "Network"
+    )]
+    pub surface_speeds: Option<Vec<String>>,
     /// Keep only what a car needs: the streets open to cars, their names
     /// and turn restrictions. The network and its file are smaller, the
     /// results of the mode CAR are those of the network of the same .pbf
@@ -452,7 +473,7 @@ pub struct TimesOrNetworkArgs {
         help_heading = "Points",
         conflicts_with_all = [
             "network", "gtfs", "tif", "elevation", "ignore_gtfs_errors", "street_names",
-            "car_hierarchy", "car_only", "save_network", "mappable", "cache", "transit_scenario", "mode",
+            "car_hierarchy", "road_features", "surface_speeds", "car_only", "save_network", "mappable", "cache", "transit_scenario", "mode",
             "mode_egress",
             "departure", "time_window", "max_rides", "max_walk_time", "max_bike_time",
             "max_car_time", "max_trip_duration", "walk_speed", "bike_speed", "max_lts",
@@ -487,6 +508,27 @@ pub struct TimesOrNetworkArgs {
     /// build takes longer, the network and its file more room)
     #[arg(long, help_heading = "Network")]
     pub car_hierarchy: bool,
+    /// Know the tolls, the ferries and the unpaved streets, for --avoid of
+    /// `peabiru directions` and `peabiru itineraries`, which then say the
+    /// metres of each. The ferries that take cars become streets for them,
+    /// so that the results of the mode CAR change where there is one
+    #[arg(long, help_heading = "Network")]
+    pub road_features: bool,
+    /// Slow cars down by the surface of the streets: on each, the speed is
+    /// multiplied by the factor of its surface (or tracktype), and has the
+    /// speed of its smoothness, in km/h, for its highest. With values, in
+    /// place of these of its own: paved=1, rough_paved=0.9, cobble=0.7,
+    /// compacted=0.8, gravel=0.65, earth=0.55, soft=0.35, intermediate=80,
+    /// bad=40, very_bad=20, horrible=10, very_horrible=5, impassable=5
+    #[arg(
+        long,
+        value_name = "NAME=VALUE,...",
+        value_delimiter = ',',
+        num_args = 0..=1,
+        require_equals = true,
+        help_heading = "Network"
+    )]
+    pub surface_speeds: Option<Vec<String>>,
     /// Keep only what a car needs: the streets open to cars, their names
     /// and turn restrictions. The network and its file are smaller, the
     /// results of the mode CAR are those of the network of the same .pbf
@@ -536,6 +578,8 @@ impl TimesOrNetworkArgs {
             ignore_gtfs_errors: self.ignore_gtfs_errors,
             street_names: self.street_names,
             car_hierarchy: self.car_hierarchy,
+            road_features: self.road_features,
+            surface_speeds: self.surface_speeds.clone(),
             car_only: self.car_only,
             save_network: self.save_network.clone(),
             mappable: self.mappable,
@@ -1286,6 +1330,14 @@ pub struct IsochroneArgs {
     pub out: OutputArgs,
 }
 
+/// What a car may be kept off.
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+pub enum AvoidArg {
+    Toll,
+    Ferry,
+    Unpaved,
+}
+
 #[derive(Args)]
 pub struct ItinerariesArgs {
     #[command(flatten)]
@@ -1304,6 +1356,20 @@ pub struct ItinerariesArgs {
     /// fastest trip
     #[arg(long, value_name = "BOOL", default_value = "true", action = clap::ArgAction::Set, help_heading = "Routing")]
     pub shortest_path: bool,
+    /// Keep the car off streets with a toll, off ferries or off unpaved
+    /// streets, or off several of them: toll,ferry,unpaved. Only the streets
+    /// of the two points, and the way from or to a point that has no others
+    /// around it, may have them. When there is no such trip, as few as
+    /// possible are given up, which the column not_avoided says. Needs a
+    /// network built with --road-features, and the mode CAR alone
+    #[arg(
+        long,
+        value_name = "FEATURE",
+        value_enum,
+        value_delimiter = ',',
+        help_heading = "Routing"
+    )]
+    pub avoid: Vec<AvoidArg>,
     /// With --shortest-path false: alternatives up to this many minutes
     /// slower than the fastest (0 on a network with frequency-based trips)
     #[arg(
@@ -1358,6 +1424,20 @@ pub struct DirectionsArgs {
     /// times of a car do not depend on it
     #[arg(long, value_name = "DATETIME", help_heading = "Routing")]
     pub departure: Option<String>,
+    /// Keep the car off streets with a toll, off ferries or off unpaved
+    /// streets, or off several of them: toll,ferry,unpaved. Only the streets
+    /// of the two points, and the way from or to a point that has no others
+    /// around it, may have them. When there is no such trip, as few as
+    /// possible are given up, which the column not_avoided says. Needs a
+    /// network built with --road-features
+    #[arg(
+        long,
+        value_name = "FEATURE",
+        value_enum,
+        value_delimiter = ',',
+        help_heading = "Routing"
+    )]
+    pub avoid: Vec<AvoidArg>,
     /// Longest drive in minutes (Inf: the trip limit)
     #[arg(
         long,

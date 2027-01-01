@@ -40,11 +40,13 @@ pub(crate) use links::list_text as id_list;
 use options::expected_wait_itineraries;
 pub(crate) use options::trip_options_impl;
 
+use crate::street::avoid::{with_ways_out, Ask, Broken};
 use crate::street::bearing::heading;
+use crate::street::features::{self, RoadFeature, FERRY, TOLL, UNPAVED};
 use crate::street::link::{
     at_ends, find_split, find_split_driving, find_split_moving, is_one_way, Split,
 };
-use crate::street::p2p::{AlongSegment, AtEnds, Req, Router};
+use crate::street::p2p::{AlongSegment, AtEnds, Req, Router, NONE};
 use crate::street::{Bearing, Mode, StreetNetwork};
 use crate::transit::matrix::TransitData;
 use crate::transit::raptor::TransitMode;
@@ -126,6 +128,14 @@ pub struct ItineraryParams {
     /// Every street leg (direct trip, access, egress, walks between stops)
     /// is routed on the scenario's network.
     pub scenario: crate::Scenario,
+    /// What the direct car trip is to keep off (default nothing), on a
+    /// network built with
+    /// [`BuildOptions::road_features`](crate::BuildOptions::road_features);
+    /// an error on another, and with public transport or with another
+    /// [`mode`](ItineraryParams::mode) than the car. See
+    /// [`DrivingParams::avoid`](crate::DrivingParams::avoid) for what it
+    /// means, and [`Itinerary::not_avoided`] for what could not be.
+    pub avoid: Vec<RoadFeature>,
     /// For tests: fail every FastRaptor trip, so that each pair with public
     /// transport that reaches stops is planned again with McRAPTOR.
     #[doc(hidden)]
@@ -157,6 +167,7 @@ impl Default for ItineraryParams {
             cancel: CancelToken::default(),
             osm_link_ids: false,
             scenario: crate::Scenario::default(),
+            avoid: Vec::new(),
             fail_fast_raptor: false,
         }
     }
@@ -204,6 +215,13 @@ impl ItineraryParams {
         }
         if self.shortest_path && self.suboptimal_minutes > 0 {
             return Err("suboptimal_minutes must be 0 when shortest_path is true".into());
+        }
+        if !self.avoid.is_empty() && (self.mode != Mode::Car || !self.transit_modes.is_empty()) {
+            return Err(
+                "avoid is for car trips without public transport: mode must be the car, with no \
+                 transit_modes"
+                    .into(),
+            );
         }
         crate::transit::matrix::check_max_fare(self.max_fare, self.fare_structure.is_some())
     }
@@ -355,6 +373,19 @@ pub struct Itinerary {
     pub total_duration: f64,
     /// Metres, the sum of the legs' distances.
     pub total_distance: i32,
+    /// Of the metres of [`total_distance`](Self::total_distance), those on
+    /// streets with a toll, on ferries and on unpaved streets, each street of
+    /// the trip counted whole as it is there. `None` but for a car trip
+    /// without public transport on a network built with
+    /// [`BuildOptions::road_features`](crate::BuildOptions::road_features).
+    pub toll_distance: Option<i32>,
+    #[allow(missing_docs)]
+    pub ferry_distance: Option<i32>,
+    #[allow(missing_docs)]
+    pub unpaved_distance: Option<i32>,
+    /// What the trip was to keep off ([`ItineraryParams::avoid`]) and could
+    /// not, as [`Maneuver::not_avoided`](crate::Maneuver::not_avoided).
+    pub not_avoided: Vec<RoadFeature>,
     /// With a fare structure, the fare of the whole trip; `None` without one.
     pub total_fare: Option<f64>,
     /// The legs in order (`segment` 1, 2, ...).
@@ -518,9 +549,40 @@ struct Trip {
     /// Seconds after `augment` (`total_duration`).
     duration: i32,
     legs: Vec<Leg>,
+    /// Of a direct car trip on a network that knows them.
+    marked: Option<Marked>,
     /// With a fare structure: the total fare and each leg's cumulative
     /// fare, cents.
     fares: Option<(i32, Vec<i32>)>,
+}
+
+/// The metres of a trip on streets with each mark, and what it gave up
+/// keeping off.
+#[derive(Debug, Clone, Default)]
+struct Marked {
+    /// Tolls, ferries, unpaved streets.
+    metres: [i32; 3],
+    not_avoided: Vec<RoadFeature>,
+}
+
+impl Marked {
+    /// Of `edges`, each travelled for some metres.
+    fn of(net: &StreetNetwork, edges: impl Iterator<Item = (usize, f64)>, given_up: u8) -> Marked {
+        let (mut metres, mut used) = ([0.0; 3], 0);
+        for (e, m) in edges.filter(|(_, m)| *m > 0.0) {
+            let marks = net.marks(e);
+            used |= marks;
+            for (sum, mark) in metres.iter_mut().zip([TOLL, FERRY, UNPAVED]) {
+                if marks & mark != 0 {
+                    *sum += m;
+                }
+            }
+        }
+        Marked {
+            metres: metres.map(|m| java_round(m) as i32),
+            not_avoided: RoadFeature::of_marks(given_up & used),
+        }
+    }
 }
 
 /// The line of a street path: the full geometry of every edge it
@@ -560,6 +622,9 @@ pub(crate) struct DirectWay<'a> {
     pub(crate) origin: Split,
     pub(crate) destination: Split,
     pub(crate) route: DirectRoute,
+    /// The marks that it was to keep off and does not
+    /// ([`ItineraryParams::avoid`]).
+    pub(crate) given_up: u8,
 }
 
 /// How a [`DirectWay`] goes.
@@ -613,7 +678,8 @@ pub(crate) struct NeedsSearch;
 ///
 /// With `drive`, the trip is that of a car that is told the way
 /// ([`Drive`]), and none that takes longer than the limit of the trip with
-/// the walk to the destination; without it, that of the itineraries.
+/// the walk to the destination; without it, that of the itineraries. What it
+/// was asked to keep off and does not is in [`DirectWay::given_up`].
 pub(crate) fn direct_way<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
@@ -624,38 +690,52 @@ pub(crate) fn direct_way<'a>(
     drive: Option<Drive>,
 ) -> Result<Option<DirectWay<'a>>, NeedsSearch> {
     let mode = p.mode;
-    let Some(drive) = drive else {
-        let Some(os) = find_split(net, o.0, o.1, mode, scratch) else {
-            return Ok(None);
-        };
-        let Some(ds) = find_split(net, d.0, d.1, mode, scratch) else {
-            return Ok(None);
-        };
-        return way_between(net, p, (os, None), ds, via, None);
+    let ban = p.avoid.iter().fold(0, |marks, f| marks | f.mark());
+    let (from, ds) = match &drive {
+        None => {
+            let Some(os) = find_split(net, o.0, o.1, mode, scratch) else {
+                return Ok(None);
+            };
+            ((os, None), find_split(net, d.0, d.1, mode, scratch))
+        }
+        Some(drive) => {
+            debug_assert!(mode == Mode::Car);
+            let os = match &drive.bearing {
+                Some(bearing) => find_split_moving(net, o.0, o.1, bearing, scratch),
+                None => find_split_driving(net, o.0, o.1, scratch),
+            };
+            let Some(os) = os else { return Ok(None) };
+            let from = (os, heading(net, &os, drive.bearing));
+            (from, find_split_driving(net, d.0, d.1, scratch))
+        }
     };
-    debug_assert!(mode == Mode::Car);
-    let os = match &drive.bearing {
-        Some(bearing) => find_split_moving(net, o.0, o.1, bearing, scratch),
-        None => find_split_driving(net, o.0, o.1, scratch),
-    };
-    let Some(os) = os else { return Ok(None) };
-    let from = (os, heading(net, &os, drive.bearing));
-    let in_time = |w: &DirectWay| w.seconds() <= p.trip_limit_min() * 60;
-    let Some(ds) = find_split_driving(net, d.0, d.1, scratch) else {
-        return Ok(None);
-    };
-    let way = way_between(net, p, from, ds, via, Some(drive))?.filter(in_time);
-    if way.is_some() || !is_one_way(net, &ds) {
-        return Ok(way);
+    let Some(ds) = ds else { return Ok(None) };
+    // what is given up is as little as can be: see `features::given_up`
+    let mut nearest_two_ways = None;
+    for up in features::given_up(ban) {
+        let way = way_between(net, p, from, ds, via, drive, (ban & !up, up))?;
+        if way.is_some() {
+            return Ok(way);
+        }
+        if drive.is_none() || !is_one_way(net, &ds) {
+            continue;
+        }
+        let two_ways =
+            nearest_two_ways.get_or_insert_with(|| find_split(net, d.0, d.1, mode, scratch));
+        if let Some(ds) = *two_ways {
+            let way = way_between(net, p, from, ds, via, drive, (ban & !up, up))?;
+            if way.is_some() {
+                return Ok(way);
+            }
+        }
     }
-    let Some(ds) = find_split(net, d.0, d.1, mode, scratch) else {
-        return Ok(None);
-    };
-    Ok(way_between(net, p, from, ds, via, Some(drive))?.filter(in_time))
+    Ok(None)
 }
 
 /// The way from a place on the streets, along the directed edge given if
-/// there is one, to another.
+/// there is one, to another, that keeps off the marks `ban` as
+/// [`avoid`](crate::street::avoid) says. With a `drive`, or a ban, none that
+/// takes longer than the limit of the trip.
 fn way_between<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
@@ -663,6 +743,7 @@ fn way_between<'a>(
     mut ds: Split,
     via: &mut via::ViaOrders,
     drive: Option<Drive>,
+    (ban, given_up): (u8, u8),
 ) -> Result<Option<DirectWay<'a>>, NeedsSearch> {
     let mode = p.mode;
     let mut limit = p.trip_limit_min() * 60;
@@ -683,9 +764,12 @@ fn way_between<'a>(
         ds.distance1_mm = 0;
     }
     router.set_there(there);
+    router.ban = ban;
+    let starts = router.starts();
+    let only_hierarchy = drive.is_some_and(|by| !by.search);
     let last = match by_hierarchy(&mut router, via, &ds, there) {
         Some(last) => last,
-        None if drive.is_some_and(|by| !by.search) => return Err(NeedsSearch),
+        None if only_hierarchy => return Err(NeedsSearch),
         None => {
             router.set_destination(ds);
             router.route();
@@ -717,16 +801,63 @@ fn way_between<'a>(
         None => true,
     });
     let route = match (along, last) {
-        (Some(a), _) => DirectRoute::Along(a),
-        (None, Some(last)) => DirectRoute::Search(last),
-        (None, None) => return Ok(None),
+        (Some(a), _) => Some(DirectRoute::Along(a)),
+        (None, last) => last.map(DirectRoute::Search),
     };
-    Ok(Some(DirectWay {
+    let on_time = p.trip_limit_min() * 60;
+    let in_time = |w: &DirectWay| (drive.is_none() && ban == 0) || w.seconds() <= on_time;
+    let mut way = DirectWay {
         router,
         origin: os,
         destination: ds,
-        route,
-    }))
+        route: DirectRoute::Search(NONE),
+        given_up,
+    };
+    if let Some(route) = route {
+        way.route = route;
+        if in_time(&way) {
+            return Ok(Some(way));
+        }
+    }
+    if ban == 0 {
+        return Ok(None);
+    }
+    // No trip keeps off them all the way. Those with ways out have what the
+    // walk to the destination leaves of the limit.
+    let limit = on_time - off_street_s(&ds, way.router.req.walk);
+    if limit <= 0 {
+        return Ok(None);
+    }
+    let ask = Ask {
+        starts: &starts,
+        to: &ds,
+        there,
+        limit,
+        ban,
+        #[cfg(not(test))]
+        estimate: true,
+        #[cfg(test)]
+        estimate: !way.router.no_estimate,
+    };
+    let hierarchy = net.car_hierarchy.as_deref().filter(|_| via.as_built());
+    let mut last = None;
+    for hierarchy in [hierarchy, None] {
+        if hierarchy.is_none() && only_hierarchy {
+            return Err(NeedsSearch);
+        }
+        match with_ways_out(net, hierarchy, &ask) {
+            Ok(None) => return Ok(None),
+            Ok(Some(trip)) => last = way.router.drive(&trip, &ds),
+            // as in `by_hierarchy`, that of a file made up
+            Err(Broken) => {}
+        }
+        if last.is_some() || hierarchy.is_none() {
+            break;
+        }
+    }
+    let Some(last) = last else { return Ok(None) };
+    way.route = DirectRoute::Search(last);
+    Ok(Some(way).filter(in_time))
 }
 
 /// The search of `router`, whose origin is set, by the network's car
@@ -755,11 +886,16 @@ fn by_hierarchy(
         &router.starts(),
         (to, there),
         router.time_limit,
+        router.ban,
         &mut scratch,
     );
     let Some(trip) = trip else {
         return Some(None);
     };
+    let marked = |&e: &u32| net.marks(e as usize) & router.ban != 0;
+    if router.ban != 0 && trip.edges.iter().skip(1).any(marked) {
+        return None;
+    }
     router.drive(&trip, to).map(Some)
 }
 
@@ -788,6 +924,18 @@ fn direct_trip(
             },
         ),
     };
+    let marked = (mode == Mode::Car && net.features.is_some()).then(|| match &way.route {
+        DirectRoute::Along(a) => {
+            let along = (a.edge as usize, line_length_raw(&line));
+            Marked::of(net, [along].into_iter(), way.given_up)
+        }
+        DirectRoute::Search(last) => {
+            let edges = links::path_edges(&way.router, *last).into_iter();
+            let edges =
+                edges.map(|(e, _)| (e as usize, line_length_raw(&edge_line(net, e as usize))));
+            Marked::of(net, edges, way.given_up)
+        }
+    });
     let duration = way.seconds();
     // The distance counts the off-street stretches at both ends, as the
     // duration does (the line itself runs along the streets only).
@@ -815,6 +963,7 @@ fn direct_trip(
             ride: None,
             expected_wait: false,
         }],
+        marked,
         fares: None,
     })
 }
@@ -876,6 +1025,7 @@ pub(crate) fn detailed_itineraries_noted(
     p: &ItineraryParams,
 ) -> Result<(Vec<Vec<Itinerary>>, ItineraryNotes), RouteError> {
     p.check().map_err(RouteError::Invalid)?;
+    features::banned(net, &p.avoid)?;
     if origins.len() != destinations.len() {
         return Err(RouteError::Invalid(format!(
             "origins and destinations must pair up: {} origins, {} destinations",
@@ -1080,6 +1230,7 @@ fn finish(pair: usize, trips: Vec<Trip>) -> Vec<Itinerary> {
                 Some((total, legs)) => (Some(f64::from(total) / 100.0), Some(legs)),
                 None => (None, None),
             };
+            let metres = |i: usize| t.marked.as_ref().map(|m| m.metres[i]);
             Itinerary {
                 pair,
                 option: k as u32 + 1,
@@ -1088,6 +1239,10 @@ fn finish(pair: usize, trips: Vec<Trip>) -> Vec<Itinerary> {
                 total_duration_s: t.duration,
                 total_duration: minutes_1dp(t.duration),
                 total_distance,
+                toll_distance: metres(0),
+                ferry_distance: metres(1),
+                unpaved_distance: metres(2),
+                not_avoided: t.marked.map_or_else(Vec::new, |m| m.not_avoided),
                 total_fare,
                 legs: t
                     .legs
@@ -1127,9 +1282,35 @@ pub struct ItineraryColumns {
     /// ([`ItineraryLeg::expected_wait`]). For the itineraries routed with
     /// expected waits ([`ItineraryNotes::expected_waits`]).
     pub expected_wait: bool,
+    /// Add `toll_distance`, `ferry_distance`, `unpaved_distance` and
+    /// `not_avoided` after `route`, those of the whole itinerary on each of
+    /// its legs, as the packages do on a network with road features
+    /// ([`Network::has_road_features`](crate::Network::has_road_features)).
+    /// The features that were not avoided have `;` between them
+    /// ([`RoadFeature::names`]). Not in the files of the trip options.
+    pub road_features: bool,
 }
 
 impl ItineraryColumns {
+    fn features_header(&self, s: &mut String) {
+        if self.road_features {
+            s.push_str(",toll_distance,ferry_distance,unpaved_distance,not_avoided");
+        }
+    }
+
+    fn features_row(&self, it: &Itinerary, s: &mut String) {
+        if self.road_features {
+            for metres in [it.toll_distance, it.ferry_distance, it.unpaved_distance] {
+                s.push(',');
+                if let Some(metres) = metres {
+                    s.push_str(&metres.to_string());
+                }
+            }
+            s.push(',');
+            s.push_str(&RoadFeature::names(&it.not_avoided));
+        }
+    }
+
     /// `,wait[,expected_wait],distance,route`: the names of the columns
     /// from `wait` to `route`.
     pub(crate) fn wait_header(&self, s: &mut String) {
@@ -1257,6 +1438,7 @@ pub fn write_itineraries_csv_with(
              total_duration,total_distance,segment,mode,segment_duration"
         });
         columns.wait_header(&mut s);
+        columns.features_header(&mut s);
         columns.header(&mut s);
         s.push_str(LINE_END);
         for it in its {
@@ -1294,6 +1476,7 @@ pub fn write_itineraries_csv_with(
                 columns.wait_row(l, &mut s);
                 s.push_str(&format!(",{},", l.distance));
                 csv_field(&l.route, &mut s);
+                columns.features_row(it, &mut s);
                 columns.row(l, &mut s);
                 s.push_str(LINE_END);
             }

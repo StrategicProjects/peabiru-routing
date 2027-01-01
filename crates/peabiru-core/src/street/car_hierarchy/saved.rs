@@ -7,8 +7,9 @@
 //! bytes from the start of the file, with nothing to be worked out from
 //! them.
 
-use super::contract::Side;
-use super::states::step_seconds;
+use super::contract::{parallel, Side};
+use super::states::step_weight;
+use super::weight::Reading;
 use super::{CarHierarchy, NONE};
 use crate::flat::Flat;
 use crate::saved::io::{all_below, Read, Sink, Source};
@@ -25,22 +26,25 @@ impl Side {
         to.vec(&self.mid);
     }
 
-    /// The arcs of `n` nodes. Each goes to a node after its own, and round
-    /// by one before it.
-    fn load(from: &mut Source, n: usize) -> Read<Side> {
+    /// The arcs of `n` nodes, with marks when they are `marked`. Each goes
+    /// to a node after its own, and round by one before it.
+    fn load(from: &mut Source, n: usize, marked: bool) -> Read<Side> {
         let what = "car hierarchy arcs";
         let off: Flat<u32> = from.flat_of(n + 1, what)?;
         let arcs: Flat<[u32; 2]> = from.flat()?;
         let mid: Flat<u32> = from.flat_of(arcs.len(), what)?;
         let side = Side { off, arcs, mid };
         if from.checks() {
-            side.check(n)?;
+            side.check(n, Reading::of(marked))?;
+            if marked {
+                side.check_parallel()?;
+            }
         }
         Ok(side)
     }
 
     /// What [`Side::load`] says of the values.
-    fn check(&self, n: usize) -> Read<()> {
+    fn check(&self, n: usize, weights: Reading) -> Read<()> {
         let what = "car hierarchy arcs";
         let Side { off, arcs, .. } = self;
         if off[0] != 0 || off.windows(2).any(|w| w[0] > w[1]) || off[n] as usize != arcs.len() {
@@ -49,9 +53,38 @@ impl Side {
         let side = self;
         for (x, w) in (0..n as u32).zip(side.off.windows(2)) {
             let range = w[0] as usize..w[1] as usize;
-            for (&[y, secs], &mid) in side.arcs[range.clone()].iter().zip(&side.mid[range]) {
+            for (&[y, w], &mid) in side.arcs[range.clone()].iter().zip(&side.mid[range]) {
+                let secs = weights.secs(w);
                 if y <= x || y as usize >= n || (mid != NONE && mid >= x) || secs == 0 {
                     return Err(format!("{what}: an arc that no contraction leaves"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Side {
+    /// With marks, whether the arcs of each node are in the order of the
+    /// nodes they go to and then of their weights, and no two to the same
+    /// node are one as good as the other. Those to a node then have other
+    /// marks each, so that there are at most eight and this looks at each
+    /// arc at most that many times.
+    fn check_parallel(&self) -> Read<()> {
+        let wrong = |why| Err(format!("car hierarchy arcs: {why}"));
+        for w in self.off.windows(2) {
+            let arcs = &self.arcs[w[0] as usize..w[1] as usize];
+            for (i, b) in arcs.iter().enumerate() {
+                for (k, a) in arcs[..i].iter().rev().enumerate() {
+                    if k == 0 && a >= b {
+                        return wrong("those of a node out of order");
+                    }
+                    if a[0] != b[0] {
+                        break;
+                    }
+                    if Reading::as_good(a[1], b[1]) || Reading::as_good(b[1], a[1]) {
+                        return wrong("two between the same nodes, one as good as the other");
+                    }
                 }
             }
         }
@@ -84,8 +117,11 @@ impl CarHierarchy {
     ///   one, and every node is that of an edge, once;
     /// - every arc goes up, or comes from above, and takes a second or
     ///   more;
+    /// - on a network with road features, the arcs of a node are in order,
+    ///   and of two to the same one none is as good as the other;
     /// - every shortcut goes round by a node before both its ends, where it
-    ///   stands for two arcs that are there and take its seconds together.
+    ///   stands for two arcs that are there and take its seconds together,
+    ///   and, on a network with road features, have its marks between them.
     ///
     /// (Of a file used in place, only the lengths are looked at:
     /// [`Source::checks`].)
@@ -114,6 +150,7 @@ impl CarHierarchy {
             extra_node,
             extra_end,
             extra_progress,
+            marked: net.features.is_some(),
             ..CarHierarchy::default()
         };
         if from.checks() {
@@ -188,13 +225,13 @@ impl CarHierarchy {
     }
 
     pub(crate) fn load_up(&mut self, from: &mut Source) -> Read<()> {
-        self.up = Side::load(from, self.edge.len())?;
+        self.up = Side::load(from, self.edge.len(), self.marked)?;
         from.end()
     }
 
     /// The last of the three.
     pub(crate) fn load_down(&mut self, from: &mut Source) -> Read<()> {
-        self.down = Side::load(from, self.edge.len())?;
+        self.down = Side::load(from, self.edge.len(), self.marked)?;
         from.end()?;
         if from.checks() {
             self.check_shortcuts()?;
@@ -229,7 +266,7 @@ impl CarHierarchy {
         self.check_some(&some)
     }
 
-    /// At most [`AT_ONCE`] shortcuts: from, to, middle node, seconds.
+    /// At most [`AT_ONCE`] shortcuts: from, to, middle node, weight.
     fn check_some(&self, shortcuts: &[[u32; 4]]) -> Read<()> {
         type Arcs<'a> = &'a [[u32; 2]];
         let mut lists: [(Arcs, Arcs); AT_ONCE] = [(&[], &[]); AT_ONCE];
@@ -239,6 +276,25 @@ impl CarHierarchy {
         let lists = &lists[..shortcuts.len()];
         let first = |l: Arcs| l.first().map_or(0, |a| a[0]);
         std::hint::black_box(lists.iter().fold(0, |x, l| x ^ first(l.0) ^ first(l.1)));
+        let wrong = || {
+            Err(
+                "car hierarchy arcs: a shortcut that is not two arcs of its middle node"
+                    .to_string(),
+            )
+        };
+        if self.marked {
+            // the middle node may have several arcs to the same one, up to
+            // eight ([`Side::check_parallel`])
+            let weights = Reading::of(true);
+            for (l, &[u, v, _, weight]) in lists.iter().zip(shortcuts) {
+                let (down, up) = (&l.0[parallel(l.0, u)], &l.1[parallel(l.1, v)]);
+                let halves = |a: &[u32; 2]| up.iter().any(|b| weights.sum(a[1], b[1]) == weight);
+                if !down.iter().any(halves) {
+                    return wrong();
+                }
+            }
+            return Ok(());
+        }
         for (l, &[u, v, _, secs]) in lists.iter().zip(shortcuts) {
             // every arc is looked at: a loop that stops at the right one
             // costs more, as the processor cannot foresee where that is
@@ -250,17 +306,14 @@ impl CarHierarchy {
             };
             let ((n, a), (m, b)) = (half(l.0, u), half(l.1, v));
             if (n, m) != (1, 1) || a.checked_add(b) != Some(secs) {
-                return Err(
-                    "car hierarchy arcs: a shortcut that is not two arcs of its middle node"
-                        .to_string(),
-                );
+                return wrong();
             }
         }
         Ok(())
     }
 
     /// Whether every arc of the graph joins two edges that meet, in the
-    /// seconds that the step takes on `net`. Not looked at when a file is
+    /// seconds that the step takes on `net` and with the marks that it has. Not looked at when a file is
     /// read, as it takes some seconds on the network of a large country: a
     /// trip with another arc cannot be driven
     /// ([`Router::drive`](crate::street::p2p::Router::drive)), and is then
@@ -268,12 +321,12 @@ impl CarHierarchy {
     pub(crate) fn check_steps(&self, net: &StreetNetwork) -> Read<()> {
         for (side, up) in [(&self.up, true), (&self.down, false)] {
             for x in 0..self.edge.len() as u32 {
-                for (&[y, secs], &mid) in side.of(x).iter().zip(&side.mid[side.range(x)]) {
+                for (&[y, weight], &mid) in side.of(x).iter().zip(&side.mid[side.range(x)]) {
                     let (u, v) = if up { (x, y) } else { (y, x) };
                     let (e, f) = (self.edge[u as usize], self.edge[v as usize]);
                     if mid == NONE
                         && (net.edge_to(e as usize) != net.edge_from(f as usize)
-                            || step_seconds(net, e, f) != secs)
+                            || step_weight(net, e, f) != weight)
                     {
                         return Err(
                             "car hierarchy arcs: a step that the streets do not have".to_string()
