@@ -48,9 +48,9 @@ pub(crate) fn group_name(group: u8) -> Option<&'static str> {
 /// Fill it in by changing the fields of [`SurfaceSpeeds::default()`].
 ///
 /// The first seven are what the speed of a street is multiplied by, above 0
-/// and up to 1, by the group its `surface` tag is in (the slowest, when the
-/// tag has several values) or, without one, its `tracktype`. The others are
-/// the highest speeds, in km/h, on a street with such a `smoothness`,
+/// and up to 1, by the group its `surface` tag is in (the one with the lowest
+/// factor here, when the tag has several values) or, without one, its
+/// `tracktype`. The others are the highest speeds, in km/h, on a street with such a `smoothness`,
 /// whatever its surface. No speed is ever raised.
 ///
 /// The default values are a choice of this project, not measured nor taken
@@ -271,12 +271,18 @@ fn group_of_word(word: &str) -> u8 {
     }
 }
 
-/// The group of a `surface` value: of several, the worst.
-fn surface_group(value: &str) -> u8 {
+/// The groups of the values of a `surface` tag that are known, as a set: the
+/// bit of [`PAVED`] is 1, and that of each after it twice the one before.
+fn surface_groups(value: &str) -> u8 {
     let value = value.to_lowercase();
     let words = value.split([';', ',', '/']);
     let groups = words.map(|w| group_of_word(w.trim()));
-    groups.max().unwrap_or(0)
+    groups.fold(0, |set, group| set | bit_of(group))
+}
+
+/// The set of a group alone, empty for 0.
+fn bit_of(group: u8) -> u8 {
+    (1u16 << group >> 1) as u8
 }
 
 /// The group of a `tracktype` value.
@@ -306,8 +312,9 @@ fn smoothness_of(value: &str) -> u8 {
 
 /// What the tags of a way say, in few bits, for it is kept of every edge
 /// pair until the ways around it are known: the toll (1 bit) and the ferry
-/// (1), the group of the surface (3), the smoothness (3) and, when there is
-/// no surface, the row of its class in [`UntaggedStreets`] (8).
+/// (1), the worst group of the surface (3), the smoothness (3) and, in the
+/// last 8, the set of all the groups of the surface or, when there is none,
+/// the row of its class in [`UntaggedStreets`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct WayNote(u16);
 
@@ -318,16 +325,17 @@ impl WayNote {
         if ferry {
             return WayNote(marks);
         }
-        let group = match tag(tags, "surface").map_or(0, surface_group) {
-            0 => tag(tags, "tracktype").map_or(0, track_group),
-            group => group,
+        let groups = match tag(tags, "surface").map_or(0, surface_groups) {
+            0 => tag(tags, "tracktype").map_or(0, |v| bit_of(track_group(v))),
+            groups => groups,
         };
+        let group = (u8::BITS - groups.leading_zeros()) as u16;
         let smoothness = tag(tags, "smoothness").map_or(0, smoothness_of);
-        let row = match group {
+        let last = match groups {
             0 => tag(tags, "highway").map_or(0, |h| untagged.row(h)),
-            _ => 0,
+            groups => groups,
         };
-        WayNote(marks | u16::from(group) << 2 | u16::from(smoothness) << 5 | u16::from(row) << 8)
+        WayNote(marks | group << 2 | u16::from(smoothness) << 5 | u16::from(last) << 8)
     }
 
     fn marks(self) -> u8 {
@@ -336,14 +344,27 @@ impl WayNote {
     pub(crate) fn is_ferry(self) -> bool {
         self.marks() & FERRY != 0
     }
+    /// The worst group of the surface, 0 when the tags say none.
     fn group(self) -> u8 {
         (self.0 >> 2) as u8 & 7
+    }
+    /// The groups of the surface: one or more, or none.
+    fn groups(self) -> impl Iterator<Item = u8> {
+        let set = match self.group() {
+            0 => 0,
+            _ => (self.0 >> 8) as u8,
+        };
+        (PAVED..=SOFT).filter(move |&group| set & bit_of(group) != 0)
     }
     fn smoothness(self) -> u8 {
         (self.0 >> 5) as u8 & 7
     }
+    /// The row of the class, of a street whose tags say nothing.
     fn row(self) -> u8 {
-        (self.0 >> 8) as u8
+        match self.group() {
+            0 => (self.0 >> 8) as u8,
+            _ => 0,
+        }
     }
 }
 
@@ -379,7 +400,7 @@ pub(crate) fn apply(
         let below = untagged.unpaved_below[row].1;
         by_car(k) && (below == u32::MAX || streets[&cell(k)] < below)
     };
-    // the group that counts for the speed, and whether it was tagged
+    // the group that it goes by, and whether it was tagged
     let groups = (0..notes.len()).map(|k| match notes[k].group() {
         0 if taken_for_unpaved(k) => (GRAVEL, false),
         group => (group, true),
@@ -391,7 +412,10 @@ pub(crate) fn apply(
             if note.is_ferry() {
                 continue;
             }
-            let slower = f64::from(*speed) * factors[usize::from(group)];
+            // (of several surfaces the one that slows the most by this table,
+            // which need not be the worst: cobblestones are paved)
+            let factor = note.groups().map(|group| factors[usize::from(group)]);
+            let slower = f64::from(*speed) * factor.fold(factors[usize::from(group)], f64::min);
             let most = most[usize::from(note.smoothness()).min(6)] / 3.6 * 100.0;
             // (factors are up to 1: this is never more than it was)
             *speed = slower.min(most).round().max(1.0) as i16;

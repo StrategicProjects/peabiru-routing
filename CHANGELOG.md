@@ -362,7 +362,8 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   default) slows cars down by the surface of the streets: the speed is
   multiplied by 0.9 on rough paving, 0.7 on cobblestones, 0.8 on compacted
   ground, 0.65 on gravel, 0.55 on earth and 0.35 on sand, mud and the like,
-  and `smoothness` sets a highest speed. Streets taken for unpaved without a
+  and `smoothness` sets a highest speed. A street with several values of
+  `surface` has the lowest factor of them. Streets taken for unpaved without a
   tag count as gravel. The values are this project's own choice, and can be replaced
   one by one (`--surface-speeds=gravel=0.7,earth=0.5`).
 - R and Python: `build_network(road_features =, surface_speeds =)` and `avoid` in

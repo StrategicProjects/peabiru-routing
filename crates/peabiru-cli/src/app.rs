@@ -402,11 +402,12 @@ pub struct NetworkArgs {
     #[arg(long, help_heading = "Network")]
     pub road_features: bool,
     /// Slow cars down by the surface of the streets: on each, the speed is
-    /// multiplied by the factor of its surface (or tracktype), and has the
-    /// speed of its smoothness, in km/h, for its highest. With values, in
-    /// place of these of its own: paved=1, rough_paved=0.9, cobble=0.7,
-    /// compacted=0.8, gravel=0.65, earth=0.55, soft=0.35, intermediate=80,
-    /// bad=40, very_bad=20, horrible=10, very_horrible=5, impassable=5
+    /// multiplied by the factor of its surface (the lowest, when the tag has
+    /// several values) or tracktype, and has the speed of its smoothness, in
+    /// km/h, for its highest. With values, in place of these of its own:
+    /// paved=1, rough_paved=0.9, cobble=0.7, compacted=0.8, gravel=0.65,
+    /// earth=0.55, soft=0.35, intermediate=80, bad=40, very_bad=20,
+    /// horrible=10, very_horrible=5, impassable=5
     #[arg(
         long,
         value_name = "NAME=VALUE,...",
@@ -520,11 +521,12 @@ pub struct TimesOrNetworkArgs {
     #[arg(long, help_heading = "Network")]
     pub road_features: bool,
     /// Slow cars down by the surface of the streets: on each, the speed is
-    /// multiplied by the factor of its surface (or tracktype), and has the
-    /// speed of its smoothness, in km/h, for its highest. With values, in
-    /// place of these of its own: paved=1, rough_paved=0.9, cobble=0.7,
-    /// compacted=0.8, gravel=0.65, earth=0.55, soft=0.35, intermediate=80,
-    /// bad=40, very_bad=20, horrible=10, very_horrible=5, impassable=5
+    /// multiplied by the factor of its surface (the lowest, when the tag has
+    /// several values) or tracktype, and has the speed of its smoothness, in
+    /// km/h, for its highest. With values, in place of these of its own:
+    /// paved=1, rough_paved=0.9, cobble=0.7, compacted=0.8, gravel=0.65,
+    /// earth=0.55, soft=0.35, intermediate=80, bad=40, very_bad=20,
+    /// horrible=10, very_horrible=5, impassable=5
     #[arg(
         long,
         value_name = "NAME=VALUE,...",

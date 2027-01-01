@@ -307,7 +307,7 @@ fn the_edges_have_their_surface_and_marks() {
     let (o, x) = (false, true);
     // tags of each way, and its surface, toll, ferry and unpaved; streets are
     // some 1.1 km from one another, so that an untagged one has few around it
-    let told: [(&[(&str, &str)], Told); 13] = [
+    let told: [(&[(&str, &str)], Told); 14] = [
         (
             &[("surface", "asphalt"), ("toll", "yes")],
             (Some("paved"), [x, o, o]),
@@ -321,6 +321,10 @@ fn the_edges_have_their_surface_and_marks() {
         ),
         // the worst of several, and the track type where there is no surface
         (&[("surface", "asphalt;dirt")], (Some("earth"), [o, o, x])),
+        (
+            &[("surface", "cobblestone;compacted")],
+            (Some("compacted"), [o, o, x]),
+        ),
         (&[("tracktype", "grade5")], (Some("soft"), [o, o, x])),
         // nothing said: taken for unpaved, by its class, or not
         (&[("highway", "unclassified")], (None, [o, o, x])),

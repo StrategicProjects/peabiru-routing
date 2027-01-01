@@ -151,15 +151,15 @@
 #'
 #' @section Speeds by surface:
 #' With `surface_speeds = TRUE` cars are slower on bad surfaces, in every
-#' function: the speed of each street is multiplied by a factor, and is not
-#' above a highest speed by its `smoothness` tag. The factors are `paved` 1,
-#' `rough_paved` 0.9 (paving stones, sett, bricks), `cobble` 0.7
-#' (cobblestones), `compacted` 0.8, `gravel` 0.65, `earth` 0.55 and `soft` 0.35
-#' (sand, mud, snow). The highest speeds, in km/h, are `intermediate` 80,
-#' `bad` 40, `very_bad` 20, `horrible` 10, `very_horrible` 5 and `impassable`
-#' 5. Streets with no tag that are taken for unpaved, by the rule above,
-#' count as gravel. These values are peabiru's own choice, not measured
-#' speeds. To replace some of them, name them:
+#' function: the speed of each street is multiplied by a factor, the lowest of
+#' them when its `surface` tag has several values, and is not above a highest
+#' speed by its `smoothness` tag. The factors are `paved` 1, `rough_paved` 0.9
+#' (paving stones, sett, bricks), `cobble` 0.7 (cobblestones), `compacted` 0.8,
+#' `gravel` 0.65, `earth` 0.55 and `soft` 0.35 (sand, mud, snow). The highest
+#' speeds, in km/h, are `intermediate` 80, `bad` 40, `very_bad` 20, `horrible`
+#' 10, `very_horrible` 5 and `impassable` 5. Streets with no tag that are taken
+#' for unpaved, by the rule above, count as gravel. These values are peabiru's
+#' own choice, not measured speeds. To replace some of them, name them:
 #' `surface_speeds = c(gravel = 0.7, bad = 30)`. A factor is above 0 and up to
 #' 1; a speed is above 0, and `Inf` is no limit. Ferries keep their times.
 #'

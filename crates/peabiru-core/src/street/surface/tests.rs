@@ -85,6 +85,30 @@ fn a_note_keeps_what_the_tags_say() {
         let note = WayNote::of(&tags, &untagged, ferry);
         assert_eq!((note.group(), note.row()), (of(SOFT), 0));
     }
+    // every set of groups, by a word of each; and one of a track, or none
+    let words = [
+        "paved",
+        "sett",
+        "pedra",
+        "compacted",
+        "gravel",
+        "dirt",
+        "mud",
+    ];
+    for set in 1..1u32 << words.len() {
+        let there = (0..7).filter(|i| set & (1 << i) != 0);
+        let (value, want): (Vec<&str>, Vec<u8>) = there.map(|i| (words[i], i as u8 + 1)).unzip();
+        let value = value.join(";");
+        let tags = [("surface", &value[..]), ("highway", "class254")];
+        let note = WayNote::of(&tags, &untagged, false);
+        assert_eq!(note.groups().collect::<Vec<u8>>(), want, "{value}");
+        assert_eq!((Some(&note.group()), note.row()), (want.last(), 0));
+    }
+    let groups = |tags: &[(&str, &str)]| -> Vec<u8> {
+        WayNote::of(tags, &untagged, false).groups().collect()
+    };
+    assert_eq!(groups(&[("tracktype", "grade3")]), [EARTH]);
+    assert_eq!(groups(&[("highway", "class254")]), []);
     let toll = |v| WayNote::of(&[("toll", v)], &untagged, false).marks();
     assert_eq!([toll("no"), toll("hgv"), toll("yes")], [0, 0, TOLL]);
     untagged.unpaved_below.push(("one more".into(), 1));
@@ -279,6 +303,10 @@ fn speeds_are_those_of_the_table() {
         (&[("surface", "gravel")], 1118.0 * 0.65),
         (&[("surface", "dirt")], 1118.0 * 0.55),
         (&[("surface", "mud")], 1118.0 * 0.35),
+        // the slowest of several, be it the worst or not
+        (&[("surface", "cobblestone;compacted")], 1118.0 * 0.7),
+        (&[("surface", "asphalt;gravel")], 1118.0 * 0.65),
+        (&[("surface", "sett;moon_dust;asphalt")], 1118.0 * 0.9),
         (
             &[("surface", "asphalt"), ("smoothness", "intermediate")],
             1118.0,
@@ -328,6 +356,14 @@ fn speeds_are_those_of_the_table() {
     let ex = town(0.001, &[("highway", "residential"), ("surface", "dirt")]);
     let slow = network_from_extract_as(ex, &slowed(Some(speeds)));
     assert!(slow.edge_speed_cms.iter().all(|&s| s == 112));
+    // by which the slowest of several is another
+    let speeds = SurfaceSpeeds {
+        paved: 0.2,
+        ..SurfaceSpeeds::default()
+    };
+    let several = [("highway", "residential"), ("surface", "paved;mud")];
+    let slow = network_from_extract_as(town(0.001, &several), &slowed(Some(speeds)));
+    assert!(slow.edge_speed_cms.iter().all(|&s| s == 224));
 }
 
 /// Streets without a tag are unpaved by their class and by how many others

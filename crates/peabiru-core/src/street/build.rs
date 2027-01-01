@@ -106,12 +106,12 @@ pub struct BuildOptions {
     /// Slow the cars down by the surface of the streets (`None`, the
     /// default, leaves their speeds as the class and the speed limit give
     /// them): the speed of each street is multiplied by the factor of its
-    /// `surface`, or of its `tracktype` where there is none, and is not above
-    /// the highest speed of its `smoothness` ([`SurfaceSpeeds`]). Streets
-    /// with neither tag that are taken for unpaved
-    /// ([`BuildOptions::untagged_streets`]) are slowed as gravel is. Every
-    /// function gives the times of these speeds, and the saved network keeps
-    /// them.
+    /// `surface` (the lowest, when the tag has several values), or of its
+    /// `tracktype` where there is none, and is not above the highest speed of
+    /// its `smoothness` ([`SurfaceSpeeds`]). Streets with neither tag that are
+    /// taken for unpaved ([`BuildOptions::untagged_streets`]) are slowed as
+    /// gravel is. Every function gives the times of these speeds, and the
+    /// saved network keeps them.
     pub surface_speeds: Option<SurfaceSpeeds>,
     /// Keep of each street whether it has a toll, is a ferry or is unpaved,
     /// and take the ferries for streets that a car goes along (`false` by
