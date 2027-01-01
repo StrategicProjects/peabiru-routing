@@ -265,6 +265,11 @@ def test_a_geojson_file_in_another_system_is_converted(tmp_path):
     ("d.csv", "lon,lat\n", "has no points"),
     ("e.csv", "id,lat\n1,2\n", "'lon'"),
     ("f.csv", "", "'lon'"),
+    ("g.csv", "lon,lat\n-46,62,-23,55\n", "row 1 has 4 fields and the header 2 fields"),
+    ("h.csv", "lon,lat\n1,2\n3\n", "row 2 has 1 field and the header 2 fields"),
+    ("i.csv", 'lon,lat\n"1",1,2\n3,4\n', "row 2 has 2 fields and the header 2 fields"),
+    ("j.csv", "lon,lat\n1,1,2\n2,3,4\n", "row 1 has 3 fields and the header 2 fields"),
+    ("k.csv", "lon,lat,lon\n1,2,3\n", "there are two columns 'lon'"),
     ("a.json", "{", "a.json: byte 2: not JSON"),
     ("b.json", "{}", "not GeoJSON: a geometry of no known type"),
     ("vrt.geojson", "<OGRVRTDataSource><OGRVRTLayer name='a'><SrcDataSource>b.gpkg</SrcDataSource>"

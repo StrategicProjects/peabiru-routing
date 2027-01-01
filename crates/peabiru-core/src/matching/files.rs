@@ -77,9 +77,22 @@ pub fn traces_from_bytes(name: &str, bytes: &[u8]) -> Result<Vec<Trace>, RouteEr
 pub(crate) fn read_with_note(path: &Path) -> Result<(Vec<Trace>, Option<String>), RouteError> {
     let name = path.to_string_lossy();
     format_of(&name)?;
-    let bytes = std::fs::read(path)
-        .map_err(|e| RouteError::Invalid(format!("{name}: the file cannot be read: {e}")))?;
-    from_bytes_with_note(&name, &bytes)
+    from_bytes_with_note(&name, &bytes_of(path, &name)?)
+}
+
+/// [`read_with_note`], and the points of `.csv` files ([`csv`](super::csv)).
+pub(crate) fn read_points_too(path: &Path) -> Result<(Vec<Trace>, Option<String>), RouteError> {
+    let extension = path.extension().and_then(|e| e.to_str());
+    if !extension.is_some_and(|e| e.eq_ignore_ascii_case("csv")) {
+        return read_with_note(path);
+    }
+    let name = path.to_string_lossy();
+    Ok((super::csv::csv(&name, &bytes_of(path, &name)?)?, None))
+}
+
+fn bytes_of(path: &Path, name: &str) -> Result<Vec<u8>, RouteError> {
+    std::fs::read(path)
+        .map_err(|e| RouteError::Invalid(format!("{name}: the file cannot be read: {e}")))
 }
 
 /// [`read_with_note`] of the bytes of a file.
@@ -92,12 +105,7 @@ pub(crate) fn from_bytes_with_note(
     if is_xml && bytes.starts_with(b"PK\x03\x04") {
         return Err(RouteError::Invalid(format!("{name}: {ZIPPED}")));
     }
-    let start = if bytes.starts_with(b"\xef\xbb\xbf") {
-        3
-    } else {
-        0
-    };
-    let bytes = &bytes[start..];
+    let (bytes, start) = without_bom(bytes);
     let read = || match format {
         Format::Gpx => Ok((gpx(xml(bytes)?)?, 0)),
         Format::Kml => Ok((kml(xml(bytes)?)?, 0)),
@@ -143,8 +151,19 @@ fn format_of(name: &str) -> Result<Format, RouteError> {
     }
 }
 
+/// The bytes after the mark that a text in UTF-8 may start with, and how
+/// many it has.
+pub(super) fn without_bom(bytes: &[u8]) -> (&[u8], usize) {
+    let start = if bytes.starts_with(b"\xef\xbb\xbf") {
+        3
+    } else {
+        0
+    };
+    (&bytes[start..], start)
+}
+
 /// The bytes as text; an error where they are not UTF-8.
-fn utf8(bytes: &[u8]) -> Result<&str, Bad> {
+pub(super) fn utf8(bytes: &[u8]) -> Result<&str, Bad> {
     std::str::from_utf8(bytes).or_else(|e| bad(e.valid_up_to(), "the text is not UTF-8"))
 }
 

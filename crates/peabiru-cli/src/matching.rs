@@ -8,7 +8,6 @@ use crate::trips::{
 };
 use peabiru_core::unstable::read_traces_with_note;
 use peabiru_core::{match_trace, osrm_match, MatchParams, MatchedTrace, Trace};
-use std::collections::HashMap;
 use std::path::Path;
 
 pub fn match_traces(a: MatchArgs) -> Res<()> {
@@ -182,9 +181,8 @@ fn write_table(
 fn read(ctx: &Ctx, path: &Path) -> Res<Vec<Trace>> {
     let extension = path.extension().and_then(|e| e.to_str());
     match extension.map(str::to_ascii_lowercase).as_deref() {
-        Some("csv") => csv(path),
         // the core says what a KMZ is
-        Some("gpx" | "kml" | "kmz" | "geojson" | "json") => {
+        Some("gpx" | "kml" | "kmz" | "geojson" | "json" | "csv") => {
             let (traces, note) = read_traces_with_note(path).map_err(runtime)?;
             if let Some(note) = note {
                 ctx.warn(note);
@@ -196,42 +194,4 @@ fn read(ctx: &Ctx, path: &Path) -> Res<Vec<Trace>> {
             path.display()
         ))),
     }
-}
-
-/// The points of a CSV file with `lon`, `lat` and perhaps `trace_id`: the
-/// traces in the order they first appear, `1` without ids.
-fn csv(path: &Path) -> Res<Vec<Trace>> {
-    let csv = Csv::read(path)?;
-    let (clon, clat) = (csv.col("lon")?, csv.col("lat")?);
-    let cid = csv.header.iter().position(|h| h == "trace_id");
-    let mut traces: Vec<Trace> = Vec::new();
-    let mut by_id: HashMap<&str, usize> = HashMap::new();
-    for r in 0..csv.rows.len() {
-        let line = || format!("{}:{}", path.display(), r + 2);
-        let id = cid.map_or("1", |c| csv.get(r, c));
-        if id.trim().is_empty() {
-            return Err(runtime(format!("{}: the trace_id is missing", line())));
-        }
-        let (Some(lon), Some(lat)) = (csv.num(r, clon)?, csv.num(r, clat)?) else {
-            return Err(runtime(format!(
-                "{}: a coordinate is missing: leave the point out",
-                line()
-            )));
-        };
-        if lat.abs() > 90.0 || lon.abs() > 180.0 {
-            return Err(runtime(format!(
-                "{}: lon {lon}, lat {lat} is not a place in degrees",
-                line()
-            )));
-        }
-        let k = *by_id.entry(id).or_insert_with(|| {
-            traces.push(Trace::new(id, Vec::new()));
-            traces.len() - 1
-        });
-        traces[k].points.push((lat, lon));
-    }
-    if traces.is_empty() {
-        return Err(runtime(format!("{}: there are no points", path.display())));
-    }
-    Ok(traces)
 }

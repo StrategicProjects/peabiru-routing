@@ -258,7 +258,10 @@ match_trace <- function(network,
 #'   Pseudo-Mercator (x first, then y). Any other `crs`, or one that is a link,
 #'   is an error. Other geometries are left out, with a warning;
 #' * `.csv`: the rows with columns `lon` and `lat`, by `trace_id` when there
-#'   is such a column.
+#'   is such a column, whose text is the id. Every row has as many fields as
+#'   the header, with commas between them: a decimal comma is an error. Files
+#'   that `write.csv()` and `write.table(sep = ",")` of R write with the names
+#'   of the rows are read too.
 #'
 #' The id of a trace is the name of its track, route or placemark, or the
 #' first that the feature of a GeoJSON file has of `trace_id` and `id` in its
@@ -313,31 +316,10 @@ trace_from_file <- function(path, name) {
     stop("'", name, "' must be a .gpx, .kml, .geojson, .json or .csv file, not \"",
          path, "\".", call. = FALSE)
   }
-  file <- path.expand(path)
-  if (extension != "csv") {
-    # the core reads these, and says what a KMZ is
-    traces <- rs_read_traces(enc2utf8(file))
-    if (length(traces$note) > 0) warning(traces$note, call. = FALSE)
-    return(traces)
-  }
-  if (!file.exists(file)) {
-    stop(path, ": the file cannot be read: it does not exist.", call. = FALSE)
-  }
-  x <- utils::read.csv(file, colClasses = "character", na.strings = character(),
-                       check.names = FALSE, fileEncoding = "UTF-8-BOM")
-  names(x) <- trimws(names(x))
-  for (column in intersect(c("lon", "lat"), names(x))) {
-    text <- trimws(x[[column]])
-    text[text %in% c("", "NA")] <- NA
-    value <- suppressWarnings(as.numeric(text))
-    bad <- which(is.na(value) & !is.na(text))
-    if (length(bad) > 0) {
-      stop(path, ": ", column, " \"", text[bad[1]], "\" of row ", bad[1],
-           " is not a number.", call. = FALSE)
-    }
-    x[[column]] <- value
-  }
-  trace_from_table(x, path)
+  # the core reads these, and says what a KMZ is
+  traces <- rs_read_traces(enc2utf8(path.expand(path)))
+  if (length(traces$note) > 0) warning(traces$note, call. = FALSE)
+  traces
 }
 
 # The points of a table, by `trace_id` in the order these first appear.

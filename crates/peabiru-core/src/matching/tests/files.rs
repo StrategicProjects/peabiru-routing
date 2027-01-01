@@ -853,3 +853,124 @@ fn an_attribute_that_is_there_twice() {
     let text = format!(r#"<gpx{many} a7="2"><rte/></gpx>"#);
     error_at("a.gpx", &text, "<gpx", "<gpx> has the attribute a7 twice");
 }
+
+fn csv(text: &str) -> Result<Vec<Trace>, String> {
+    crate::matching::csv::csv("a.csv", text.as_bytes()).map_err(|e| match e {
+        RouteError::Invalid(m) => m,
+        e => panic!("{e:?}"),
+    })
+}
+
+#[test]
+fn points_of_csv_files() {
+    let line = [(2.0, 1.0), (4.5, -3.0)];
+    for text in [
+        "lon,lat\n1,2\n-3,4.5\n",
+        "\u{feff} lat , lon\r\n\r\n2, 1\r\n  \r\n45e-1 ,-3",
+        "\"lon\",\"lat\",\"note\"\r1,2,\"a, b\"\r-3, \"4.5\" ,\"c \"\"d\"\"\n\"\r",
+        // the names of the rows, as write.csv() and write.table() of R give them
+        "\"\",\"lon\",\"lat\"\n\"1\",1,2\n\"2\",-3,4.5\n",
+        "\"lon\",\"lat\"\n\"1\",1,2\n\"2\",-3,4.5\n",
+    ] {
+        assert_eq!(told(&csv(text).unwrap()), [("1", &line[..])], "{text:?}");
+    }
+    // the ids are the texts of the file, in the order they first appear
+    let text = "lat,trace_id,lon\n1,007,2\n3,NA,4\n5,007,6\n7,\" a,\"\"b\",8\n";
+    let traces = csv(text).unwrap();
+    let want: [(&str, &[(f64, f64)]); 3] = [
+        ("007", &[(1.0, 2.0), (5.0, 6.0)]),
+        ("NA", &[(3.0, 4.0)]),
+        (" a,\"b", &[(7.0, 8.0)]),
+    ];
+    assert_eq!(told(&traces), want);
+}
+
+#[test]
+fn rows_that_are_not_as_long_as_the_header() {
+    for (text, row, n, header) in [
+        // a comma for a decimal point, in both, in one, and with an id
+        ("lon,lat\n-46,62,-23,55\n", 1, "4 fields", 2),
+        ("lon,lat\n-46,62,-23\n-46,63,-23\n", 1, "3 fields", 2),
+        (
+            "trace_id,lon,lat\n\"a\",-46,62,-23\n\"a\",-46,63,-23\n",
+            2,
+            "4 fields",
+            3,
+        ),
+        // some rows alone
+        ("lon,lat\n1,2\n1\n", 2, "1 field", 2),
+        ("lon,lat\n1,2\n1,2,3\n", 2, "3 fields", 2),
+        ("lon,lat\n\"1\",1,2\n3,4\n", 2, "2 fields", 2),
+        ("lon,lat\n\"1\",1,2\n2,3,4\n", 2, "3 fields", 2),
+        // names that no rows of R have
+        ("lon,lat\n1,1,2\n2,3,4\n", 1, "3 fields", 2),
+        ("lon,lat\n\"1\",1,2\n\"1\",3,4\n", 2, "3 fields", 2),
+    ] {
+        let why = format!("a.csv: row {row} has {n} and the header {header} fields: ");
+        let m = csv(text).unwrap_err();
+        assert!(m.starts_with(&why), "{text:?}: {m}");
+    }
+}
+
+#[test]
+fn csv_files_that_are_refused() {
+    for (text, why) in [
+        ("", "a.csv: there is no column 'lon'"),
+        ("lon;lat\n1,5;2,5\n", "a.csv: there is no column 'lon'"),
+        ("lon,Lat\n1,2\n", "a.csv: there is no column 'lat'"),
+        ("lon,lat,lon\n1,2,3\n", "a.csv: there are two columns 'lon'"),
+        ("lon,lat\n", "'a.csv' has no points"),
+        (
+            "lon,lat\n1,2\n1,\n",
+            "A coordinate is missing in row 2 of 'a.csv'",
+        ),
+        (
+            "lon,lat\nNaN,2\n",
+            "A coordinate is missing in row 1 of 'a.csv'",
+        ),
+        (
+            "lon,lat\n\"1,5\",2\n",
+            "a.csv: lon \"1,5\" of row 1 is not a number",
+        ),
+        (
+            "lon,lat\n1,x\n",
+            "a.csv: lat \"x\" of row 1 is not a number",
+        ),
+        (
+            "lon,lat\n1,90.5\n",
+            "a.csv: lat \"90.5\" of row 1 is not a latitude in degrees",
+        ),
+        (
+            "lon,lat\ninf,2\n",
+            "a.csv: lon \"inf\" of row 1 is not a longitude in degrees",
+        ),
+        (
+            "trace_id,lon,lat\n ,1,2\n",
+            "The trace_id is missing in row 1 of 'a.csv'",
+        ),
+        ("lon,lat\n1,\"2\n", "a.csv: byte 11: a quote has no end"),
+        (
+            "lon,lat\n1,\"2\" 3\n",
+            "a.csv: byte 15: text after the quote",
+        ),
+        ("lon,lat\n1,2\0\n", "a.csv: byte 12: a NUL character"),
+    ] {
+        let m = csv(text).unwrap_err();
+        assert!(m.starts_with(why), "{text:?}: {m}");
+    }
+    let m = crate::matching::csv::csv("a.csv", b"lon,lat\n\xe9,2\n").unwrap_err();
+    assert!(
+        m.to_string().contains("byte 9: the text is not UTF-8"),
+        "{m}"
+    );
+    // it takes the time of its length, whatever it has
+    let start = Instant::now();
+    for bad in [
+        "\"", "\"\"", ",", "\"a\",", "\r", "\n", " ", "1,2\n", "\u{e9}",
+    ] {
+        for before in ["", "lon,lat\n", "lon,lat\n\""] {
+            let _ = csv(&format!("{before}{}", bad.repeat(200_000)));
+        }
+    }
+    assert!(start.elapsed() < Duration::from_secs(10));
+}

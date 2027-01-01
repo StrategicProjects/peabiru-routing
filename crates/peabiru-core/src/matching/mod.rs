@@ -7,6 +7,7 @@
 //! points and, by the code of [`crate::guidance`], the directions. The
 //! numbers that decide are in [`thresholds`].
 
+mod csv;
 pub(crate) mod files;
 mod geojson;
 mod hidden;

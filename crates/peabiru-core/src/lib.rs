@@ -423,12 +423,13 @@ pub mod unstable {
             .map_err(|e| crate::RouteError::Invalid(format!("'trace': {e}")))
     }
 
-    /// [`read_traces`](crate::read_traces) and, for whoever called, a
-    /// warning if geometries of the file are left out.
+    /// [`read_traces`](crate::read_traces), which here takes `.csv` files of
+    /// points too, and, for whoever called, a warning if geometries of the
+    /// file are left out.
     pub fn read_traces_with_note(
         path: impl AsRef<std::path::Path>,
     ) -> Result<(Vec<crate::Trace>, Option<String>), crate::RouteError> {
-        crate::matching::files::read_with_note(path.as_ref())
+        crate::matching::files::read_points_too(path.as_ref())
     }
 
     /// [`traces_from_bytes`](crate::traces_from_bytes) with the warning of

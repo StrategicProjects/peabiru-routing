@@ -1936,22 +1936,27 @@ fn traces_and_options_that_are_refused() {
             r#"{"type":"LineString","coordinates":[[1]]}"#,
             "bad coordinates",
         ),
-        ("empty.csv", "lon,lat\n", "there are no points"),
-        ("none.csv", "id,lat\n1,2\n", "no 'lon' column"),
+        ("empty.csv", "lon,lat\n", "has no points"),
+        ("none.csv", "id,lat\n1,2\n", "there is no column 'lon'"),
+        (
+            "comma.csv",
+            "lon,lat\n-46,62,-23,55\n",
+            "comma.csv: row 1 has 4 fields and the header 2 fields",
+        ),
         (
             "gap.csv",
             "lon,lat\n1,2\n1,\n",
-            "gap.csv:3: a coordinate is missing",
+            "A coordinate is missing in row 2 of",
         ),
         (
             "out.csv",
             "lon,lat\n200,2\n",
-            "out.csv:2: lon 200, lat 2 is not a place",
+            "out.csv: lon \"200\" of row 1 is not a longitude in degrees",
         ),
         (
             "noid.csv",
             "trace_id,lon,lat\n,1,2\n",
-            "the trace_id is missing",
+            "The trace_id is missing in row 1",
         ),
     ] {
         fails(&with(&file(name, text), &[]), 1, why);

@@ -3,7 +3,6 @@ streets."""
 
 from __future__ import annotations
 
-import csv
 import math
 import os
 import sys
@@ -356,7 +355,11 @@ def read_trace(path: PathLike) -> pd.DataFrame:
           other ``crs``, or one that is a link, is an error. Other geometries
           are left out, with a warning;
         - ``.csv``: the rows with columns ``lon`` and ``lat``, by
-          ``trace_id`` when there is such a column.
+          ``trace_id`` when there is such a column, whose text is the id.
+          Every row has as many fields as the header, with commas between
+          them: a decimal comma is an error. Files that ``write.csv()`` and
+          ``write.table(sep = ",")`` of R write with the names of the rows
+          are read too.
 
     Returns
     -------
@@ -465,8 +468,6 @@ def _from_file(path: Any, name: str) -> _Traces:
         )
     if not os.path.isfile(file):
         raise FileNotFoundError(f"File '{path}' does not exist")
-    if extension == ".csv":
-        return _from_csv(file)
     # the engine reads these, and says what a KMZ is
     r = _peabiru.read_traces(file)
     if r["note"] is not None:
@@ -474,27 +475,6 @@ def _from_file(path: Any, name: str) -> _Traces:
         warnings.warn(r["note"], stacklevel=_depth())
     return _Traces(r["ids"], _i32(r["n_points"]).tolist(), _f64(r["lon"]).copy(),
                    _f64(r["lat"]).copy())
-
-
-def _from_csv(file: str) -> _Traces:
-    with open(file, encoding="utf-8-sig", newline="") as f:
-        rows = [r for r in csv.reader(f) if r]
-    names = [c.strip() for c in rows[0]] if rows else []
-    columns: dict = {}
-    for c in ("trace_id", "lon", "lat"):
-        if c not in names:
-            continue
-        k = names.index(c)
-        columns[c] = [r[k] if k < len(r) else "" for r in rows[1:]]
-        if c == "trace_id":
-            continue
-        for i, v in enumerate(columns[c]):
-            v = v.strip()
-            try:
-                columns[c][i] = math.nan if v in ("", "NA") else float(v)
-            except ValueError:
-                raise ValueError(f'{file}: {c} "{v}" of row {i + 1} is not a number.') from None
-    return _from_table(pd.DataFrame(columns), file)
 
 
 def _from_table(x: pd.DataFrame, name: str) -> _Traces:
