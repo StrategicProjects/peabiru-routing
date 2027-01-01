@@ -621,3 +621,61 @@ fn the_walking_speed_changes_no_drive() {
     }
     assert!(kept > 2_000, "{kept}");
 }
+
+/// An itinerary that keeps the ban in just as long as the limit keeps it, as
+/// the directions do.
+#[test]
+fn a_ban_is_not_given_up_at_the_limit() {
+    let (mut kept, mut by_drive) = (0, 0);
+    for seed in 1..=12u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let size = 7;
+        let plain = town(&mut rng, size, 20);
+        let mut net = plain.clone();
+        let (h, _) = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
+        net.car_hierarchy = Some(std::sync::Arc::new(h));
+        for _ in 0..1_500 {
+            // at junctions, where all the seconds are those of whole edges
+            let mut at = || {
+                let v = below(&mut rng, size * size);
+                (f64::from(net.v_lat[v]) / 1e7, f64::from(net.v_lon[v]) / 1e7)
+            };
+            let (o, d) = (at(), at());
+            let go = |net: &StreetNetwork, minutes: i32, drive: Option<Drive>| {
+                let p = ItineraryParams {
+                    mode: Mode::Car,
+                    max_trip_duration: minutes,
+                    avoid: vec![RoadFeature::Toll],
+                    ..ItineraryParams::default()
+                };
+                let via = &mut ViaOrders::default();
+                let way = direct_way(net, &p, o, d, &mut Vec::new(), via, drive).unwrap();
+                way.map(|w| (w.seconds(), w.given_up))
+            };
+            for drive in [
+                None,
+                Some(Drive {
+                    bearing: None,
+                    search: true,
+                }),
+            ] {
+                let Some((secs, 0)) = go(&plain, 120, drive) else {
+                    continue;
+                };
+                if secs == 0 || secs % 60 != 0 {
+                    continue;
+                }
+                for net in [&plain, &net] {
+                    let about = format!("seed {seed}, {o:?} to {d:?}, {secs} s");
+                    assert_eq!(go(net, secs / 60, drive), Some((secs, 0)), "{about}");
+                }
+                *(if drive.is_some() {
+                    &mut by_drive
+                } else {
+                    &mut kept
+                }) += 1;
+            }
+        }
+    }
+    assert!(kept > 50 && by_drive > 50, "{kept}, {by_drive}");
+}

@@ -745,7 +745,8 @@ pub(crate) fn direct_way<'a>(
 /// there is one, to another, that keeps off the marks `ban` as
 /// [`avoid`](crate::street::avoid) says. With a `drive`, none that is driven
 /// for longer than the limit of the trip; with a ban alone, none that takes
-/// longer than that from point to point.
+/// longer than that from point to point, which it may take in full; with
+/// neither, the limit is that of the search of the itineraries.
 fn way_between<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
@@ -773,6 +774,9 @@ fn way_between<'a>(
         limit = latest.saturating_add(1);
         router.latest = latest;
     } else {
+        // That of the itineraries leaves out a trip that takes all of it. A
+        // ban is not given up for that second: a trip that keeps it may.
+        limit = limit.saturating_add(i32::from(ban != 0));
         router.time_limit = limit;
     }
     via.prepare(&mut router);
