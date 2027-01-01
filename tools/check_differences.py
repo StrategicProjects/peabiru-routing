@@ -70,6 +70,9 @@ ITEMS: dict[str, frozenset[str]] = {
     # r5r keeps the first way through a turn restriction to reach a street;
     # peabiru the fastest
     "car-fastest-in-restrictions": ALL,
+    # r5r's turn restrictions lose their turn where a stop, a park-and-ride
+    # or another street cuts one of their streets; peabiru's do not
+    "car-restrictions-on-cut-streets": ALL | {"Rust"},
     # r5r rides the parts of the street segments at the two ends of a
     # bicycle trip whatever they allow; peabiru walks those a cyclist may
     # not ride

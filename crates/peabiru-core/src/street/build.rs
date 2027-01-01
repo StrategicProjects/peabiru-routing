@@ -91,8 +91,10 @@ pub struct BuildOptions {
     /// and streets stay cut where paths met them. (Of several ways that take
     /// the same time, a trip may be given another one.) The whole network is
     /// that of the same `.pbf` file with no GTFS feed: stops cut the streets
-    /// they are on, which rounds the times of the parts, so that car trips on
-    /// a network with feeds may take a second or two more. The functions that route
+    /// they are on and the time of each part is rounded up to a whole
+    /// second, so that car trips on a network with feeds take longer: 1.5
+    /// seconds on average in Helsinki, and 19, with a minute and a half at
+    /// most, in Porto Alegre, where they pass more stops. The functions that route
     /// on foot, by bicycle or by public transport give an error
     /// ([`Network::is_car_only`](crate::Network::is_car_only)). Segments are
     /// numbered again, so their ids are not those of the whole network.

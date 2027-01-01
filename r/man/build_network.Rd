@@ -199,8 +199,10 @@ is of car trips either way, the difference is larger: 213 MB instead of
 Car trips take the same time as on a network of all the streets of the same
 \code{.pbf} file, to the second, and start and end at the same places; where
 several ways take the same time, another of them may be given. (Where a
-network also has 'GTFS' feeds, the stops cut the streets they are on, and
-the rounding of the parts may add a second or two.) The edges have other
+network also has 'GTFS' feeds, the stops cut the streets they are on and the
+time of each part is rounded up to a whole second, so car trips take longer:
+1.5 seconds on average in Helsinki, and 19, with a minute and a half at most,
+in Porto Alegre, where they pass more stops.) The edges have other
 ids. Whatever routes on foot, by bicycle or by public transport is an error
 on such a network, and so is building one from a \code{data_path} with 'GTFS'
 feeds: keep the \code{.pbf} file in a directory without them. A \code{.tif} raster is

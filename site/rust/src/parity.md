@@ -76,6 +76,16 @@ reproducing R5's random number stream, and using Apache Commons Math's
   up to 90 seconds longer (in whole minutes, r5r's minute less one to plus
   two); car access to stops is r5r's. The comparisons check that relation
   (`bench/compare/car_relation.R`).
+<!-- diff:car-restrictions-on-cut-streets -->
+- A turn restriction means the same turn when its streets are cut. R5 leaves
+  the restrictions on the first half of a street segment that a transit stop
+  or a park-and-ride cuts in two, where a forbidden turn can be made and a
+  mandatory one closes the street, and keeps the last segment alone of a via
+  way that other streets cut; the crate writes them anew, and keeps every
+  segment. Times by car differ from R5's on networks with turn restrictions,
+  most of all on those with feeds: on the city of Porto Alegre, 21% of the
+  pairs take a minute or more less than in r5r 2.5.0.
+  `bench/compare/car_relation.R` has the counts.
 <!-- diff:bicycle-end-parts -->
 - By bicycle, the parts of the street segments at the two ends of a trip
   (between each point's place on its segment and the segment's ends) are

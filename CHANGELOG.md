@@ -264,6 +264,32 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - Networks, saved files and results are the same, whatever the number of
   threads.
 
+### Turn restrictions on streets that are cut (all packages): car times change
+
+- A turn restriction goes on meaning the same turn when one of its streets is
+  cut. Transit stops, those that a scenario adds and park-and-rides cut the
+  street segment they are on in two, and the restrictions stayed on the first
+  half: beside a junction, a forbidden turn could be made and a mandatory one
+  closed the street to cars. A park-and-ride on the street of a mandatory turn
+  could also end the build with a panic.
+- A restriction by a way (`via`) goes along all of it when other streets cut it in
+  several segments. Only the last of these was kept, with the same effects. A
+  relation whose ways do not go on from one another is left out (one in Chile,
+  none in Porto Alegre or Helsinki).
+- **Times by car change** on networks with turn restrictions, by car alone and in
+  the access to and the egress from public transport, and mostly on those with
+  GTFS feeds. On the city of Porto Alegre with its two feeds, 132 of
+  1,354 restrictions had lost their turn; of 1,601,473 pairs of points, 348,618
+  (22%) take a minute or more less, by up to 14, and 11,096 a minute or two
+  more. Without feeds 57 had, and 865 pairs take a minute more. In
+  Helsinki it was 21 of 845 with its feed, and 1.1% of the pairs take less. Times
+  on foot, by bicycle and by public transport with them do not change, nor do
+  those of networks without turn restrictions.
+- **Saved networks**: the format is the same, but the turn restrictions in a
+  file are those of the version that built it. A network with turn
+  restrictions is to be built again to have these. The cache that an
+  earlier version made with `build_network(cache = TRUE)` is not used.
+
 ### Trips that start the way the car is going (Rust crate)
 
 - `DrivingParams::bearings` gives the bearing of the car at each origin of

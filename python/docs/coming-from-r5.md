@@ -372,10 +372,34 @@ frequency-based GTFS feeds give random results in both packages; with a
   samples have none. On the city of Porto Alegre (1,354 turn restrictions,
   1,536 points of a 700 m grid, 1,601,519 pairs within 120 minutes), 12,943
   pairs take a minute less than by r5r's rule and none more. Against r5r
-  2.5.0, with the previous item: 7,814 pairs take one minute less, 1,335,104
-  the same, 256,735 one more, 1,313 two more, and 553 three to five more
-  (where a turn restriction forbids the turn onto the destination's street
-  segment, and the car goes round).
+  2.5.0, on the streets without GTFS feeds and with the previous item: 7,812
+  pairs take one minute less, 1,334,243 the same, 257,598 one more, 1,313
+  two more, and 553 three to five more (where a turn restriction forbids the
+  turn onto the destination's street segment, and the car goes round).
+
+<!-- diff:car-restrictions-on-cut-streets -->
+- **Turn restrictions on streets that are cut.** In r5r a turn restriction
+  does not survive the cutting of its streets. A transit stop that is not at
+  a corner cuts the street segment it is on in two, and so does a
+  park-and-ride, and the restrictions stay on the first half, where the turn
+  cannot be made. A forbidden turn is then allowed, and a mandatory one can
+  close the street to cars. Of a via way that other streets cut in several
+  segments, r5r keeps the last one alone, with the same effect. peabiru
+  writes the restrictions anew when a street is cut, also by the stops a
+  scenario adds, and keeps all the segments of a via way, so that they
+  always mean the turns they mean in OpenStreetMap; a relation whose ways do
+  not go on from one another is left out. Travel times by car change, in
+  both directions, in every function that has them (by car alone, in the
+  access by car to public transport and in the egress from it), and only on
+  networks with turn restrictions; those on foot, by bicycle and by public
+  transport with them do not. On the city of Porto Alegre (1,354 turn
+  restrictions, 1,536 points of a 700 m grid) with its two GTFS feeds, 132
+  restrictions lost their turn in this way, and of the 1,601,474 pairs r5r
+  has within 120 minutes by car 1,049,612 take the same time as in r5r
+  2.5.0, 143,948 one minute less, 197,392 two to fourteen less and 210,522
+  one or more longer (by the previous items). Without the feeds 57
+  restrictions were lost, and keeping them makes 865 pairs take a minute
+  more.
 
 <!-- diff:bicycle-end-parts -->
 - **The parts of the street segments at the two ends of a bicycle trip.** A

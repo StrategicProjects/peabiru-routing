@@ -19,9 +19,22 @@
 # Porto Alegre (1,354 restrictions, 1,536 points of a 700 m grid, 1,601,519
 # pairs, r5r 2.5.0): 7,814 pairs one minute less than r5r, 1,335,104
 # equal, 256,735 one more, 1,313 two more and 553 (0.035%) three to five
-# more; no pair two less, none in one table only. With `restricted = TRUE`
+# more; no pair two less, none in one table only. (That is of 0.1.10; with the
+# via ways that other streets cut kept whole, 7,812, 1,334,243, 257,598, 1,313
+# and 553.) With `restricted = TRUE`
 # a time may be r5r's less two, and up to 0.1% of the times (counted) more
 # than two minutes later.
+#
+# Where the network also has GTFS feeds (`cut = TRUE`), the stops cut streets
+# that turn restrictions are on. r5r's restrictions lose their turn there and
+# peabiru's do not (the difference "car-restrictions-on-cut-streets"), so a
+# time can be many minutes shorter, where r5r goes round a street that a
+# mandatory turn has closed, and a pair can be within the limit in
+# peabiru only. On the same points with the two feeds: 197,392 pairs
+# (12.3%) two to fourteen minutes less than r5r, 143,948 one less,
+# 1,049,612 equal, 208,829 one more, 1,326 two more and 367 (0.023%) three to
+# five more; 35 in peabiru only. With `cut = TRUE` up to 15% of the times
+# (counted) may be earlier than r5r's less two, and the mean may be too.
 #
 # car_relation(pb, r5, limit, car_limit) compares two tables of the same
 # function: a travel-time matrix (from_id, to_id, travel_time_p*), an
@@ -42,7 +55,7 @@
 # - at least half of the times are r5r's (`min_equal`), and they are later
 #   on average.
 car_relation <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5,
-                         restricted = FALSE) {
+                         restricted = FALSE, cut = FALSE) {
   strip <- function(x) {
     attr(x, ".internal.selfref") <- NULL
     x <- as.data.frame(x)
@@ -108,6 +121,13 @@ car_relation <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5,
                                       c, sum(detour)))
     }
     big <- big & !detour
+    # restrictions on streets that stops cut: counted, in up to 15%
+    earlier <- cut & d < low
+    if (cut && mean(earlier) > 0.15) {
+      problems <- c(problems, sprintf("%s: %d times earlier than r5r's less two minutes (over 15%%)",
+                                      c, sum(earlier)))
+    }
+    big <- big & !earlier
     # expanded and arrival matrices hold the trip of each departure minute
     # (arrival: the latest departure that arrives in time), not the least
     # time: a longer car leg can switch a trip to another one up to a few
@@ -123,7 +143,7 @@ car_relation <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5,
     }
     # away from the limit, only a car leg over its own limit loses a pair
     # (in peabiru's table), and nothing gains one
-    if (any(away & is.na(b))) {
+    if (!cut && any(away & is.na(b))) {
       problems <- c(problems, sprintf("%s: %d pairs only in peabiru, away from the limit", c,
                                       sum(away & is.na(b))))
     }
@@ -134,12 +154,12 @@ car_relation <- function(pb, r5, limit = 120, car_limit = NULL, min_equal = 0.5,
     if (length(d) && mean(d == 0) < min_equal) {
       problems <- c(problems, sprintf("%s: only %.1f%% of the times are r5r's", c, 100 * mean(d == 0)))
     }
-    if (length(d) && mean(d) < 0) {
+    if (!cut && length(d) && mean(d) < 0) {
       problems <- c(problems, sprintf("%s: earlier than r5r's on average (%.3f)", c, mean(d)))
     }
     tab <- table(factor(pmin(pmax(d, -2), 3), levels = -2:3))
     names(tab) <- c("<-1", "-1", "0", "+1", "+2", ">2")
-    counts[[c]] <- c(tab, detour = sum(detour), beyond_tolerated = if (tolerated) sum(big & !over_car) else 0L, only_one = sum(one), only_r5r_away = sum(away & is.na(a)))
+    counts[[c]] <- c(tab, detour = sum(detour), earlier = sum(earlier), beyond_tolerated = if (tolerated) sum(big & !over_car) else 0L, only_one = sum(one), only_r5r_away = sum(away & is.na(a)))
   }
   structure(problems, counts = counts)
 }

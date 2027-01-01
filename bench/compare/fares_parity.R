@@ -10,7 +10,8 @@
 # (bench/compare/car_relation.R: peabiru counts the turn onto the
 # destination's street segment, "car-turn-at-destination"; on `city`, with
 # its turn restrictions, also the fastest way through them,
-# "car-fastest-in-restrictions"), and one with a bicycle access below
+# "car-fastest-in-restrictions", and those on the streets that stops cut,
+# "car-restrictions-on-cut-streets"), and one with a bicycle access below
 # max_lts = 4 in that of bicycle_relation() (bench/compare/bicycle_relation.R:
 # peabiru walks the parts of the end segments a cyclist may not ride,
 # "bicycle-end-parts", so its times are r5r's or later).
@@ -92,7 +93,8 @@ both <- function(name, fun, ...) {
     function(x, y) {
       rel <- car_relation(x, y, limit = if (is.null(args$max_trip_duration)) 120
                                         else args$max_trip_duration,
-                          car_limit = args$max_car_time, restricted = city == "city")
+                          car_limit = args$max_car_time, restricted = city == "city",
+                          cut = city == "city")
       cat("  car relation:", car_relation_counts(rel),
           if (length(rel)) paste0("; ", paste(rel, collapse = "; ")) else "", "\n")
       length(rel) == 0

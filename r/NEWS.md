@@ -102,9 +102,23 @@
   `load_network()` reads all of them. With `cache = TRUE`, the
   cache of a build with any of these options is not taken for one without, nor
   the other way round.
-* Without `street_names`, `car_hierarchy`, `car_only`, `road_features` and
-  `surface_speeds` no result changes; with the first, no result of any other
-  function does.
+* Times by car change on networks with turn restrictions, and mostly on those
+  with 'GTFS' feeds. A turn restriction now goes on meaning the same turn when a
+  transit stop (also one that a scenario adds), a park-and-ride or another
+  street cuts one of its streets: beside a stop, a forbidden turn could be made
+  and a mandatory one closed the street to cars. On the city of Porto
+  Alegre with its two feeds, 132 of 1,354 restrictions had lost their turn, and
+  of 1,601,473 pairs of points, 348,618 (22%) take a minute or more less, by up
+  to 14, and 11,096 a minute or two more; without feeds, 865 pairs take a
+  minute more. Times on foot, by bicycle and by public transport with them do not
+  change. Networks that were saved keep the restrictions of the version that
+  built them: build them again. 'r5r' 2.5.0 has the times from before (see the
+  article on coming from 'r5r').
+* A park-and-ride on the street of a mandatory turn no longer ends
+  `build_network()` with an error.
+* Otherwise, without `street_names`, `car_hierarchy`, `car_only`,
+  `road_features` and `surface_speeds` no result changes; with the first, no
+  result of any other function does.
 
 # peabiru 0.1.10
 
