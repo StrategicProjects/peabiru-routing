@@ -210,22 +210,32 @@ pub(crate) fn build_network_from(
     };
     let extract = read_packed(&file, &read).map_err(|e| in_file(name, e))?;
     drop(file);
-    let net = network_from_packed(extract, opts);
-    // Connectors (park-and-ride links) are the only pairs that do not come
-    // from a way, and splits only exist where a street pair does. Ferries
-    // alone are no streets either.
-    let mut pairs = net.edge_flags.iter().step_by(2).zip(0..);
-    if pairs.all(|(&f, k)| f & LINK != 0 || net.is_ferry(2 * k)) {
-        return Err(in_file(name, PbfError::NoStreets));
+    with_streets(network_from_packed(extract, opts), opts).map_err(|e| in_file(name, e))
+}
+
+/// The network as `opts` ask for it, which is an error without a street, or
+/// without one for cars when it is for them alone.
+fn with_streets(net: StreetNetwork, opts: &BuildOptions) -> Result<StreetNetwork, PbfError> {
+    if !has_street(&net, |_| true) {
+        return Err(PbfError::NoStreets);
     }
     if !opts.car_only {
         return Ok(net);
     }
     let net = super::car_only::keep_what_a_car_needs(net, read_threads(opts.n_threads, usize::MAX));
-    if net.n_edges() == 0 {
-        return Err(in_file(name, PbfError::NoStreets));
+    match has_street(&net, |flags| flags & ALLOWS_CAR != 0) {
+        true => Ok(net),
+        false => Err(PbfError::NoStreets),
     }
-    Ok(net)
+}
+
+/// Whether the network has a street whose flags, those of its two directions
+/// together, are `such`. Connectors (park-and-ride links) are the only pairs
+/// that do not come from a way, and every mode may use them, and splits only
+/// exist where a street pair does. Ferries alone are no streets either.
+fn has_street(net: &StreetNetwork, such: impl Fn(u32) -> bool) -> bool {
+    let mut pairs = net.edge_flags.chunks_exact(2).zip(0..);
+    pairs.any(|(f, k)| (f[0] | f[1]) & LINK == 0 && !net.is_ferry(2 * k) && such(f[0] | f[1]))
 }
 
 /// In place of the number of a node that the file does not have.
@@ -1008,6 +1018,36 @@ pub(super) fn strongly_connected_components(
 mod tests {
     use super::*;
     use crate::street::link::tests::{jittered_grid, Rng};
+
+    /// A network for cars alone is an error when no street is open to them,
+    /// although the connectors of a park-and-ride are.
+    #[test]
+    fn a_park_and_ride_is_no_street_for_cars() {
+        use crate::osm::pbf::Tags;
+        let build = |highway: &str, park_ride: bool, car_only: bool| {
+            let mut ex = jittered_grid(&mut Rng(7), 8, -23.5, -46.6, 0.003);
+            for way in &mut ex.ways {
+                way.tags = Tags(vec![("highway".into(), highway.into())]);
+            }
+            if park_ride {
+                let tags = Tags(vec![("park_ride".into(), "yes".into())]);
+                ex.pois.push((9_999, -234_925_000, -465_925_000, tags));
+            }
+            let how = BuildOptions {
+                car_only,
+                ..BuildOptions::default()
+            };
+            with_streets(network_from_extract(ex), &how)
+        };
+        let walks = build("footway", true, false).unwrap();
+        let open = walks.edge_flags.iter().filter(|f| **f & ALLOWS_CAR != 0);
+        assert!(open.count() >= 2 && walks.n_edges() > 100);
+        for park_ride in [false, true] {
+            let none = build("footway", park_ride, true);
+            assert!(matches!(none, Err(PbfError::NoStreets)), "{park_ride}");
+            assert!(build("residential", park_ride, true).unwrap().n_edges() > 100);
+        }
+    }
 
     /// An extract read without reference counts builds, with the counts of
     /// its own ways; on a network where every shared node is shared by kept
