@@ -17,7 +17,9 @@ pub(super) fn geojson(text: &str) -> Result<(Vec<Group>, usize), Bad> {
     let mut out = Features::default();
     if kind == Kind::Object {
         let mut whole = document.members(&mut reader, true)?;
-        match whole.features.take() {
+        // a geometry or a feature that has such a member too is itself
+        let collection = matches!(whole.kind.as_deref(), None | Some("FeatureCollection"));
+        match whole.features.take().filter(|_| collection) {
             Some(features) => out = features,
             None => out.add(document.of_feature(whole, at)),
         }
@@ -167,6 +169,11 @@ impl Document<'_> {
             let (kind, start) = r.peek()?;
             match (name, kind) {
                 ("type", Kind::String) => out.kind = Some(r.string()?.into_owned()),
+                // no type, which is not the same as being without one
+                ("type", _) => {
+                    out.kind = Some(String::new());
+                    r.skip()?;
+                }
                 ("coordinates", _) => {
                     out.coordinates = Some(start);
                     r.skip()?;
@@ -341,6 +348,7 @@ impl Document<'_> {
 }
 
 fn unknown(at: usize, kind: Option<&str>) -> Bad {
+    let kind = kind.filter(|k| !k.is_empty());
     let kind = kind.map_or(String::new(), |k| format!(", '{}'", shown(k)));
     Bad {
         at,

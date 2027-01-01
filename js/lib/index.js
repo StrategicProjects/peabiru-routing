@@ -3177,7 +3177,9 @@ function traceLines(json, warn) {
   const names = [];
   const nLines = [];
   const lines = [];
-  for (const f of Array.isArray(json.features) ? json.features : [json]) {
+  // a geometry or a feature that has such a member too is itself
+  const isCollection = json.type === "FeatureCollection" && Array.isArray(json.features);
+  for (const f of isCollection ? json.features : [json]) {
     const isFeature = f !== null && typeof f === "object" && f.type === "Feature";
     const all = linesOf(isFeature ? f.geometry : f);
     if (all.length === 0) continue;

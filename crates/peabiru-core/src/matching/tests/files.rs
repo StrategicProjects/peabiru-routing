@@ -723,3 +723,36 @@ fn json_that_is_no_geojson_of_lines() {
         "x":1,"x":2}"#;
     assert_eq!(told(&read("a.json", text)), [("1", &[(2.0, 1.0)][..])]);
 }
+
+/// `features` are those of a collection: a line or a feature that has such a
+/// member is itself.
+#[test]
+fn features_of_what_is_no_collection() {
+    let others = r#""features":[{"type":"LineString","coordinates":[[50,60],[51,61]]}]"#;
+    let line = r#""type":"LineString","coordinates":[[1,2],[3,4]]"#;
+    let feature = format!(r#""type":"Feature","id":"a","geometry":{{{line}}}"#);
+    let own = [(2.0, 1.0), (4.0, 3.0)];
+    for features in [others, r#""features":[]"#, r#""features":[5]"#] {
+        for (object, id) in [(line, "1"), (&feature, "a")] {
+            for text in [
+                format!("{{{object},{features}}}"),
+                format!("{{{features},{object}}}"),
+            ] {
+                assert_eq!(told(&read("a.json", &text)), [(id, &own[..])], "{text}");
+            }
+        }
+    }
+    // a collection, with its type or without one
+    let theirs = [(60.0, 50.0), (61.0, 51.0)];
+    for kind in ["", r#""type":"FeatureCollection","#] {
+        let text = format!("{{{kind}{others}}}");
+        assert_eq!(told(&read("a.json", &text)), [("1", &theirs[..])]);
+    }
+    for kind in ["5", "null", r#""Topology""#] {
+        let m = error(
+            "a.json",
+            format!(r#"{{"type":{kind},{others}}}"#).as_bytes(),
+        );
+        assert!(m.contains("a geometry of no known type"), "{m}");
+    }
+}

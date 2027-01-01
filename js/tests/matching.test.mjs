@@ -183,6 +183,17 @@ test("a GeoJSON file gives the same as its object", async () => {
   assert.deepEqual(told, ["1 geometry(ies) of A.GEOJSON other than lines are left out."]);
 });
 
+test("features of what is no collection are left alone", async () => {
+  const net = await sampleNetwork();
+  const features = [{ type: "LineString", coordinates: [[1, 2], [3, 4]] }];
+  const match = (trace) => peabiru.matchTrace(net, trace, { dropGeometry: true });
+  const want = await match(LINE);
+  for (const odd of [{ ...LINE, features }, { ...LINE, features: [] }, { type: "Feature", geometry: LINE, features }]) {
+    assert.deepEqual(await match(odd), want);
+    assert.deepEqual(await match({ name: "a.json", data: JSON.stringify(odd) }), want);
+  }
+});
+
 test("a GeoJSON file in another system is converted", async () => {
   // TWO in SIRGAS 2000 / UTM zone 23S, by PROJ 9.8.1
   const coordinates = [[333667.479043, 7393982.391736], [333319.317597, 7393982.859061]];
