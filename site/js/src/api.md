@@ -88,8 +88,8 @@ export interface SurfaceSpeeds
 Values to replace in the table of `surfaceSpeeds` of `buildNetwork()`, as in `{ gravel: 0.7, bad: 30 }`. The speed of each street is multiplied by the factor of its surface, above 0 and up to 1, and is not above the highest speed of its `smoothness` tag, km/h, above 0 (`Infinity` is no limit). Streets with no tag of their surface that are taken for unpaved, by the rule of `roadFeatures`, count as gravel. Ferries keep their times. The values are peabiru's own choice, not measured speeds.
 
 - `paved?: number`: Asphalt, concrete and the like (factor, default 1).
-- `roughPaved?: number`: Concrete plates, paving stones (factor, default 0.9).
-- `cobble?: number`: Sett, cobblestones (factor, default 0.7).
+- `roughPaved?: number`: Paving stones, sett, bricks (factor, default 0.9).
+- `cobble?: number`: Cobblestones (factor, default 0.7).
 - `compacted?: number`: Compacted ground (factor, default 0.8).
 - `gravel?: number`: Gravel (factor, default 0.65).
 - `earth?: number`: Earth (factor, default 0.55).

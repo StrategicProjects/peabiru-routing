@@ -627,8 +627,8 @@ def build_network(
     With ``surface_speeds=True`` cars are slower on bad surfaces, in every
     function: the speed of each street is multiplied by a factor, and is not
     above a highest speed by its ``smoothness`` tag. The factors are ``paved``
-    1, ``rough_paved`` 0.9 (concrete plates, paving stones), ``cobble`` 0.7
-    (sett, cobblestones), ``compacted`` 0.8, ``gravel`` 0.65, ``earth`` 0.55
+    1, ``rough_paved`` 0.9 (paving stones, sett, bricks), ``cobble`` 0.7
+    (cobblestones), ``compacted`` 0.8, ``gravel`` 0.65, ``earth`` 0.55
     and ``soft`` 0.35 (sand, mud, snow). The highest speeds, in km/h, are
     ``intermediate`` 80, ``bad`` 40, ``very_bad`` 20, ``horrible`` 10,
     ``very_horrible`` 5 and ``impassable`` 5. Streets with no tag that are

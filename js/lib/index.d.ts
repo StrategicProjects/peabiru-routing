@@ -255,9 +255,9 @@ export interface BuildNetworkInput {
 export interface SurfaceSpeeds {
   /** Asphalt, concrete and the like (factor, default 1). */
   paved?: number;
-  /** Concrete plates, paving stones (factor, default 0.9). */
+  /** Paving stones, sett, bricks (factor, default 0.9). */
   roughPaved?: number;
-  /** Sett, cobblestones (factor, default 0.7). */
+  /** Cobblestones (factor, default 0.7). */
   cobble?: number;
   /** Compacted ground (factor, default 0.8). */
   compacted?: number;

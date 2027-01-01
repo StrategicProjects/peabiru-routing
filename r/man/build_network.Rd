@@ -242,8 +242,8 @@ few. That is a guess.
 With \code{surface_speeds = TRUE} cars are slower on bad surfaces, in every
 function: the speed of each street is multiplied by a factor, and is not
 above a highest speed by its \code{smoothness} tag. The factors are \code{paved} 1,
-\code{rough_paved} 0.9 (concrete plates, paving stones), \code{cobble} 0.7 (sett,
-cobblestones), \code{compacted} 0.8, \code{gravel} 0.65, \code{earth} 0.55 and \code{soft} 0.35
+\code{rough_paved} 0.9 (paving stones, sett, bricks), \code{cobble} 0.7
+(cobblestones), \code{compacted} 0.8, \code{gravel} 0.65, \code{earth} 0.55 and \code{soft} 0.35
 (sand, mud, snow). The highest speeds, in km/h, are \code{intermediate} 80,
 \code{bad} 40, \code{very_bad} 20, \code{horrible} 10, \code{very_horrible} 5 and \code{impassable}
 5. Streets with no tag that are taken for unpaved, by the rule above,
