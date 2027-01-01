@@ -510,7 +510,8 @@ fn same_trips(plain: &Network, fast: &Network, o: &[Pt], d: &[Pt], limits: &[i32
 /// by the search, whatever the accuracy. And against the trips without, where
 /// a bearing and the opposite one meet the place that is met without: they
 /// are the trips of the two directions, the faster of which is the trip
-/// without. Returns the trips compared, how many are slower for their
+/// without, or takes longer where that leaves a junction by another street.
+/// Returns the trips compared, how many are slower for their
 /// bearing, and how many start on a one-way street.
 fn same_trips_by_bearing(
     plain: &Network,
@@ -521,6 +522,7 @@ fn same_trips_by_bearing(
     rng: &mut Rng,
 ) -> (usize, usize, usize) {
     use crate::itinerary::{direct_way, via::ViaOrders, DirectRoute, Drive};
+    use crate::street::link::{find_split_driving, is_one_way, ways_out_of_junction};
     use crate::Bearing;
     let p = crate::ItineraryParams {
         mode: Mode::Car,
@@ -545,6 +547,7 @@ fn same_trips_by_bearing(
         Some((way.seconds(), first))
     };
     let (mut trips, mut slower, mut one_way, mut same) = (0, 0, 0, 0);
+    let mut from_junctions = 0;
     for (i, (&a, &b)) in o.iter().zip(d).enumerate() {
         let what = format!("pair {i}, {limit} min");
         let of = |t: Option<(i32, u32)>| t.map(|t| t.0);
@@ -587,8 +590,17 @@ fn same_trips_by_bearing(
         if same_place {
             same += 1;
             let net = plain.street();
-            let to = crate::street::link::find_split_driving(net, b.0, b.1, &mut Vec::new());
-            if to.is_some_and(|to| crate::street::link::is_one_way(net, &to)) {
+            let split = |p: Pt| find_split_driving(net, p.0, p.1, &mut Vec::new());
+            let at_junction =
+                |s: crate::street::link::Split| !ways_out_of_junction(net, &s).is_empty();
+            if split(a).is_some_and(at_junction) {
+                let least = each.into_iter().flatten().min();
+                assert!(
+                    least.is_none() || free.is_some_and(|f| Some(f) <= least),
+                    "{what}: {least:?}, {free:?}"
+                );
+                from_junctions += 1;
+            } else if split(b).is_some_and(|to| is_one_way(net, &to)) {
                 assert!(each.contains(&free), "{what}: {each:?}, {free:?}");
             } else {
                 assert_eq!(each.into_iter().flatten().min(), free, "{what}");
@@ -597,9 +609,10 @@ fn same_trips_by_bearing(
     }
     eprintln!(
         "{trips} trips with a bearing, {slower} slower for it, {one_way} from one-way streets, \
-         {same} pairs whose street is that without, {limit} min"
+         {same} pairs whose street is that without, {from_junctions} of them from junctions, \
+         {limit} min"
     );
-    assert!(same > 0);
+    assert!(same > from_junctions);
     assert!(fast.street().car_bound.get().is_none());
     (trips, slower, one_way)
 }

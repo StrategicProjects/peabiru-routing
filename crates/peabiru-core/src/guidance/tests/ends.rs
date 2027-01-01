@@ -63,3 +63,132 @@ fn a_one_way_loop_is_not_gone_round_at_its_junction() {
         }
     }
 }
+
+/// A junction where a one-way street starts: the car takes the street that
+/// serves the trip, and the one that its bearing is of when it has one.
+#[test]
+fn a_car_at_a_junction_leaves_by_any_street() {
+    let j = (0.0, 0.0);
+    let mut t = Town::default();
+    t.way(
+        "highway=residential|name=Unica|oneway=yes",
+        &[j, (0.0, 1000.0)],
+    );
+    t.way(
+        "highway=residential|name=Rua Sul",
+        &[
+            (-300.0, 0.0),
+            j,
+            (600.0, 0.0),
+            (600.0, 1000.0),
+            (0.0, 1000.0),
+        ],
+    );
+    let p = DrivingParams::default();
+    let (to, way) = ((200.0, 0.0), ["depart: Rua Sul", "arrive: Rua Sul"]);
+    let told = |rows: &[Maneuver]| rows.iter().map(text).collect::<Vec<_>>();
+    // at the junction, or off it where it is the nearest place
+    for (from, metres) in [(j, 200), ((-0.5, 0.0), 201)] {
+        let rows = both_ways(&t, from, to, &p);
+        assert_eq!(
+            (told(&rows), driven(&rows).0),
+            (way.map(String::from).into(), metres)
+        );
+        assert_eq!(rows[0].bearing_after, Some(90));
+    }
+    // (1,000 m up the one-way street, 600 m across, 1,000 down and 400 back)
+    let moving = |degrees: f64| DrivingParams {
+        bearings: vec![Some(Bearing::new(degrees))],
+        ..DrivingParams::default()
+    };
+    let round = driven(&both_ways(&t, j, to, &moving(0.0))).0;
+    assert!((round - 3_000).abs() < 3, "{round}");
+    assert_eq!(driven(&both_ways(&t, j, to, &moving(90.0))).0, 200);
+    // to the junction itself there is nothing to drive, whatever streets
+    // start there
+    let still = both_ways(&t, j, j, &p);
+    assert_eq!((still.len(), driven(&still)), (2, (0, 0, 0)));
+    // from one junction to another, and back against the one-way street
+    let up = both_ways(&t, j, (0.0, 1000.0), &p);
+    assert_eq!(
+        (told(&up)[0].as_str(), driven(&up).0),
+        ("depart: Unica", 1_000)
+    );
+    let down = both_ways(&t, (0.0, 1000.0), j, &p);
+    assert_eq!(
+        (told(&down)[0].as_str(), driven(&down).0),
+        ("depart: Rua Sul", 2_200)
+    );
+}
+
+/// A car that stands at a junction has come by no street: no turn from one
+/// takes time, and no restriction of one is in its way.
+#[test]
+fn a_car_at_a_junction_has_come_by_no_street() {
+    let j = (0.0, 0.0);
+    let mut t = Town::default();
+    let a = t.way("highway=residential|name=Rua A", &[j, (0.0, -300.0)]);
+    let b = t.way("highway=residential|name=Rua B", &[(-300.0, 0.0), j]);
+    t.way("highway=residential|name=Rua C", &[j, (300.0, 0.0)]);
+    t.restrictions.push(("no_left_turn", a, j, b));
+    let p = DrivingParams::default();
+    for (to, name) in [
+        ((-200.0, 0.0), "Rua B"),
+        ((200.0, 0.0), "Rua C"),
+        ((0.0, -200.0), "Rua A"),
+    ] {
+        let rows = both_ways(&t, j, to, &p);
+        let told: Vec<String> = rows.iter().map(text).collect();
+        assert_eq!(told, [format!("depart: {name}"), format!("arrive: {name}")]);
+        assert_eq!(driven(&rows), (200, 17, 200));
+    }
+}
+
+/// With a toll to keep off, a street that starts at the junction and has one
+/// is entered as any other would be: not while there is another way, and told
+/// as what could not be avoided when there is none.
+#[test]
+fn a_car_at_a_junction_keeps_off_the_streets_there() {
+    use crate::street::features::RoadFeatures;
+    let j = (0.0, 0.0);
+    let mut t = Town::default();
+    t.way("highway=residential|name=Pedagio", &[j, (1000.0, 0.0)]);
+    t.way(
+        "highway=residential|name=Volta",
+        &[
+            j,
+            (0.0, 500.0),
+            (1000.0, 500.0),
+            (1000.0, 0.0),
+            (1500.0, 0.0),
+        ],
+    );
+    let mut net = t.network(true);
+    let names = net.names.clone().unwrap();
+    let toll = |k: usize| u8::from(names.edge(2 * k).name == Some("Pedagio")) * TOLL;
+    let marks: Vec<(u8, u8)> = (0..net.pair_from.len()).map(|k| (toll(k), 0)).collect();
+    net.features = Some(RoadFeatures::of_pairs(marks.into_iter()));
+    net.find_parts_of(40);
+    let mut fast = net.clone();
+    let (h, _) = CarHierarchy::of(&fast, 1, &CancelToken::new(), |_, _| ()).unwrap();
+    fast.car_hierarchy = Some(std::sync::Arc::new(h));
+    let drive = |to: At, minutes: i32| {
+        let p = DrivingParams {
+            avoid: vec![RoadFeature::Toll],
+            max_trip_duration: minutes,
+            ..DrivingParams::default()
+        };
+        let [a, b] = [&net, &fast]
+            .map(|net| driving_directions(net, &[degrees(j)], &[degrees(to)], &p).unwrap());
+        assert_eq!(a, b);
+        let first = a[0][0].clone();
+        (driven(&a[0]).0, first.toll_distance, first.not_avoided)
+    };
+    assert_eq!(drive((1200.0, 0.0), 120), (2_200, Some(0), vec![]));
+    assert_eq!(
+        drive((1200.0, 0.0), 2),
+        (1_200, Some(1_000), vec![RoadFeature::Toll])
+    );
+    // the street of the destination may have what it has
+    assert_eq!(drive((400.0, 0.0), 120), (400, Some(400), vec![]));
+}

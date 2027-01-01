@@ -885,8 +885,11 @@ pub fn detailed_itineraries_noted(
 /// 1,600 m. The car leaves a one-way street, and arrives by it, in its
 /// direction, going round where the destination is behind; at the junction
 /// where the street starts or ends, getting to the junction is enough.
-/// Motorways, tunnels and covered ways are driven but not met; the ramps of
-/// motorways are.
+/// Likewise a car whose place on the street is a junction, as it is when the
+/// nearest place to the origin is a corner, leaves by any of the streets that
+/// it may enter there, whichever serves the trip best, and has come by none:
+/// no turn costs it anything nor is forbidden. Motorways, tunnels and covered
+/// ways are driven but not met; the ramps of motorways are.
 ///
 /// A destination on a one-way street that no trip gets to within the time
 /// limits (nothing leads into the street, or only a long way round) is looked
@@ -905,10 +908,12 @@ pub fn detailed_itineraries_noted(
 /// [`detailed_itineraries`], the matrices and the other functions of car
 /// trips but [`match_trace`] leave out the one-way streets too: their points
 /// meet the nearest street with two ways.
-/// So where both points of a pair meet the same streets by either rule, the
-/// way is that of the car itinerary of [`detailed_itineraries`] with the
-/// same parameters; where a one-way street is nearer, the two trips have
-/// other ends and other seconds.
+/// So where both points of a pair meet the same streets by either rule, and
+/// the origin is not at a junction, the way is that of the car itinerary of
+/// [`detailed_itineraries`] with the same parameters; where a one-way street
+/// is nearer, the two trips have other ends and other seconds. From a
+/// junction an itinerary leaves along the one street that the point meets, or
+/// turns from it, and may take longer.
 ///
 /// The distances, the durations and the lines are of what is driven: the
 /// metres and the seconds along the streets, from the place where the origin

@@ -20,7 +20,8 @@
   `drop_geometry = TRUE`). The way is the fastest one, between the nearest
   streets that a car may use, one-way streets included;
   `detailed_itineraries()` with `mode = "CAR"`, whose points meet only streets
-  with two ways, gives the same trip where no one-way street is nearer. The way
+  with two ways, gives the same trip where no one-way street is nearer and the
+  origin is at no junction, which the directions leave by any street. The way
   between the points and their streets is in no distance or duration, and the
   time limits are of the time driven, while the itineraries and
   `travel_time_matrix()` count that way in both. With

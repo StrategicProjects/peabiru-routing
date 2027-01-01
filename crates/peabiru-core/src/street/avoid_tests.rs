@@ -246,32 +246,53 @@ impl<'a> Reference<'a> {
     }
 
     /// The ends of the way out of some states, or into them, and its
-    /// seconds; those states themselves when they are not cut off.
-    fn way_out(&self, at: &[(usize, u64)], back: bool, ban: u8) -> (Vec<(usize, u64)>, u64, bool) {
+    /// seconds; those of them that a trip which keeps the ban may have when
+    /// these are not cut off.
+    fn way_out(
+        &self,
+        [keeping, at]: [&[(usize, u64)]; 2],
+        back: bool,
+        ban: u8,
+    ) -> (Vec<(usize, u64)>, u64, bool) {
         let large =
             (0..self.states.len()).filter(|&x| self.large[ban as usize][self.states[x].0 as usize]);
         let large: Vec<(usize, u64)> = large.map(|x| (x, 0)).collect();
-        let to = |x: (usize, u64), ban: u8| match back {
+        let to = |at: &[(usize, u64)], x: (usize, u64), ban: u8| match back {
             false => self.fastest(at, &[x], ban),
             true => self.fastest(&[x], at, ban),
         };
-        if large.iter().any(|&x| to(x, ban) < FAR) {
-            return (at.to_vec(), 0, false);
+        if large.iter().any(|&x| to(keeping, x, ban) < FAR) {
+            return (keeping.to_vec(), 0, false);
         }
-        let secs: Vec<(usize, u64)> = large.iter().map(|&x| (x.0, to(x, ban & FERRY))).collect();
+        let secs = large.iter().map(|&x| (x.0, to(at, x, ban & FERRY)));
+        let secs: Vec<(usize, u64)> = secs.collect();
         let least = secs.iter().map(|x| x.1).min().unwrap_or(FAR);
         let gates = secs.into_iter().filter(|x| x.1 == least && least < FAR);
         (gates.collect(), least, true)
     }
 
-    /// A trip under one ban, driven for `limit` seconds at most.
-    fn trip(&self, [starts, ends]: &[Vec<(usize, u64)>; 2], ban: u8, limit: u64) -> Said {
-        let kept = self.fastest(starts, ends, ban);
+    /// A trip under one ban, driven for `limit` seconds at most. At a
+    /// junction the streets that the car starts along are entered
+    /// (`entered`), as any other on the way is.
+    fn trip(
+        &self,
+        [starts, ends]: &[Vec<(usize, u64)>; 2],
+        entered: bool,
+        ban: u8,
+        limit: u64,
+    ) -> Said {
+        let without = |ban: u8| -> Vec<(usize, u64)> {
+            let marks = |x: &(usize, u64)| self.net.marks(self.states[x.0].0 as usize);
+            let starts = starts.iter().copied();
+            starts.filter(|x| !entered || marks(x) & ban == 0).collect()
+        };
+        let (keeping, starts) = (&without(ban), &without(ban & FERRY));
+        let kept = self.fastest(keeping, ends, ban);
         if kept <= limit {
             return Said::Kept(kept);
         }
-        let (out, out_s, a) = self.way_out(starts, false, ban);
-        let (into, in_s, b) = self.way_out(ends, true, ban);
+        let (out, out_s, a) = self.way_out([keeping, starts], false, ban);
+        let (into, in_s, b) = self.way_out([ends, ends], true, ban);
         if (!a && !b) || out_s.max(in_s) > limit {
             return Said::None;
         }
@@ -316,6 +337,8 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
         .and_then(|n| n.parse().ok())
         .unwrap_or(400);
     let mut seen = Seen::default();
+    // origins with streets that only a way out may take
+    let mut fewer = 0;
     for seed in 1..=n {
         let mut rng = Rng(u64::wrapping_mul(seed, 0xa076_1d64_78bd_642f));
         let net = random_network(&mut rng);
@@ -330,18 +353,58 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
         }
         let (h, _) = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
         let open = |e: u32| net.edge_flags[e as usize] & ALLOWS_CAR != 0;
-        for o in places(&net, &mut rng) {
+        for mut o in places(&net, &mut rng) {
             let heading = (!open(o.edge) || !open(o.edge + 1) || chance(&mut rng, 2))
                 .then(|| o.edge + u32::from(!open(o.edge)));
+            // or the junction where its street starts, with all that leave it
+            let mut out = Vec::new();
+            if chance(&mut rng, 3) {
+                let at = |x: &Split| (x.distance0_mm, x.distance1_mm);
+                out = net.out_edges(o.vertex0 as usize).to_vec();
+                out.retain(|&e| open(e) && net.edge_flags[e as usize] & LINK == 0);
+                out.sort_by_key(|&e| net.marks(e as usize));
+                (o.distance0_mm, o.distance1_mm) = (0, at(&o).0 + at(&o).1);
+            }
+            let origin = |ban: u8| {
+                if out.is_empty() {
+                    return router(&net, &o, heading, 0);
+                }
+                let mut r: Option<crate::street::p2p::Router> = None;
+                for &e in out.iter().filter(|&&e| net.marks(e as usize) & ban == 0) {
+                    let (k, mm) = (e / 2, net.pair_length_mm[e as usize / 2]);
+                    let split = Split {
+                        edge: 2 * k,
+                        vertex0: net.pair_from[k as usize],
+                        vertex1: net.pair_to[k as usize],
+                        distance0_mm: if e % 2 == 0 { 0 } else { mm },
+                        distance1_mm: if e % 2 == 0 { mm } else { 0 },
+                        ..o
+                    };
+                    match &mut r {
+                        None => r = Some(router(&net, &split, Some(e), 0)),
+                        Some(r) => r.set_origin_heading(split, Some(e)),
+                    }
+                }
+                r.unwrap_or_else(|| {
+                    let mut none = router(&net, &o, None, 0);
+                    none.states.clear();
+                    none
+                })
+            };
             for d in places(&net, &mut rng) {
                 let both = open(d.edge) && open(d.edge + 1);
                 let there = [!both && d.distance0_mm == 0, !both && d.distance1_mm == 0];
                 for ban in 1..SETS as u8 {
-                    let mut r = router(&net, &o, heading, 0);
-                    let starts = r.starts();
+                    let mut r = origin(ban & FERRY);
+                    let mut starts = r.starts();
+                    let keeps = |e: u32| out.is_empty() || net.marks(e as usize) & ban == 0;
+                    starts.sort_by_key(|s| !keeps(s.0));
+                    let keep = starts.iter().filter(|s| keeps(s.0)).count();
+                    fewer += usize::from(keep < starts.len());
+                    let entered = !out.is_empty();
                     let walked = off_street_s(&o, r.req.walk);
                     let ends = said.ends((&starts, walked as u64), &d, there);
-                    let free = said.trip(&ends, ban, FAR - 1);
+                    let free = said.trip(&ends, entered, ban, FAR - 1);
                     let close = free.secs().map_or(50, |s| s as usize + 2);
                     for limit in [0, walked + 1 + below(&mut rng, close) as i32] {
                         // (that of the clock, which starts with the walk)
@@ -350,7 +413,7 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
                         } else {
                             (limit - walked) as u64
                         };
-                        let want = said.trip(&ends, ban, most);
+                        let want = said.trip(&ends, entered, ban, most);
                         if matches!(want, Said::Kept(_)) {
                             seen.note(want);
                             continue;
@@ -358,6 +421,7 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
                         seen.note(want);
                         let ask = Ask {
                             starts: &starts,
+                            keep,
                             walked,
                             to: &d,
                             there,
@@ -378,7 +442,7 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
                             let start = *starts.iter().find(|x| x.0 == trip.edges[0]).unwrap();
                             let by_edges = cost(&net, &trip, start, &d, there);
                             assert_eq!(by_edges, Some(trip.secs), "{about}");
-                            r = router(&net, &o, heading, 0);
+                            r = origin(ban & FERRY);
                             r.set_there(there);
                             assert!(r.drive(&trip, &d).is_some(), "{about}");
                             let ferry = |&e: &u32| net.marks(e as usize) & ban & FERRY != 0;
@@ -391,7 +455,7 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
     }
     println!("{seen:?}");
     assert!(seen.kept > 10_000 && seen.ways_out > 2_000 && seen.near > 2_000);
-    assert!(seen.none > 10_000);
+    assert!(seen.none > 10_000 && fewer > 2_000, "{fewer}");
 }
 
 /// A town of `n` by `n` blocks with some streets closed one way, and tolls,
@@ -464,6 +528,7 @@ fn trips_give_up_as_little_as_can_be() {
     // Trips that give up something for a destination on a one-way street, and
     // those that end on another for it.
     let mut one_ways = [0; 2];
+    let mut junctions = 0;
     for seed in 1..=n {
         let mut rng = Rng(u64::wrapping_mul(seed, 0xe703_7ed1_a0b4_28db));
         let (size, large) = (7 + below(&mut rng, 2), 2 + below(&mut rng, 40));
@@ -476,7 +541,14 @@ fn trips_give_up_as_little_as_can_be() {
         let span = 0.002 * (size - 1) as f64;
         for _ in 0..40 {
             let point = |rng: &mut Rng| (-8.0 + rng.unit() * span, -34.9 + rng.unit() * span);
-            let (o, d) = (point(&mut rng), point(&mut rng));
+            let (mut o, mut d) = (point(&mut rng), point(&mut rng));
+            // some at junctions, exactly
+            for at in [&mut o, &mut d] {
+                if chance(&mut rng, 3) {
+                    let v = below(&mut rng, net.n_vertices());
+                    *at = (f64::from(net.v_lat[v]) / 1e7, f64::from(net.v_lon[v]) / 1e7);
+                }
+            }
             let mut p = ItineraryParams {
                 mode: Mode::Car,
                 ..ItineraryParams::default()
@@ -499,17 +571,44 @@ fn trips_give_up_as_little_as_can_be() {
             let heading = one_way(&os)
                 .then(|| os.edge + u32::from(net.edge_flags[os.edge as usize] & ALLOWS_CAR == 0));
             let r = router(&net, &os, heading, 0);
-            let starts = r.starts();
+            let mut starts = r.starts();
             // all of it is of what is driven, however fast one walks
             let walked = off_street_s(&os, r.req.walk) as u64;
+            // from a junction, any street that starts there, all of it
+            let is_at =
+                |v: usize, s: &Split| (net.v_lat[v], net.v_lon[v]) == (s.fixed_lat, s.fixed_lon);
+            let junction = (0..net.n_vertices()).find(|&v| is_at(v, &os));
+            let out = junction.map_or(Vec::new(), |v| {
+                let open = |e: &u32| net.edge_flags[*e as usize] & ALLOWS_CAR != 0;
+                let out = net.out_edges(v).iter().copied().filter(open);
+                out.collect::<Vec<u32>>()
+            });
+            let entered = !out.is_empty();
+            if entered {
+                junctions += 1;
+                let secs = |e: u32| {
+                    let metres = net.pair_length_mm[e as usize / 2] / 1000;
+                    (metres as f32 / metres_per_second(&net, e) as f32) as i32
+                };
+                starts = out.iter().map(|&e| (e, secs(e) + walked as i32)).collect();
+            }
             let to = |ds: &Split| {
                 let ends = said.ends((&starts, walked), ds, at_ends(&net, ds));
+                if entered {
+                    // to itself, or to a place on one of these streets
+                    let mm_per_second = |e: u32| i32::from(net.edge_speed_cms[e as usize]) * 10;
+                    let part = |e: u32| match e % 2 {
+                        0 => ds.distance0_mm,
+                        _ => ds.distance1_mm,
+                    };
+                    let onto = out.iter().copied().filter(|&e| e / 2 == ds.edge / 2);
+                    let secs = onto.map(|e| (part(e) / mm_per_second(e)) as u64);
+                    let here = junction.is_some_and(|v| is_at(v, ds)).then_some(0);
+                    return (ends, secs.chain(here).min());
+                }
                 let straight = r.along_segment(&os, ds);
-                let straight = straight.map(|a| (a.edge, a.dur as u64 - walked));
-                (
-                    ends,
-                    straight.filter(|a| heading.map_or(true, |h| h == a.0)),
-                )
+                let straight = straight.filter(|a| heading.map_or(true, |h| h == a.edge));
+                (ends, straight.map(|a| a.dur as u64 - walked))
             };
             // the street of the destination, whatever has to be given up to
             // get there; then, when it is a one-way street, the nearest with
@@ -526,8 +625,8 @@ fn trips_give_up_as_little_as_can_be() {
                 for (i, up) in tries {
                     let (ends, straight) = &places[i];
                     let ban = ban & !up;
-                    let mut said = said.trip(ends, ban, limit);
-                    if let Some((_, secs)) = straight.filter(|a| a.1 <= limit) {
+                    let mut said = said.trip(ends, entered, ban, limit);
+                    if let Some(secs) = straight.filter(|&secs| secs <= limit) {
                         // no street is entered
                         said = match said {
                             Said::Kept(s) => Said::Kept(s.min(secs)),
@@ -580,9 +679,12 @@ fn trips_give_up_as_little_as_can_be() {
         // whole network, are never made
         assert!(net.car_bound.get().is_none(), "seed {seed}");
     }
-    println!("{seen:?}, {all_kept} without any of it, {along} along a street, {one_ways:?}");
+    println!(
+        "{seen:?}, {all_kept} without any of it, {along} along a street, {one_ways:?}, {junctions}"
+    );
     assert!(seen.kept > 2_000 && seen.ways_out > 200 && seen.near > 50 && seen.none > 50);
     assert!(seen.given_up[1..].iter().all(|&n| n > 50));
+    assert!(one_ways.iter().all(|&n| n > 20) && junctions > 500);
 }
 
 /// How fast one walks to the streets and from them changes neither which

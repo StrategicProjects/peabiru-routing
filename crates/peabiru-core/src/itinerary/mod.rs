@@ -44,7 +44,8 @@ use crate::street::avoid::{with_ways_out, Ask, Broken};
 use crate::street::bearing::heading;
 use crate::street::features::{self, RoadFeature, FERRY, TOLL, UNPAVED};
 use crate::street::link::{
-    at_ends, find_split, find_split_driving, find_split_moving, is_one_way, Split,
+    at_ends, at_one_junction, find_split, find_split_driving, find_split_moving, is_one_way,
+    ways_out_of_junction, Split,
 };
 use crate::street::p2p::{AlongSegment, AtEnds, Req, Router, NONE};
 use crate::street::{Bearing, Mode, StreetNetwork};
@@ -663,7 +664,9 @@ impl DirectWay<'_> {
 /// the origin is where a car that moves that way is likely to be
 /// ([`find_split_moving`]). A destination on a one-way street that no trip
 /// gets to in time, be it one that gives up all that it was to keep off, is
-/// looked for once more, on the nearest street with two ways; one at a junction is reached with the junction ([`at_ends`]).
+/// looked for once more, on the nearest street with two ways; one at a junction is reached with the junction ([`at_ends`]). And an origin at
+/// a junction, without a bearing, is on none of the streets that meet there:
+/// the car leaves by the one that serves the trip best.
 ///
 /// The limit of the trip is of what is driven: the seconds on the streets,
 /// without those on foot at the two ends.
@@ -675,6 +678,17 @@ pub(crate) struct Drive {
     /// Whether to search where the network's car hierarchy cannot answer.
     /// If not, that is an error.
     pub(crate) search: bool,
+}
+
+/// Where a direct trip starts.
+struct Start {
+    split: Split,
+    /// The directed edge it starts along, when only one will do.
+    heading: Option<u32>,
+    /// Those that it may start along, with the place as a split of each, when
+    /// it starts at a junction and may leave by any
+    /// ([`ways_out_of_junction`]); empty for any other start.
+    ways: Vec<(Split, u32)>,
 }
 
 /// The trip needs the search, and it was not to be made.
@@ -705,7 +719,12 @@ pub(crate) fn direct_way<'a>(
             let Some(os) = find_split(net, o.0, o.1, mode, scratch) else {
                 return Ok(None);
             };
-            ((os, None), find_split(net, d.0, d.1, mode, scratch))
+            let from = Start {
+                split: os,
+                heading: None,
+                ways: Vec::new(),
+            };
+            (from, find_split(net, d.0, d.1, mode, scratch))
         }
         Some(drive) => {
             debug_assert!(mode == Mode::Car);
@@ -714,17 +733,24 @@ pub(crate) fn direct_way<'a>(
                 None => find_split_driving(net, o.0, o.1, scratch),
             };
             let Some(os) = os else { return Ok(None) };
-            let from = (os, heading(net, &os, drive.bearing));
+            let from = Start {
+                split: os,
+                heading: heading(net, &os, drive.bearing),
+                ways: match drive.bearing {
+                    Some(_) => Vec::new(),
+                    None => ways_out_of_junction(net, &os),
+                },
+            };
             (from, find_split_driving(net, d.0, d.1, scratch))
         }
     };
     let Some(ds) = ds else { return Ok(None) };
-    let way = way_to(net, p, from, ds, via, drive, ban)?;
+    let way = way_to(net, p, &from, ds, via, drive, ban)?;
     if way.is_some() || drive.is_none() || !is_one_way(net, &ds) {
         return Ok(way);
     }
     match find_split(net, d.0, d.1, mode, scratch) {
-        Some(ds) => way_to(net, p, from, ds, via, drive, ban),
+        Some(ds) => way_to(net, p, &from, ds, via, drive, ban),
         None => Ok(None),
     }
 }
@@ -734,7 +760,7 @@ pub(crate) fn direct_way<'a>(
 fn way_to<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
-    from: (Split, Option<u32>),
+    from: &Start,
     ds: Split,
     via: &mut via::ViaOrders,
     drive: Option<Drive>,
@@ -762,22 +788,23 @@ fn way_to<'a>(
     Ok(None)
 }
 
-/// The way from a place on the streets, along the directed edge given if
-/// there is one, to another, that keeps off the marks `ban` as
-/// [`avoid`](crate::street::avoid) says. With a `drive`, none that is driven
+/// The way from a place on the streets to another that keeps off the marks
+/// `ban` as [`avoid`](crate::street::avoid) says: a street that starts at the
+/// junction the car stands at is entered as any other is. With a `drive`, none that is driven
 /// for longer than the limit of the trip; with a ban alone, none that takes
 /// longer than that from point to point, which it may take in full; with
 /// neither, the limit is that of the search of the itineraries.
 fn way_between<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
-    (os, heading): (Split, Option<u32>),
+    from: &Start,
     mut ds: Split,
     via: &mut via::ViaOrders,
     drive: Option<Drive>,
     (ban, given_up): (u8, u8),
 ) -> Result<Option<DirectWay<'a>>, NeedsSearch> {
     let mode = p.mode;
+    let os = from.split;
     let mut limit = p.trip_limit_min() * 60;
     if !p.transit_modes.is_empty() {
         limit = limit.min(p.max_time_s(mode));
@@ -801,7 +828,13 @@ fn way_between<'a>(
         router.time_limit = limit;
     }
     via.prepare(&mut router);
-    router.set_origin_heading(os, heading);
+    let marked = |e: u32, ban: u8| net.marks(e as usize) & ban != 0;
+    if from.ways.is_empty() {
+        router.set_origin_heading(os, from.heading);
+    }
+    for &(split, e) in from.ways.iter().filter(|w| !marked(w.1, ban)) {
+        router.set_origin_heading(split, Some(e));
+    }
     let there = drive.map_or([false; 2], |_| at_ends(net, &ds));
     // at the far end the lengths of the edge and of its parts may differ by
     // their rounding
@@ -813,17 +846,24 @@ fn way_between<'a>(
     }
     router.set_there(there);
     router.ban = ban;
-    let starts = router.starts();
+    let mut starts = router.starts();
+    let keep = starts.len();
     let only_hierarchy = drive.is_some_and(|by| !by.search);
-    let last = match by_hierarchy(&mut router, via, (&ds, there), limit) {
-        Some(last) => last,
-        None if only_hierarchy => return Err(NeedsSearch),
-        None => {
-            router.set_destination(ds);
-            router.route();
-            let last = router.final_state(&ds);
-            via.collect(&mut router);
-            last
+    // from a junction to itself there is nothing to drive
+    let arrived = !from.ways.is_empty() && at_one_junction(net, &os, &ds);
+    let last = if arrived {
+        None
+    } else {
+        match by_hierarchy(&mut router, via, (&ds, there), limit) {
+            Some(last) => last,
+            None if only_hierarchy => return Err(NeedsSearch),
+            None => {
+                router.set_destination(ds);
+                router.route();
+                let last = router.final_state(&ds);
+                via.collect(&mut router);
+                last
+            }
         }
     };
     // Both points on the same street segment: straight along it, when the
@@ -835,22 +875,47 @@ fn way_between<'a>(
     // rounding of the origin's part to whole metres); one walked along it
     // takes the faster of the two, as the matrices do too. A car with a
     // heading does not go back along the segment, but at a destination at
-    // its own place it already is.
-    let along = router.along_segment(&os, &ds).and_then(|a| match heading {
-        Some(h) if h != a.edge => {
-            let there = os.distance0_mm == ds.distance0_mm;
-            there.then_some(AlongSegment { edge: h, ..a })
-        }
-        _ => Some(a),
-    });
-    let along = along.filter(|a| match last {
+    // its own place it already is. One at a junction goes along the segments
+    // that start there.
+    let along_from = |os: Split, heading: Option<u32>| {
+        let along = router.along_segment(&os, &ds).and_then(|a| match heading {
+            Some(h) if h != a.edge => {
+                let there = os.distance0_mm == ds.distance0_mm;
+                there.then_some(AlongSegment { edge: h, ..a })
+            }
+            _ => Some(a),
+        });
+        along.map(|a| (os, a))
+    };
+    let along = if arrived {
+        let at_destination = Split {
+            distance_to_edge_mm: os.distance_to_edge_mm,
+            ..ds
+        };
+        along_from(at_destination, None)
+    } else if from.ways.is_empty() {
+        along_from(os, from.heading)
+    } else {
+        let ways = from
+            .ways
+            .iter()
+            .filter_map(|&(s, e)| along_from(s, Some(e)));
+        ways.min_by_key(|(_, a)| a.dur)
+    };
+    let along = along.filter(|(_, a)| match last {
         _ if mode == Mode::Bicycle && a.mode == Mode::Bicycle => true,
         Some(l) => a.dur < router.states[l as usize].dur,
         None => true,
     });
+    // the place as a split of the street that the trip starts along
+    let origin_of = |router: &Router, last: u32| {
+        let first = router.states[router.path(last)[0] as usize].back_edge as u32;
+        let way = from.ways.iter().find(|w| w.1 == first);
+        way.map_or(os, |w| w.0)
+    };
     let route = match (along, last) {
-        (Some(a), _) => Some(DirectRoute::Along(a)),
-        (None, last) => last.map(DirectRoute::Search),
+        (Some((os, a)), _) => Some((os, DirectRoute::Along(a))),
+        (None, last) => last.map(|l| (origin_of(&router, l), DirectRoute::Search(l))),
     };
     let in_time = |w: &DirectWay| (drive.is_none() && ban == 0) || w.arrival() <= latest;
     let mut way = DirectWay {
@@ -860,8 +925,8 @@ fn way_between<'a>(
         route: DirectRoute::Search(NONE),
         given_up,
     };
-    if let Some(route) = route {
-        way.route = route;
+    if let Some((origin, route)) = route {
+        (way.origin, way.route) = (origin, route);
         if in_time(&way) {
             return Ok(Some(way));
         }
@@ -873,8 +938,17 @@ fn way_between<'a>(
     if latest <= 0 {
         return Ok(None);
     }
+    // out of a junction that is cut off, by any street but a banned ferry
+    for &(split, e) in &from.ways {
+        if marked(e, ban) && !marked(e, ban & FERRY) {
+            let before = way.router.states.len();
+            way.router.set_origin_heading(split, Some(e));
+            starts.push((e, way.router.states[before].dur));
+        }
+    }
     let ask = Ask {
         starts: &starts,
+        keep,
         walked: off_street_s(&os, way.router.req.walk),
         to: &ds,
         there,
@@ -902,6 +976,7 @@ fn way_between<'a>(
         }
     }
     let Some(last) = last else { return Ok(None) };
+    way.origin = origin_of(&way.router, last);
     way.route = DirectRoute::Search(last);
     Ok(Some(way).filter(in_time))
 }

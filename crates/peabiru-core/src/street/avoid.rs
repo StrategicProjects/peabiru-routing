@@ -54,6 +54,10 @@ pub(crate) struct Ask<'a> {
     /// The start states of the search: a directed edge, and the seconds to
     /// its end.
     pub(crate) starts: &'a [(u32, i32)],
+    /// How many of them, the first, are of a trip that keeps the ban: all,
+    /// but where the car enters the streets that it starts along, as it does
+    /// at a junction. The others are for the way out.
+    pub(crate) keep: usize,
     /// Those of them that are not driven: of the walk to the street.
     pub(crate) walked: i32,
     pub(crate) to: &'a Split,
@@ -292,12 +296,19 @@ impl End {
 }
 
 /// The end of a trip at these seeds; `None` when the point is cut off and
-/// has no way out, or in, of less than `below` seconds.
-fn end(g: &Graph, seeds: &[(u32, u32)], back: bool, ban: u8, below: u32) -> Option<End> {
+/// has no way out, or in, of less than `below` seconds. The seeds are those
+/// of a trip that keeps the ban, and those of a way out or in.
+fn end(
+    g: &Graph,
+    [keeping, seeds]: [&[(u32, u32)]; 2],
+    back: bool,
+    ban: u8,
+    below: u32,
+) -> Option<End> {
     let features = g.net.features.as_ref()?;
     let large = |x: u32| features.in_large_part(g.edge(x), ban);
     let mut spread = Spread {
-        seeds,
+        seeds: keeping,
         back,
         ban,
         // (whatever the limit: that a point is cut off is of the streets)
@@ -311,11 +322,11 @@ fn end(g: &Graph, seeds: &[(u32, u32)], back: bool, ban: u8, below: u32) -> Opti
     });
     if leads_there {
         return Some(End {
-            gates: seeds.to_vec(),
+            gates: keeping.to_vec(),
             cut_off: None,
         });
     }
-    (spread.ban, spread.below) = (ban & FERRY, below);
+    (spread.seeds, spread.ban, spread.below) = (seeds, ban & FERRY, below);
     let mut gates = Vec::new();
     // (a step takes a second or more: when the first gate is found, the
     // others as near are all known)
@@ -362,16 +373,21 @@ pub(crate) fn with_ways_out(
         },
     };
     let open = |e: u32| net.edge_flags[e as usize] & ALLOWS_CAR != 0;
-    let starts = ask.starts.iter().filter(|s| open(s.0));
-    let starts: Vec<(u32, u32)> = starts.map(|&(e, secs)| (e, secs as u32)).collect();
+    let open_ones = |starts: &[(u32, i32)]| -> Vec<(u32, u32)> {
+        let starts = starts.iter().filter(|s| open(s.0));
+        starts.map(|&(e, secs)| (e, secs as u32)).collect()
+    };
+    let keeping = open_ones(&ask.starts[..ask.keep]);
+    let starts = open_ones(ask.starts);
     let ends = ends_at(net, ask.to, ask.there, |e| g.nodes_on(e));
     let seeds: Vec<(u32, u32)> = ends.iter().map(|&(x, rest, _)| (x, rest)).collect();
-    let Some(out) = end(&g, &starts, false, ask.ban, below) else {
+    let Some(out) = end(&g, [&keeping, &starts], false, ask.ban, below) else {
         return Ok(None);
     };
     // (what is left of the limit when the car starts)
     let walked = ask.walked.max(0) as u32;
-    let Some(into) = end(&g, &seeds, true, ask.ban, below.saturating_sub(walked)) else {
+    let most_in = below.saturating_sub(walked);
+    let Some(into) = end(&g, [&seeds, &seeds], true, ask.ban, most_in) else {
         return Ok(None);
     };
     // on the clock of `starts`, as the straight trip is

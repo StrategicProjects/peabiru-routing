@@ -12,7 +12,9 @@ use crate::itinerary::geom::off_street_s;
 use crate::osm::pbf::{Extract, Member, MemberKind, Relation, Tags, Way};
 use crate::street::build::network_from_extract_with;
 use crate::street::car_hierarchy::CarHierarchy;
-use crate::street::link::{find_split, find_split_driving, is_one_way, Split};
+use crate::street::link::{
+    find_split, find_split_driving, is_one_way, ways_out_of_junction, Split,
+};
 use crate::street::p2p::Req;
 
 /// A place in metres east and north of (0, 0).
@@ -236,6 +238,13 @@ fn meets_the_same(net: &StreetNetwork, (lat, lon): (f64, f64)) -> bool {
     find_split(net, lat, lon, Mode::Car, links) == find_split_driving(net, lat, lon, links)
 }
 
+/// Whether the trip from a point starts at a junction: the directions leave
+/// it by any street, and the itinerary along the one that the point meets.
+fn starts_at_a_junction(net: &StreetNetwork, (lat, lon): (f64, f64)) -> bool {
+    let split = find_split_driving(net, lat, lon, &mut Vec::new());
+    split.is_some_and(|s| !ways_out_of_junction(net, &s).is_empty())
+}
+
 /// Seconds on foot, at the walking speed of `p`, between a point and its
 /// street, which meet at `split`.
 fn off_the_street(split: &Split, p: &DrivingParams) -> i32 {
@@ -243,7 +252,8 @@ fn off_the_street(split: &Split, p: &DrivingParams) -> i32 {
 }
 
 /// The durations of the rows, and the seconds between the two points and
-/// their streets, are the itinerary's, when both have the same ends.
+/// their streets, are the itinerary's, when both have the same ends; less,
+/// if any, from a junction.
 fn assert_adds_up(net: &StreetNetwork, from: At, to: At, rows: &[Maneuver]) {
     if ![from, to].iter().all(|&p| meets_the_same(net, degrees(p))) {
         return;
@@ -256,7 +266,12 @@ fn assert_adds_up(net: &StreetNetwork, from: At, to: At, rows: &[Maneuver]) {
         let split = find_split_driving(net, lat, lon, &mut Vec::new()).unwrap();
         off_the_street(&split, &p)
     });
-    assert_eq!(seconds + off[0] + off[1], its[0][0].total_duration_s);
+    let (all, usual) = (seconds + off[0] + off[1], its[0][0].total_duration_s);
+    if starts_at_a_junction(net, o) {
+        assert!(all <= usual, "{all} s, and the itinerary {usual} s");
+    } else {
+        assert_eq!(all, usual);
+    }
 }
 
 const RES: &str = "highway=residential|name=";
@@ -1379,14 +1394,33 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
     let mut scratch = Vec::new();
     let (mut trips, mut along, mut rings, mut still, mut one_way) = (0, 0, 0, 0, 0);
     let mut far = 0;
+    let (mut at_junctions, mut sooner, mut sooner_by_30) = (0, 0, 0);
     for (i, (rows, its)) in all.iter().zip(&its).enumerate() {
         // the itinerary, where it has the ends of the drive
         let as_usual = meets_the_same(net, from[i]) && meets_the_same(net, to[i]);
-        let leg = as_usual
+        let junction = starts_at_a_junction(net, from[i]);
+        let leg = (as_usual && !junction)
             .then(|| its.first().map(|it| &it.legs[0]))
             .flatten();
         if as_usual {
             assert_eq!(rows.is_empty(), its.is_empty(), "pair {i}");
+        }
+        if let Some(it) = its.first().filter(|_| as_usual && junction) {
+            let off = [from[i], to[i]].map(|(lat, lon)| {
+                let split = find_split_driving(net, lat, lon, &mut Vec::new()).unwrap();
+                off_the_street(&split, &p)
+            });
+            let on = rows.iter().map(|m| m.duration).sum::<i32>();
+            let most = it.total_duration_s - off[0] - off[1];
+            // (a second more where the point is some millimetres along the
+            // street that it meets)
+            assert!(
+                on <= most + 1,
+                "pair {i}: {on} s, and the itinerary {most} s"
+            );
+            at_junctions += 1;
+            sooner += usize::from(on < most);
+            sooner_by_30 += usize::from(on + 30 < most);
         }
         if rows.is_empty() {
             continue;
@@ -1547,9 +1581,11 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
     }
     println!(
         "{trips} trips, {one_way} on one-way streets, {along} along one segment, {still} still, \
-         {rings} roundabouts"
+         {rings} roundabouts; {at_junctions} from junctions, {sooner} of them sooner than the \
+         itinerary and {sooner_by_30} by more than 30 s"
     );
-    assert!(trips > 500 && along > 100, "{trips} {along}");
+    assert!(at_junctions > 20 && sooner > 0, "{at_junctions} {sooner}");
+    assert!(trips > 500 && along > 40, "{trips} {along}");
     assert!(one_way > 100 && far > 100, "{one_way} {far}");
 
     // the same rows whatever the threads, and without the lines

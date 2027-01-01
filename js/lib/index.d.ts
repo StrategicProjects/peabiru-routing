@@ -1198,14 +1198,18 @@ export interface OsrmStep {
  * The way is the fastest one. Each point meets the nearest street that a car
  * may use, one-way streets included but not motorways, tunnels and covered
  * ways, and the car leaves a one-way street, or arrives by it, in its
- * direction. When no trip gets to the one-way street of a destination within
+ * direction. An origin whose nearest place on a street is a junction is at the
+ * junction: the car leaves by any of the streets there, whichever serves the
+ * trip best. When no trip gets to the one-way street of a destination within
  * the time limits, the destination meets the nearest street with two ways
  * instead. `detailedItineraries()` and the travel time matrices leave the
  * one-way streets out: their points meet the nearest street with two ways.
- * Where both points of a pair meet the same streets by either rule, the way is
- * that of `detailedItineraries()` with `mode: "CAR"` and the same options;
- * near one-way streets the two trips can start and end on other streets and
- * take other times.
+ * Where both points of a pair meet the same streets by either rule, and the
+ * origin is not at a junction, the way is that of `detailedItineraries()` with
+ * `mode: "CAR"` and the same options; near one-way streets the two trips can
+ * start and end on other streets and take other times, and from a junction the
+ * itinerary, which leaves it along the street that the point meets, can take
+ * longer.
  *
  * The distances, the durations and the lines are of what is driven: the
  * metres and the seconds along the streets, from the place where the origin
@@ -1243,10 +1247,11 @@ export interface OsrmStep {
  * On a network built with `roadFeatures: true`, `avoid` keeps the trips off any
  * of `"toll"`, `"ferry"` and `"unpaved"`. It is a ban, however much longer the
  * way is, with three exceptions. The streets that the two points are on may
- * have any of them. A point may have nothing else around it, as a farm on an
- * unpaved road has: the car then takes the fastest way out to the rest of the
- * streets, and the ban holds from there on; the same goes, backwards, for a
- * destination, and those ways take no ferry that is to be avoided. And when
+ * have any of them (an origin at a junction is on none). A point may have
+ * nothing else around it, as a farm on an unpaved road has: the car then takes
+ * the fastest way out to the rest of the streets, and the ban holds from there
+ * on; the same goes, backwards, for a destination, and those ways take no ferry
+ * that is to be avoided. And when
  * there is still no trip within the time limits, as few of them as possible
  * are given up, tolls before ferries and ferries before unpaved streets:
  * `not_avoided` says which.

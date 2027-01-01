@@ -129,7 +129,8 @@ impl Network {
     /// parts of the file it needs are not in memory; the function of the same
     /// name without `cancel` is `async`.
     ///
-    /// Each point meets the nearest street a car may use, within 1,600 m.
+    /// Each point meets the nearest street a car may use, within 1,600 m. An
+    /// origin at a junction may be left by any street there.
     /// With the bearing of a car that moves the origin meets the street that
     /// suits its place and its bearing best, and the route sets off that way.
     ///

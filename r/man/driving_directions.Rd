@@ -164,14 +164,18 @@ error.
 The way is the fastest one. Each point meets the nearest street that a car
 may use, one-way streets included but not motorways, tunnels and covered
 ways, and the car leaves a one-way street, or arrives by it, in its
-direction. When no trip gets to the one-way street of a destination within
+direction. An origin whose nearest place on a street is a junction is at the
+junction: the car leaves by any of the streets there, whichever serves the
+trip best. When no trip gets to the one-way street of a destination within
 the time limits, the destination meets the nearest street with two ways
 instead. \code{\link[=detailed_itineraries]{detailed_itineraries()}} and the travel time matrices leave the
 one-way streets out: their points meet the nearest street with two ways.
-Where both points of a pair meet the same streets by either rule, the way is
-that of \code{\link[=detailed_itineraries]{detailed_itineraries()}} with \code{mode = "CAR"} and the same
-arguments; near one-way streets the two trips can start and end on other
-streets and take other times.
+Where both points of a pair meet the same streets by either rule, and the
+origin is not at a junction, the way is that of \code{\link[=detailed_itineraries]{detailed_itineraries()}}
+with \code{mode = "CAR"} and the same arguments; near one-way streets the two
+trips can start and end on other streets and take other times, and from a
+junction the itinerary, which leaves it along the street that the point
+meets, can take longer.
 
 The distances, the durations and the lines are of what is driven: the
 metres and the seconds along the streets, from the place where the origin
@@ -212,7 +216,8 @@ On a network built with \code{build_network(road_features = TRUE)}, \code{avoid}
 the trips off any of \code{"toll"}, \code{"ferry"} and \code{"unpaved"}. It is a ban, however
 much longer the way is, with three exceptions:
 \itemize{
-\item the streets that the two points are on may have any of them;
+\item the streets that the two points are on may have any of them (an origin at
+a junction is on none);
 \item a point may have nothing else around it, as a farm on an unpaved road
 has: the car then takes the fastest way out to the rest of the streets, and
 the ban holds from there on. The same goes, backwards, for a destination.

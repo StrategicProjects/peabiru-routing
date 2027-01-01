@@ -57,13 +57,16 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   A destination at the junction where a one-way street starts or ends is
   reached with the junction, without a turn onto the street; one on a one-way
   street that no trip gets to within the time limits meets the nearest street
-  with two ways instead.
+  with two ways instead. A car whose origin meets its street at a junction
+  leaves by any of the streets there, unless a bearing picks one.
   Motorways, tunnels and covered ways are not met, as in the itineraries and
   matrices.
   `detailed_itineraries()`, matrices, accessibility and isochrones go on
   meeting the nearest street with two ways: the way of the directions is that
-  of the car itinerary where both points meet the same streets by either rule,
-  and near one-way streets they can differ.
+  of the car itinerary where both points meet the same streets by either rule
+  and the origin is at no junction. Near one-way streets they can differ, and
+  from a junction the itinerary, which leaves along the street that the point
+  meets, can take longer.
 - A bend where no other street meets is not told, nor is going straight on,
   nor staying on a road that a ramp leaves; ramps are the links of motorways
   and trunk roads, and those of lesser roads are streets to turn onto;

@@ -441,15 +441,60 @@ pub(crate) fn is_one_way(net: &StreetNetwork, split: &Split) -> bool {
 /// ([`is_round`]).
 pub(crate) fn at_ends(net: &StreetNetwork, split: &Split) -> super::p2p::AtEnds {
     let one_way = is_one_way(net, split);
-    let is_at = |v: u32| {
-        let v = v as usize;
-        one_way && (net.v_lat[v], net.v_lon[v]) == (split.fixed_lat, split.fixed_lon)
-    };
+    let is_at = |v: u32| one_way && is_at(net, split, v);
     if split.vertex0 == split.vertex1 && is_at(split.vertex0) {
         let first = split.distance0_mm <= split.distance1_mm;
         return [first, !first];
     }
     [is_at(split.vertex0), is_at(split.vertex1)]
+}
+
+/// Whether a split is where vertex `v` is.
+fn is_at(net: &StreetNetwork, split: &Split, v: u32) -> bool {
+    let v = v as usize;
+    (net.v_lat[v], net.v_lon[v]) == (split.fixed_lat, split.fixed_lon)
+}
+
+/// The junctions that a split is at: the ends of its street that are there,
+/// each once.
+fn junctions(net: &StreetNetwork, split: &Split) -> Vec<u32> {
+    let mut ends = vec![split.vertex0, split.vertex1];
+    ends.dedup();
+    ends.retain(|&v| is_at(net, split, v));
+    ends
+}
+
+/// Whether two splits are at the same junction, be it on other streets.
+pub(crate) fn at_one_junction(net: &StreetNetwork, a: &Split, b: &Split) -> bool {
+    let of_b = junctions(net, b);
+    junctions(net, a).iter().any(|v| of_b.contains(v))
+}
+
+/// The ways out of the junction that a split is at, for a car that stands
+/// there: every directed edge that a car may enter at it, with the place as
+/// a split of the street of that edge. None for a split at no junction.
+pub(crate) fn ways_out_of_junction(net: &StreetNetwork, split: &Split) -> Vec<(Split, u32)> {
+    let out = junctions(net, split).into_iter();
+    let out = out.flat_map(|v| net.out_edges(v as usize).iter().copied());
+    let by_car = |e: &u32| net.edge_flags[*e as usize] & (ALLOWS_CAR | LINK) == ALLOWS_CAR;
+    let at_start_of = |e: u32| {
+        let k = e as usize / 2;
+        let length = net.pair_length_mm[k];
+        let (distance0_mm, seg) = match e % 2 {
+            0 => (0, 0),
+            _ => (length, net.pair_points(k).count() as u32 - 2),
+        };
+        Split {
+            edge: e & !1,
+            vertex0: net.pair_from[k],
+            vertex1: net.pair_to[k],
+            distance0_mm,
+            distance1_mm: length - distance0_mm,
+            seg,
+            ..*split
+        }
+    };
+    out.filter(by_car).map(|e| (at_start_of(e), e)).collect()
 }
 
 /// Whether going onto the directed edge `onto` of the street of a place that

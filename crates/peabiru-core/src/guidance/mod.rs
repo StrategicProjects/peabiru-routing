@@ -61,7 +61,8 @@ pub struct DrivingParams {
     /// that suits its place and its bearing best, which may be a motorway or
     /// a tunnel, and not the nearest one
     /// ([`snap_to_street`](crate::snap_to_street) has the rule, and says
-    /// where). Of the two directions of the street the trip starts along the
+    /// where); a junction, which a car without a bearing leaves by any street,
+    /// is left along that one. Of the two directions of the street the trip starts along the
     /// one whose bearing there is within the tolerance of that of the car
     /// (see [`Bearing`]); when neither is, or both are, it starts along
     /// either, as without a bearing. On a one-way street it starts in the
@@ -78,7 +79,9 @@ pub struct DrivingParams {
     /// street with one of the features is entered, whatever the seconds.
     /// There are three exceptions.
     ///
-    /// - *The streets that the two points are on* may have any of them.
+    /// - *The streets that the two points are on* may have any of them. (An
+    ///   origin at a junction is on none of those that meet there: see
+    ///   [`driving_directions`](crate::driving_directions).)
     /// - *The way out of where a point is.* Some points have only streets of
     ///   the kind to avoid around them, as a farm on an unpaved road has.
     ///   Take the streets that are left without what is avoided. A part of

@@ -26,7 +26,8 @@ extension Network {
     /// The fastest way by car from a point to another, with what the driver
     /// is told.
     ///
-    /// Each point meets the nearest street a car may use, within 1,600 m.
+    /// Each point meets the nearest street a car may use, within 1,600 m. An
+    /// origin at a junction may be left by any street there.
     /// With the bearing of a car that moves the origin meets the street that
     /// suits its place and its bearing best, and the route sets off that way.
     ///
