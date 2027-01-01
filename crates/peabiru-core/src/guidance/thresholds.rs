@@ -8,6 +8,10 @@ pub(super) const STRAIGHT_MAX: i32 = 20;
 pub(super) const SLIGHT_MAX: i32 = 40;
 pub(super) const PLAIN_MAX: i32 = 120;
 pub(super) const SHARP_MAX: i32 = 170;
+/// Turns to one side made together are a `uturn` up to this angle, past the
+/// way back (180): the two lanes of a street may come together at an angle.
+/// Farther round the car does not go back: each turn is told.
+pub(super) const UTURN_MAX: i32 = 230;
 
 /// A street goes straight on, as the obvious way, up to this angle.
 pub(super) const OBVIOUS_MAX: i32 = 25;

@@ -3,6 +3,7 @@
 
 use super::thresholds::AHEAD_MAX;
 use crate::street::flags::{ALLOWS_CAR, LINK, ROUNDABOUT};
+use crate::street::geom::{azimuth, FIXED_FACTOR};
 use crate::street::names::EdgeNames;
 use crate::street::StreetNetwork;
 
@@ -174,6 +175,29 @@ impl<'a> Streets<'a> {
     /// 180, positive to the right.
     pub(super) fn angle(&self, a: usize, b: usize) -> i32 {
         fold(self.net.in_angle(b) - self.net.out_angle(a))
+    }
+
+    /// Degrees that a car turns along edge `e`, from the bearing it enters it
+    /// by to the one it leaves it by, positive to the right: what it turns
+    /// at each bend of the line, added up. Beyond 180 for a street that goes
+    /// round, which its two bearings alone do not tell from a turn to the
+    /// other side.
+    pub(super) fn bend(&self, e: usize) -> i32 {
+        let net = self.net;
+        let degrees = |(lat, lon)| (f64::from(lon) / FIXED_FACTOR, f64::from(lat) / FIXED_FACTOR);
+        let mut line: Vec<(f64, f64)> = net.pair_points(e / 2).map(degrees).collect();
+        line.dedup();
+        if e % 2 == 1 {
+            line.reverse();
+        }
+        let pieces = line.windows(2).map(|w| azimuth(w[0], w[1]).to_degrees());
+        let pieces = pieces.map(|bearing| bearing.round() as i32);
+        let (mut turned, mut from) = (0, net.in_angle(e));
+        for to in pieces.chain([net.out_angle(e)]) {
+            turned += fold(to - from);
+            from = to;
+        }
+        turned
     }
 
     pub(super) fn junction(&self, a: usize, b: usize) -> Junction {

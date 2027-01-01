@@ -40,10 +40,16 @@ struct Collapse<'a> {
 }
 
 impl Collapse<'_> {
-    /// The angle from the street before junction `at` to step `onto`.
-    fn total(&self, at: usize, onto: usize) -> i32 {
-        self.streets
-            .angle(self.path.edge(at - 1), self.path.edge(onto))
+    /// Degrees that a car turns from the street before junction `at` to step
+    /// `onto`, positive to the right: at the junctions and along the streets
+    /// between them, all added up. Beyond 180 it has turned past the way
+    /// back: what the two streets make with each other is as much a turn to
+    /// the one side as to the other, and this says which it was.
+    fn turned(&self, at: usize, onto: usize) -> i32 {
+        let e = |step: usize| self.path.edge(step);
+        let junctions = (at..=onto).map(|i| self.streets.angle(e(i - 1), e(i)));
+        let between = (at..onto).map(|i| self.streets.bend(e(i)));
+        junctions.sum::<i32>() + between.sum::<i32>()
     }
 
     fn same_street(&self, at: usize, onto: usize) -> bool {
@@ -52,10 +58,14 @@ impl Collapse<'_> {
     }
 
     /// `first` made to go as far as step `onto`, as one turn; nothing when
-    /// it goes straight on along the same street.
+    /// it goes straight on along the same street. They stay apart when the
+    /// car turns too far for one: round, and on.
     fn one_turn(&self, first: &Told, onto: usize) -> Together {
-        let angle = self.total(first.at, onto);
+        let angle = self.turned(first.at, onto);
         let same = self.same_street(first.at, onto);
+        if angle.abs() > UTURN_MAX {
+            return Together::Apart;
+        }
         if same && angle.abs() <= OBVIOUS_MAX {
             return Together::Nothing;
         }
@@ -113,7 +123,10 @@ impl Collapse<'_> {
             }
             _ => false,
         };
-        Some((self.one_turn(first, end), with_next))
+        match self.one_turn(first, end) {
+            Together::Apart => None,
+            one => Some((one, with_next)),
+        }
     }
 
     /// Two maneuvers one after the other.
@@ -124,26 +137,19 @@ impl Collapse<'_> {
         if self.path.mm(first.onto, next.at) >= ONE_JUNCTION_MM {
             return Together::Apart;
         }
-        let total = self.total(first.at, next.onto);
+        let turned = self.turned(first.at, next.onto);
         if side(first) != side(next) {
-            return if total.abs() <= STAGGERED_MAX {
+            return if turned.abs() <= STAGGERED_MAX {
                 Together::Nothing
             } else {
                 Together::Apart
             };
         }
-        // the whole turn, to the side of the two
-        let whole = (total * side(first)).rem_euclid(360);
-        if whole > SHARP_MAX {
-            return Together::One(Told {
-                kind: turn(self.same_street(first.at, next.onto)),
-                modifier: Some(Modifier::Uturn),
-                onto: next.onto,
-                named: next.onto,
-                ..*first
-            });
-        }
-        if (DIVIDED_MIN..=DIVIDED_MAX).contains(&whole) {
+        // the whole turn, to the side of the two: less than nothing when
+        // they only say on which side of another way the car keeps
+        let whole = turned * side(first);
+        let divided = (DIVIDED_MIN..=DIVIDED_MAX).contains(&whole);
+        if divided || (SHARP_MAX + 1..=UTURN_MAX).contains(&whole) {
             return self.one_turn(first, next.onto);
         }
         Together::Apart

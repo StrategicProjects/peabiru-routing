@@ -822,6 +822,135 @@ fn a_turn_in_two_halves() {
     assert_eq!(told, ["turn left: Rua B"]);
 }
 
+/// The place `m` metres from `p`, this many degrees to the left of east.
+fn beyond(p: At, left: f64, m: f64) -> At {
+    let (sin, cos) = left.to_radians().sin_cos();
+    (p.0 + m * cos, p.1 + m * sin)
+}
+
+/// Two branches of a street 20 metres apart, each 5 degrees to the left and
+/// the one on the right of its junction: the car keeps to the right twice,
+/// and turns to neither side.
+#[test]
+fn two_branches_a_few_metres_apart_are_no_u_turn() {
+    let mut t = Town::default();
+    let (west, first) = ((-300.0, 0.0), (0.0, 0.0));
+    let second = beyond(first, 5.0, 20.0);
+    let end = beyond(second, 10.0, 300.0);
+    t.way(&format!("{RES}Rua A"), &[west, first, second, end]);
+    let major = "highway=secondary|name=Avenida";
+    t.way(major, &[first, beyond(first, 15.0, 300.0)]);
+    t.way(major, &[second, beyond(second, 20.0, 300.0)]);
+    let rows = t.follow(&[west, first, second, end]);
+    let right = "continue slight right: Rua A";
+    assert_eq!(inner(&rows), [right, right]);
+    assert_eq!((rows[1].distance, rows[2].distance), (20, 300));
+}
+
+/// A car that turns round an island at the end of a street and comes back by
+/// its other lane, which meets the first at `apart` degrees: a U-turn while it
+/// goes back, and two turns when it has turned far from there.
+#[test]
+fn two_turns_past_the_way_back() {
+    let round = |apart: f64| {
+        let mut t = Town::default();
+        let (east, west) = ((10.0, 0.0), (-10.0, 0.0));
+        let (from, to) = (
+            beyond(east, 270.0, 300.0),
+            beyond(west, 270.0 + apart, 300.0),
+        );
+        t.way(&format!("{RES}Rua A|oneway=yes"), &[from, east]);
+        t.way(&format!("{RES}Rua A|oneway=yes"), &[west, to]);
+        t.way(
+            "highway=secondary|name=Avenida",
+            &[(300.0, 0.0), east, west, (-300.0, 0.0)],
+        );
+        inner(&t.follow(&[from, east, west, to]))
+    };
+    for apart in [0.0, 20.0, 45.0] {
+        assert_eq!(round(apart), ["continue uturn: Rua A"], "{apart}");
+    }
+    for (apart, second) in [(-20.0, "turn left"), (55.0, "turn sharp left")] {
+        let told = round(apart);
+        let second = format!("{second}: Rua A");
+        assert_eq!(told, ["end of road left: Avenida", &second], "{apart}");
+    }
+}
+
+/// A lane that leaves a street to the right and, after a turn to the right
+/// at its end too, has turned the car past the way back: not to the left.
+#[test]
+fn a_slip_lane_past_the_way_back() {
+    let round = |past: f64| {
+        let mut t = Town::default();
+        let (o, end) = ((0.0, 0.0), (0.0, -45.0));
+        let to = beyond(end, 180.0 - past, 300.0);
+        let (west, east) = ((-300.0, 0.0), (300.0, 0.0));
+        t.way("highway=tertiary|name=Rua A", &[west, o, east]);
+        t.way("highway=tertiary_link|oneway=yes", &[o, end]);
+        // one way, so that no other goes on from the lane
+        t.way(
+            "highway=tertiary|name=Rua B|oneway=yes",
+            &[beyond(end, -past, 300.0), end, to],
+        );
+        inner(&t.follow(&[west, o, end, to]))
+    };
+    assert_eq!(round(-15.0), ["turn sharp right: Rua B"]);
+    assert_eq!(round(0.0), ["turn uturn: Rua B"]);
+    assert_eq!(round(20.0), ["turn uturn: Rua B"]);
+    assert_eq!(round(49.0), ["turn uturn: Rua B"]);
+}
+
+/// What a car turns along a street that is one edge, which its two bearings
+/// do not say of one that goes round.
+#[test]
+fn the_bends_of_a_street() {
+    let bend = |line: &[At]| {
+        let mut t = Town::default();
+        t.way(&format!("{RES}Laco"), line);
+        t.bends = line[1..line.len() - 1].to_vec();
+        let net = t.network(true);
+        let streets = Streets::new(&net).unwrap();
+        let named = |e: &usize| streets.names(*e).name == Some("Laco");
+        let e = (0..net.n_edges()).find(named).unwrap();
+        // the edge that goes as the line does
+        let start = fixed(line[0]);
+        let from = net.edge_from(e);
+        let along =
+            (net.v_lat[from] - start.0).abs() <= 1 && (net.v_lon[from] - start.1).abs() <= 1;
+        let e = if along { e } else { e ^ 1 };
+        (streets.bend(e), streets.bend(e ^ 1))
+    };
+    let near = |got: (i32, i32), want: i32| {
+        assert!(
+            (got.0 - want).abs() <= 3 && (got.1 + want).abs() <= 3,
+            "{got:?}, {want}"
+        );
+    };
+    near(bend(&[(0.0, 0.0), (50.0, 0.0)]), 0);
+    near(bend(&[(0.0, 0.0), (50.0, 0.0), (50.0, 50.0)]), -90);
+    near(
+        bend(&[(0.0, 0.0), (0.0, 50.0), (20.0, 50.0), (20.0, 0.0)]),
+        180,
+    );
+    near(
+        bend(&[(0.0, 0.0), (0.0, 50.0), (20.0, 50.0), (10.0, 0.0)]),
+        191,
+    );
+    near(
+        bend(&[
+            (0.0, 0.0),
+            (0.0, 50.0),
+            (-20.0, 50.0),
+            (-20.0, 20.0),
+            (40.0, 20.0),
+        ]),
+        -270,
+    );
+    // one shorter than the metres its bearings are taken over
+    near(bend(&[(0.0, 0.0), (0.0, 3.0), (4.0, 3.0), (4.0, 0.0)]), 0);
+}
+
 /// Rua A from the west and Rua B to the south, with a lane that cuts the
 /// corner `cut` metres before it.
 fn slip_lane(lane: &str, b: &str, cut: f64) -> Vec<Maneuver> {
