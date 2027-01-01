@@ -459,7 +459,10 @@ pub(crate) struct Router<'a> {
     /// restrictions (forward and reverse searches share them) and of the
     /// `no_` ones R5 derives from `only_` restrictions for reverse searches;
     /// no search reverses the array of a forward `only_` restriction. A
-    /// check whose outcome depends on the order is "ambiguous".
+    /// check whose outcome depends on the order is "ambiguous". All of this
+    /// is of the restrictions with an edge for each via way
+    /// ([`Rule::via_is_by_way`](super::Rule::via_is_by_way)), which are
+    /// those R5 has alike; the others are read in the order of the search.
     ///
     /// With `via_fresh`, the orders are those of a network on which no
     /// reverse car search ran before the pair, each array reversed by every
@@ -795,7 +798,10 @@ impl<'a> Router<'a> {
             // the order of the via edges R5 compares with: as built, or
             // reversed (see `via_fresh`)
             let mut reversed_now = false;
-            if k > 1 {
+            if k > 1 && !rest.via_is_by_way(self.net) {
+                // (R5 has no such list to reverse: see `via_is_by_way`)
+                reversed_now = self.reverse;
+            } else if k > 1 {
                 if let Some(key) = Self::via_key(self.net, &mut self.shared_via, self.reverse, r) {
                     // whether the step's outcome depends on the order
                     let ambiguous = p < k && {
@@ -869,7 +875,7 @@ impl<'a> Router<'a> {
         let shared = shared.get_or_insert_with(|| {
             net.restrictions
                 .iter()
-                .filter(|t| !t.only && t.via_edges.len() > 1)
+                .filter(|t| !t.only && t.via_edges.len() > 1 && t.via_is_by_way(net))
                 .map(|t| t.relation)
                 .collect()
         });

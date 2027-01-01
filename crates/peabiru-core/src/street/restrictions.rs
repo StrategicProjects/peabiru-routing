@@ -116,6 +116,18 @@ impl Restrictions {
     }
 }
 
+impl Rule<'_> {
+    /// Whether its via edges are of a way each, as R5 has them for every
+    /// restriction. Where a via way is of several edges, which
+    /// other streets, stops or park-and-rides cut it in, R5 has one of
+    /// them, and a restriction that is not this one: there is no order of
+    /// its edges to read this one in (`Router::via_fresh`).
+    pub(crate) fn via_is_by_way(&self, net: &StreetNetwork) -> bool {
+        let way = |e: u32| net.pair_way[e as usize / 2];
+        self.via_edges.windows(2).all(|w| way(w[0]) != way(w[1]))
+    }
+}
+
 #[cfg(test)]
 impl Rule<'_> {
     /// All of its edges: the one it is from, the via edges and the one onto
@@ -795,14 +807,16 @@ mod tests {
         net.reverse_restrictions.push(r.rule());
         net.restriction_starts = vec![[e[0], 0]].into();
         net.edge_flags[e[0] as usize] |= crate::street::flags::RESTRICTION_START;
+        // (two via ways, which the grid has as one)
+        let way = std::mem::replace(&mut net.pair_way[e[2] as usize / 2], 9);
         let mut scratch = Vec::new();
         let on = |c: f64| (C as f64 * 1e-3, c * 1e-3);
         let split = |p: (f64, f64), scratch: &mut Vec<u32>| {
             crate::street::link::find_split(&net, p.0, p.1, Mode::Car, scratch).unwrap()
         };
         let (o, d) = (split(on(0.5), &mut scratch), split(on(3.5), &mut scratch));
-        let seconds = |fresh: Option<HashMap<u64, bool>>| {
-            let mut router = Router::new(&net, Mode::Car, Req::new(3.6, 12.0, 2), false);
+        let seconds = |net: &StreetNetwork, fresh: Option<HashMap<u64, bool>>| {
+            let mut router = Router::new(net, Mode::Car, Req::new(3.6, 12.0, 2), false);
             router.time_limit = 3600;
             router.via_fresh = fresh;
             router.set_origin_split(o);
@@ -811,21 +825,36 @@ mod tests {
             let last = router.final_state(&d).unwrap();
             (router.states[last as usize].dur, router.via_used.clone())
         };
-        let (built, used) = seconds(Some(HashMap::new()));
-        assert_eq!(seconds(None).0, built);
+        let (built, used) = seconds(&net, Some(HashMap::new()));
+        assert_eq!(seconds(&net, None).0, built);
         // the restriction's array reversed: the straight way is open
-        let (reversed, used_rev) = seconds(Some(HashMap::from([(7, true)])));
+        let (reversed, used_rev) = seconds(&net, Some(HashMap::from([(7, true)])));
         assert!(reversed < built, "{reversed} {built}");
         // the checks whose outcome depends on the order were recorded
         assert!(used.iter().all(|&b| !b) && !used.is_empty());
         assert!(used_rev.iter().all(|&b| b) && !used_rev.is_empty());
         // a reverse search reverses the array on every check
-        let mut back = Router::new(&net, Mode::Car, Req::new(3.6, 12.0, 2), true);
-        back.time_limit = 3600;
-        back.via_fresh = Some(HashMap::new());
-        assert!(back.set_egress_origin(d));
-        back.route();
-        assert!(back.via_fresh.as_ref().unwrap().contains_key(&7));
+        let back = |net: &StreetNetwork, fresh, choices| {
+            let mut back = Router::new(net, Mode::Car, Req::new(3.6, 12.0, 2), true);
+            back.time_limit = 3600;
+            (back.via_fresh, back.via_choices) = (fresh, choices);
+            assert!(back.set_egress_origin(d));
+            back.route();
+            let to: Vec<_> = back.states.iter().map(|s| (s.vertex, s.dur)).collect();
+            (to, back.via_fresh, back.via_used, back.unsupported)
+        };
+        let reversing = back(&net, Some(HashMap::new()), None);
+        assert!(reversing.1.unwrap().contains_key(&7));
+        let stated = back(&net, None, Some(Vec::new()));
+
+        // but not one of a via way that is cut in two edges, which every
+        // search reads as it is stated, whatever ran before
+        net.pair_way[e[2] as usize / 2] = way;
+        for fresh in [None, Some(HashMap::new()), Some(HashMap::from([(7, true)]))] {
+            assert_eq!(seconds(&net, fresh.clone()), (built, Vec::new()));
+            let of_one_way = back(&net, fresh.clone(), None);
+            assert_eq!(of_one_way, (stated.0.clone(), fresh, Vec::new(), None));
+        }
     }
 
     /// The ways a restriction goes along, edge by edge, each of which starts
