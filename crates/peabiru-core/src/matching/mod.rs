@@ -281,7 +281,7 @@ fn one_trace(
         return Ok(out);
     }
     // the points in gaps are filled in here, the others below
-    let gap = |out: &mut MatchedTrace, first: usize, last: usize| {
+    let gap = |out: &mut MatchedTrace, first: usize, last: usize| -> Result<(), RouteError> {
         let stretch = out.stretches.len() as u32 + 1;
         let line: Line = trace.points[first..=last]
             .iter()
@@ -300,7 +300,7 @@ fn one_trace(
             stretch,
             first_point: first as u32 + 1,
             last_point: last as u32 + 1,
-            distance: java_round(line_length_raw(&line)) as i32,
+            distance: whole(java_round(line_length_raw(&line)), "metres", trace)?,
             geometry: if p.drop_geometry {
                 Vec::new()
             } else {
@@ -308,22 +308,36 @@ fn one_trace(
             },
             ..MatchedStretch::default()
         });
+        Ok(())
     };
     let mut done: Option<usize> = None;
     for d in drives(net, &trace.points, &rules, &p.cancel)? {
         let (first, last) = (d.first, d.last());
         // up to the first point of the drive, which is the drive's
         if done.is_some() || first > 0 {
-            gap(&mut out, done.unwrap_or(0), first);
+            gap(&mut out, done.unwrap_or(0), first)?;
             out.points.truncate(first);
         }
         done = Some(last);
-        matched(net, trace, i, p, &d, &mut out);
+        matched(net, trace, i, p, &d, &mut out)?;
     }
     if done.map_or(true, |last| last + 1 < n) {
-        gap(&mut out, done.unwrap_or(0), n - 1);
+        gap(&mut out, done.unwrap_or(0), n - 1)?;
     }
     Ok(out)
+}
+
+/// A total as the tables have it; an error when it is more than they hold,
+/// which takes a trace of 53 times round the Earth.
+fn whole(total: i64, what: &str, trace: &Trace) -> Result<i32, RouteError> {
+    i32::try_from(total).map_err(|_| {
+        RouteError::Invalid(format!(
+            "trace \"{}\" has a stretch of {total} {what}, more than the {} there is room for: cut \
+             the trace",
+            trace.id,
+            i32::MAX
+        ))
+    })
 }
 
 /// A line of one point has it twice.
@@ -342,8 +356,11 @@ fn matched(
     p: &MatchParams,
     drive: &Drive,
     out: &mut MatchedTrace,
-) {
+) -> Result<(), RouteError> {
     let path = path_of(net, drive);
+    // before they are added up along the way
+    let total = |f: fn(&PathStep) -> i32| path.steps.iter().map(|s| i64::from(f(s))).sum();
+    whole(total(|s| s.seconds), "seconds", trace)?;
     let lines: Vec<Line> = (0..path.steps.len()).map(|k| path.line(net, k)).collect();
     let progress = path.progress(&lines);
     let (seconds, metres) = progress[progress.len() - 1];
@@ -369,7 +386,7 @@ fn matched(
         matched: true,
         first_point: drive.first as u32 + 1,
         last_point: drive.last() as u32 + 1,
-        distance: java_round(metres) as i32,
+        distance: whole(java_round(metres), "metres", trace)?,
         duration: Some(seconds),
         geometry,
         edge_ids: drive.edges.clone(),
@@ -394,6 +411,7 @@ fn matched(
             matched_lat: Some(matched_lat),
         });
     }
+    Ok(())
 }
 
 /// The drive as a path along the streets.

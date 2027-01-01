@@ -43,9 +43,11 @@ pub(crate) fn split_to_split_line(net: &StreetNetwork, o: &Split, d: &Split) -> 
 }
 
 /// `Utils.getLinestringLength`: the haversine metres of every segment
-/// (R5's `GeometryUtils.distance`), summed and rounded (`Math.round`).
+/// (R5's `GeometryUtils.distance`), summed and rounded (`Math.round`); the
+/// most an `i32` holds when it is more, as of the line of a feed that goes to
+/// and fro over the Earth.
 pub(crate) fn line_length_m(line: &[[f64; 2]]) -> i32 {
-    java_round(line_length_raw(line)) as i32
+    i32::try_from(java_round(line_length_raw(line))).unwrap_or(i32::MAX)
 }
 
 /// [`line_length_m`] before rounding.
@@ -121,5 +123,13 @@ mod tests {
         assert_eq!(minutes_1dp(1234), 20.6);
         assert_eq!(clock(14 * 3600 + 5 * 60 + 7), "14:05:07");
         assert_eq!(clock(25 * 3600), "25:00:00");
+    }
+
+    #[test]
+    fn lengths_end_at_the_most_there_is_room_for() {
+        let fro = |n: usize| -> Line { (0..n).map(|k| [90.0 * (k % 2) as f64, 0.0]).collect() };
+        // a quarter of the Earth is 10,002 km
+        assert_eq!(line_length_m(&fro(201)), 2_000_393_414);
+        assert_eq!(line_length_m(&fro(221)), i32::MAX);
     }
 }

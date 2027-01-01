@@ -430,6 +430,40 @@ fn what_is_refused() {
     ));
 }
 
+/// Totals that the tables have no room for are errors, in a gap and along the
+/// streets; what there is room for is right.
+#[test]
+fn totals_beyond_what_there_is_room_for() {
+    let net = blocks().network(false);
+    let fro = |n: usize| -> Trace {
+        let points = (0..n).map(|k| (0.0, if k % 2 == 0 { -45.0 } else { 45.0 }));
+        Trace::new("to and fro", points.collect())
+    };
+    let p = MatchParams::default();
+    let most = match_trace(&net, &[fro(201)], &p).unwrap();
+    assert_eq!(most[0].stretches[0].distance, 2_000_393_414);
+    let why = "trace \"to and fro\" has a stretch of 2200432756 metres, more than the 2147483647";
+    refused(&net, &[fro(221)], &p, why);
+
+    // to and fro a street of 90 km at 1 cm/s
+    let mut town = Town::default();
+    town.way("highway=residential", &[(0.0, 0.0), (90_000.0, 0.0)]);
+    let net = town.network(false);
+    let ends = [(100.0, 0.0), (89_900.0, 0.0)];
+    let points: Vec<At> = (0..300).map(|k| ends[k % 2]).collect();
+    let mut p = MatchParams::default();
+    p.scenario.car_speed_scale = 0.001;
+    let most = match_trace(&net, &[trace(&points[..200])], &p).unwrap();
+    assert_eq!(parts(&most[0]), [(true, 1, 200)]);
+    assert!(most[0].stretches[0].duration.unwrap() > 1_900_000_000);
+    refused(
+        &net,
+        &[trace(&points)],
+        &p,
+        " seconds, more than the 2147483647",
+    );
+}
+
 /// The least accuracy there is, and the nearest street one with no way to it.
 #[test]
 fn the_least_accuracy() {
