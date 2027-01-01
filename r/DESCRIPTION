@@ -85,6 +85,7 @@ Depends:
 Imports:
     tibble (>= 3.0.0)
 Suggests:
+    bit64,
     data.table,
     knitr,
     rmarkdown,
