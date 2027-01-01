@@ -850,6 +850,7 @@ fn way_between<'a>(
     }
     let ask = Ask {
         starts: &starts,
+        walked: off_street_s(&os, way.router.req.walk),
         to: &ds,
         there,
         limit: latest,

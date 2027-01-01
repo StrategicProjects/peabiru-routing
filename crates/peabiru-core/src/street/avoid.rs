@@ -20,6 +20,11 @@
 //!   them, over all streets but the ferries that are banned, takes no longer
 //!   than the way out and the way in together, it goes that way.
 //!
+//! These seconds are those driven. The clock of the search starts with the
+//! walk from the origin to its street, which is on neither side of what is
+//! compared: how fast one walks changes no trip, but for the limit when it is
+//! from point to point.
+//!
 //! There is no such trip when a cut off point has no way out (or in) within
 //! the limit, nor when none of its points is cut off.
 //!
@@ -49,6 +54,8 @@ pub(crate) struct Ask<'a> {
     /// The start states of the search: a directed edge, and the seconds to
     /// its end.
     pub(crate) starts: &'a [(u32, i32)],
+    /// Those of them that are not driven: of the walk to the street.
+    pub(crate) walked: i32,
     pub(crate) to: &'a Split,
     /// The ends of the destination's street that it is at.
     pub(crate) there: AtEnds,
@@ -362,14 +369,18 @@ pub(crate) fn with_ways_out(
     let Some(out) = end(&g, &starts, false, ask.ban, below) else {
         return Ok(None);
     };
-    let Some(into) = end(&g, &seeds, true, ask.ban, below) else {
+    // (what is left of the limit when the car starts)
+    let walked = ask.walked.max(0) as u32;
+    let Some(into) = end(&g, &seeds, true, ask.ban, below.saturating_sub(walked)) else {
         return Ok(None);
     };
+    // on the clock of `starts`, as the straight trip is
     let both = match (&out.cut_off, &into.cut_off) {
         (None, None) => return Ok(None),
         (a, b) => {
-            let secs = |x: &Option<(u32, _)>| x.as_ref().map_or(0, |x| x.0);
-            secs(a).saturating_add(secs(b))
+            let secs = |x: &Option<(u32, _)>| x.as_ref().map(|x| x.0);
+            let out = secs(a).unwrap_or(walked);
+            out.saturating_add(secs(b).unwrap_or(0))
         }
     };
     // (its tables are of the whole network, and the hierarchy does without)

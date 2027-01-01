@@ -7,7 +7,7 @@
 use super::*;
 use crate::itinerary::geom::off_street_s;
 use crate::itinerary::via::ViaOrders;
-use crate::itinerary::{direct_way, DirectRoute, Drive, ItineraryParams};
+use crate::itinerary::{direct_way, DirectRoute, DirectWay, Drive, ItineraryParams};
 use crate::street::car_hierarchy::check::cost;
 use crate::street::car_hierarchy::tests::router;
 use crate::street::car_hierarchy::tests::{below, chance, places, random_network, with_marks};
@@ -119,8 +119,8 @@ fn large_by_hand(net: &StreetNetwork, ban: u8, large: usize) -> Vec<bool> {
     sizes.iter().map(is_large).collect()
 }
 
-/// What the words say a trip takes: its seconds to where the destination
-/// meets the street.
+/// What the words say a trip takes: the seconds driven, from where the
+/// origin meets its street to where the destination does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Said {
     /// It keeps the ban all the way.
@@ -200,14 +200,20 @@ impl<'a> Reference<'a> {
     }
 
     /// The states that a trip starts in, and those that it ends from, with
-    /// their seconds.
-    fn ends(&self, starts: &[(u32, i32)], to: &Split, there: AtEnds) -> [Vec<(usize, u64)>; 2] {
+    /// the seconds driven before and after: those of `starts` have a walk of
+    /// `walked` seconds before them, which no word is about.
+    fn ends(
+        &self,
+        (starts, walked): (&[(u32, i32)], u64),
+        to: &Split,
+        there: AtEnds,
+    ) -> [Vec<(usize, u64)>; 2] {
         let net = self.net;
         let open = |e: u32| net.edge_flags[e as usize] & ALLOWS_CAR != 0;
         let starts = starts.iter().filter(|s| open(s.0)).map(|&(e, secs)| {
             let state = entered(net, e, Vec::new());
             let i = self.states.iter().position(|s| *s == state).unwrap();
-            (i, secs as u64)
+            (i, secs as u64 - walked)
         });
         let mut ends = Vec::new();
         for (side, onto) in [to.edge, to.edge + 1].into_iter().enumerate() {
@@ -258,7 +264,7 @@ impl<'a> Reference<'a> {
         (gates.collect(), least, true)
     }
 
-    /// A trip under one ban, of `limit` seconds at most.
+    /// A trip under one ban, driven for `limit` seconds at most.
     fn trip(&self, [starts, ends]: &[Vec<(usize, u64)>; 2], ban: u8, limit: u64) -> Said {
         let kept = self.fastest(starts, ends, ban);
         if kept <= limit {
@@ -333,11 +339,17 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
                 for ban in 1..SETS as u8 {
                     let mut r = router(&net, &o, heading, 0);
                     let starts = r.starts();
-                    let ends = said.ends(&starts, &d, there);
+                    let walked = off_street_s(&o, r.req.walk);
+                    let ends = said.ends((&starts, walked as u64), &d, there);
                     let free = said.trip(&ends, ban, FAR - 1);
                     let close = free.secs().map_or(50, |s| s as usize + 2);
-                    for limit in [0, 1 + below(&mut rng, close) as i32] {
-                        let most = if limit == 0 { FAR - 1 } else { limit as u64 };
+                    for limit in [0, walked + 1 + below(&mut rng, close) as i32] {
+                        // (that of the clock, which starts with the walk)
+                        let most = if limit == 0 {
+                            FAR - 1
+                        } else {
+                            (limit - walked) as u64
+                        };
                         let want = said.trip(&ends, ban, most);
                         if matches!(want, Said::Kept(_)) {
                             seen.note(want);
@@ -346,6 +358,7 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
                         seen.note(want);
                         let ask = Ask {
                             starts: &starts,
+                            walked,
                             to: &d,
                             there,
                             limit,
@@ -359,7 +372,7 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
                                 h.is_some()
                             );
                             let got = with_ways_out(&net, h, &ask).expect("a good hierarchy");
-                            let secs = got.as_ref().map(|t| t.secs as u64);
+                            let secs = got.as_ref().map(|t| (t.secs - walked) as u64);
                             assert_eq!(secs, want.secs(), "{about}: {want:?}");
                             let Some(trip) = got else { continue };
                             let start = *starts.iter().find(|x| x.0 == trip.edges[0]).unwrap();
@@ -468,6 +481,7 @@ fn trips_give_up_as_little_as_can_be() {
             if chance(&mut rng, 3) {
                 p.max_trip_duration = 1 + below(&mut rng, 6) as i32;
             }
+            p.walk_speed = [3.6, 0.5, 500.0][below(&mut rng, 3)];
             let mut scratch = Vec::new();
             let (Some(os), Some(ds)) = (
                 find_split_driving(&net, o.0, o.1, &mut scratch),
@@ -487,14 +501,13 @@ fn trips_give_up_as_little_as_can_be() {
                 .then(|| os.edge + u32::from(net.edge_flags[os.edge as usize] & ALLOWS_CAR == 0));
             let r = router(&net, &os, heading, 0);
             let starts = r.starts();
-            let ends = said.ends(&starts, &ds, at_ends(&net, &ds));
-            let straight = r.along_segment(&os, &ds).map(|a| (a.edge, a.dur as u64));
+            // all of it is of what is driven, however fast one walks
+            let walked = off_street_s(&os, r.req.walk) as u64;
+            let ends = said.ends((&starts, walked), &ds, at_ends(&net, &ds));
+            let straight = r.along_segment(&os, &ds);
+            let straight = straight.map(|a| (a.edge, a.dur as u64 - walked));
             let straight = straight.filter(|a| heading.map_or(true, |h| h == a.0));
-            // the limit is of what is driven, and these seconds have those
-            // on foot to the street before it
-            let off = off_street_s(&ds, r.req.walk) as u64;
-            let limit = (p.max_trip_duration.min(p.max_car_time) * 60) as u64
-                + off_street_s(&os, r.req.walk) as u64;
+            let limit = (p.max_trip_duration.min(p.max_car_time) * 60) as u64;
             for ban in 1..SETS as u8 {
                 let mut want = (Said::None, 0);
                 for up in given_up(ban) {
@@ -522,7 +535,11 @@ fn trips_give_up_as_little_as_can_be() {
                     let via = &mut ViaOrders::default();
                     let way = direct_way(net, &p, o, d, &mut scratch, via, Some(drive)).unwrap();
                     let about = format!("seed {seed}, {o:?} to {d:?}, ban {ban}: {want:?}");
-                    let got = way.as_ref().map(|w| w.seconds() as u64 - off);
+                    let off = |w: &DirectWay| {
+                        let walk = w.router.req.walk;
+                        off_street_s(&w.origin, walk) + off_street_s(&w.destination, walk)
+                    };
+                    let got = way.as_ref().map(|w| (w.seconds() - off(w)) as u64);
                     assert_eq!(got, want.0.secs(), "{about}");
                     let Some(way) = way else { continue };
                     assert_eq!(way.given_up, want.1, "{about}");
@@ -551,4 +568,56 @@ fn trips_give_up_as_little_as_can_be() {
     println!("{seen:?}, {all_kept} without any of it, {along} along a street");
     assert!(seen.kept > 2_000 && seen.ways_out > 200 && seen.near > 50 && seen.none > 50);
     assert!(seen.given_up[1..].iter().all(|&n| n > 50));
+}
+
+/// How fast one walks to the streets and from them changes neither which
+/// pairs of the directions have a trip nor the seconds of any, whatever they
+/// keep off, with the hierarchy and without.
+#[test]
+fn the_walking_speed_changes_no_drive() {
+    let mut kept = 0;
+    for seed in 1..=20u64 {
+        let mut rng = Rng(u64::wrapping_mul(seed, 0xe703_7ed1_a0b4_28db));
+        let (size, large) = (7 + below(&mut rng, 2), 2 + below(&mut rng, 40));
+        let mut net = town(&mut rng, size, large);
+        let plain = net.clone();
+        let (h, _) = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
+        net.car_hierarchy = Some(std::sync::Arc::new(h));
+        let span = 0.002 * (size - 1) as f64;
+        for _ in 0..40 {
+            let point = |rng: &mut Rng| (-8.0 + rng.unit() * span, -34.9 + rng.unit() * span);
+            let (o, d) = (point(&mut rng), point(&mut rng));
+            let minutes = if chance(&mut rng, 3) { 1 } else { 120 };
+            for ban in 1..SETS as u8 {
+                let mut all = Vec::new();
+                for net in [&plain, &net] {
+                    for walk_speed in [3.6, 1.0, 5.0, 500.0] {
+                        let p = ItineraryParams {
+                            mode: Mode::Car,
+                            walk_speed,
+                            max_trip_duration: minutes,
+                            avoid: RoadFeature::of_marks(ban),
+                            ..ItineraryParams::default()
+                        };
+                        let drive = Drive {
+                            bearing: None,
+                            search: net.car_hierarchy.is_none(),
+                        };
+                        let via = &mut ViaOrders::default();
+                        let way = direct_way(net, &p, o, d, &mut Vec::new(), via, Some(drive));
+                        all.push(way.unwrap().map(|w| {
+                            let walk = w.router.req.walk;
+                            let off =
+                                off_street_s(&w.origin, walk) + off_street_s(&w.destination, walk);
+                            (w.seconds() - off, w.given_up)
+                        }));
+                    }
+                }
+                let about = format!("seed {seed}, {o:?} to {d:?}, ban {ban}: {all:?}");
+                assert!(all.iter().all(|x| *x == all[0]), "{about}");
+                kept += usize::from(all[0].is_some_and(|x| x.1 == 0));
+            }
+        }
+    }
+    assert!(kept > 2_000, "{kept}");
 }
