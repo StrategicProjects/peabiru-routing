@@ -132,7 +132,9 @@ for street legs).
 driver is told along a trip by car, see
 [Driving directions](driving-directions.md). On a large network, build it
 with `carHierarchy: true` for car trips that take milliseconds: see
-[Large networks](driving-directions.md#large-networks).
+[Large networks](driving-directions.md#large-networks). To keep car trips off
+tolls, ferries or unpaved streets, see
+[Tolls, ferries and unpaved streets](driving-directions.md#tolls-ferries-and-unpaved-streets).
 
 ## Fares
 

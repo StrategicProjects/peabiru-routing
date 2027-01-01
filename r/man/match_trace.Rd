@@ -130,7 +130,9 @@ part of;
 
 With \code{output = "directions"}, one row per maneuver of each stretch along
 the streets: \code{stretch} and the columns of \code{\link[=driving_directions]{driving_directions()}} from
-\code{step} on. With \code{format = "osrm"}, one row per trace: \code{trace_id} and
+\code{step} on, those of tolls, ferries and unpaved streets included on a
+network built with \code{road_features = TRUE} (\code{not_avoided} is always \code{""}:
+the way is that of the trace). With \code{format = "osrm"}, one row per trace: \code{trace_id} and
 \code{osrm}, the JSON text.
 
 Tables are tibbles by default; \code{options(peabiru.output = "data.frame")} gives base \code{data.frame}s and \code{options(peabiru.output = "data.table")} gives \code{data.table}s (see \link{peabiru-package}). An \code{sf} result keeps its geometry column and EPSG:4326 and takes the same data frame class: an \code{sf} tibble, a plain \code{sf} data frame, or, with "data.table", an \code{sf} \code{data.table} where the section "Class of the results" of \link{peabiru-package} says so. With "data.table", all are

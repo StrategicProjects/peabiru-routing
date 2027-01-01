@@ -35,7 +35,7 @@ package's documentation is at
 
 | Function | What it computes |
 |---|---|
-| `build_network()` | a network from one `.pbf`, any number of GTFS feeds and an optional elevation raster (`.tif`); with `cache = TRUE`, kept in the data directory and read from there next time; with `street_names = TRUE`, with the names of the streets; with `car_hierarchy = TRUE`, with the car trips prepared, for networks as large as a country; with `car_only = TRUE`, with the streets of cars alone |
+| `build_network()` | a network from one `.pbf`, any number of GTFS feeds and an optional elevation raster (`.tif`); with `cache = TRUE`, kept in the data directory and read from there next time; with `street_names = TRUE`, with the names of the streets; with `car_hierarchy = TRUE`, with the car trips prepared, for networks as large as a country; with `car_only = TRUE`, with the streets of cars alone; with `road_features = TRUE`, knowing its tolls, ferries and unpaved streets; with `surface_speeds`, with cars slower on bad surfaces |
 | `save_network()`, `load_network()`, `verify_network()` | a built network kept in a file, and read back in a fraction of the time of building it, or with `mappable = TRUE` used from the file without reading it whole; and the check of all of a file |
 | `travel_time_matrix()` | travel times by `"WALK"`, `"BICYCLE"`, `"CAR"` or public transport (`"TRANSIT"` or any of its modes, reached by walking, bicycle or car), with percentiles over a departure window |
 | `accessibility()` | opportunities reachable from each origin, with five decay functions |
@@ -43,7 +43,7 @@ package's documentation is at
 | `arrival_travel_time_matrix()` | the latest trip that arrives by a given time |
 | `isochrone()` | the areas or street segments reached within each cutoff |
 | `detailed_itineraries()` | the legs of each trip, with their lines (the fastest trip, or the alternatives) |
-| `driving_directions()` | what a driver is told along the fastest car trip: maneuvers, streets, metres and seconds between them, as a table or as a route answer of OSRM |
+| `driving_directions()` | what a driver is told along the fastest car trip: maneuvers, streets, metres and seconds between them, as a table or as a route answer of OSRM; off tolls, ferries or unpaved streets with `avoid` |
 | `match_trace()`, `read_trace()` | map matching: the streets that lines and GPS traces (tables of points, `sf`, GPX, KML, GeoJSON, CSV) follow by car, as a route, point by point or as driving directions |
 | `setup_fare_structure()`, `read_fare_structure()`, `write_fare_structure()` | fare structures, which the routing functions take as `fare_structure` |
 | `pareto_frontier()` | the trade-off between travel time and fare |

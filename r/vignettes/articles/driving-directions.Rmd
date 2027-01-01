@@ -174,6 +174,52 @@ to 20% smaller:
 | With the car hierarchy | 561 MB, 450 MB | 1.32 GB, 1.23 GB | 117 MB, 65 MB |
 | Without it | 318 MB, 213 MB | | 75 MB, 27 MB |
 
+## Tolls, ferries and unpaved streets
+
+A network built with `road_features = TRUE` knows which streets have a toll,
+which are unpaved, and the ferries that take cars, which become ways to go. Its
+directions say how many metres of each there are, and `avoid` keeps trips off any
+of `"toll"`, `"ferry"` and `"unpaved"`:
+
+```{r avoid}
+marked <- build_network(streets, n_threads = 2, street_names = TRUE,
+                        road_features = TRUE)
+off <- driving_directions(marked, points[1, ], points[21, ],
+                          avoid = c("toll", "unpaved"),
+                          drop_geometry = TRUE, n_threads = 2)
+colSums(off[, c("distance", "toll_distance", "ferry_distance", "unpaved_distance")])
+unique(off$not_avoided)
+```
+
+(No street of the sample has any of the three.) It is a ban, however much longer
+the way is. The streets of the two points may have what is avoided, and so may
+the fastest way out of a place that has nothing else around it. When there is
+still no trip within the time limits, as few as possible are given up, tolls
+first and unpaved streets last, and `not_avoided` says which: `"toll"`, or
+`"toll;ferry"` for two.
+
+[`detailed_itineraries()`](../reference/detailed_itineraries.html) takes `avoid`
+too, with `mode = "CAR"`, and has the same four columns, of the whole trip. The
+travel time matrices, `accessibility()`, `isochrone()`, `trip_options()` and
+`match_trace()` avoid nothing, but may take the ferries.
+
+Many streets have no tag of their surface in OpenStreetMap, above all in the
+countryside. They are taken for unpaved by their class and by how many streets
+there are around them, which is a guess: the help of
+[`build_network()`](../reference/build_network.html) has the rule.
+
+### Slower on bad surfaces
+
+With `surface_speeds = TRUE` cars are slower on rough paving, cobblestones,
+gravel, earth and sand, and no faster than the `smoothness` of a street lets
+them, in every function. The values are peabiru's own choice and can be replaced
+one by one:
+
+```{r surface}
+slower <- build_network(streets, n_threads = 2, street_names = TRUE,
+                        surface_speeds = c(gravel = 0.5, cobble = 0.6, paved = 0.9))
+c(seconds(every), seconds(slower))
+```
 
 ## The format of OSRM
 

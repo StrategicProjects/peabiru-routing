@@ -34,7 +34,8 @@ detailed_itineraries(
   drop_geometry = FALSE,
   osm_link_ids = FALSE,
   output_dir = NULL,
-  ride_details = FALSE
+  ride_details = FALSE,
+  avoid = NULL
 )
 }
 \arguments{
@@ -185,6 +186,12 @@ when the trip has none. It needs no geometry (it works with
 \code{osm_link_ids = TRUE} as well the two stop columns appear once, with
 \code{osm_id_list} and \code{edge_id_list} after the seven. Defaults to \code{FALSE}.
 See "The stops a ride passes".}
+
+\item{avoid}{A character vector, what the trips by car keep off: any of
+\code{"toll"}, \code{"ferry"} and \code{"unpaved"}, or \code{NULL} (the default) for nothing. It
+needs \code{mode = "CAR"} and a network built with
+\code{build_network(road_features = TRUE)}; anything else is an error. See
+"Avoiding tolls, ferries and unpaved streets".}
 }
 \value{
 With \code{drop_geometry = FALSE}, an \code{sf} of \code{LINESTRING}s in
@@ -199,7 +206,12 @@ network with frequency-based trips, also \code{expected_wait} (after
 \code{wait}; see "Frequency-based trips"); with a
 \code{fare_structure}, also \code{total_fare} (after \code{total_distance}) and
 \code{cumulative_fare} (after \code{mode}), the fare paid up to the end of the
-leg. Pairs without an itinerary have no rows. With \code{output_dir},
+leg. On a network built with \code{road_features = TRUE}, four more columns after
+\code{route}: \code{toll_distance}, \code{ferry_distance} and \code{unpaved_distance}, the
+metres of the whole trip by car that have a toll, are on a ferry and are
+unpaved (\code{NA} for any other trip), and \code{not_avoided}, what \code{avoid} asked
+for and could not be avoided, its names with \verb{;} between them, as in
+\code{"toll;ferry"}, and \code{""} when nothing was given up. Pairs without an itinerary have no rows. With \code{output_dir},
 one CSV file per pair with itineraries is written,
 \verb{from_<origin id>_to_<destination id>.csv} (the geometry as WKT text), and \code{output_dir} is returned.
 
@@ -285,6 +297,26 @@ whatever the other pairs, the threads or the earlier calls, and a
 warning, once per call, names the pairs whose itineraries the other
 order of those via ways would change (on Porto Alegre, about 1 pair in
 200).
+}
+
+\section{Avoiding tolls, ferries and unpaved streets}{
+
+On a network built with \code{build_network(road_features = TRUE)}, \code{avoid} keeps
+the trips by car off any of \code{"toll"}, \code{"ferry"} and \code{"unpaved"}. It is a ban, however
+much longer the way is, with three exceptions:
+\itemize{
+\item the streets that the two points are on may have any of them;
+\item a point may have nothing else around it, as a farm on an unpaved road
+has: the car then takes the fastest way out to the rest of the streets, and
+the ban holds from there on. The same goes, backwards, for a destination.
+Those ways take no ferry that is to be avoided;
+\item when there is still no trip within the time limits, as few of them as
+possible are given up, tolls before ferries and ferries before unpaved
+streets. \code{not_avoided} says which.
+}
+
+It goes with \code{mode = "CAR"} alone: with another mode, or with public
+transport, it is an error.
 }
 
 \section{The stops a ride passes}{

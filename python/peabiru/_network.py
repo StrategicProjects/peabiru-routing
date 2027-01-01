@@ -8,11 +8,13 @@ import re
 import sys
 import time
 import warnings
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+
+import numpy as np
 
 from . import _peabiru
 from ._assign import assign_n_threads
-from ._checks import assert_flag, assert_string, fail_assert, scalar
+from ._checks import assert_flag, assert_string, fail_assert, is_number, scalar
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -75,7 +77,9 @@ class Network:
             ``car_hierarchy`` (whether its car trips were prepared when it
             was built, with the ``car_hierarchy`` of
             [`build_network()`][peabiru.build_network]); ``car_only``
-            (whether it was built for cars alone); ``feeds`` (the
+            (whether it was built for cars alone); ``road_features`` (whether
+            it knows its tolls, ferries and unpaved streets, with the
+            ``road_features`` of ``build_network()``); ``feeds`` (the
             GTFS feed ids), ``stops``, ``patterns``, ``services`` and
             ``frequencies`` (whether any trip is frequency-based) of the
             public transport layer.
@@ -94,9 +98,14 @@ class Network:
         i = self.info()
         kept = [
             what
-            for key, what in (("street_names", "street names"), ("car_hierarchy", "the car hierarchy"))
+            for key, what in (
+                ("street_names", "street names"),
+                ("car_hierarchy", "the car hierarchy"),
+                ("road_features", "road features"),
+            )
             if i[key]
         ]
+        kept = [", ".join(kept[:-1]), *kept[-1:]] if len(kept) > 1 else kept
         lines = [
             "<peabiru.Network>",
             f"  data path: {self.data_path}",
@@ -169,8 +178,8 @@ def save_network(network: Network, path: PathLike, mappable: bool = False) -> st
     A network built with ``street_names=True`` keeps its names in the
     file, which is then in format 2; one built with
     ``car_hierarchy=True`` keeps the hierarchy, in format 3, with or
-    without names, as does one built with ``car_only=True``; any other is
-    in format 1. With ``mappable=True`` any network is in format 4.
+    without names, as does one built with ``car_only=True`` or
+    ``road_features=True``; any other is in format 1. With ``mappable=True`` any network is in format 4.
     peabiru 0.1.10 and earlier read format 1 only.
 
     The file is about as large as the network is in memory (tens of
@@ -371,6 +380,30 @@ def assert_network(x: Any) -> None:
         )
 
 
+_SURFACE_FACTORS = ("paved", "rough_paved", "cobble", "compacted", "gravel", "earth", "soft")
+_SMOOTHNESS_SPEEDS = ("intermediate", "bad", "very_bad", "horrible", "very_horrible", "impassable")
+
+
+def _surface_speeds(x: Any) -> Optional[List[Tuple[str, float]]]:
+    """The values of ``surface_speeds``: ``None`` for False, or those to
+    replace in the table of the engine (none for True)."""
+    if isinstance(x, (bool, np.bool_)):
+        return [] if x else None
+    if not isinstance(x, Mapping) or not x:
+        fail_assert("surface_speeds", "Must be True, False or a dict of the values to replace", TypeError)
+    values = []
+    for name, value in x.items():
+        if name not in _SURFACE_FACTORS + _SMOOTHNESS_SPEEDS:
+            names = ", ".join(_SURFACE_FACTORS + _SMOOTHNESS_SPEEDS)
+            raise ValueError(f"'surface_speeds' has no value named \"{name}\": the names are {names}.")
+        is_factor = name in _SURFACE_FACTORS
+        if not is_number(value) or not value > 0 or (is_factor and value > 1):
+            what = "a factor above 0 and up to 1" if is_factor else "a speed above 0 km/h"
+            raise ValueError(f"'surface_speeds': {name} must be {what}, not {value}.")
+        values.append((name, float(value)))
+    return values
+
+
 def build_network(
     data_path: PathLike,
     verbose: bool = False,
@@ -382,6 +415,8 @@ def build_network(
     street_names: bool = False,
     car_hierarchy: bool = False,
     car_only: bool = False,
+    road_features: bool = False,
+    surface_speeds: Union[bool, Mapping[str, float]] = False,
 ) -> Network:
     """Build a transport network.
 
@@ -486,6 +521,14 @@ def build_network(
     car_only : bool, default False
         Whether to keep only the streets a car may use, for a smaller
         network on which only car trips can be computed (see the Notes).
+    road_features : bool, default False
+        Whether to record which streets have a toll, are ferries or are
+        unpaved, and to let cars take the ferries, for car trips to say how
+        many metres of each they have and to avoid them (see the Notes).
+    surface_speeds : bool or dict, default False
+        ``True`` slows cars down by the surface of the streets; a dict, such
+        as ``{"gravel": 0.7}``, does it with some values of its table replaced
+        (see the Notes).
 
     Returns
     -------
@@ -495,8 +538,9 @@ def build_network(
     Raises
     ------
     ValueError
-        When ``data_path`` has no ``.pbf`` file or more than one, or
-        ``elevation`` is not one of the choices.
+        When ``data_path`` has no ``.pbf`` file or more than one,
+        ``elevation`` is not one of the choices, or ``surface_speeds`` has a
+        name that its table does not, or a value out of range.
     RuntimeError
         When a file cannot be read, a GTFS feed has errors of priority
         ``"HIGH"``, or the elevation raster is not one peabiru reads.
@@ -553,6 +597,46 @@ def build_network(
     ``.pbf`` file in a directory without them. A ``.tif`` raster is not used,
     since slopes do not change the times of cars.
 
+    With ``road_features=True`` the network knows which streets have a toll,
+    which are ferries and which are unpaved. On such a network
+    [`driving_directions()`][peabiru.driving_directions], the directions of
+    [`match_trace()`][peabiru.match_trace] and
+    [`detailed_itineraries()`][peabiru.detailed_itineraries] say how many
+    metres of each there are, and the argument ``avoid`` of the first and the
+    last keeps car trips off them.
+
+    - A toll is an OpenStreetMap way with ``toll=yes``. Toll booths on a way
+      without that tag do not count.
+    - Ferries are the ways with ``route=ferry``, which become streets for cars
+      alone: those whose ``motorcar``, ``motor_vehicle``, ``vehicle`` or
+      ``access`` tag, the first there is, lets cars on, and those with none of
+      them, unless they name only people on foot or by bicycle. A crossing
+      takes the time of its ``duration`` tag; without one it is made at 10 km/h
+      when it is shorter than 2 km, at 20 km/h below 8 km and at 30 km/h from
+      there on. No wait is added, and no point is linked to a ferry. Every
+      function may take them by car, so times and ways can change where there
+      is one, with nothing to avoid.
+    - Unpaved are the streets whose ``surface`` tag (or ``tracktype``, without
+      it) is compacted earth, gravel or worse. A street with neither tag is
+      taken for unpaved by its class and by how many streets there
+      are around it: always when it is a ``track`` or ``unclassified``; when
+      it is ``service``, ``residential``, ``living_street`` or ``tertiary``,
+      where there are few. That is a guess.
+
+    With ``surface_speeds=True`` cars are slower on bad surfaces, in every
+    function: the speed of each street is multiplied by a factor, and is not
+    above a highest speed by its ``smoothness`` tag. The factors are ``paved``
+    1, ``rough_paved`` 0.9 (concrete plates, paving stones), ``cobble`` 0.7
+    (sett, cobblestones), ``compacted`` 0.8, ``gravel`` 0.65, ``earth`` 0.55
+    and ``soft`` 0.35 (sand, mud, snow). The highest speeds, in km/h, are
+    ``intermediate`` 80, ``bad`` 40, ``very_bad`` 20, ``horrible`` 10,
+    ``very_horrible`` 5 and ``impassable`` 5. Streets with no tag that are
+    taken for unpaved, by the rule above, count as gravel. These values are
+    peabiru's own choice, not measured speeds. To replace some of them, name
+    them: ``surface_speeds={"gravel": 0.7, "bad": 30}``. A factor is above 0
+    and up to 1; a speed is above 0, and ``math.inf`` is no limit. Ferries keep
+    their times.
+
     With ``cache=True`` the network is kept in the file
     ``peabiru.network`` of ``data_path`` (written as
     [`save_network()`][peabiru.save_network] writes) and read from there
@@ -566,7 +650,7 @@ def build_network(
     feeds in the order the directory lists them and, with slope costs, the
     ``.tif`` raster, each compared by its name, size and modification
     time; ``elevation``, ``street_names``, ``car_hierarchy``, ``car_only``,
-    and whether ``data_path`` holds a raster. Otherwise the network is built and the cache replaced; so is a cache
+    ``road_features``, ``surface_speeds``, and whether ``data_path`` holds a raster. Otherwise the network is built and the cache replaced; so is a cache
     that is cut short or damaged, which is never an error. A file replaced
     by another of the same size and the same modification time (copied
     with its times kept) is not noticed: then use ``overwrite=True``, or
@@ -617,6 +701,8 @@ def build_network(
     assert_flag(street_names, "street_names")
     assert_flag(car_hierarchy, "car_hierarchy")
     assert_flag(car_only, "car_only")
+    assert_flag(road_features, "road_features")
+    speeds = _surface_speeds(surface_speeds)
     threads = assign_n_threads(n_threads)
 
     # the elevation model
@@ -661,7 +747,8 @@ def build_network(
         # one rule for the validity of the cache, in the engine
         core, loaded, cache_file, reason, save_error = _peabiru.build_network_cached(
             data_path, threads, elevation, any_tif, bool(scalar(street_names)),
-            bool(scalar(car_hierarchy)), bool(scalar(car_only)), overwrite,
+            bool(scalar(car_hierarchy)), bool(scalar(car_only)),
+            bool(scalar(road_features)), speeds, overwrite,
         )
         if verbose and not loaded:
             print(f"Not using the cache '{cache_file}': {reason}.", file=sys.stderr)
@@ -674,6 +761,7 @@ def build_network(
         core = _peabiru.build_network(
             data_path, threads, elevation, any_tif, bool(scalar(street_names)),
             bool(scalar(car_hierarchy)), bool(scalar(car_only)),
+            bool(scalar(road_features)), speeds,
         )
     # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
     network = Network(core, data_path, core.info()["elevation"], any_tif)

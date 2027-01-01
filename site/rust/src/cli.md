@@ -34,7 +34,11 @@ peabiru matrix --help                # a command's options, with examples
   with `--save-network`, writes a file that commands use where it is, without
   reading it whole; `peabiru verify FILE` checks all of one, and `peabiru info
   FILE --sections` lists what its space goes to. `--car-only` keeps the streets
-  a car may use and nothing else.
+  a car may use and nothing else. `--road-features` records the tolls, ferries
+  and unpaved streets, for `--avoid` of `directions` and `itineraries`, and lets
+  cars take the ferries; `--surface-speeds` slows cars down by the surface of
+  the streets, and `--surface-speeds=gravel=0.7,earth=0.5` replaces some of its
+  values.
 - **Points**: CSV with a header and the columns `id`, `lon`, `lat` (WGS 84),
   RFC 4180 quoting; `--origins` and `--destinations` (by default the
   origins). Points with a missing coordinate are not routed (a warning);
@@ -59,8 +63,8 @@ peabiru matrix --help                # a command's options, with examples
 | `arrival` | `arrival_travel_time_matrix()` | `--arrival DATETIME` |
 | `accessibility` | `accessibility()` | `--opportunities`, `--decay-function`, `--decay-value`, `--cutoffs` |
 | `isochrone` | `isochrone()` | polygons (`--zoom`, `--percentiles`) or `--lines`; GeoJSON or CSV |
-| `itineraries` | `detailed_itineraries()` | `--all-to-all`, `--shortest-path false` (alternatives), `--suboptimal-minutes`, fares, `--osm-link-ids`, `--drop-geometry`; on a network with frequency-based trips, expected waits (column `expected_wait`, a note on standard error) |
-| `directions` | `driving_directions()` | `--all-to-all`, `--max-car-time`, `--drop-geometry`; `--format osrm` with `--geometry` and `--driving-side` (a route answer of OSRM per pair, one JSON object per line); on a network built with `--street-names` |
+| `itineraries` | `detailed_itineraries()` | `--all-to-all`, `--shortest-path false` (alternatives), `--suboptimal-minutes`, fares, `--osm-link-ids`, `--drop-geometry`; `--avoid toll,ferry,unpaved` with `--mode CAR` and `--road-features`; on a network with frequency-based trips, expected waits (column `expected_wait`, a note on standard error) |
+| `directions` | `driving_directions()` | `--all-to-all`, `--max-car-time`, `--drop-geometry`; `--format osrm` with `--geometry` and `--driving-side` (a route answer of OSRM per pair, one JSON object per line); `--avoid toll,ferry,unpaved` with `--road-features`; on a network built with `--street-names` |
 | `match` | `match_trace()` | `--trace` (`.gpx`, `.kml`, `.geojson`, `.csv`), `--radius`, `--gps-accuracy`, `--table route\|points\|directions`, `--drop-geometry`; `--format osrm` with `--geometry` and `--driving-side` (a match answer of OSRM per trace, one JSON object per line); the directions on a network built with `--street-names` |
 | `pareto` | `pareto_frontier()` | `--fare-structure`, `--fare-cutoffs` |
 | `options` | `trip_options()` | `--criteria`, `--max-options`, `--walk-resolution`; the options to `-o`, `--legs FILE`, `--departures FILE` |

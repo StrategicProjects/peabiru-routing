@@ -70,6 +70,20 @@ network: by 20% for Chile with its hierarchy, and by a third without it. Car tri
 take the same time as on all the streets of the same `.pbf` file; other modes and public transport are an error.
 `network.is_car_only()` says whether a network was built so.
 
+## Tolls, ferries and unpaved streets
+
+`BuildOptions::road_features = true` makes a network know which streets have a toll
+or are unpaved, and adds the ferries that take cars. `DrivingParams::avoid` and
+`ItineraryParams::avoid` then keep car trips off any of
+[`RoadFeature`](api/peabiru_core/enum.RoadFeature.html); maneuvers and direct car
+itineraries have the metres of each, and `not_avoided` what had to be given up.
+`network.has_road_features()` says whether a network was built so, and
+`BuildOptions::untagged_streets` replaces the rule for the streets with no tag of
+their surface. `BuildOptions::surface_speeds` slows cars down by the surface of the
+streets, with the values of
+[`SurfaceSpeeds`](api/peabiru_core/struct.SurfaceSpeeds.html), which are this
+project's own choice.
+
 ## GTFS errors
 
 `gtfs_errors(name, zip_bytes)` lists the errors conveyal's gtfs-lib records

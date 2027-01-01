@@ -48,7 +48,20 @@ const every = await peabiru.buildNetwork({ pbf: await readFile("spo_osm.pbf"), s
 const took = async (n) => seconds(await peabiru.drivingDirections(n, point(0), point(20), { dropGeometry: true }));
 console.log(cars.info().car_only, (await took(cars)) === (await took(every)));
 // ANCHOR_END: cars
-for (const n of [prepared, loaded, cars, every]) n.free();
+
+// ANCHOR: roads
+const marked = await peabiru.buildNetwork({ pbf: await readFile("spo_osm.pbf"), streetNames: true, roadFeatures: true });
+const off = await peabiru.drivingDirections(marked, point(0), point(20), { avoid: ["toll", "unpaved"], dropGeometry: true });
+const metres = (column) => off.reduce((sum, s) => sum + s[column], 0);
+console.log(metres("distance"), metres("toll_distance"), metres("ferry_distance"), metres("unpaved_distance"));
+console.log(off.every((s) => s.not_avoided === ""));
+// ANCHOR_END: roads
+
+// ANCHOR: surfaces
+const slower = await peabiru.buildNetwork({ pbf: await readFile("spo_osm.pbf"), streetNames: true, surfaceSpeeds: { gravel: 0.5, cobble: 0.6, paved: 0.9 } });
+console.log(await took(every), await took(slower));
+// ANCHOR_END: surfaces
+for (const n of [prepared, loaded, cars, every, marked, slower]) n.free();
 
 network.free();
 

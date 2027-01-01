@@ -3439,3 +3439,50 @@ fn road_features_and_surface_speeds() {
         fails(&e, 2, needle);
     }
 }
+
+/// The same with road features, on the river of `tools/river_sample.py`:
+/// what each package must give with `avoid`, as the directions, the answers of
+/// OSRM and the itineraries, and with streets slowed by their surface.
+#[test]
+fn road_features_the_packages_compare_with() {
+    let data = format!("{}/../../js/tests/data", env!("CARGO_MANIFEST_DIR"));
+    let (river, pts) = (
+        format!("{data}/river_osm.pbf"),
+        format!("{data}/river_points.csv"),
+    );
+    let call = |command: &str, extra: &[&str]| {
+        let mut a = vec![command, &river, "--road-features", "-q"];
+        a.extend(["--origins", &pts, "--all-to-all"]);
+        a.extend(DEP);
+        a.extend(extra);
+        ok(&run(&a))
+    };
+    let all = ["--avoid", "toll,ferry,unpaved"];
+    let named = ["--street-names"];
+    let table = call("directions", &[&named[..], &all].concat());
+    assert!(table.contains(",ferry,") || table.contains(",ferry\n"));
+    let osrm = ["--avoid", "toll", "--format", "osrm"];
+    let osrm = call("directions", &[&named[..], &osrm].concat());
+    assert!(osrm.contains("\"classes\":[\"ferry\"]"));
+    let trips = ["--mode", "CAR", "--drop-geometry"];
+    // tolls are given up where the others take longer
+    let limit = ["--max-car-time", "13"];
+    let gone = call("itineraries", &[&trips[..], &all, &limit].concat());
+    let ends = |with: &str| gone.lines().any(|l| l.ends_with(with));
+    assert!(
+        ends(",toll") && ends(",toll;ferry") && ends(",0,0,0,"),
+        "{gone}"
+    );
+    let speeds = ["--surface-speeds=gravel=0.5,rough_paved=0.4"];
+    let slower = call("itineraries", &[&trips[..], &speeds].concat());
+    same_in_each_package(&[
+        (
+            "river_points.csv",
+            &std::fs::read_to_string(&pts).unwrap().replace('\r', ""),
+        ),
+        ("river_directions.csv", &table),
+        ("river_directions.jsonl", &osrm),
+        ("river_itineraries.csv", &gone),
+        ("river_itineraries_slower.csv", &slower),
+    ]);
+}

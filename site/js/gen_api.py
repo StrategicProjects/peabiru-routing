@@ -23,7 +23,7 @@ OUT = ROOT / "site/js/src/api.md"
 # Sections of the reference, in order; a declaration not listed here goes
 # to "Other declarations", so a new one is never left out.
 SECTIONS = [
-    ("Networks", ["buildNetwork", "BuildNetworkInput", "GtfsFeed", "Bytes", "WarningHandler", "Network", "NetworkInfo"]),
+    ("Networks", ["buildNetwork", "BuildNetworkInput", "SurfaceSpeeds", "GtfsFeed", "Bytes", "WarningHandler", "Network", "NetworkInfo"]),
     ("Travel-time matrices", ["travelTimeMatrix", "TravelTimeMatrixOptions", "TravelTimeMatrix"]),
     ("Accessibility", ["accessibility", "AccessibilityOptions", "AccessibilityTable"]),
     ("Expanded and arrival matrices", [
@@ -32,7 +32,7 @@ SECTIONS = [
     ]),
     ("Detailed itineraries", ["detailedItineraries", "DetailedItinerariesOptions", "ItineraryRow", "ItineraryFeature"]),
     ("Driving directions", [
-        "drivingDirections", "DrivingDirectionsOptions", "ManeuverRow", "ManeuverFeature",
+        "drivingDirections", "DrivingDirectionsOptions", "RoadFeature", "RoadFeatureMetres", "ManeuverRow", "ManeuverFeature",
         "OsrmPair", "OsrmAnswer", "OsrmRoute", "OsrmStep",
     ]),
     ("Map matching", [

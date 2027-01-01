@@ -67,14 +67,14 @@ route on several threads, build the network with workers:
 
 | Function | What it computes |
 |---|---|
-| `buildNetwork({ pbf, gtfs, tif, elevation, streetNames, carHierarchy, carOnly, nThreads })` | a network from an OpenStreetMap extract, any GTFS feeds and an optional elevation raster; with `streetNames: true`, with the names of the streets; with `carHierarchy: true`, with the car trips prepared, for large networks; with `carOnly: true`, with the streets of cars alone |
+| `buildNetwork({ pbf, gtfs, tif, elevation, streetNames, carHierarchy, carOnly, roadFeatures, surfaceSpeeds, nThreads })` | a network from an OpenStreetMap extract, any GTFS feeds and an optional elevation raster; with `streetNames: true`, with the names of the streets; with `carHierarchy: true`, with the car trips prepared, for large networks; with `carOnly: true`, with the streets of cars alone; with `roadFeatures: true`, knowing its tolls, ferries and unpaved streets; with `surfaceSpeeds`, with cars slower on bad surfaces |
 | `network.toBytes({ mappable })`, `loadNetwork(bytes, { nThreads })`, `verifyNetwork(bytes)` | a built network as bytes to keep, and read back in a fraction of the time of building it, with `mappable` in half the memory; and the check of all of the bytes |
 | `travelTimeMatrix(network, origins, destinations, options)` | travel times between every origin and destination |
 | `accessibility(network, origins, destinations, options)` | cumulative or decay-weighted access to opportunities |
 | `expandedTravelTimeMatrix(network, origins, destinations, options)` | travel times minute by minute, with a breakdown of each trip |
 | `arrivalTravelTimeMatrix(network, origins, destinations, options)` | the latest trip that arrives by a given time |
 | `detailedItineraries(network, origins, destinations, options)` | the legs of the fastest trip, or of the alternatives, as GeoJSON |
-| `drivingDirections(network, origins, destinations, options)` | what a driver is told along the fastest car trip: maneuvers, streets, metres and seconds between them, as GeoJSON, rows or route answers of OSRM |
+| `drivingDirections(network, origins, destinations, options)` | what a driver is told along the fastest car trip: maneuvers, streets, metres and seconds between them, as GeoJSON, rows or route answers of OSRM; off tolls, ferries or unpaved streets with `avoid` |
 | `matchTrace(network, trace, options)`, `readTrace(name, data)` | map matching: the streets that lines and GPS traces (points, GeoJSON, GPX, KML) follow by car, as a route, point by point or as driving directions |
 | `isochrone(network, origins, options)` | the areas (or street segments) reached within each cutoff, as GeoJSON |
 | `setupFareStructure(network, baseFare, options)`, `readFareStructure(bytes)`, `writeFareStructure(fs)` | a fare structure, made, read from or written to the bytes of a `.zip` file |

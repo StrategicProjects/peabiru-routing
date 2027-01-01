@@ -227,6 +227,32 @@ def assign_mode(mode: Any, mode_egress: Any) -> ModeList:
     return ml
 
 
+ROAD_FEATURES = ("toll", "ferry", "unpaved")
+
+
+def assign_avoid(avoid: Any, network: Any, mode_list: Optional[ModeList] = None) -> List[str]:
+    """What the trips keep off, without repeats; ``mode_list`` is that of the
+    trips that may be by something else than a car."""
+    if isinstance(avoid, (set, frozenset)):
+        avoid = sorted(avoid, key=str)
+    if avoid is None or (isinstance(avoid, (list, tuple)) and len(avoid) == 0):
+        return []
+    names = as_strings(avoid, "avoid")
+    for name in names:
+        if name not in ROAD_FEATURES:
+            raise ValueError(f"'avoid' must be \"toll\", \"ferry\" or \"unpaved\", not \"{name}\".")
+    if mode_list is not None and (mode_list.transit or mode_list.direct_modes != "CAR"):
+        raise ValueError(
+            "'avoid' is for car trips without public transport: it goes with mode=\"CAR\" alone."
+        )
+    if not network._core.info()["road_features"]:
+        raise ValueError(
+            "'avoid' needs the tolls, ferries and unpaved streets, and the network was "
+            "built without them. Build it with build_network(road_features=True)."
+        )
+    return list(dict.fromkeys(names))
+
+
 @dataclass
 class Departure:
     date: str  # YYYY-MM-DD

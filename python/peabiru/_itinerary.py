@@ -6,7 +6,7 @@ import math
 import os
 import re
 import warnings
-from typing import Any, Optional, Union
+from typing import Any, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
@@ -15,6 +15,7 @@ from . import _peabiru
 from ._scenario import scenario_spec
 from ._assign import (
     Points,
+    assign_avoid,
     assign_departure,
     assign_mode,
     assign_n_threads,
@@ -40,13 +41,13 @@ RIDE_COLUMNS = ["trip_id", "pattern", "direction_id", "board_stop_id", "alight_s
 
 
 def _with_ride_details(legs: pd.DataFrame, ride: Optional[dict]) -> pd.DataFrame:
-    """The legs with the columns of ``ride_details`` after ``route``: text
-    of object dtype and nullable ``Int32``, missing on street legs. The two
+    """The legs with the columns of ``ride_details`` after ``route`` (and the
+    columns of the road features): text of object dtype and nullable ``Int32``, missing on street legs. The two
     stop columns of ``osm_link_ids``, which they have too, are left out."""
     if ride is None:
         return legs
     legs = legs.drop(columns=[c for c in RIDE_COLUMNS if c in legs.columns])
-    at = legs.columns.get_loc("route") + 1
+    at = legs.columns.get_loc("not_avoided" if "not_avoided" in legs.columns else "route") + 1
     for k, c in enumerate(RIDE_COLUMNS):
         if c in ("trip_id", "board_stop_id", "alight_stop_id"):
             col: Any = _strings(np.array(ride[c], dtype=object))
@@ -112,6 +113,7 @@ def detailed_itineraries(
     osm_link_ids: bool = False,
     output_dir: Optional[PathArg] = None,
     ride_details: bool = False,
+    avoid: Optional[Union[str, Sequence[str]]] = None,
 ) -> Any:
     """Detailed itineraries between origin-destination pairs.
 
@@ -219,6 +221,11 @@ def detailed_itineraries(
         works with ``drop_geometry=True`` and with ``output_dir``); with
         ``osm_link_ids=True`` as well the two stop columns appear once,
         with ``osm_id_list`` and ``edge_id_list`` after the seven.
+    avoid : str or sequence of str, optional
+        What the trips by car keep off: any of ``"toll"``, ``"ferry"`` and
+        ``"unpaved"``; nothing by default. It needs ``mode="CAR"`` and a
+        network built with ``build_network(road_features=True)``; anything else
+        is an error (see the Notes).
 
     Returns
     -------
@@ -235,13 +242,37 @@ def detailed_itineraries(
         frequency-based trips, ``expected_wait`` (``bool``) after
         ``wait``; with ``osm_link_ids``, the four columns above at
         the end, before ``geometry``; with ``ride_details``, its seven
-        columns after ``route``. Integer columns are ``int32``; text
+        columns after ``route``. On a network built with
+        ``road_features=True``, four more columns after ``route``, before
+        those: ``toll_distance``, ``ferry_distance`` and ``unpaved_distance``,
+        the metres of the whole trip by car that have a toll, are on a ferry
+        and are unpaved (``Int32``, missing for any other trip), and
+        ``not_avoided``, what ``avoid`` asked for and could not be avoided, its
+        names with ``;`` between them, as in ``"toll;ferry"``, and ``""`` when
+        nothing was given up. Integer columns are ``int32``; text
         columns are of object dtype. With ``output_dir``, ``output_dir``
         itself.
 
     Notes
     -----
     With ``drop_geometry=True`` the result is a DataFrame.
+
+    **Avoiding tolls, ferries and unpaved streets.** On a network built with
+    ``build_network(road_features=True)``, ``avoid`` keeps the trips by car off any
+    of ``"toll"``, ``"ferry"`` and ``"unpaved"``. It is a ban, however much
+    longer the way is, with three exceptions:
+
+    - the streets that the two points are on may have any of them;
+    - a point may have nothing else around it, as a farm on an unpaved road
+      has: the car then takes the fastest way out to the rest of the streets,
+      and the ban holds from there on. The same goes, backwards, for a
+      destination. Those ways take no ferry that is to be avoided;
+    - when there is still no trip within the time limits, as few of them as
+      possible are given up, tolls before ferries and ferries before unpaved
+      streets. ``not_avoided`` says which.
+
+    It goes with ``mode="CAR"`` alone: with another mode, or with public
+    transport, it is an error.
 
     **Frequency-based trips.** On a network whose GTFS has frequency-based
     trips (``frequencies.txt``), public transport itineraries are routed
@@ -376,6 +407,7 @@ def detailed_itineraries(
             "frequency-based trips, whose alternatives are the fastest trip of each "
             "departure minute (none slower is kept)."
         )
+    avoided = assign_avoid(avoid, network, mode_list)
     scenario = scenario_spec(new_carspeeds, carspeed_scale, new_lts, network)
     if out_dir is None and not drop_geometry:
         try:
@@ -398,7 +430,7 @@ def detailed_itineraries(
             float(walk_speed), float(bike_speed), int(max_rides), int(max_lts),
             bool(shortest_path), threads, scenario, bool(drop_geometry), bool(osm_link_ids),
             None if out_dir is None else (out_dir, [str(i) for i in o.ids], [str(i) for i in d.ids]),
-            int(suboptimal_minutes), fares, float(max_fare), bool(ride_details),
+            int(suboptimal_minutes), fares, float(max_fare), bool(ride_details), avoided,
         )
     for w in r["warnings"]:
         warnings.warn(w, stacklevel=2)
@@ -428,6 +460,12 @@ def detailed_itineraries(
            if "expected_wait" in r else {}),
         "distance": _i32(r["distance"]).copy(),
         "route": _strings(np.array(r["route"], dtype=object)),
+        # on a network with road features
+        **({
+            **{c: pd.array(r[c], dtype="Int32")
+               for c in ("toll_distance", "ferry_distance", "unpaved_distance")},
+            "not_avoided": _strings(np.array(r["not_avoided"], dtype=object)),
+        } if "not_avoided" in r else {}),
     })
     if osm_link_ids:
         for c in ["osm_id_list", "edge_id_list", "board_stop_id", "alight_stop_id"]:

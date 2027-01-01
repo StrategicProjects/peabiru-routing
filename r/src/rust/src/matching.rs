@@ -108,7 +108,7 @@ fn rs_match_trace(
             let [trace, stretch] = at;
             columns.push(("trace", trace.into()));
             columns.push(("stretch", stretch.into()));
-            columns.extend(maneuver_columns(&rows, drop_geometry));
+            columns.extend(maneuver_columns(&n.net, &rows, drop_geometry));
         }
         _ => return Err(err(format!("unknown output {output:?}"))),
     }

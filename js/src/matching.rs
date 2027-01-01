@@ -97,7 +97,7 @@ pub fn match_trace(
                 }
             }
             columns.extend([i32_array(&trace), i32_array(&stretch)]);
-            columns.extend(maneuver_columns(&rows));
+            columns.extend(maneuver_columns(&network.net, &rows));
         }
         _ => return Err(err(format!("unknown output {output:?}"))),
     }

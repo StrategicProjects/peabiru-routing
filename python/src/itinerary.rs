@@ -7,7 +7,7 @@ use super::{
 };
 use peabiru_core::{
     detailed_itineraries_noted, write_itineraries_csv_with, ItineraryColumns, ItineraryLeg,
-    ItineraryParams,
+    ItineraryParams, RoadFeature,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -69,7 +69,10 @@ impl RideColumns {
 /// lists; `x`, `y` and `n_points` empty with `drop_geometry`; with
 /// `osm_link_ids` also `osm_id_list`, `edge_id_list`, `board_stop_id`,
 /// `alight_stop_id` as lists; with `ride_details`, `ride`, a dict of the
-/// seven columns as lists with `None` where a leg has no value). With
+/// seven columns as lists with `None` where a leg has no value; on a network
+/// with road features also `toll_distance`, `ferry_distance` and
+/// `unpaved_distance`, `None` for trips that are not by car, and `not_avoided`
+/// as lists). `avoid` has what the car trips keep off, by name. With
 /// `output` (`(dir, from ids, to ids)`) the files are written instead (the
 /// geometry as JTS's WKT unless `drop_geometry`) and only `warnings`
 /// returned. `warnings`: a list of the texts Python shows as warnings.
@@ -83,7 +86,7 @@ impl RideColumns {
     departure_time, time_window, max_walk_time, max_bike_time, max_car_time,
     max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path,
     n_threads, scenario, drop_geometry, osm_link_ids, output, suboptimal_minutes=0, fare=None,
-    max_fare=f64::INFINITY, ride_details=false))]
+    max_fare=f64::INFINITY, ride_details=false, avoid=Vec::new()))]
 pub(crate) fn itineraries<'py>(
     py: Python<'py>,
     network: &Bound<'py, Network>,
@@ -115,6 +118,7 @@ pub(crate) fn itineraries<'py>(
     fare: Option<Bound<'py, PyDict>>,
     max_fare: f64,
     ride_details: bool,
+    avoid: Vec<String>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let n = network.get();
     let (o, d) = (points(olat, olon)?, points(dlat, dlon)?);
@@ -142,6 +146,8 @@ pub(crate) fn itineraries<'py>(
     p.max_fare = max_fare;
     p.n_threads = n_threads;
     p.osm_link_ids = osm_link_ids;
+    p.avoid = super::directions::avoid_of(&avoid)?;
+    let road_features = n.net.has_road_features();
     let (res, notes) = interruptible(py, &p.cancel, || {
         detailed_itineraries_noted(&n.net, &o, &d, &p)
     })?;
@@ -153,6 +159,7 @@ pub(crate) fn itineraries<'py>(
         let pts: Vec<_> = o.iter().copied().zip(d.iter().copied()).collect();
         let mut columns = leg_columns(drop_geometry, osm_link_ids, ride_details);
         columns.expected_wait = notes.expected_waits;
+        columns.road_features = road_features;
         write_itineraries_csv_with(&dir, &ids, &pts, &res, &columns)
             .map_err(|e| value_err(format!("cannot write {dir}: {e}")))?;
         return Ok(out);
@@ -172,6 +179,8 @@ pub(crate) fn itineraries<'py>(
     let mut expected_wait: Vec<bool> = Vec::new();
     let mut links: [Vec<String>; 4] = Default::default();
     let mut ride = RideColumns::default();
+    let mut metres: [Vec<Option<i32>>; 3] = Default::default();
+    let mut not_avoided = Vec::new();
     for (k, its) in res.iter().enumerate() {
         for it in its {
             for (j, l) in it.legs.iter().enumerate() {
@@ -203,6 +212,12 @@ pub(crate) fn itineraries<'py>(
                 if ride_details {
                     ride.push(l);
                 }
+                if road_features {
+                    metres[0].push(it.toll_distance);
+                    metres[1].push(it.ferry_distance);
+                    metres[2].push(it.unpaved_distance);
+                    not_avoided.push(RoadFeature::names(&it.not_avoided));
+                }
             }
         }
     }
@@ -231,6 +246,13 @@ pub(crate) fn itineraries<'py>(
         out.set_item("edge_id_list", b)?;
         out.set_item("board_stop_id", c)?;
         out.set_item("alight_stop_id", e)?;
+    }
+    if road_features {
+        let [toll, ferry, unpaved] = metres;
+        out.set_item("toll_distance", toll)?;
+        out.set_item("ferry_distance", ferry)?;
+        out.set_item("unpaved_distance", unpaved)?;
+        out.set_item("not_avoided", not_avoided)?;
     }
     if ride_details {
         let columns = PyDict::new(py);

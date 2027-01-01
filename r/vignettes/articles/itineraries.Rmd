@@ -117,7 +117,9 @@ network built with `street_names = TRUE`: see
 For what a driver is told along a trip by car, see
 [Driving directions](driving-directions.html). On a network as large as a
 country, build it with `car_hierarchy = TRUE` for car trips that take
-milliseconds: see [Large networks](driving-directions.html#large-networks).
+milliseconds: see [Large networks](driving-directions.html#large-networks). To
+keep car trips off tolls, ferries or unpaved streets, see
+[Tolls, ferries and unpaved streets](driving-directions.html#tolls-ferries-and-unpaved-streets).
 
 ## Every origin to every destination
 

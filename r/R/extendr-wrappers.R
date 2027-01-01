@@ -21,9 +21,11 @@ rs_check_output_ids <- function(ids) .Call(wrap__rs_check_output_ids, ids)
 #' saved network carries them. `street_names` keeps the names of the
 #' streets, for `street_edges()`; `car_hierarchy` makes the hierarchy of
 #' the car trips, which an interrupt stops; `car_only` keeps only what a
-#' car needs.
+#' car needs; `road_features` marks the tolls, ferries and unpaved streets;
+#' `surface_speeds` is `NULL` or the named values that replace those of the
+#' table that slows cars down (none for the table as it is).
 #' @noRd
-rs_build_network <- function(data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only) .Call(wrap__rs_build_network, data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only)
+rs_build_network <- function(data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only, road_features, surface_speeds) .Call(wrap__rs_build_network, data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only, road_features, surface_speeds)
 
 #' `rs_build_network()` through the cache file of the directory: a list
 #' with the network (`ptr`), whether it was read from the cache
@@ -31,7 +33,7 @@ rs_build_network <- function(data_path, n_threads, elevation, has_tif, street_na
 #' and why the network built could not be saved there (`save_error`, or
 #' `NULL`). `rebuild` builds and replaces a valid cache too.
 #' @noRd
-rs_build_network_cached <- function(data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only, rebuild) .Call(wrap__rs_build_network_cached, data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only, rebuild)
+rs_build_network_cached <- function(data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only, road_features, surface_speeds, rebuild) .Call(wrap__rs_build_network_cached, data_path, n_threads, elevation, has_tif, street_names, car_hierarchy, car_only, road_features, surface_speeds, rebuild)
 
 #' Write the network to a file; with `mappable`, in the format that
 #' `rs_load_network()` uses from the file.
@@ -236,11 +238,13 @@ rs_assign_demand <- function(ptr, olat, olon, dlat, dlon, from, to, trips, metho
 #' destination_ref, junction_ref, distance, duration, bearing_before,
 #' bearing_after, lon, lat, n_points, x, y)`: `pair` 1-based, `NA` where a
 #' maneuver has no value, and the line of each as `n_points` and flat `x`,
-#' `y` (these three empty with `drop_geometry`). With `osrm`
-#' (`c(geometry, driving_side)`, else `NULL`), instead, a character vector
+#' `y` (these three empty with `drop_geometry`), and before them, on a
+#' network with road features, `toll_distance`, `ferry_distance`,
+#' `unpaved_distance` and `not_avoided`. `avoid` has what the trips keep
+#' off, by name, or is `NULL`. With `osrm` (`c(geometry, driving_side)`, else `NULL`), instead, a character vector
 #' with the JSON text of every pair, those without a trip included.
 #' @noRd
-rs_driving_directions <- function(ptr, olat, olon, dlat, dlon, departure_time, max_car_time, max_trip_duration, walk_speed, n_threads, drop_geometry, scenario, osrm) .Call(wrap__rs_driving_directions, ptr, olat, olon, dlat, dlon, departure_time, max_car_time, max_trip_duration, walk_speed, n_threads, drop_geometry, scenario, osrm)
+rs_driving_directions <- function(ptr, olat, olon, dlat, dlon, departure_time, max_car_time, max_trip_duration, walk_speed, n_threads, drop_geometry, scenario, osrm, avoid) .Call(wrap__rs_driving_directions, ptr, olat, olon, dlat, dlon, departure_time, max_car_time, max_trip_duration, walk_speed, n_threads, drop_geometry, scenario, osrm, avoid)
 
 #' Check a fare structure against the
 #' network's routes (`NULL` passes).
@@ -278,14 +282,18 @@ rs_pareto_frontier <- function(ptr, olat, olon, dlat, dlon, mode, transit_modes,
 #' transport was routed on a network with frequency-based trips; the four
 #' id columns `NULL` without `osm_link_ids`, `ride` (the
 #' list of the seven `ride_details` columns) `NULL` without `ride_details`,
+#' `road` (the list of `toll_distance`, `ferry_distance`, `unpaved_distance`,
+#' `NA` for trips that are not by car, and `not_avoided`) `NULL` on a network
+#' without road features,
 #' `geometry` `NULL` with `drop_geometry`). With `output`
 #' (`list(dir, from_ids, to_ids)`) the files are written instead and
 #' only `list(warnings, expected_wait_note)` returned. `warnings`: the texts
 #' R shows as warnings; `expected_wait_note`: the text R shows as a
 #' message when the waits are expected ones, else `NULL`. `fail_fast_raptor`: a test switch that makes the first router
 #' fail, so that the fallback runs (option `peabiru.fail_fast_raptor`).
+#' `avoid`: what the car trips keep off, by name, or `NULL`.
 #' @noRd
-rs_detailed_itineraries <- function(ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor, ride_details) .Call(wrap__rs_detailed_itineraries, ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor, ride_details)
+rs_detailed_itineraries <- function(ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor, ride_details, avoid) .Call(wrap__rs_detailed_itineraries, ptr, olat, olon, dlat, dlon, mode, transit, egress_mode, date, departure_time, time_window, max_walk_time, max_bike_time, max_car_time, max_trip_duration, walk_speed, bike_speed, max_rides, max_lts, shortest_path, n_threads, drop_geometry, scenario, osm_link_ids, output, suboptimal_minutes, fare_structure, max_fare, fail_fast_raptor, ride_details, avoid)
 
 #' Options between `origins[i]` and `destinations[i]` as
 #' `list(options = list(pair, option, total_time, fare, transfers,

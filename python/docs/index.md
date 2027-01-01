@@ -80,7 +80,7 @@ print(network.info())
 ```
 
 ```text
-{'vertices': 2609, 'edges': 5518, 'elevation': 'NONE', 'street_names': False, 'car_hierarchy': False, 'car_only': False, 'feeds': ['spo_gtfs'], 'stops': 654, 'patterns': 36, 'services': 6, 'frequencies': True}
+{'vertices': 2609, 'edges': 5518, 'elevation': 'NONE', 'street_names': False, 'car_hierarchy': False, 'car_only': False, 'road_features': False, 'feeds': ['spo_gtfs'], 'stops': 654, 'patterns': 36, 'services': 6, 'frequencies': True}
 ```
 
 `print(network)` shows the same summary, with the data path.

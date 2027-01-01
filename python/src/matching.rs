@@ -104,7 +104,7 @@ pub(crate) fn match_trace<'py>(
             }
             out.set_item("trace", i32_bytes(py, &trace)?)?;
             out.set_item("stretch", i32_bytes(py, &stretch)?)?;
-            maneuver_columns(py, &out, &rows, drop_geometry)?;
+            maneuver_columns(py, &n.net, &out, &rows, drop_geometry)?;
         }
         _ => return Err(value_err(format!("unknown output {output:?}"))),
     }

@@ -45,6 +45,23 @@
 #' of the route steps of 'OSRM' (<https://project-osrm.org>), to write the
 #' instructions from, in any language.
 #'
+#' @section Avoiding tolls, ferries and unpaved streets:
+#' On a network built with `build_network(road_features = TRUE)`, `avoid` keeps
+#' the trips off any of `"toll"`, `"ferry"` and `"unpaved"`. It is a ban, however
+#' much longer the way is, with three exceptions:
+#'
+#' * the streets that the two points are on may have any of them;
+#' * a point may have nothing else around it, as a farm on an unpaved road
+#'   has: the car then takes the fastest way out to the rest of the streets, and
+#'   the ban holds from there on. The same goes, backwards, for a destination.
+#'   Those ways take no ferry that is to be avoided;
+#' * when there is still no trip within the time limits, as few of them as
+#'   possible are given up, tolls before ferries and ferries before unpaved
+#'   streets. `not_avoided` says which.
+#'
+#' The columns `toll_distance`, `ferry_distance` and `unpaved_distance` have
+#' the metres driven on each, those of the exceptions too.
+#'
 #' @section The format of 'OSRM':
 #' With `format = "osrm"` each pair has one text, the JSON of a route answer
 #' of 'OSRM' whose steps are the maneuvers, for the programs that read
@@ -56,7 +73,10 @@
 #' trip has `{"code":"NoRoute","message":"No route found between points"}`,
 #' whatever the reason: no way for a car, a point far from any street, or a
 #' trip over the time limit. There is no `distance` nor `hint` in the
-#' waypoints, and no voice or banner instructions, annotations or lanes.
+#' waypoints, and no voice or banner instructions, annotations or lanes. On a
+#' network built with `road_features = TRUE`, the intersection of a step along
+#' a toll, a ferry or an unpaved street has `classes`, with those of `"toll"`,
+#' `"ferry"` and `"unpaved"` that the step has.
 #'
 #' The steps are not always those 'OSRM' would give for the same way: every
 #' road that ends at another, to both sides, is an `end of road`; a
@@ -92,6 +112,10 @@
 #' @param driving_side A string, for `format = "osrm"` only: `"right"` (what
 #'   `NULL`, the default, stands for) or `"left"`, the side of the road the
 #'   steps report. It changes no maneuver.
+#' @param avoid A character vector, what the trips keep off: any of `"toll"`,
+#'   `"ferry"` and `"unpaved"`, or `NULL` (the default) for nothing. It needs a
+#'   network built with `build_network(road_features = TRUE)`; any other is an
+#'   error. See "Avoiding tolls, ferries and unpaved streets".
 #'
 #' @return With `format = "table"`, an `sf` of `LINESTRING`s in EPSG:4326
 #'   or, with `drop_geometry = TRUE`, a table without geometry, with one row
@@ -121,6 +145,12 @@
 #'     reached and left by, degrees from north (0 to 359); `NA` before the
 #'     first maneuver and after the last;
 #'   * `lon`, `lat`: where it happens;
+#'   * `toll_distance`, `ferry_distance`, `unpaved_distance`, only on a network
+#'     built with `road_features = TRUE`: the metres of `distance` that have a
+#'     toll, are on a ferry and are unpaved;
+#'   * `not_avoided`, on such a network too: what `avoid` asked for and could
+#'     not be avoided, its names with `;` between them, as in `"toll;ferry"`, and
+#'     `""` when nothing was given up. It is the same in every row of a pair;
 #'   * `geometry`: the line driven from this maneuver to the next (for the
 #'     last, its place twice).
 #'
@@ -145,6 +175,13 @@
 #' answer <- driving_directions(network, points[1, ], points[21, ],
 #'                              format = "osrm", n_threads = 2)
 #' substr(answer$osrm, 1, 150)
+#'
+#' # off the streets with a toll, on a network that knows them
+#' network <- build_network(data_path, n_threads = 2, street_names = TRUE,
+#'                          road_features = TRUE)
+#' steps <- driving_directions(network, points[1, ], points[21, ], avoid = "toll",
+#'                             drop_geometry = TRUE, n_threads = 2)
+#' colSums(steps[, c("distance", "toll_distance", "unpaved_distance")])
 driving_directions <- function(network,
                                origins,
                                destinations,
@@ -161,7 +198,8 @@ driving_directions <- function(network,
                                drop_geometry = FALSE,
                                format = "table",
                                geometry = NULL,
-                               driving_side = NULL) {
+                               driving_side = NULL,
+                               avoid = NULL) {
   kind <- output_class()
   assert_network(network)
   origins <- assign_points_input(origins, "origins", unique_ids = all_to_all)
@@ -186,6 +224,7 @@ driving_directions <- function(network,
          "was built without them. Build it with ",
          "build_network(street_names = TRUE).", call. = FALSE)
   }
+  avoid <- assign_avoid(avoid, network)
   scenario <- scenario_spec(new_carspeeds, carspeed_scale, NULL, network)
   if (is.null(osrm) && !drop_geometry && !requireNamespace("sf", quietly = TRUE)) {
     stop("Package 'sf' is needed for the geometry of driving directions; ",
@@ -195,7 +234,7 @@ driving_directions <- function(network,
   res <- raise_if_stopped(rs_driving_directions(
     network$ptr, origins$lat, origins$lon, destinations$lat, destinations$lon,
     departure$seconds, max_car_time, max_trip_duration, as.double(walk_speed),
-    threads, drop_geometry, scenario, osrm
+    threads, drop_geometry, scenario, osrm, avoid
   ))
   if (!is.null(osrm)) {
     return(as_output(new_df(list(
@@ -236,6 +275,25 @@ assign_osrm <- function(format, geometry, driving_side, drop_geometry) {
   }
   c(if (is.null(geometry)) "polyline6" else geometry,
     if (is.null(driving_side)) "right" else driving_side)
+}
+
+# What the trips keep off, without repeats (NULL for nothing); `mode_list` is
+# that of the trips that may be by something else than a car.
+assign_avoid <- function(avoid, network, mode_list = NULL) {
+  if (is.null(avoid)) return(NULL)
+  cm_assert(check_character(avoid, any.missing = FALSE), "avoid")
+  for (name in avoid) assert_one_of(name, "avoid", c("toll", "ferry", "unpaved"))
+  if (length(avoid) == 0) return(NULL)
+  if (!is.null(mode_list) && (mode_list$transit || mode_list$direct_modes != "CAR")) {
+    stop("'avoid' is for car trips without public transport: it goes with ",
+         "mode = \"CAR\" alone.", call. = FALSE)
+  }
+  if (!rs_network_info(network$ptr)$road_features) {
+    stop("'avoid' needs the tolls, ferries and unpaved streets, and the network ",
+         "was built without them. Build it with ",
+         "build_network(road_features = TRUE).", call. = FALSE)
+  }
+  unique(avoid)
 }
 
 # A string that is one of `choices`.

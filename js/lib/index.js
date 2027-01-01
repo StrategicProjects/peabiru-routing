@@ -1110,7 +1110,7 @@ const snakeCase = (s) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 function engineError(e) {
   if (!(e instanceof Error) || e.name === "AbortError") return e;
   const options = new Set([...Object.keys(DEFAULTS), "fareStructure", "maxFare", "fareCutoffs", "suboptimalMinutes",
-    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "edgeIds", "carOnly", "byTrip", "waitFactor", "capacity", "capacityLimit", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
+    "shortestPath", "allToAll", "dropGeometry", "osmLinkIds", "rideDetails", "edgeIds", "carOnly", "roadFeatures", "surfaceSpeeds", "byTrip", "waitFactor", "capacity", "capacityLimit", "stopTimes", "opportunitiesColnames", "decayFunction", "decayValue",
     "cutoffs", "breakdown", "arrivalDatetime", "zoom", "polygonOutput", "radius", "gpsAccuracy", "baseFare", "nFacilities", "minGain",
     "unreachableTime"].map(snakeCase));
   let message = e.message.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, (w) => {
@@ -1226,8 +1226,8 @@ class Pool {
           (e) => this.crash(slot, e),
         );
         this.refs();
-        const { saved, pbf, feeds, tif, elevation, streetNames, carHierarchy, carOnly } = this.input;
-        worker.post({ type: "build", module: this.module, saved, pbf, feeds, tif, elevation, streetNames, carHierarchy, carOnly }, []);
+        const { saved, pbf, feeds, tif, elevation, streetNames, carHierarchy, carOnly, roadFeatures, surfaceSpeeds } = this.input;
+        worker.post({ type: "build", module: this.module, saved, pbf, feeds, tif, elevation, streetNames, carHierarchy, carOnly, roadFeatures, surfaceSpeeds }, []);
       },
       (e) => this.failed(slot, e),
     );
@@ -1456,7 +1456,7 @@ export class Network {
     if (raw) {
       this.#raw = raw;
       const [stops, patterns, services, frequencies] = raw.transit_sizes();
-      this.#info = { vertices: raw.n_vertices(), edges: raw.n_edges(), elevation: raw.elevation(), street_names: raw.has_street_names(), car_hierarchy: raw.has_car_hierarchy(), car_only: raw.is_car_only(), feeds: Array.from(raw.feed_ids()), stops, patterns, services, frequencies: frequencies === 1 };
+      this.#info = { vertices: raw.n_vertices(), edges: raw.n_edges(), elevation: raw.elevation(), street_names: raw.has_street_names(), car_hierarchy: raw.has_car_hierarchy(), car_only: raw.is_car_only(), road_features: raw.has_road_features(), feeds: Array.from(raw.feed_ids()), stops, patterns, services, frequencies: frequencies === 1 };
       this.#warnings = Array.from(raw.build_warnings());
     } else {
       this.#pool = pool;
@@ -1676,18 +1676,50 @@ async function buildThreads(o) {
   return Math.round(n);
 }
 
+const SURFACE_FACTORS = ["paved", "roughPaved", "cobble", "compacted", "gravel", "earth", "soft"];
+const SMOOTHNESS_SPEEDS = ["intermediate", "bad", "veryBad", "horrible", "veryHorrible", "impassable"];
+
+/**
+ * `surfaceSpeeds` as the engine takes it: the names and the numbers of the
+ * values to replace in its table (none for true), and no names for false.
+ */
+function surfaceSpeedsArg(x) {
+  if (typeof x === "boolean") return [x ? [] : undefined, new Float64Array(0)];
+  const isTable = x !== null && typeof x === "object" && !Array.isArray(x) && !ArrayBuffer.isView(x);
+  if (!isTable || Object.keys(x).length === 0) {
+    fail("surfaceSpeeds", "Must be true, false or an object of the values to replace", TypeError);
+  }
+  const names = new Set();
+  for (const [name, value] of Object.entries(x)) {
+    // as the other packages have them too: very_bad
+    const known = name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+    if (![...SURFACE_FACTORS, ...SMOOTHNESS_SPEEDS].includes(known)) {
+      throw new RangeError(`'surfaceSpeeds' has no value named "${name}": the names are ${[...SURFACE_FACTORS, ...SMOOTHNESS_SPEEDS].join(", ")}.`);
+    }
+    if (names.has(known)) throw new RangeError(`'surfaceSpeeds' has "${known}" more than once.`);
+    names.add(known);
+    const isFactor = SURFACE_FACTORS.includes(known);
+    if (typeof value !== "number" || !(value > 0) || (isFactor && value > 1)) {
+      throw new RangeError(`'surfaceSpeeds': ${name} must be ${isFactor ? "a factor above 0 and up to 1" : "a speed above 0 km/h"}, not ${value}.`);
+    }
+  }
+  return [[...names].map(snakeCase), Float64Array.from(Object.values(x))];
+}
+
 /**
  * Build a transport network from an OpenStreetMap extract (`pbf`), zero
  * or more GTFS feeds and an optional elevation raster (`tif`);
  * `streetNames` keeps the names of the streets, for `streetEdges()`, and
  * `carHierarchy` a hierarchy of the car trips, which makes them faster;
- * `carOnly` keeps only what a car needs.
+ * `carOnly` keeps only what a car needs; `roadFeatures` marks the tolls,
+ * ferries and unpaved streets, and `surfaceSpeeds` slows cars down by the
+ * surface of the streets.
  */
 export async function buildNetwork(input) {
   if (input === null || typeof input !== "object") fail("input", "Must be an object {pbf, gtfs}", TypeError);
   const o = optionsObject(input, "input");
   for (const k of Object.keys(o)) {
-    if (!["pbf", "gtfs", "tif", "elevation", "streetNames", "carHierarchy", "carOnly", "onWarning", "nThreads", "useWorkers"].includes(k)) throw new TypeError(`unknown option '${k}'`);
+    if (!["pbf", "gtfs", "tif", "elevation", "streetNames", "carHierarchy", "carOnly", "roadFeatures", "surfaceSpeeds", "onWarning", "nThreads", "useWorkers"].includes(k)) throw new TypeError(`unknown option '${k}'`);
   }
   const warn = warner(o);
   const pbf = bytesOf(o.pbf, "pbf");
@@ -1716,6 +1748,9 @@ export async function buildNetwork(input) {
   assertFlag(carHierarchy, "carHierarchy");
   const carOnly = o.carOnly === undefined ? false : o.carOnly;
   assertFlag(carOnly, "carOnly");
+  const roadFeatures = o.roadFeatures === undefined ? false : o.roadFeatures;
+  assertFlag(roadFeatures, "roadFeatures");
+  const surfaceSpeeds = surfaceSpeedsArg(o.surfaceSpeeds === undefined ? false : o.surfaceSpeeds);
   const threads = await buildThreads(o);
   const useWorkers = o.useWorkers === undefined ? o.nThreads !== undefined && o.nThreads !== 1 : o.useWorkers;
   assertFlag(useWorkers, "useWorkers");
@@ -1725,7 +1760,7 @@ export async function buildNetwork(input) {
   if (!useWorkers) {
     let raw;
     try {
-      raw = RawNetwork.build(pbf, feeds, tif, elevation, scalar(streetNames), scalar(carHierarchy), scalar(carOnly));
+      raw = RawNetwork.build(pbf, feeds, tif, elevation, scalar(streetNames), scalar(carHierarchy), scalar(carOnly), scalar(roadFeatures), ...surfaceSpeeds);
     } catch (e) {
       throw engineError(e);
     }
@@ -1739,6 +1774,8 @@ export async function buildNetwork(input) {
       streetNames: scalar(streetNames),
       carHierarchy: scalar(carHierarchy),
       carOnly: scalar(carOnly),
+      roadFeatures: scalar(roadFeatures),
+      surfaceSpeeds,
     });
     try {
       await pool.ready;
@@ -2786,7 +2823,7 @@ function addLegIds(row, k, opt, osmIds, edgeIds, boardStop, alightStop, ride) {
 export async function detailedItineraries(network, origins, destinations, options) {
   const opt = withDefaults(
     options,
-    { suboptimalMinutes: 0, shortestPath: true, allToAll: false, fareStructure: null, maxFare: Infinity, dropGeometry: false, osmLinkIds: false, rideDetails: false },
+    { suboptimalMinutes: 0, shortestPath: true, allToAll: false, fareStructure: null, maxFare: Infinity, dropGeometry: false, osmLinkIds: false, rideDetails: false, avoid: null },
     // no drawsPerMinute or seed here
     [...COMMON.filter((k) => k !== "drawsPerMinute" && k !== "seed"), "departureDatetime", "timeWindow"],
   );
@@ -2836,6 +2873,7 @@ export async function detailedItineraries(network, origins, destinations, option
       "Assertion on 'suboptimalMinutes' failed: Must be 0 on a network with frequency-based trips, whose alternatives are the fastest trip of each departure minute (none slower is kept).",
     );
   }
+  const avoid = avoidArg(opt.avoid, network, modeList);
   const scenario = scenarioSpec(opt, network, warn);
   let start = 0;
   const parts = await network._route(
@@ -2848,7 +2886,7 @@ export async function detailedItineraries(network, origins, destinations, option
         modeList.directModes, modeList.transitMode, modeList.egressMode, departure.yyyymmdd, departure.seconds,
         Math.round(opt.timeWindow), lim.walk, lim.bike, lim.car, lim.trip, opt.walkSpeed, opt.bikeSpeed,
         Math.round(opt.maxRides), Math.round(opt.maxLts), opt.shortestPath, scenario, opt.osmLinkIds,
-        Math.round(opt.suboptimalMinutes), fares, opt.maxFare, opt.rideDetails,
+        Math.round(opt.suboptimalMinutes), fares, opt.maxFare, opt.rideDetails, avoid,
       ];
     },
     opt.nThreads, opt.signal,
@@ -2863,7 +2901,7 @@ export async function detailedItineraries(network, origins, destinations, option
   if (parts.some(({ result }) => result[22] !== null && result[22] !== undefined)) warn(rawExpectedWaitNote());
   for (const { offset, result } of parts) {
     const [pair, option, totalDistance, segment, distance, nPoints, totalDuration, segmentDuration, wait, x, y, dep, mode, route,
-      osmIds, edgeIds, boardStop, alightStop, totalFare, cumulativeFare, , ride, expectedWait] = result;
+      osmIds, edgeIds, boardStop, alightStop, totalFare, cumulativeFare, , ride, expectedWait, ...road] = result;
     let at = 0;
     for (let k = 0; k < pair.length; k++) {
       const i = pair[k] + offset;
@@ -2877,7 +2915,7 @@ export async function detailedItineraries(network, origins, destinations, option
         ...(fares !== null ? { cumulative_fare: cumulativeFare[k] } : {}),
         segment_duration: segmentDuration[k], wait: wait[k],
         ...(expectedWait ? { expected_wait: expectedWait[k] === 1 } : {}),
-        distance: distance[k], route: route[k],
+        distance: distance[k], route: route[k], ...roadProperties(road, k),
       };
       addLegIds(row, k, opt, osmIds, edgeIds, boardStop, alightStop, ride);
       const n = nPoints[k];
@@ -2913,6 +2951,36 @@ function assertOneOf(x, name, choices) {
 }
 
 /**
+ * What the trips keep off, without repeats; `modeList` is that of the trips
+ * that may be by something else than a car.
+ */
+function avoidArg(avoid, network, modeList = null) {
+  if (avoid === null || (Array.isArray(avoid) && avoid.length === 0)) return [];
+  const names = asStrings(avoid, "avoid");
+  for (const name of names) assertOneOf(name, "avoid", ["toll", "ferry", "unpaved"]);
+  if (modeList !== null && (modeList.transit || modeList.directModes !== "CAR")) {
+    throw new RangeError("'avoid' is for car trips without public transport: it goes with mode \"CAR\" alone.");
+  }
+  if (!network.info().road_features) {
+    throw new RangeError(
+      "'avoid' needs the tolls, ferries and unpaved streets, and the network was built without them. Build it with buildNetwork({ ..., roadFeatures: true }).",
+    );
+  }
+  return uniq(names);
+}
+
+/**
+ * The properties of row `k` from the columns of the road features: none on a
+ * network without them, whose results have no such columns.
+ */
+function roadProperties(columns, k) {
+  if (columns.length === 0) return {};
+  const [toll, ferry, unpaved, notAvoided] = columns;
+  const metres = (column) => (column[k] >= 0 ? column[k] : null);
+  return { toll_distance: metres(toll), ferry_distance: metres(ferry), unpaved_distance: metres(unpaved), not_avoided: notAvoided[k] };
+}
+
+/**
  * The options of the two formats of drivingDirections() and matchTrace(),
  * checked: null for the table, `[geometry, drivingSide]` for the answers of OSRM.
  */
@@ -2940,7 +3008,7 @@ function osrmArg(opt) {
 export async function drivingDirections(network, origins, destinations, options) {
   const opt = withDefaults(
     options,
-    { allToAll: false, dropGeometry: false, format: "table", geometry: null, drivingSide: null },
+    { allToAll: false, dropGeometry: false, format: "table", geometry: null, drivingSide: null, avoid: null },
     ["departureDatetime", "maxCarTime", "maxTripDuration", "walkSpeed", "newCarspeeds", "carspeedScale", "nThreads", "verbose", "progress"],
   );
   const warn = warner(opt);
@@ -2965,6 +3033,7 @@ export async function drivingDirections(network, origins, destinations, options)
       "drivingDirections() needs the names of the streets, and the network was built without them. Build it with buildNetwork({ ..., streetNames: true }).",
     );
   }
+  const avoid = avoidArg(opt.avoid, network);
   const scenario = scenarioSpec(opt, network, warn);
   let start = 0;
   const parts = await network._route(
@@ -2974,7 +3043,7 @@ export async function drivingDirections(network, origins, destinations, options)
       start += olat.length;
       return [
         olat, olon, d.lat.slice(s, s + olat.length), d.lon.slice(s, s + olat.length), departure.seconds, car, trip,
-        opt.walkSpeed, opt.dropGeometry, scenario, osrm === null ? undefined : osrm[0], osrm === null ? "" : osrm[1],
+        opt.walkSpeed, opt.dropGeometry, scenario, osrm === null ? undefined : osrm[0], osrm === null ? "" : osrm[1], avoid,
       ];
     },
     opt.nThreads, opt.signal,
@@ -2998,13 +3067,13 @@ export async function drivingDirections(network, origins, destinations, options)
  */
 function maneuverRows(columns, dropGeometry, ids) {
   const [step, exit, distance, duration, before, after, nPoints, lon, lat, x, y,
-    type, modifier, name, ref, destination, destinationRef, junctionRef] = columns;
+    type, modifier, name, ref, destination, destinationRef, junctionRef, ...road] = columns;
   const rows = Array.from(step, (s, k) => ({
     ...ids(k), step: s, type: type[k], modifier: modifier[k],
     exit: exit[k] > 0 ? exit[k] : null, name: name[k], ref: ref[k], destination: destination[k],
     destination_ref: destinationRef[k], junction_ref: junctionRef[k], distance: distance[k], duration: duration[k],
     bearing_before: before[k] >= 0 ? before[k] : null, bearing_after: after[k] >= 0 ? after[k] : null,
-    lon: lon[k], lat: lat[k],
+    lon: lon[k], lat: lat[k], ...roadProperties(road, k),
   }));
   return dropGeometry ? rows : lineFeatures(rows, x, y, nPoints);
 }

@@ -130,6 +130,11 @@ crossed South America from the Atlantic to the Andes.
   without reading it whole, so that the network of a country opens in
   milliseconds and takes the memory of the parts in use;
   `build_network(car_only = TRUE)` keeps the streets of cars alone.
+- **Tolls, ferries and unpaved streets** (not yet in a release): on a network
+  built with `road_features = TRUE`, `avoid = c("toll", "ferry", "unpaved")`
+  keeps driving directions and car itineraries off any of them, and the results
+  have the metres of each. `surface_speeds = TRUE` slows cars down on gravel,
+  earth and other bad surfaces.
 - **Map matching** (not yet in a release): `match_trace()` finds the
   streets that lines and GPS traces (GPX, KML, GeoJSON, CSV or tables of
   points) follow by car, as a route with every street edge driven, point by

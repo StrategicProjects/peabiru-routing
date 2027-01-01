@@ -23,11 +23,13 @@ def core_version() -> str: ...
 def check_output_ids(ids: List[str]) -> None: ...
 def build_network(
     data_path: str, n_threads: int, elevation: str, has_tif: bool, street_names: bool,
-    car_hierarchy: bool, car_only: bool,
+    car_hierarchy: bool, car_only: bool, road_features: bool,
+    surface_speeds: Optional[List[Tuple[str, float]]],
 ) -> Network: ...
 def build_network_cached(
     data_path: str, n_threads: int, elevation: str, has_tif: bool, street_names: bool,
-    car_hierarchy: bool, car_only: bool, rebuild: bool,
+    car_hierarchy: bool, car_only: bool, road_features: bool,
+    surface_speeds: Optional[List[Tuple[str, float]]], rebuild: bool,
 ) -> Tuple[Network, bool, str, Optional[str], Optional[str]]: ...
 def load_network(path: str) -> Network: ...
 def verify_network(path: str) -> None: ...
@@ -95,12 +97,13 @@ def itineraries(
     n_threads: int, scenario: Scenario, drop_geometry: bool, osm_link_ids: bool,
     output: Optional[Tuple[str, List[str], List[str]]],
     suboptimal_minutes: int = 0, fare: Optional[Dict[str, Any]] = None,
-    max_fare: float = ...,
+    max_fare: float = ..., ride_details: bool = False, avoid: List[str] = ...,
 ) -> Dict[str, Any]: ...
 def driving_directions(
     network: Network, olat: bytes, olon: bytes, dlat: bytes, dlon: bytes, departure_time: int,
     max_car_time: int, max_trip_duration: int, walk_speed: float, n_threads: int,
     drop_geometry: bool, scenario: Scenario, osrm: Optional[Tuple[str, str]],
+    avoid: List[str],
 ) -> Dict[str, Any]: ...
 def match_trace(
     network: Network, ids: List[str], n_points: List[int], lat: bytes, lon: bytes,

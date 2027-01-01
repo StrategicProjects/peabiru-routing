@@ -279,7 +279,7 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   a country is in their documentation.
 - Without these no result changes.
 
-### Tolls, ferries and unpaved streets (Rust crate and command line)
+### Tolls, ferries and unpaved streets
 
 - `BuildOptions::road_features` (`--road-features`; off by default) makes a
   network know which streets have a toll (`toll=yes`), which are unpaved, and
@@ -320,6 +320,16 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   and `smoothness` sets a highest speed. Streets taken for unpaved without a
   tag count as gravel. The values are this project's own choice, and can be replaced
   one by one (`--surface-speeds=gravel=0.7,earth=0.5`).
+- R and Python: `build_network(road_features =, surface_speeds =)` and `avoid` in
+  `driving_directions()` and `detailed_itineraries()`; JavaScript:
+  `buildNetwork({ roadFeatures, surfaceSpeeds })` and the option `avoid`. The
+  results have the four columns, those of the directions of `match_trace()` too,
+  only on a network with road features. What was not avoided is one text,
+  `"toll;ferry"`, empty when nothing was given up. In `detailed_itineraries()`
+  `avoid` goes with the mode `CAR` alone; any other is an error.
+- Swift (`mobile/`): `avoid` in `RouteOptions`, a set of `RoadFeature`; the
+  metres in `Route` and `Maneuver`, and `notAvoided` in `Route`;
+  `hasRoadFeatures()`; and the error `NoRoadFeatures`.
 - **Saved networks**: a network with `road_features` is saved in format 3
   (or 4, when it is to be used from its file) with one more section and a mark
   that says so. Without the option files are the same, byte for byte.

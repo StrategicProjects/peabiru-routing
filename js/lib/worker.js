@@ -102,7 +102,7 @@ function handle(data, post) {
     try {
       initSync({ module: data.module });
       // from the bytes of a saved network (loadNetwork()), or of the files
-      network = data.saved ? Network.from_saved(data.saved) : Network.build(data.pbf, data.feeds, data.tif, data.elevation, data.streetNames, data.carHierarchy, data.carOnly);
+      network = data.saved ? Network.from_saved(data.saved) : Network.build(data.pbf, data.feeds, data.tif, data.elevation, data.streetNames, data.carHierarchy, data.carOnly, data.roadFeatures, ...data.surfaceSpeeds);
       // the sizes and warnings, which the calling side keeps
       const [stops, patterns, services, frequencies] = network.transit_sizes();
       post({
@@ -114,6 +114,7 @@ function handle(data, post) {
           street_names: network.has_street_names(),
           car_hierarchy: network.has_car_hierarchy(),
           car_only: network.is_car_only(),
+          road_features: network.has_road_features(),
           feeds: Array.from(network.feed_ids()),
           stops,
           patterns,

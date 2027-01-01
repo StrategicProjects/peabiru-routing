@@ -169,11 +169,15 @@ dtype: object
   [`detailed_itineraries()`][peabiru.detailed_itineraries],
   [`trip_options()`][peabiru.trip_options] and
   [`driving_directions()`][peabiru.driving_directions] for networks as large
-  as a country, `car_only`, which keeps only the streets a car may use, and
+  as a country, `car_only`, which keeps only the streets a car may use,
+  `road_features`, which records the tolls, ferries and unpaved streets for
+  `avoid` of `detailed_itineraries()` and `driving_directions()`,
+  `surface_speeds`, which slows cars down by the surface of the streets, and
   `street_names`, which keeps the names of the streets for
   [`street_edges()`][peabiru.street_edges],
   [`driving_directions()`][peabiru.driving_directions] and the directions of
-  [`match_trace()`][peabiru.match_trace].
+  [`match_trace()`][peabiru.match_trace]. With `road_features` cars may also
+  take the ferries.
 
 <!-- diff:verbose-progress -->
 - **`verbose` and `progress`** are checked, but peabiru prints no progress

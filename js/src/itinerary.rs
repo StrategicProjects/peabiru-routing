@@ -6,7 +6,9 @@ use super::{
     Network,
 };
 use js_sys::Array;
-use peabiru_core::{detailed_itineraries_noted, ItineraryLeg, ItineraryNotes, ItineraryParams};
+use peabiru_core::{
+    detailed_itineraries_noted, ItineraryLeg, ItineraryNotes, ItineraryParams, RoadFeature,
+};
 use wasm_bindgen::prelude::*;
 
 /// The `rideDetails` columns that are not the two stop ids, one element
@@ -54,10 +56,13 @@ impl RideColumns {
 /// `ride_details`), then `total_fare` and `cumulative_fare`
 /// (Float64Array), the pairs (0-based, Int32Array) whose itineraries in
 /// R5 depend on what ran before (see [`itinerary_warnings`]), the columns
-/// of [`RideColumns`] (empty without `ride_details`), and last
+/// of [`RideColumns`] (empty without `ride_details`), then
 /// `expected_wait` (Uint8Array, 1 for a ride boarded at an expected time)
 /// when public transport was routed on a network with frequency-based
-/// trips, `null` otherwise (see [`expected_wait_note`]).
+/// trips, `null` otherwise (see [`expected_wait_note`]), and last, only on a
+/// network with road features, `toll_distance`, `ferry_distance`,
+/// `unpaved_distance` (Int32Array, -1 for a trip that is not by car) and
+/// `not_avoided` (strings). `avoid` has what the car trips keep off, by name.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn itineraries(
@@ -87,6 +92,7 @@ pub fn itineraries(
     fare: JsValue,
     max_fare: f64,
     ride_details: bool,
+    avoid: Vec<String>,
 ) -> Result<Array, JsError> {
     let (o, d) = (points(olat, olon)?, points(dlat, dlon)?);
     if o.len() != d.len() {
@@ -116,6 +122,7 @@ pub fn itineraries(
     p.max_fare = max_fare;
     p.n_threads = 1;
     p.osm_link_ids = osm_link_ids;
+    p.avoid = super::directions::avoid_of(&avoid)?;
     let (res, notes) = detailed_itineraries_noted(&network.net, &o, &d, &p).map_err(route_err)?;
     let mut ints: [Vec<i32>; 6] = Default::default();
     let mut nums: [Vec<f64>; 5] = Default::default();
@@ -123,6 +130,8 @@ pub fn itineraries(
     let mut texts: [Vec<String>; 7] = Default::default();
     let mut ride = RideColumns::default();
     let mut expected_wait: Vec<u8> = Vec::new();
+    let mut metres: [Vec<i32>; 3] = Default::default();
+    let mut not_avoided: Vec<String> = Vec::new();
     for (k, its) in res.iter().enumerate() {
         for it in its {
             for (j, l) in it.legs.iter().enumerate() {
@@ -136,6 +145,14 @@ pub fn itineraries(
                 ]) {
                     c.push(v);
                 }
+                for (c, v) in metres.iter_mut().zip([
+                    it.toll_distance,
+                    it.ferry_distance,
+                    it.unpaved_distance,
+                ]) {
+                    c.push(v.unwrap_or(-1));
+                }
+                not_avoided.push(RoadFeature::names(&it.not_avoided));
                 nums[0].push(it.total_duration);
                 nums[1].push(l.segment_duration);
                 nums[2].push(l.wait);
@@ -185,6 +202,12 @@ pub fn itineraries(
         out.push(&js_sys::Uint8Array::from(&expected_wait[..]));
     } else {
         out.push(&JsValue::NULL);
+    }
+    if network.net.has_road_features() {
+        for c in &metres {
+            out.push(&i32_array(c));
+        }
+        out.push(&strings(&not_avoided));
     }
     Ok(out)
 }

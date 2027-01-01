@@ -5,7 +5,7 @@
 use super::{f64_bytes, i32_bytes, interruptible, points, value_err, Network};
 use peabiru_core::{
     driving_directions as driving_directions_core, osrm_route, DrivingParams, DrivingSide,
-    Maneuver, OsrmGeometry, OsrmParams,
+    Maneuver, OsrmGeometry, OsrmParams, RoadFeature,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -25,13 +25,26 @@ pub(crate) fn osrm_params(geometry: &str, driving_side: &str) -> PyResult<OsrmPa
     Ok(p)
 }
 
+/// What to avoid, from the names `toll`, `ferry` and `unpaved`.
+pub(crate) fn avoid_of(names: &[String]) -> PyResult<Vec<RoadFeature>> {
+    let feature = |name: &String| {
+        let mut all = RoadFeature::ALL.iter().copied();
+        all.find(|f| f.name() == name)
+            .ok_or_else(|| value_err(format!("unknown road feature {name:?}")))
+    };
+    names.iter().map(feature).collect()
+}
+
 /// The maneuvers of the car trip from `origins[i]` to `destinations[i]` as a
 /// dict of columns: `pair` (0-based), `step`, `distance`, `duration`,
 /// `n_points` as int32 bytes, `lon`, `lat`, `x`, `y` as float64 bytes
 /// (`x`, `y` are the lines' points, `n_points` per maneuver; the three empty
 /// with `drop_geometry`), and `type`, `modifier`, `exit`, `name`, `ref`,
 /// `destination`, `destination_ref`, `junction_ref`, `bearing_before`,
-/// `bearing_after` as lists, `None` where a maneuver has no value. With
+/// `bearing_after` as lists, `None` where a maneuver has no value; on a
+/// network with road features also `toll_distance`, `ferry_distance` and
+/// `unpaved_distance` as int32 bytes and `not_avoided` as a list. `avoid` has
+/// what the trips keep off, by name. With
 /// `osrm` (`(geometry, driving_side)`), instead, `osrm`: a list of the JSON
 /// text of every pair, those without a trip included.
 #[pyfunction]
@@ -51,6 +64,7 @@ pub(crate) fn driving_directions<'py>(
     drop_geometry: bool,
     scenario: Option<Bound<'py, PyDict>>,
     osrm: Option<(String, String)>,
+    avoid: Vec<String>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let n = network.get();
     let osrm = osrm.map(|(g, s)| osrm_params(&g, &s)).transpose()?;
@@ -62,6 +76,7 @@ pub(crate) fn driving_directions<'py>(
     p.walk_speed = walk_speed;
     p.scenario = crate::scenario::scenario_of(scenario.as_ref())?;
     p.drop_geometry = drop_geometry;
+    p.avoid = avoid_of(&avoid)?;
     p.n_threads = n_threads;
     let res = interruptible(py, &p.cancel, || {
         driving_directions_core(&n.net, &o, &d, &p)
@@ -81,14 +96,15 @@ pub(crate) fn driving_directions<'py>(
     let rows: Vec<&Maneuver> = res.iter().flatten().collect();
     let pair: Vec<i32> = rows.iter().map(|m| m.pair as i32).collect();
     out.set_item("pair", i32_bytes(py, &pair)?)?;
-    maneuver_columns(py, &out, &rows, drop_geometry)?;
+    maneuver_columns(py, &n.net, &out, &rows, drop_geometry)?;
     Ok(out)
 }
 
-/// Add the columns of maneuvers from `step` on, with their lines as
-/// `n_points`, `x` and `y`, these three empty with `drop_geometry`.
+/// Add the columns of maneuvers of `net` from `step` on, those of the road
+/// features when it has them, and their lines as `n_points`, `x` and `y`, these three empty with `drop_geometry`.
 pub(crate) fn maneuver_columns(
     py: Python<'_>,
+    net: &peabiru_core::Network,
     out: &Bound<'_, PyDict>,
     rows: &[&Maneuver],
     drop_geometry: bool,
@@ -123,6 +139,17 @@ pub(crate) fn maneuver_columns(
     };
     out.set_item("bearing_before", bearing(|m| m.bearing_before))?;
     out.set_item("bearing_after", bearing(|m| m.bearing_after))?;
+    if net.has_road_features() {
+        for (name, v) in [
+            ("toll_distance", int(|m| m.toll_distance.unwrap_or(0))),
+            ("ferry_distance", int(|m| m.ferry_distance.unwrap_or(0))),
+            ("unpaved_distance", int(|m| m.unpaved_distance.unwrap_or(0))),
+        ] {
+            out.set_item(name, i32_bytes(py, &v)?)?;
+        }
+        let left = rows.iter().map(|m| RoadFeature::names(&m.not_avoided));
+        out.set_item("not_avoided", left.collect::<Vec<_>>())?;
+    }
     // the lines are empty with drop_geometry
     let (mut n_points, mut x, mut y) = (Vec::new(), Vec::new(), Vec::new());
     for m in rows.iter().filter(|_| !drop_geometry) {

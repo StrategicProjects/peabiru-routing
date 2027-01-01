@@ -195,7 +195,9 @@ print(bike[["mode", "distance", "osm_id_list"]].to_string())
 what a driver is told along a trip by car, see
 [Driving directions](driving-directions.md). On a network as large as a
 country, build it with `car_hierarchy=True` for car trips that take
-milliseconds: see [Large networks](driving-directions.md#large-networks).
+milliseconds: see [Large networks](driving-directions.md#large-networks). To
+keep car trips off tolls, ferries or unpaved streets, see
+[Tolls, ferries and unpaved streets](driving-directions.md#tolls-ferries-and-unpaved-streets).
 
 ## Car egress and turn restrictions
 

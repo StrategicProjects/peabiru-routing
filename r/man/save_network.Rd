@@ -92,7 +92,7 @@ the \code{.pbf} and 'GTFS' files: they remain the source of the network.
 A network built with \code{street_names = TRUE} keeps its names in the file,
 which is then in format 2; one built with \code{car_hierarchy = TRUE} keeps the
 hierarchy, in format 3, with or without names, as does one built with
-\code{car_only = TRUE}; any other is in format 1. With \code{mappable = TRUE} any
+\code{car_only = TRUE} or \code{road_features = TRUE}; any other is in format 1. With \code{mappable = TRUE} any
 network is in format 4. peabiru 0.1.10 and earlier read format 1 only.
 
 The file is about as large as the network is in memory (tens of

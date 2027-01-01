@@ -20,8 +20,8 @@ use peabiru_core::{
     isochrone_polygons, street_accessibility, street_edges, street_travel_time_matrix,
     street_travel_time_surface, transit_accessibility, transit_travel_time_matrix,
     transit_travel_time_surface, validate_date, AccessibilityParams, BuildOptions, CancelToken,
-    CsvOutput, DecayFunction, Destinations, Mode, RouteError, RouteParams, TransitLayer,
-    TransitMode, TransitParams,
+    CsvOutput, DecayFunction, Destinations, Mode, RouteError, RouteParams, SurfaceSpeeds,
+    TransitLayer, TransitMode, TransitParams,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -375,8 +375,11 @@ fn rs_core_version() -> &'static str {
 /// saved network carries them. `street_names` keeps the names of the
 /// streets, for `street_edges()`; `car_hierarchy` makes the hierarchy of
 /// the car trips, which an interrupt stops; `car_only` keeps only what a
-/// car needs.
+/// car needs; `road_features` marks the tolls, ferries and unpaved streets;
+/// `surface_speeds` is `NULL` or the named values that replace those of the
+/// table that slows cars down (none for the table as it is).
 /// @noRd
+#[allow(clippy::too_many_arguments)]
 #[extendr]
 fn rs_build_network(
     data_path: &str,
@@ -386,12 +389,16 @@ fn rs_build_network(
     street_names: bool,
     car_hierarchy: bool,
     car_only: bool,
+    road_features: bool,
+    surface_speeds: Robj,
 ) -> Result<Robj> {
     let mut opts = BuildOptions::default();
     opts.n_threads = threads(n_threads);
     opts.street_names = street_names;
     opts.car_hierarchy = car_hierarchy;
     opts.car_only = car_only;
+    opts.road_features = road_features;
+    opts.surface_speeds = surface_speeds_of(&surface_speeds)?;
     opts.elevation = peabiru_core::Elevation::from_name(elevation)
         .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
     let lister = format!("get_gtfs_errors({data_path:?})");
@@ -402,6 +409,24 @@ fn rs_build_network(
     net.set_note("has_tif", if has_tif { "true" } else { "false" });
     let ptr = ExternalPtr::new(Network { net });
     Ok(ptr.into())
+}
+
+/// The table of `surface_speeds`: `None` for `NULL`, else the usual one with
+/// the named values in place of its own.
+fn surface_speeds_of(x: &Robj) -> Result<Option<SurfaceSpeeds>> {
+    if x.is_null() {
+        return Ok(None);
+    }
+    let values = x
+        .as_real_vector()
+        .ok_or_else(|| err("surface_speeds must be NULL or numbers"))?;
+    let mut speeds = SurfaceSpeeds::default();
+    for (name, value) in x.names().into_iter().flatten().zip(values) {
+        if !speeds.set(name, value) {
+            return Err(err(format!("surface_speeds has no value {name:?}")));
+        }
+    }
+    Ok(Some(speeds))
 }
 
 /// `rs_build_network()` through the cache file of the directory: a list
@@ -420,6 +445,8 @@ fn rs_build_network_cached(
     street_names: bool,
     car_hierarchy: bool,
     car_only: bool,
+    road_features: bool,
+    surface_speeds: Robj,
     rebuild: bool,
 ) -> Result<Robj> {
     let mut opts = BuildOptions::default();
@@ -427,6 +454,8 @@ fn rs_build_network_cached(
     opts.street_names = street_names;
     opts.car_hierarchy = car_hierarchy;
     opts.car_only = car_only;
+    opts.road_features = road_features;
+    opts.surface_speeds = surface_speeds_of(&surface_speeds)?;
     opts.elevation = peabiru_core::Elevation::from_name(elevation)
         .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
     let mut cache = peabiru_core::CacheParams::default();
@@ -545,7 +574,8 @@ fn rs_network_info(ptr: Robj) -> Result<Robj> {
         elevation = n.net.street().elevation().name(),
         street_names = n.net.has_street_names(),
         car_hierarchy = n.net.has_car_hierarchy(),
-        car_only = n.net.is_car_only()
+        car_only = n.net.is_car_only(),
+        road_features = n.net.has_road_features()
     )
     .into())
 }

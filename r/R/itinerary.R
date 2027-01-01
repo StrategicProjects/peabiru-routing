@@ -75,6 +75,23 @@
 #' order of those via ways would change (on Porto Alegre, about 1 pair in
 #' 200).
 #'
+#' @section Avoiding tolls, ferries and unpaved streets:
+#' On a network built with `build_network(road_features = TRUE)`, `avoid` keeps
+#' the trips by car off any of `"toll"`, `"ferry"` and `"unpaved"`. It is a ban, however
+#' much longer the way is, with three exceptions:
+#'
+#' * the streets that the two points are on may have any of them;
+#' * a point may have nothing else around it, as a farm on an unpaved road
+#'   has: the car then takes the fastest way out to the rest of the streets, and
+#'   the ban holds from there on. The same goes, backwards, for a destination.
+#'   Those ways take no ferry that is to be avoided;
+#' * when there is still no trip within the time limits, as few of them as
+#'   possible are given up, tolls before ferries and ferries before unpaved
+#'   streets. `not_avoided` says which.
+#'
+#' It goes with `mode = "CAR"` alone: with another mode, or with public
+#' transport, it is an error.
+#'
 #' @inheritParams travel_time_matrix
 #' @param suboptimal_minutes An integer, 0 (the default): with
 #'   `shortest_path = FALSE`, how many minutes slower than the best an
@@ -111,6 +128,11 @@
 #'   `osm_link_ids = TRUE` as well the two stop columns appear once, with
 #'   `osm_id_list` and `edge_id_list` after the seven. Defaults to `FALSE`.
 #'   See "The stops a ride passes".
+#' @param avoid A character vector, what the trips by car keep off: any of
+#'   `"toll"`, `"ferry"` and `"unpaved"`, or `NULL` (the default) for nothing. It
+#'   needs `mode = "CAR"` and a network built with
+#'   `build_network(road_features = TRUE)`; anything else is an error. See
+#'   "Avoiding tolls, ferries and unpaved streets".
 #'
 #' @section The stops a ride passes:
 #' A leg says where its ride boards and alights. The stops in between, and
@@ -149,7 +171,12 @@
 #'   `wait`; see "Frequency-based trips"); with a
 #'   `fare_structure`, also `total_fare` (after `total_distance`) and
 #'   `cumulative_fare` (after `mode`), the fare paid up to the end of the
-#'   leg. Pairs without an itinerary have no rows. With `output_dir`,
+#'   leg. On a network built with `road_features = TRUE`, four more columns after
+#'   `route`: `toll_distance`, `ferry_distance` and `unpaved_distance`, the
+#'   metres of the whole trip by car that have a toll, are on a ferry and are
+#'   unpaved (`NA` for any other trip), and `not_avoided`, what `avoid` asked
+#'   for and could not be avoided, its names with `;` between them, as in
+#'   `"toll;ferry"`, and `""` when nothing was given up. Pairs without an itinerary have no rows. With `output_dir`,
 #'   one CSV file per pair with itineraries is written,
 #'   `from_<origin id>_to_<destination id>.csv` (the geometry as WKT text), and `output_dir` is returned.
 #'
@@ -210,7 +237,8 @@ detailed_itineraries <- function(network,
                                  drop_geometry = FALSE,
                                  osm_link_ids = FALSE,
                                  output_dir = NULL,
-                                 ride_details = FALSE) {
+                                 ride_details = FALSE,
+                                 avoid = NULL) {
   kind <- output_class()
   assert_network(network)
   origins <- assign_points_input(origins, "origins", unique_ids = all_to_all)
@@ -283,6 +311,7 @@ detailed_itineraries <- function(network,
          "with frequency-based trips, whose alternatives are the fastest trip ",
          "of each departure minute (none slower is kept).", call. = FALSE)
   }
+  avoid <- assign_avoid(avoid, network, mode_list)
   scenario <- scenario_spec(new_carspeeds, carspeed_scale, new_lts, network)
   if (is.null(output_dir) && !drop_geometry && !requireNamespace("sf", quietly = TRUE)) {
     stop("Package 'sf' is needed for the geometry of detailed itineraries; ",
@@ -301,7 +330,7 @@ detailed_itineraries <- function(network,
     as.integer(max_lts), shortest_path, threads, drop_geometry, scenario, osm_link_ids, output,
     as.integer(suboptimal_minutes), fare_structure, as.double(max_fare),
     # for tests: make the first router fail, so that the fallback runs
-    isTRUE(getOption("peabiru.fail_fast_raptor")), ride_details
+    isTRUE(getOption("peabiru.fail_fast_raptor")), ride_details, avoid
   ))
   for (w in res$warnings) warning(w, call. = FALSE)
   if (!is.null(res$expected_wait_note)) {
@@ -312,7 +341,8 @@ detailed_itineraries <- function(network,
   if (!is.null(output_dir)) return(output_dir)
 
   i <- res$pair
-  # the fare columns are NULL without a fare structure, and left out
+  # the fare columns are NULL without a fare structure, and left out, as are
+  # those of the road features on a network without them
   out <- new_df(Filter(Negate(is.null), list(
     from_id = origins$id[i], from_lat = origins$lat[i], from_lon = origins$lon[i],
     to_id = destinations$id[i], to_lat = destinations$lat[i], to_lon = destinations$lon[i],
@@ -322,7 +352,9 @@ detailed_itineraries <- function(network,
     segment = res$segment, mode = res$mode, cumulative_fare = res$cumulative_fare,
     segment_duration = res$segment_duration,
     wait = res$wait, expected_wait = res$expected_wait,
-    distance = res$distance, route = res$route
+    distance = res$distance, route = res$route,
+    toll_distance = res$road$toll_distance, ferry_distance = res$road$ferry_distance,
+    unpaved_distance = res$road$unpaved_distance, not_avoided = res$road$not_avoided
   )))
   if (osm_link_ids) {
     out$osm_id_list <- res$osm_id_list
@@ -342,13 +374,13 @@ detailed_itineraries <- function(network,
 }
 
 # The legs with the columns of `ride_details` (a list, or NULL without it)
-# after `route`; the two stop columns of `osm_link_ids`, which they have
+# after `route` (and the columns of the road features); the two stop columns of `osm_link_ids`, which they have
 # too, are then left out.
 with_ride_details <- function(legs, ride) {
   if (is.null(ride)) return(legs)
   legs <- unclass_df(legs)
   legs <- legs[setdiff(names(legs), names(ride))]
-  at <- match("route", names(legs))
+  at <- max(match(c("route", "not_avoided"), names(legs)), na.rm = TRUE)
   new_df(c(legs[seq_len(at)], ride, legs[-seq_len(at)]))
 }
 

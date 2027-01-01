@@ -16,12 +16,12 @@ package (`node site/js/run_examples.mjs` runs each of them after it):
 
 | Section | Declarations |
 |---|---|
-| Networks | [`buildNetwork`](#buildNetwork), [`BuildNetworkInput`](#BuildNetworkInput), [`GtfsFeed`](#GtfsFeed), [`Bytes`](#Bytes), [`WarningHandler`](#WarningHandler), [`Network`](#Network), [`NetworkInfo`](#NetworkInfo) |
+| Networks | [`buildNetwork`](#buildNetwork), [`BuildNetworkInput`](#BuildNetworkInput), [`SurfaceSpeeds`](#SurfaceSpeeds), [`GtfsFeed`](#GtfsFeed), [`Bytes`](#Bytes), [`WarningHandler`](#WarningHandler), [`Network`](#Network), [`NetworkInfo`](#NetworkInfo) |
 | Travel-time matrices | [`travelTimeMatrix`](#travelTimeMatrix), [`TravelTimeMatrixOptions`](#TravelTimeMatrixOptions), [`TravelTimeMatrix`](#TravelTimeMatrix) |
 | Accessibility | [`accessibility`](#accessibility), [`AccessibilityOptions`](#AccessibilityOptions), [`AccessibilityTable`](#AccessibilityTable) |
 | Expanded and arrival matrices | [`expandedTravelTimeMatrix`](#expandedTravelTimeMatrix), [`arrivalTravelTimeMatrix`](#arrivalTravelTimeMatrix), [`ExpandedTravelTimeMatrixOptions`](#ExpandedTravelTimeMatrixOptions), [`ArrivalTravelTimeMatrixOptions`](#ArrivalTravelTimeMatrixOptions), [`ExpandedMatrix`](#ExpandedMatrix) |
 | Detailed itineraries | [`detailedItineraries`](#detailedItineraries), [`DetailedItinerariesOptions`](#DetailedItinerariesOptions), [`ItineraryRow`](#ItineraryRow), [`ItineraryFeature`](#ItineraryFeature) |
-| Driving directions | [`drivingDirections`](#drivingDirections), [`DrivingDirectionsOptions`](#DrivingDirectionsOptions), [`ManeuverRow`](#ManeuverRow), [`ManeuverFeature`](#ManeuverFeature), [`OsrmPair`](#OsrmPair), [`OsrmAnswer`](#OsrmAnswer), [`OsrmRoute`](#OsrmRoute), [`OsrmStep`](#OsrmStep) |
+| Driving directions | [`drivingDirections`](#drivingDirections), [`DrivingDirectionsOptions`](#DrivingDirectionsOptions), [`RoadFeature`](#RoadFeature), [`RoadFeatureMetres`](#RoadFeatureMetres), [`ManeuverRow`](#ManeuverRow), [`ManeuverFeature`](#ManeuverFeature), [`OsrmPair`](#OsrmPair), [`OsrmAnswer`](#OsrmAnswer), [`OsrmRoute`](#OsrmRoute), [`OsrmStep`](#OsrmStep) |
 | Map matching | [`matchTrace`](#matchTrace), [`Traces`](#Traces), [`MatchTraceOptions`](#MatchTraceOptions), [`MatchedStretchRow`](#MatchedStretchRow), [`MatchedStretchFeature`](#MatchedStretchFeature), [`MatchedPointRow`](#MatchedPointRow), [`MatchedManeuverRow`](#MatchedManeuverRow), [`MatchedManeuverFeature`](#MatchedManeuverFeature), [`OsrmTrace`](#OsrmTrace), [`OsrmMatchAnswer`](#OsrmMatchAnswer), [`readTrace`](#readTrace), [`TracePoint`](#TracePoint) |
 | Fares | [`setupFareStructure`](#setupFareStructure), [`SetupFareStructureOptions`](#SetupFareStructureOptions), [`FareStructure`](#FareStructure), [`readFareStructure`](#readFareStructure), [`writeFareStructure`](#writeFareStructure), [`paretoFrontier`](#paretoFrontier), [`ParetoFrontierOptions`](#ParetoFrontierOptions), [`ParetoFrontierTable`](#ParetoFrontierTable) |
 | Facility location | [`locateFacilities`](#locateFacilities), [`LocateFacilitiesOptions`](#LocateFacilitiesOptions), [`FacilityLocation`](#FacilityLocation), [`floatingCatchment`](#floatingCatchment), [`FloatingCatchmentOptions`](#FloatingCatchmentOptions), [`FloatingCatchment`](#FloatingCatchment), [`TravelTimes`](#TravelTimes), [`LocationRoutingOptions`](#LocationRoutingOptions), [`distanceMatrix`](#distanceMatrix), [`DistanceMatrixOptions`](#DistanceMatrixOptions), [`DistanceTable`](#DistanceTable), [`allocateBudget`](#allocateBudget), [`AllocateBudgetOptions`](#AllocateBudgetOptions), [`BudgetAllocation`](#BudgetAllocation), [`Table`](#Table) |
@@ -71,9 +71,35 @@ The input of `buildNetwork()`.
 - `streetNames?: boolean`: Keep the names of the streets with the network, for `streetEdges()` to give and `drivingDirections()` and the directions of `matchTrace()` to use (default false): of each OpenStreetMap way, its `name`, `ref`, `destination`, `destination:ref`, `junction:ref` and `highway` tags. It takes a little more memory and changes no result of the other functions.
 - `carHierarchy?: boolean`: Prepare the car trips of `drivingDirections()`, `detailedItineraries()` and `tripOptions()` when the network is built, for them to take milliseconds on a large network (default false): the network then holds a hierarchy of its streets for cars, with the turn costs and the turn restrictions inside. The travel times are the same with and without it, to the second; where several ways take the same time another of them may be given, so that streets and metres can differ. Everything else searches without it: travel time matrices, `accessibility()`, `isochrone()`, car trips to and from public transport, `matchTrace()`, and any call that changes the speeds of cars (`newCarspeeds`, `carspeedScale`). A network to which a scenario adds stops has none. The build takes longer (8.4 s instead of 5.1 for the streets of Helsinki) and the network more memory (218 MB instead of 136), in each worker that holds a copy of it.
 - `carOnly?: boolean`: Keep only the streets a car may use, with their names (`streetNames`) and turn restrictions, for a smaller network on which only car trips can be computed (default false). Of the streets of Helsinki, with their names and the hierarchy, 66 MB of memory instead of 118 when loaded from the bytes of `toBytes({ mappable: true })`. Car trips take the same time as on a network of all the streets of the same `pbf`, to the second, and start and end at the same places; where several ways take the same time another of them may be given, and the edges have other ids. (Where a network also has GTFS feeds, the stops cut the streets they are on, and the rounding of the parts may add a second or two.) Whatever routes on foot, by bicycle or by public transport rejects with an `Error` on such a network, and so does building one with `gtfs`. `tif` is not used, since slopes do not change the times of cars.
+- `roadFeatures?: boolean`: Record which streets have a toll, are ferries or are unpaved, and let cars take the ferries (default false). `drivingDirections()`, the directions of `matchTrace()` and `detailedItineraries()` then say how many metres of each there are, and the option `avoid` of the first and the last keeps car trips off them. A toll is an OpenStreetMap way with `toll=yes`; toll booths on a way without that tag do not count. Ferries are the ways with `route=ferry`, which become streets for cars alone: those whose `motorcar`, `motor_vehicle`, `vehicle` or `access` tag, the first there is, lets cars on, and those with none of them, unless they name only people on foot or by bicycle. A crossing takes the time of its `duration` tag; without one it is made at 10 km/h when it is shorter than 2 km, at 20 km/h below 8 km and at 30 km/h from there on. No wait is added, and no point is linked to a ferry. Every function may take them by car, so times and ways can change where there is one, with nothing to avoid. Unpaved are the streets whose `surface` tag (or `tracktype`, without it) is compacted earth, gravel or worse. A street with neither tag is taken for unpaved by its class and by how many streets there are around it: always when it is a `track` or `unclassified`; when it is `service`, `residential`, `living_street` or `tertiary`, where there are few. That is a guess.
+- `surfaceSpeeds?: boolean | SurfaceSpeeds`: Slow cars down by the surface of the streets, in every function (default false): `true`, or an object with the values to replace in the table that does it (see [`SurfaceSpeeds`](#SurfaceSpeeds)).
 - `onWarning?: WarningHandler`: Receives the warnings of the build (about the raster); by default `console.warn`.
 - `nThreads?: number | null`: Workers to route on. `1` (default): no workers, everything runs on the calling thread. A whole number above 1: a pool of that many workers (Web Workers in browsers, `worker_threads` in Node), each holding its own copy of the network, all built at once. `0`, `null` or `Infinity`: one worker per core (`navigator.hardwareConcurrency`, or Node's `os.availableParallelism()`). Each worker costs about the memory of a network built on the calling thread.
 - `useWorkers?: boolean`: Route in workers even with one thread, so that a call never blocks the calling thread and can be aborted (default: `true` when `nThreads` is given and is not 1, else `false`; must not be `false` with more than one thread).
+
+### SurfaceSpeeds {#SurfaceSpeeds}
+
+*interface*
+
+```typescript
+export interface SurfaceSpeeds
+```
+
+Values to replace in the table of `surfaceSpeeds` of `buildNetwork()`, as in `{ gravel: 0.7, bad: 30 }`. The speed of each street is multiplied by the factor of its surface, above 0 and up to 1, and is not above the highest speed of its `smoothness` tag, km/h, above 0 (`Infinity` is no limit). Streets with no tag of their surface that are taken for unpaved, by the rule of `roadFeatures`, count as gravel. Ferries keep their times. The values are peabiru's own choice, not measured speeds.
+
+- `paved?: number`: Asphalt, concrete and the like (factor, default 1).
+- `roughPaved?: number`: Concrete plates, paving stones (factor, default 0.9).
+- `cobble?: number`: Sett, cobblestones (factor, default 0.7).
+- `compacted?: number`: Compacted ground (factor, default 0.8).
+- `gravel?: number`: Gravel (factor, default 0.65).
+- `earth?: number`: Earth (factor, default 0.55).
+- `soft?: number`: Sand, mud, snow (factor, default 0.35).
+- `intermediate?: number`: Highest speed of `smoothness=intermediate`, km/h (default 80).
+- `bad?: number`: Of `smoothness=bad` (default 40).
+- `veryBad?: number`: Of `smoothness=very_bad` (default 20).
+- `horrible?: number`: Of `smoothness=horrible` (default 10).
+- `veryHorrible?: number`: Of `smoothness=very_horrible` (default 5).
+- `impassable?: number`: Of `smoothness=impassable` (default 5).
 
 ### GtfsFeed {#GtfsFeed}
 
@@ -129,7 +155,7 @@ network.free();
 - `info(): NetworkInfo`: The sizes of the network (see [`NetworkInfo`](#NetworkInfo)).
 - `transitAvailability(date: Date | string): Promise<{ services: number; active: number }>`: The number of services in the network and of those running on `date` (a Date, read in local time, or a string `"YYYY-MM-DD"`): the check the routing functions make on their departure date.
 - `buildWarnings(): string[]`: The warnings of the build, which `buildNetwork()` also hands to `onWarning`: those about the elevation raster (samples stored wrapped around, beyond +/-3276.7 m, such as SRTM's -32768 voids, or equal to the raster's no-data value; street points near a pixel boundary of a projected raster).
-- `toBytes(options?: { mappable?: boolean; signal?: AbortSignal }): Promise<Uint8Array>`: The network as bytes, to keep (in a file, in IndexedDB, on a server) and give to `loadNetwork()` later, in a fraction of the time of building the network again: the streets, the public transport and the walking tables between the stops, in peabiru's own format, which the R and Python packages read and write too (`save_network()`, `load_network()`). The bytes are about as many as the network takes in memory, and the same each time for the same network. What the routing functions keep in a network to make later calls faster is not among them. A network with street names is saved in format 2 of the bytes, one built with `carHierarchy` (with or without names, and with the hierarchy) or `carOnly` in format 3, any other in format 1; peabiru 0.1.10 and earlier read format 1 only. `signal` gives the call up.
+- `toBytes(options?: { mappable?: boolean; signal?: AbortSignal }): Promise<Uint8Array>`: The network as bytes, to keep (in a file, in IndexedDB, on a server) and give to `loadNetwork()` later, in a fraction of the time of building the network again: the streets, the public transport and the walking tables between the stops, in peabiru's own format, which the R and Python packages read and write too (`save_network()`, `load_network()`). The bytes are about as many as the network takes in memory, and the same each time for the same network. What the routing functions keep in a network to make later calls faster is not among them. A network with street names is saved in format 2 of the bytes, one built with `carHierarchy` (with or without names, and with the hierarchy), `carOnly` or `roadFeatures` in format 3, any other in format 1; peabiru 0.1.10 and earlier read format 1 only. `signal` gives the call up.
 
 With `mappable: true` the bytes are in format 4, which `loadNetwork()` uses where they are instead of making the streets, their names and the car hierarchy from them: loading takes milliseconds and about half the memory, for some 10 to 20% more bytes. The R and Python packages and the command line use such a file without reading it whole. The default is `false`.
 
@@ -154,6 +180,7 @@ Sizes of a network, from `network.info()`.
 - `street_names: boolean`: Whether the network keeps the names of its streets (`streetNames` of `buildNetwork()`), for `streetEdges()`, `drivingDirections()` and the directions of `matchTrace()`.
 - `car_hierarchy: boolean`: Whether the car trips of the network were prepared when it was built (`carHierarchy` of `buildNetwork()`).
 - `car_only: boolean`: Whether the network was built for cars alone (`carOnly` of `buildNetwork()`).
+- `road_features: boolean`: Whether the network knows its tolls, ferries and unpaved streets (`roadFeatures` of `buildNetwork()`), for `avoid`.
 - `feeds: string[]`: The GTFS feed ids, in loading order.
 - `stops: number`: Transit stops.
 - `patterns: number`: Trip patterns.
@@ -455,13 +482,14 @@ const stops = tables.pattern_stops.filter((s) => s.pattern === ride.pattern &&
 const times = tables.stop_times.filter((s) => s.pattern === ride.pattern && s.trip_id === ride.trip_id &&
   s.stop_sequence >= ride.board_stop_sequence && s.stop_sequence <= ride.alight_stop_sequence);
 ```
+- `avoid?: RoadFeature | RoadFeature[] | null`: What the trips by car keep off (default null: nothing): any of `"toll"`, `"ferry"` and `"unpaved"`. It needs `mode: "CAR"`, without public transport, and a network built with `roadFeatures: true`; anything else is an error. `drivingDirections()` says what it means exactly.
 
 ### ItineraryRow {#ItineraryRow}
 
 *interface*
 
 ```typescript
-export interface ItineraryRow extends RideDetails
+export interface ItineraryRow extends RideDetails, RoadFeatureMetres
 ```
 
 One leg of an itinerary: durations and waits are minutes with one decimal, distances metres; `route` is the GTFS `route_id` of a ride, empty for a street leg.
@@ -531,6 +559,10 @@ A junction gets a maneuver when there is something to say: not at a bend where n
 
 No text is given: `type` and `modifier` are words of a fixed list, those of the route steps of OSRM, to write the instructions from, in any language.
 
+On a network built with `roadFeatures: true`, `avoid` keeps the trips off any of `"toll"`, `"ferry"` and `"unpaved"`. It is a ban, however much longer the way is, with three exceptions. The streets that the two points are on may have any of them. A point may have nothing else around it, as a farm on an unpaved road has: the car then takes the fastest way out to the rest of the streets, and the ban holds from there on; the same goes, backwards, for a destination, and those ways take no ferry that is to be avoided. And when there is still no trip within the time limits, as few of them as possible are given up, tolls before ferries and ferries before unpaved streets: `not_avoided` says which.
+
+`toll_distance`, `ferry_distance` and `unpaved_distance` have the metres driven on each, those of the exceptions too.
+
 ```js
 const named = await peabiru.buildNetwork({ pbf, streetNames: true });
 const point = (i) => ({ id: [points.id[i]], lon: [points.lon[i]], lat: [points.lat[i]] });
@@ -564,21 +596,49 @@ Options of `drivingDirections()`.
 - `format?: "table" | "osrm"`: `"table"` (default): one row per maneuver. `"osrm"`: one object per pair, with a route answer of OSRM.
 - `geometry?: "polyline6" | "polyline" | "geojson" | null`: With `format: "osrm"` only: how the lines are written, encoded with 6 decimal places (`"polyline6"`, used when it is not given) or 5 (`"polyline"`), or as GeoJSON.
 - `drivingSide?: "right" | "left" | null`: With `format: "osrm"` only: the side of the road the steps report, `"right"` when it is not given. It changes no maneuver.
+- `avoid?: RoadFeature | RoadFeature[] | null`: What the trips keep off (default null: nothing): any of `"toll"`, `"ferry"` and `"unpaved"`. It needs a network built with `roadFeatures: true`; any other is an error.
 - `nThreads?: number | null`: Workers of the network this call uses, as in [`RoutingOptions`](#RoutingOptions).
 - `signal?: AbortSignal | null`: Stops the call, as in [`RoutingOptions`](#RoutingOptions).
 - `onWarning?: WarningHandler`: Receives the warnings; by default `console.warn`.
 - `verbose?: boolean`: Must be a boolean; nothing is printed.
 - `progress?: boolean`: Must be a boolean; nothing is printed.
 
+### RoadFeature {#RoadFeature}
+
+*type*
+
+```typescript
+export type RoadFeature = "toll" | "ferry" | "unpaved";
+```
+
+What the option `avoid` keeps car trips off.
+
+### RoadFeatureMetres {#RoadFeatureMetres}
+
+*interface*
+
+```typescript
+export interface RoadFeatureMetres
+```
+
+What a car trip has of each, only on a network built with `roadFeatures: true`.
+
+- `toll_distance?: number | null`: Metres with a toll; null for an itinerary that is not by car.
+- `ferry_distance?: number | null`: Metres on a ferry, as `toll_distance`.
+- `unpaved_distance?: number | null`: Unpaved metres, as `toll_distance`.
+- `not_avoided?: string`: What `avoid` asked for and could not be avoided, its names with `;` between them, as in `"toll;ferry"`, and `""` when nothing was given up. It is the same in every row of a trip.
+
 ### ManeuverRow {#ManeuverRow}
 
 *interface*
 
 ```typescript
-export interface ManeuverRow
+export interface ManeuverRow extends RoadFeatureMetres
 ```
 
 One maneuver of a car trip, from `drivingDirections()`.
+
+Also takes every option of [`RoadFeatureMetres`](#RoadFeatureMetres).
 
 - `from_id: string | null`
 - `to_id: string | null`
@@ -679,7 +739,7 @@ A step of an [`OsrmRoute`](#OsrmRoute): one maneuver, and the street to the next
 - `mode: "driving"`
 - `driving_side: "right" | "left"`
 - `maneuver: { location: [number, number]; bearing_before: number; bearing_after: number; type: string; modifier?: string; exit?: number; }`: `exit` is on both steps of a roundabout.
-- `intersections: { location: [number, number]; bearings: number[]; entry: boolean[]; in?: number; out?: number }[]`: The junction of the maneuver alone, not those driven past.
+- `intersections: { location: [number, number]; bearings: number[]; entry: boolean[]; in?: number; out?: number; classes?: RoadFeature[] }[]`: The junction of the maneuver alone, not those driven past. On a network built with `roadFeatures: true`, `classes` has those of `"toll"`, `"ferry"` and `"unpaved"` that the step has, when it has any.
 
 ## Map matching
 

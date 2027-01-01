@@ -47,3 +47,6 @@ Ok 5342 632 Viaduto 31 de Março, Avenida Radial Leste-Oeste
 true true
 true
 true true
+5342 0 0 0
+true
+632 678

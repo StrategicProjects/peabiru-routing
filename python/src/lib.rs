@@ -24,7 +24,7 @@ use peabiru_core::{
     street_travel_time_surface, transit_accessibility, transit_travel_time_matrix,
     transit_travel_time_surface, validate_date, AccessibilityParams, BuildOptions, CancelToken,
     CsvOutput, DecayFunction, Destinations, ExpandedRow, Mode, RouteError, RouteParams,
-    TransitLayer, TransitMode, TransitParams,
+    SurfaceSpeeds, TransitLayer, TransitMode, TransitParams,
 };
 use pyo3::exceptions::{PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -231,7 +231,8 @@ impl Network {
     /// Sizes of the network: vertices, edges, feeds, stops, patterns,
     /// services, whether any trip is frequency-based and whether the
     /// network keeps the names of its streets and the hierarchy of its car
-    /// trips, and whether it was built for cars alone.
+    /// trips, whether it was built for cars alone and whether it knows its
+    /// tolls, ferries and unpaved streets.
     fn info<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
         d.set_item("vertices", self.net.street().n_vertices())?;
@@ -240,6 +241,7 @@ impl Network {
         d.set_item("street_names", self.net.has_street_names())?;
         d.set_item("car_hierarchy", self.net.has_car_hierarchy())?;
         d.set_item("car_only", self.net.is_car_only())?;
+        d.set_item("road_features", self.net.has_road_features())?;
         match self.net.transit() {
             Some(t) => {
                 d.set_item("feeds", t.feed_ids().to_vec())?;
@@ -345,7 +347,9 @@ fn core_version() -> &'static str {
 /// saved network carries them. `street_names` keeps the names of the
 /// streets, for `street_edges()`; `car_hierarchy` makes the hierarchy of
 /// the car trips, which Ctrl-C stops; `car_only` keeps only what a car
-/// needs.
+/// needs; `road_features` marks the tolls, ferries and unpaved streets;
+/// `surface_speeds` has the values that replace those of the table that
+/// slows cars down (none for the table as it is, `None` for no table).
 #[allow(clippy::too_many_arguments)]
 #[pyfunction]
 fn build_network(
@@ -357,6 +361,8 @@ fn build_network(
     street_names: bool,
     car_hierarchy: bool,
     car_only: bool,
+    road_features: bool,
+    surface_speeds: Option<Vec<(String, f64)>>,
 ) -> PyResult<Network> {
     let elevation = peabiru_core::Elevation::from_name(&elevation)
         .ok_or_else(|| value_err(format!("unknown elevation model {elevation:?}")))?;
@@ -366,12 +372,25 @@ fn build_network(
     opts.street_names = street_names;
     opts.car_hierarchy = car_hierarchy;
     opts.car_only = car_only;
+    opts.road_features = road_features;
+    opts.surface_speeds = surface_speeds.map(surface_speeds_of).transpose()?;
     let lister = format!("peabiru.get_gtfs_errors({data_path:?})");
     let mut net = run_interruptible(py, &opts.cancel, || build_from_dir(&data_path, &opts))?
         .map_err(|e| runtime_err(build_error(&e, &lister)))?;
     net.set_note("data_path", &data_path);
     net.set_note("has_tif", if has_tif { "true" } else { "false" });
     Ok(Network { net })
+}
+
+/// The usual table of `surface_speeds` with these values in place of its own.
+fn surface_speeds_of(values: Vec<(String, f64)>) -> PyResult<SurfaceSpeeds> {
+    let mut speeds = SurfaceSpeeds::default();
+    for (name, value) in values {
+        if !speeds.set(&name, value) {
+            return Err(value_err(format!("surface_speeds has no value {name:?}")));
+        }
+    }
+    Ok(speeds)
 }
 
 /// `build_network()` through the cache file of the directory: the
@@ -390,6 +409,8 @@ fn build_network_cached(
     street_names: bool,
     car_hierarchy: bool,
     car_only: bool,
+    road_features: bool,
+    surface_speeds: Option<Vec<(String, f64)>>,
     rebuild: bool,
 ) -> PyResult<(Network, bool, String, Option<String>, Option<String>)> {
     let elevation = peabiru_core::Elevation::from_name(&elevation)
@@ -400,6 +421,8 @@ fn build_network_cached(
     opts.street_names = street_names;
     opts.car_hierarchy = car_hierarchy;
     opts.car_only = car_only;
+    opts.road_features = road_features;
+    opts.surface_speeds = surface_speeds.map(surface_speeds_of).transpose()?;
     let mut cache = peabiru_core::CacheParams::default();
     cache.rebuild = rebuild;
     cache.notes = vec![(

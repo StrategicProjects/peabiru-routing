@@ -6,7 +6,7 @@ use super::{err, f64_array, i32_array, inspect::opt_strings, points, route_err, 
 use js_sys::Array;
 use peabiru_core::{
     driving_directions as driving_directions_core, osrm_route, DrivingParams, DrivingSide,
-    Maneuver, OsrmGeometry, OsrmParams,
+    Maneuver, OsrmGeometry, OsrmParams, RoadFeature,
 };
 use wasm_bindgen::prelude::*;
 
@@ -25,14 +25,26 @@ pub(crate) fn osrm_params(geometry: &str, driving_side: &str) -> Result<OsrmPara
     Ok(p)
 }
 
+/// What to avoid, from the names `toll`, `ferry` and `unpaved`.
+pub(crate) fn avoid_of(names: &[String]) -> Result<Vec<RoadFeature>, JsError> {
+    let feature = |name: &String| {
+        let mut all = RoadFeature::ALL.iter().copied();
+        all.find(|f| f.name() == name)
+            .ok_or_else(|| err(format!("unknown road feature {name:?}")))
+    };
+    names.iter().map(feature).collect()
+}
+
 /// The maneuvers of the car trip from `o[i]` to `d[i]` as an array of
 /// columns: `pair` (0-based), `step`, `exit` (0 where there is none),
 /// `distance`, `duration`, `bearing_before`, `bearing_after` (-1 where there
 /// is none), `n_points` (Int32Array), `lon`, `lat`, `x` (longitude), `y`
 /// (latitude) (Float64Array), `type`, `modifier`, `name`, `ref`,
 /// `destination`, `destination_ref`, `junction_ref` (arrays, null where
-/// missing). The lines' points are `x`, `y`, `n_points` per maneuver (none
-/// with `drop_geometry`). With `osrm_geometry`, instead, an array with the
+/// missing) and, on a network with road features, `toll_distance`,
+/// `ferry_distance`, `unpaved_distance` (Int32Array) and `not_avoided` (an
+/// array). The lines' points are `x`, `y`, `n_points` per maneuver (none
+/// with `drop_geometry`). `avoid` has what the trips keep off, by name. With `osrm_geometry`, instead, an array with the
 /// JSON text of every pair, those without a trip included.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
@@ -50,6 +62,7 @@ pub fn driving_directions(
     scenario: JsValue,
     osrm_geometry: Option<String>,
     driving_side: &str,
+    avoid: Vec<String>,
 ) -> Result<JsValue, JsError> {
     let (o, d) = (points(olat, olon)?, points(dlat, dlon)?);
     let mut p = DrivingParams::default();
@@ -59,6 +72,7 @@ pub fn driving_directions(
     p.walk_speed = walk_speed;
     p.scenario = crate::scenario::scenario_of(&scenario)?;
     p.drop_geometry = drop_geometry;
+    p.avoid = avoid_of(&avoid)?;
     p.n_threads = 1;
     let res = driving_directions_core(&network.net, &o, &d, &p).map_err(route_err)?;
     if let Some(geometry) = osrm_geometry {
@@ -74,14 +88,14 @@ pub fn driving_directions(
     let pair: Vec<i32> = rows.iter().map(|m| m.pair as i32).collect();
     let columns = [i32_array(&pair)].into_iter();
     Ok(columns
-        .chain(maneuver_columns(&rows))
+        .chain(maneuver_columns(&network.net, &rows))
         .collect::<Array>()
         .into())
 }
 
-/// The columns of maneuvers from `step` on, in the order that
+/// The columns of maneuvers of `net` from `step` on, in the order that
 /// [`driving_directions`] gives them.
-pub(crate) fn maneuver_columns(rows: &[&Maneuver]) -> [JsValue; 18] {
+pub(crate) fn maneuver_columns(net: &peabiru_core::Network, rows: &[&Maneuver]) -> Vec<JsValue> {
     let int = |f: fn(&Maneuver) -> i32| -> JsValue {
         i32_array(&rows.iter().map(|m| f(m)).collect::<Vec<_>>())
     };
@@ -98,7 +112,7 @@ pub(crate) fn maneuver_columns(rows: &[&Maneuver]) -> [JsValue; 18] {
             .collect();
         f64_array(&v)
     };
-    [
+    let mut columns = vec![
         int(|m| m.step as i32),
         int(|m| m.exit.map_or(0, |e| e as i32)),
         int(|m| m.distance),
@@ -117,5 +131,15 @@ pub(crate) fn maneuver_columns(rows: &[&Maneuver]) -> [JsValue; 18] {
         text(|m| m.destination.as_deref()),
         text(|m| m.destination_ref.as_deref()),
         text(|m| m.junction_ref.as_deref()),
-    ]
+    ];
+    if net.has_road_features() {
+        let left = rows.iter().map(|m| RoadFeature::names(&m.not_avoided));
+        columns.extend([
+            int(|m| m.toll_distance.unwrap_or(0)),
+            int(|m| m.ferry_distance.unwrap_or(0)),
+            int(|m| m.unpaved_distance.unwrap_or(0)),
+            strings(&left.collect::<Vec<_>>()),
+        ]);
+    }
+    columns
 }

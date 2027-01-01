@@ -223,6 +223,67 @@ to 20% smaller:
 | With the car hierarchy | 561 MB, 450 MB | 1.32 GB, 1.23 GB | 117 MB, 65 MB |
 | Without it | 318 MB, 213 MB | | 75 MB, 27 MB |
 
+## Tolls, ferries and unpaved streets
+
+A network built with `road_features=True` knows which streets have a toll,
+which are unpaved, and the ferries that take cars, which become ways to go. Its
+directions say how many metres of each there are, and `avoid` keeps trips off
+any of `"toll"`, `"ferry"` and `"unpaved"`:
+
+```python
+marked = peabiru.build_network(
+    streets, n_threads=2, street_names=True, road_features=True
+)
+off = peabiru.driving_directions(
+    marked, points.iloc[[0]], points.iloc[[20]], avoid=["toll", "unpaved"],
+    drop_geometry=True, n_threads=2
+)
+print(off[["distance", "toll_distance", "ferry_distance", "unpaved_distance"]].sum().to_dict())
+print(off["not_avoided"].unique())
+```
+
+```text
+{'distance': 5342, 'toll_distance': 0, 'ferry_distance': 0, 'unpaved_distance': 0}
+['']
+```
+
+(No street of the sample has any of the three.) It is a ban, however much longer
+the way is. The streets of the two points may have what is avoided, and so may
+the fastest way out of a place that has nothing else around it. When there is
+still no trip within the time limits, as few as possible are given up, tolls
+first and unpaved streets last, and `not_avoided` says which: `"toll"`, or
+`"toll;ferry"` for two.
+
+[`detailed_itineraries()`][peabiru.detailed_itineraries] takes `avoid` too, with
+`mode="CAR"`, and has the same four columns, of the whole trip. The travel time
+matrices, [`accessibility()`][peabiru.accessibility],
+[`isochrone()`][peabiru.isochrone], [`trip_options()`][peabiru.trip_options] and
+[`match_trace()`][peabiru.match_trace] avoid nothing, but may take the ferries.
+
+Many streets have no tag of their surface in OpenStreetMap, above all in the
+countryside. They are taken for unpaved by their class and by how many streets
+there are around them, which is a guess: the notes of
+[`build_network()`][peabiru.build_network] have the rule.
+
+### Slower on bad surfaces
+
+With `surface_speeds=True` cars are slower on rough paving, cobblestones,
+gravel, earth and sand, and no faster than the `smoothness` of a street lets
+them, in every function. The values are peabiru's own choice and can be replaced
+one by one:
+
+```python
+slower = peabiru.build_network(
+    streets, n_threads=2, street_names=True,
+    surface_speeds={"gravel": 0.5, "cobble": 0.6, "paved": 0.9}
+)
+print(seconds(every), seconds(slower))
+```
+
+```text
+632 678
+```
+
 ## The format of OSRM
 
 With `format="osrm"` each pair has one text: the JSON of a route answer in

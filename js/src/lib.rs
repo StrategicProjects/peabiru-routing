@@ -128,7 +128,12 @@ impl Network {
     /// slope cost function `elevation` (`"TOBLER"`, `"MINETTI"` or
     /// `"NONE"`); `street_names` keeps the names of the streets, for
     /// `streetEdges()`; `car_hierarchy` makes the hierarchy of the car
-    /// trips; `car_only` keeps only what a car needs.
+    /// trips; `car_only` keeps only what a car needs; `road_features` marks
+    /// the tolls, ferries and unpaved streets; `surface_names` and
+    /// `surface_speeds` are the values that replace those of the table that
+    /// slows cars down (none for the table as it is, no names at all for no
+    /// table).
+    #[allow(clippy::too_many_arguments)]
     pub fn build(
         pbf: &[u8],
         feeds: Array,
@@ -137,11 +142,24 @@ impl Network {
         street_names: bool,
         car_hierarchy: bool,
         car_only: bool,
+        road_features: bool,
+        surface_names: Option<Vec<String>>,
+        surface_speeds: &[f64],
     ) -> Result<Network, JsError> {
         let mut opts = BuildOptions::default();
         opts.street_names = street_names;
         opts.car_hierarchy = car_hierarchy;
         opts.car_only = car_only;
+        opts.road_features = road_features;
+        if let Some(names) = surface_names {
+            let mut speeds = peabiru_core::SurfaceSpeeds::default();
+            for (name, &value) in names.iter().zip(surface_speeds) {
+                if !speeds.set(name, value) {
+                    return Err(err(format!("surface_speeds has no value {name:?}")));
+                }
+            }
+            opts.surface_speeds = Some(speeds);
+        }
         opts.elevation = peabiru_core::Elevation::from_name(elevation)
             .ok_or_else(|| err(format!("unknown elevation model {elevation:?}")))?;
         let mut owned: Vec<(String, Vec<u8>)> = Vec::with_capacity(feeds.length() as usize);
@@ -237,6 +255,11 @@ impl Network {
     /// Whether the network was built for cars alone.
     pub fn is_car_only(&self) -> bool {
         self.net.is_car_only()
+    }
+
+    /// Whether the network knows its tolls, ferries and unpaved streets.
+    pub fn has_road_features(&self) -> bool {
+        self.net.has_road_features()
     }
 
     /// The feed ids, in loading order.

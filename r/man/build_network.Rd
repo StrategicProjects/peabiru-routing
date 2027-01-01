@@ -14,7 +14,9 @@ build_network(
   cache = FALSE,
   street_names = FALSE,
   car_hierarchy = FALSE,
-  car_only = FALSE
+  car_only = FALSE,
+  road_features = FALSE,
+  surface_speeds = FALSE
 )
 }
 \arguments{
@@ -62,6 +64,16 @@ longer, and the network more memory. Defaults to \code{FALSE}.}
 \item{car_only}{A logical. Whether to keep only the streets a car may
 use, for a smaller network on which only car trips can be computed (see
 the section "Cars alone"). Defaults to \code{FALSE}.}
+
+\item{road_features}{A logical. Whether to record which streets have a toll,
+are ferries or are unpaved, and to let cars take the ferries, for car trips
+to say how many metres of each they have and to avoid them (see the
+section "Tolls, ferries and unpaved streets"). Defaults to \code{FALSE}.}
+
+\item{surface_speeds}{\code{FALSE} (the default), \code{TRUE} to slow cars down by the
+surface of the streets, or a named numeric vector (or list) with the
+values to replace in the table that does it (see the section "Speeds by
+surface").}
 }
 \value{
 A \code{peabiru_network} object to pass to the routing functions
@@ -195,6 +207,51 @@ feeds: keep the \code{.pbf} file in a directory without them. A \code{.tif} rast
 not used, since slopes do not change the times of cars.
 }
 
+\section{Tolls, ferries and unpaved streets}{
+
+With \code{road_features = TRUE} the network knows which streets have a toll,
+which are ferries and which are unpaved. On such a network
+\code{\link[=driving_directions]{driving_directions()}}, the directions of \code{\link[=match_trace]{match_trace()}} and
+\code{\link[=detailed_itineraries]{detailed_itineraries()}} say how many metres of each there are, and the
+argument \code{avoid} of \code{\link[=driving_directions]{driving_directions()}} and \code{\link[=detailed_itineraries]{detailed_itineraries()}}
+keeps car trips off them.
+\itemize{
+\item A toll is an 'OpenStreetMap' way with \code{toll=yes}. Toll booths on a way
+without that tag do not count.
+\item Ferries are the ways with \code{route=ferry}, which become streets for cars
+alone: those whose \code{motorcar}, \code{motor_vehicle}, \code{vehicle} or \code{access} tag,
+the first there is, lets cars on, and those with none of them, unless
+they name only people on foot or by bicycle. A crossing takes the time of its
+\code{duration} tag; without one it is made at 10 km/h when it is shorter than
+2 km, at 20 km/h below 8 km and at 30 km/h from there on. No wait is
+added, and no point is linked to a ferry. Every function may take them
+by car, so times and ways can change where there is one, with nothing to
+avoid.
+\item Unpaved are the streets whose \code{surface} tag (or \code{tracktype}, without it)
+is compacted earth, gravel or worse. A street with neither tag is taken
+for unpaved by its class and by how many streets there are
+around it: always when it is a \code{track} or \code{unclassified}; when it is
+\code{service}, \code{residential}, \code{living_street} or \code{tertiary}, where there are
+few. That is a guess.
+}
+}
+
+\section{Speeds by surface}{
+
+With \code{surface_speeds = TRUE} cars are slower on bad surfaces, in every
+function: the speed of each street is multiplied by a factor, and is not
+above a highest speed by its \code{smoothness} tag. The factors are \code{paved} 1,
+\code{rough_paved} 0.9 (concrete plates, paving stones), \code{cobble} 0.7 (sett,
+cobblestones), \code{compacted} 0.8, \code{gravel} 0.65, \code{earth} 0.55 and \code{soft} 0.35
+(sand, mud, snow). The highest speeds, in km/h, are \code{intermediate} 80,
+\code{bad} 40, \code{very_bad} 20, \code{horrible} 10, \code{very_horrible} 5 and \code{impassable}
+5. Streets with no tag that are taken for unpaved, by the rule above,
+count as gravel. These values are peabiru's own choice, not measured
+speeds. To replace some of them, name them:
+\code{surface_speeds = c(gravel = 0.7, bad = 30)}. A factor is above 0 and up to
+1; a speed is above 0, and \code{Inf} is no limit. Ferries keep their times.
+}
+
 \section{Cache}{
 
 With \code{cache = TRUE} the network is kept in the file \code{peabiru.network}
@@ -208,8 +265,8 @@ The cache is used only when it was written by this version of peabiru
 from the same files with the same options: the \code{.pbf} file, the 'GTFS'
 feeds in the order the directory lists them and, with slope costs, the
 \code{.tif} raster, each compared by its name, size and modification time;
-\code{elevation}, \code{street_names}, \code{car_hierarchy}, \code{car_only}, and whether
-\code{data_path} holds a raster. Otherwise the network is built and the cache replaced; so is a cache that
+\code{elevation}, \code{street_names}, \code{car_hierarchy}, \code{car_only}, \code{road_features},
+\code{surface_speeds}, and whether \code{data_path} holds a raster. Otherwise the network is built and the cache replaced; so is a cache that
 is cut short or damaged, which is never an error. A file replaced by another of the
 same size and the same modification time (copied with its times kept)
 is not noticed: then use \code{overwrite = TRUE}, or delete the file. A

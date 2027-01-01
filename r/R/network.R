@@ -117,6 +117,46 @@
 #' feeds: keep the `.pbf` file in a directory without them. A `.tif` raster is
 #' not used, since slopes do not change the times of cars.
 #'
+#' @section Tolls, ferries and unpaved streets:
+#' With `road_features = TRUE` the network knows which streets have a toll,
+#' which are ferries and which are unpaved. On such a network
+#' [driving_directions()], the directions of [match_trace()] and
+#' [detailed_itineraries()] say how many metres of each there are, and the
+#' argument `avoid` of [driving_directions()] and [detailed_itineraries()]
+#' keeps car trips off them.
+#'
+#' * A toll is an 'OpenStreetMap' way with `toll=yes`. Toll booths on a way
+#'   without that tag do not count.
+#' * Ferries are the ways with `route=ferry`, which become streets for cars
+#'   alone: those whose `motorcar`, `motor_vehicle`, `vehicle` or `access` tag,
+#'   the first there is, lets cars on, and those with none of them, unless
+#'   they name only people on foot or by bicycle. A crossing takes the time of its
+#'   `duration` tag; without one it is made at 10 km/h when it is shorter than
+#'   2 km, at 20 km/h below 8 km and at 30 km/h from there on. No wait is
+#'   added, and no point is linked to a ferry. Every function may take them
+#'   by car, so times and ways can change where there is one, with nothing to
+#'   avoid.
+#' * Unpaved are the streets whose `surface` tag (or `tracktype`, without it)
+#'   is compacted earth, gravel or worse. A street with neither tag is taken
+#'   for unpaved by its class and by how many streets there are
+#'   around it: always when it is a `track` or `unclassified`; when it is
+#'   `service`, `residential`, `living_street` or `tertiary`, where there are
+#'   few. That is a guess.
+#'
+#' @section Speeds by surface:
+#' With `surface_speeds = TRUE` cars are slower on bad surfaces, in every
+#' function: the speed of each street is multiplied by a factor, and is not
+#' above a highest speed by its `smoothness` tag. The factors are `paved` 1,
+#' `rough_paved` 0.9 (concrete plates, paving stones), `cobble` 0.7 (sett,
+#' cobblestones), `compacted` 0.8, `gravel` 0.65, `earth` 0.55 and `soft` 0.35
+#' (sand, mud, snow). The highest speeds, in km/h, are `intermediate` 80,
+#' `bad` 40, `very_bad` 20, `horrible` 10, `very_horrible` 5 and `impassable`
+#' 5. Streets with no tag that are taken for unpaved, by the rule above,
+#' count as gravel. These values are peabiru's own choice, not measured
+#' speeds. To replace some of them, name them:
+#' `surface_speeds = c(gravel = 0.7, bad = 30)`. A factor is above 0 and up to
+#' 1; a speed is above 0, and `Inf` is no limit. Ferries keep their times.
+#'
 #' @section Cache:
 #' With `cache = TRUE` the network is kept in the file `peabiru.network`
 #' of `data_path` (written as [save_network()] writes) and read from there
@@ -129,8 +169,8 @@
 #' from the same files with the same options: the `.pbf` file, the 'GTFS'
 #' feeds in the order the directory lists them and, with slope costs, the
 #' `.tif` raster, each compared by its name, size and modification time;
-#' `elevation`, `street_names`, `car_hierarchy`, `car_only`, and whether
-#' `data_path` holds a raster. Otherwise the network is built and the cache replaced; so is a cache that
+#' `elevation`, `street_names`, `car_hierarchy`, `car_only`, `road_features`,
+#' `surface_speeds`, and whether `data_path` holds a raster. Otherwise the network is built and the cache replaced; so is a cache that
 #' is cut short or damaged, which is never an error. A file replaced by another of the
 #' same size and the same modification time (copied with its times kept)
 #' is not noticed: then use `overwrite = TRUE`, or delete the file. A
@@ -185,6 +225,14 @@
 #' @param car_only A logical. Whether to keep only the streets a car may
 #'   use, for a smaller network on which only car trips can be computed (see
 #'   the section "Cars alone"). Defaults to `FALSE`.
+#' @param road_features A logical. Whether to record which streets have a toll,
+#'   are ferries or are unpaved, and to let cars take the ferries, for car trips
+#'   to say how many metres of each they have and to avoid them (see the
+#'   section "Tolls, ferries and unpaved streets"). Defaults to `FALSE`.
+#' @param surface_speeds `FALSE` (the default), `TRUE` to slow cars down by the
+#'   surface of the streets, or a named numeric vector (or list) with the
+#'   values to replace in the table that does it (see the section "Speeds by
+#'   surface").
 #'
 #' @return A `peabiru_network` object to pass to the routing functions
 #'   (printing it summarises the network).
@@ -212,7 +260,9 @@ build_network <- function(data_path,
                           cache = FALSE,
                           street_names = FALSE,
                           car_hierarchy = FALSE,
-                          car_only = FALSE) {
+                          car_only = FALSE,
+                          road_features = FALSE,
+                          surface_speeds = FALSE) {
   cm_assert(check_directory_exists(data_path), "data_path")
   cm_assert(check_logical(verbose), "verbose")
   cm_assert(check_logical(temp_dir), "temp_dir")
@@ -224,6 +274,8 @@ build_network <- function(data_path,
   assert_flag(street_names, "street_names")
   assert_flag(car_hierarchy, "car_hierarchy")
   assert_flag(car_only, "car_only")
+  assert_flag(road_features, "road_features")
+  surface_speeds <- assign_surface_speeds(surface_speeds)
   threads <- assign_n_threads(n_threads)
 
   elevation <- toupper(elevation)
@@ -268,7 +320,7 @@ build_network <- function(data_path,
     res <- raise_if_stopped(
       rs_build_network_cached(data_path, threads, elevation, any_tif,
                               street_names, car_hierarchy, car_only,
-                              isTRUE(overwrite))
+                              road_features, surface_speeds, isTRUE(overwrite))
     )
     ptr <- res$ptr
     loaded <- res$loaded
@@ -286,7 +338,7 @@ build_network <- function(data_path,
   } else {
     ptr <- raise_if_stopped(
       rs_build_network(data_path, threads, elevation, any_tif, street_names,
-                       car_hierarchy, car_only)
+                       car_hierarchy, car_only, road_features, surface_speeds)
     )
   }
   # the model in use: "NONE" when no file ends in .tif (R5 finds no raster)
@@ -309,6 +361,41 @@ build_network <- function(data_path,
     }
   }
   network
+}
+
+# The values of `surface_speeds`: NULL for FALSE, or those to replace in the
+# table of the engine, named (none for TRUE).
+assign_surface_speeds <- function(x) {
+  if (is.logical(x) && is.null(names(x))) {
+    assert_flag(x, "surface_speeds")
+    return(if (x) numeric() else NULL)
+  }
+  if (is.list(x) && all(lengths(x) == 1)) x <- unlist(x)
+  if (!is.numeric(x) || length(x) == 0 || is.null(names(x))) {
+    fail_assert("surface_speeds",
+                "Must be TRUE, FALSE or a named numeric vector of the values to replace")
+  }
+  factors <- c("paved", "rough_paved", "cobble", "compacted", "gravel", "earth", "soft")
+  highest <- c("intermediate", "bad", "very_bad", "horrible", "very_horrible", "impassable")
+  for (i in seq_along(x)) {
+    name <- names(x)[i]
+    if (!name %in% c(factors, highest)) {
+      stop("'surface_speeds' has no value named \"", name, "\": the names are ",
+           paste(c(factors, highest), collapse = ", "), ".", call. = FALSE)
+    }
+    is_factor <- name %in% factors
+    if (is.na(x[[i]]) || x[[i]] <= 0 || (is_factor && x[[i]] > 1)) {
+      stop("'surface_speeds': ", name, " must be ",
+           if (is_factor) "a factor above 0 and up to 1" else "a speed above 0 km/h",
+           ", not ", x[[i]], ".", call. = FALSE)
+    }
+  }
+  if (anyDuplicated(names(x)) > 0) {
+    stop("'surface_speeds' has \"", names(x)[anyDuplicated(names(x))],
+         "\" more than once.", call. = FALSE)
+  }
+  storage.mode(x) <- "double"
+  x
 }
 
 #' Save a network to a file and read it back
@@ -370,7 +457,7 @@ build_network <- function(data_path,
 #' A network built with `street_names = TRUE` keeps its names in the file,
 #' which is then in format 2; one built with `car_hierarchy = TRUE` keeps the
 #' hierarchy, in format 3, with or without names, as does one built with
-#' `car_only = TRUE`; any other is in format 1. With `mappable = TRUE` any
+#' `car_only = TRUE` or `road_features = TRUE`; any other is in format 1. With `mappable = TRUE` any
 #' network is in format 4. peabiru 0.1.10 and earlier read format 1 only.
 #'
 #' The file is about as large as the network is in memory (tens of
@@ -473,18 +560,15 @@ print.peabiru_network <- function(x, ...) {
     return(invisible(x))
   }
   info <- rs_network_info(x$ptr)
+  with <- c("street names", "the car hierarchy", "road features")[
+    c(info$street_names, info$car_hierarchy, info$road_features)
+  ]
+  n <- length(with)
+  if (n > 1) with <- c(paste(with[-n], collapse = ", "), with[n])
   cat("  streets:   ", format(info$vertices, big.mark = ","), " vertices, ",
       format(info$edges, big.mark = ","), " edges",
       if (info$car_only) ", for cars alone" else "",
-      if (info$street_names && info$car_hierarchy) {
-        ", with street names and the car hierarchy"
-      } else if (info$street_names) {
-        ", with street names"
-      } else if (info$car_hierarchy) {
-        ", with the car hierarchy"
-      } else {
-        ""
-      }, "\n", sep = "")
+      if (n > 0) paste0(", with ", paste(with, collapse = " and ")) else "", "\n", sep = "")
   if (info$car_only) {
     cat("  transit:   none (built for cars alone)\n")
   } else if (length(info$feeds) == 0) {

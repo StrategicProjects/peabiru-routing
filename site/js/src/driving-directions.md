@@ -11,7 +11,7 @@ network has to be built with `streetNames: true`; any other is an error.
 ```
 
 ```text
-{{#include ../examples/output/directions.txt:1:12}}
+{{#include ../examples/output/directions.txt:1:19}}
 ```
 
 As in [Detailed itineraries](itineraries.md), points are paired row by row
@@ -24,7 +24,7 @@ without a car trip have none. A row:
 ```
 
 ```text
-{{#include ../examples/output/directions.txt:13:31}}
+{{#include ../examples/output/directions.txt:20:38}}
 ```
 
 `type` and `modifier` are words of a fixed list, those of the route steps of
@@ -60,7 +60,7 @@ them by looking at some hundreds of places:
 ```
 
 ```text
-{{#include ../examples/output/directions.txt:40}}
+{{#include ../examples/output/directions.txt:47}}
 ```
 
 The travel times are the same, to the second. Where several ways take the same
@@ -101,7 +101,7 @@ of a file that the R or Python package or the command line saved with
 ```
 
 ```text
-{{#include ../examples/output/directions.txt:41}}
+{{#include ../examples/output/directions.txt:48}}
 ```
 
 Of the streets of Helsinki, with their names and the hierarchy, in Node 24:
@@ -136,7 +136,7 @@ a second or two.)
 ```
 
 ```text
-{{#include ../examples/output/directions.txt:42}}
+{{#include ../examples/output/directions.txt:49}}
 ```
 
 How much smaller the network is depends on how many of its streets are paths.
@@ -147,6 +147,53 @@ to 20% smaller. As saved with `mappable`:
 |---|---|---|---|
 | With the car hierarchy | 561 MB, 450 MB | 1.32 GB, 1.23 GB | 117 MB, 65 MB |
 | Without it | 318 MB, 213 MB | | 75 MB, 27 MB |
+
+## Tolls, ferries and unpaved streets
+
+A network built with `roadFeatures: true` knows which streets have a toll, which
+are unpaved, and the ferries that take cars, which become ways to go. Its
+directions say how many metres of each there are, and `avoid` keeps trips off
+any of `"toll"`, `"ferry"` and `"unpaved"`:
+
+```js
+{{#include ../examples/directions.mjs:roads}}
+```
+
+```text
+{{#include ../examples/output/directions.txt:50:51}}
+```
+
+(No street of the sample has any of the three.) It is a ban, however much longer
+the way is. The streets of the two points may have what is avoided, and so may
+the fastest way out of a place that has nothing else around it. When there is
+still no trip within the time limits, as few as possible are given up, tolls
+first and unpaved streets last, and `not_avoided` says which: `"toll"`, or
+`"toll;ferry"` for two.
+
+[`detailedItineraries()`](api.md#detailedItineraries) takes `avoid` too, with
+`mode: "CAR"`, and has the same four properties, of the whole trip. The travel
+time matrices, `accessibility()`, `isochrone()`, `tripOptions()` and
+`matchTrace()` avoid nothing, but may take the ferries.
+
+Many streets have no tag of their surface in OpenStreetMap, above all in the
+countryside. They are taken for unpaved by their class and by how many streets
+there are around them, which is a guess:
+[`BuildNetworkInput`](api.md#BuildNetworkInput) has the rule.
+
+### Slower on bad surfaces
+
+With `surfaceSpeeds: true` cars are slower on rough paving, cobblestones,
+gravel, earth and sand, and no faster than the `smoothness` of a street lets
+them, in every function. The values are peabiru's own choice and can be replaced
+one by one (see [`SurfaceSpeeds`](api.md#SurfaceSpeeds)):
+
+```js
+{{#include ../examples/directions.mjs:surfaces}}
+```
+
+```text
+{{#include ../examples/output/directions.txt:52}}
+```
 
 ## The format of OSRM
 
@@ -160,7 +207,7 @@ same as JSON text.
 ```
 
 ```text
-{{#include ../examples/output/directions.txt:32:39}}
+{{#include ../examples/output/directions.txt:39:46}}
 ```
 
 `geometry` is how the lines are written (`"polyline6"`, `"polyline"` or

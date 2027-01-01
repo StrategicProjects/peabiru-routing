@@ -7,6 +7,7 @@ use extendr_api::prelude::*;
 use extendr_api::Result;
 use peabiru_core::{
     driving_directions, osrm_route, DrivingParams, DrivingSide, Maneuver, OsrmGeometry, OsrmParams,
+    RoadFeature,
 };
 
 /// The parameters of the OSRM view from the names of a geometry format and
@@ -24,13 +25,27 @@ pub(crate) fn osrm_params(geometry: &str, driving_side: &str) -> Result<OsrmPara
     Ok(p)
 }
 
+/// What to avoid, from the names `"toll"`, `"ferry"` and `"unpaved"` (`NULL`
+/// for nothing).
+pub(crate) fn avoid_of(names: &Robj) -> Result<Vec<RoadFeature>> {
+    let names = names.as_str_vector().unwrap_or_default();
+    let feature = |name: &&str| {
+        let mut all = RoadFeature::ALL.iter().copied();
+        all.find(|f| f.name() == *name)
+            .ok_or_else(|| err(format!("unknown road feature {name:?}")))
+    };
+    names.iter().map(feature).collect()
+}
+
 /// The maneuvers of the car trip from `origins[i]` to `destinations[i]`, as
 /// `list(pair, step, type, modifier, exit, name, ref, destination,
 /// destination_ref, junction_ref, distance, duration, bearing_before,
 /// bearing_after, lon, lat, n_points, x, y)`: `pair` 1-based, `NA` where a
 /// maneuver has no value, and the line of each as `n_points` and flat `x`,
-/// `y` (these three empty with `drop_geometry`). With `osrm`
-/// (`c(geometry, driving_side)`, else `NULL`), instead, a character vector
+/// `y` (these three empty with `drop_geometry`), and before them, on a
+/// network with road features, `toll_distance`, `ferry_distance`,
+/// `unpaved_distance` and `not_avoided`. `avoid` has what the trips keep
+/// off, by name, or is `NULL`. With `osrm` (`c(geometry, driving_side)`, else `NULL`), instead, a character vector
 /// with the JSON text of every pair, those without a trip included.
 /// @noRd
 #[extendr]
@@ -49,6 +64,7 @@ fn rs_driving_directions(
     drop_geometry: bool,
     scenario: Robj,
     osrm: Robj,
+    avoid: Robj,
 ) -> Result<Robj> {
     let n = network(&ptr)?;
     let osrm = match osrm.as_str_vector().as_deref() {
@@ -63,6 +79,7 @@ fn rs_driving_directions(
     p.walk_speed = walk_speed;
     p.scenario = crate::scenario::scenario_of(&scenario)?;
     p.drop_geometry = drop_geometry;
+    p.avoid = avoid_of(&avoid)?;
     p.n_threads = n_threads.max(0) as usize;
     let (o, d) = (points(olat, olon), points(dlat, dlon));
     let res = match interruptible(&p.cancel, || driving_directions(&n.net, &o, &d, &p))? {
@@ -79,16 +96,18 @@ fn rs_driving_directions(
     let rows: Vec<&Maneuver> = res.iter().flatten().collect();
     let pair: Vec<i32> = rows.iter().map(|m| m.pair as i32 + 1).collect();
     let mut columns = vec![("pair", pair.into())];
-    columns.extend(maneuver_columns(&rows, drop_geometry));
+    columns.extend(maneuver_columns(&n.net, &rows, drop_geometry));
     Ok(List::from_pairs(columns).into())
 }
 
-/// The columns of maneuvers from `step` on, with their lines as `n_points`
-/// and flat `x`, `y`, these three empty with `drop_geometry`.
+/// The columns of maneuvers of `net` from `step` on, those of the road
+/// features when it has them, and their lines as `n_points` and flat `x`,
+/// `y`, these three empty with `drop_geometry`.
 pub(crate) fn maneuver_columns(
+    net: &peabiru_core::Network,
     rows: &[&Maneuver],
     drop_geometry: bool,
-) -> [(&'static str, Robj); 18] {
+) -> Vec<(&'static str, Robj)> {
     let int =
         |f: fn(&Maneuver) -> i32| -> Robj { rows.iter().map(|m| f(m)).collect::<Vec<_>>().into() };
     let opt_int = |f: fn(&Maneuver) -> Option<i32>| -> Robj {
@@ -114,7 +133,7 @@ pub(crate) fn maneuver_columns(
         .filter(|_| !drop_geometry)
         .map(|m| m.geometry.len() as i32)
         .collect();
-    [
+    let mut columns = vec![
         ("step", int(|m| m.step as i32)),
         ("type", text(|m| Some(m.r#type.name()))),
         ("modifier", text(|m| m.modifier.map(|w| w.name()))),
@@ -130,10 +149,25 @@ pub(crate) fn maneuver_columns(
         ("bearing_after", opt_int(|m| m.bearing_after)),
         ("lon", num(|m| m.lon)),
         ("lat", num(|m| m.lat)),
+    ];
+    if net.has_road_features() {
+        let left: Vec<String> = rows
+            .iter()
+            .map(|m| RoadFeature::names(&m.not_avoided))
+            .collect();
+        columns.extend([
+            ("toll_distance", opt_int(|m| m.toll_distance)),
+            ("ferry_distance", opt_int(|m| m.ferry_distance)),
+            ("unpaved_distance", opt_int(|m| m.unpaved_distance)),
+            ("not_avoided", left.into()),
+        ]);
+    }
+    columns.extend([
         ("n_points", n_points.into()),
         ("x", line(0)),
         ("y", line(1)),
-    ]
+    ]);
+    columns
 }
 
 extendr_module! {

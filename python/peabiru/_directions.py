@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any, Dict, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
 
 from . import _peabiru
 from ._assign import (
+    assign_avoid,
     assign_departure,
     assign_max_street_time,
     assign_max_trip_duration,
@@ -84,6 +85,13 @@ def _maneuver_columns(r: Dict[str, Any]) -> Dict[str, Any]:
         "bearing_after": pd.array(r["bearing_after"], dtype="Int32"),
         "lon": _f64(r["lon"]).copy(),
         "lat": _f64(r["lat"]).copy(),
+        # on a network with road features
+        **({
+            "toll_distance": _i32(r["toll_distance"]).copy(),
+            "ferry_distance": _i32(r["ferry_distance"]).copy(),
+            "unpaved_distance": _i32(r["unpaved_distance"]).copy(),
+            "not_avoided": text("not_avoided"),
+        } if "not_avoided" in r else {}),
     }
 
 
@@ -116,6 +124,7 @@ def driving_directions(
     format: str = "table",
     geometry: Optional[str] = None,
     driving_side: Optional[str] = None,
+    avoid: Optional[Union[str, Sequence[str]]] = None,
 ) -> Any:
     """Driving directions between origin-destination pairs.
 
@@ -180,6 +189,11 @@ def driving_directions(
     driving_side : {"right", "left"}, optional
         For ``format="osrm"`` only: the side of the road the steps report,
         ``"right"`` when it is not given. It changes no maneuver.
+    avoid : str or sequence of str, optional
+        What the trips keep off: any of ``"toll"``, ``"ferry"`` and
+        ``"unpaved"``; nothing by default. It needs a network built with
+        ``build_network(road_features=True)``; any other is an error (see the
+        Notes).
 
     Returns
     -------
@@ -212,6 +226,13 @@ def driving_directions(
           is reached and left by, degrees from north (0 to 359); missing
           before the first maneuver and after the last;
         - ``lon``, ``lat``: where it happens;
+        - ``toll_distance``, ``ferry_distance``, ``unpaved_distance``, only on
+          a network built with ``road_features=True``: the metres of
+          ``distance`` that have a toll, are on a ferry and are unpaved;
+        - ``not_avoided``, on such a network too: what ``avoid`` asked for and
+          could not be avoided, its names with ``;`` between them, as in
+          ``"toll;ferry"``, and ``""`` when nothing was given up. It is the same
+          in every row of a pair;
         - ``geometry``, unless ``drop_geometry``: the line driven from this
           maneuver to the next (shapely ``LineString`` in EPSG:4326; for
           the last, its place twice).
@@ -225,7 +246,8 @@ def driving_directions(
     Raises
     ------
     ValueError
-        When the network was built without street names.
+        When the network was built without street names, or without road
+        features and ``avoid`` is given.
 
     Notes
     -----
@@ -247,6 +269,24 @@ def driving_directions(
     those of the route steps of [OSRM](https://project-osrm.org), to write
     the instructions from, in any language.
 
+    **Avoiding tolls, ferries and unpaved streets.** On a network built with
+    ``build_network(road_features=True)``, ``avoid`` keeps the trips off any
+    of ``"toll"``, ``"ferry"`` and ``"unpaved"``. It is a ban, however much
+    longer the way is, with three exceptions:
+
+    - the streets that the two points are on may have any of them;
+    - a point may have nothing else around it, as a farm on an unpaved road
+      has: the car then takes the fastest way out to the rest of the streets,
+      and the ban holds from there on. The same goes, backwards, for a
+      destination. Those ways take no ferry that is to be avoided;
+    - when there is still no trip within the time limits, as few of them as
+      possible are given up, tolls before ferries and ferries before unpaved
+      streets. ``not_avoided`` says which.
+
+    The columns ``toll_distance``, ``ferry_distance`` and
+    ``unpaved_distance`` have the metres driven on each, those of the
+    exceptions too.
+
     **The format of OSRM.** With ``format="osrm"`` each pair has the JSON of
     a route answer of OSRM whose steps are the maneuvers, for the programs
     that read those: ``code``, two ``waypoints`` and one route with one leg.
@@ -258,6 +298,9 @@ def driving_directions(
     whatever the reason: no way for a car, a point far from any street, or a
     trip over the time limit. There is no ``distance`` nor ``hint`` in the
     waypoints, and no voice or banner instructions, annotations or lanes.
+    On a network built with ``road_features=True``, the intersection of a step
+    along a toll, a ferry or an unpaved street has ``classes``, with those of
+    ``"toll"``, ``"ferry"`` and ``"unpaved"`` that the step has.
     The steps are not always those OSRM would give for the same way: see
     [Driving directions](driving-directions.md#differences-from-osrms-steps).
 
@@ -296,6 +339,7 @@ def driving_directions(
             "driving_directions() needs the names of the streets, and the network was "
             "built without them. Build it with build_network(street_names=True)."
         )
+    avoided = assign_avoid(avoid, network)
     scenario = scenario_spec(new_carspeeds, carspeed_scale, None, network)
     if osrm is None and not drop_geometry:
         try:
@@ -311,7 +355,7 @@ def driving_directions(
         r = _peabiru.driving_directions(
             network._core, o.lat_bytes(), o.lon_bytes(), d.lat_bytes(), d.lon_bytes(),
             departure.seconds, car, trip, float(walk_speed), threads,
-            bool(drop_geometry), scenario, osrm,
+            bool(drop_geometry), scenario, osrm, avoided,
         )
     if osrm is not None:
         return pd.DataFrame({

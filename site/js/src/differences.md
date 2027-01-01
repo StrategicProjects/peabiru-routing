@@ -114,7 +114,10 @@ three packages; they are listed here as they apply to JavaScript.
   [`matchTrace()`](api.md#matchTrace), and `carHierarchy`, which prepares
   the car trips of `detailedItineraries()`, `tripOptions()` and
   `drivingDirections()` for large networks. `carOnly` keeps only the streets
-  a car may use.
+  a car may use. `roadFeatures` records the tolls, ferries and unpaved streets
+  for `avoid` of `detailedItineraries()` and `drivingDirections()`, and lets cars
+  take the ferries; `surfaceSpeeds` slows cars down by the surface of the
+  streets.
 
 <!-- diff:verbose-progress -->
 - `verbose` and `progress` are checked, but nothing is printed: no

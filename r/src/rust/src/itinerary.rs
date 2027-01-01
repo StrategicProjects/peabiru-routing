@@ -7,7 +7,7 @@ use extendr_api::prelude::*;
 use extendr_api::Result;
 use peabiru_core::{
     detailed_itineraries_noted, write_itineraries_csv_with, ItineraryColumns, ItineraryLeg,
-    ItineraryParams, RouteError,
+    ItineraryParams, RoadFeature, RouteError,
 };
 
 /// The optional leg columns of the files of `output_dir`.
@@ -73,12 +73,16 @@ impl RideColumns {
 /// transport was routed on a network with frequency-based trips; the four
 /// id columns `NULL` without `osm_link_ids`, `ride` (the
 /// list of the seven `ride_details` columns) `NULL` without `ride_details`,
+/// `road` (the list of `toll_distance`, `ferry_distance`, `unpaved_distance`,
+/// `NA` for trips that are not by car, and `not_avoided`) `NULL` on a network
+/// without road features,
 /// `geometry` `NULL` with `drop_geometry`). With `output`
 /// (`list(dir, from_ids, to_ids)`) the files are written instead and
 /// only `list(warnings, expected_wait_note)` returned. `warnings`: the texts
 /// R shows as warnings; `expected_wait_note`: the text R shows as a
 /// message when the waits are expected ones, else `NULL`. `fail_fast_raptor`: a test switch that makes the first router
 /// fail, so that the fallback runs (option `peabiru.fail_fast_raptor`).
+/// `avoid`: what the car trips keep off, by name, or `NULL`.
 /// @noRd
 #[extendr]
 #[allow(clippy::too_many_arguments)]
@@ -113,6 +117,7 @@ fn rs_detailed_itineraries(
     max_fare: f64,
     fail_fast_raptor: bool,
     ride_details: bool,
+    avoid: Robj,
 ) -> Result<Robj> {
     let n = network(&ptr)?;
     let (o, d) = (points(olat, olon), points(dlat, dlon));
@@ -141,6 +146,8 @@ fn rs_detailed_itineraries(
     p.n_threads = n_threads.max(0) as usize;
     p.osm_link_ids = osm_link_ids;
     p.fail_fast_raptor = fail_fast_raptor;
+    p.avoid = super::directions::avoid_of(&avoid)?;
+    let road_features = n.net.has_road_features();
     let (res, notes) =
         match interruptible(&p.cancel, || detailed_itineraries_noted(&n.net, &o, &d, &p))? {
             Outcome::Done(v) => v,
@@ -164,6 +171,7 @@ fn rs_detailed_itineraries(
         let pts: Vec<_> = o.iter().copied().zip(d.iter().copied()).collect();
         let mut columns = leg_columns(drop_geometry, osm_link_ids, ride_details);
         columns.expected_wait = notes.expected_waits;
+        columns.road_features = road_features;
         write_itineraries_csv_with(&dir, &ids, &pts, &res, &columns)
             .map_err(|e| err(RouteError::Invalid(format!("cannot write {dir}: {e}"))))?;
         return Ok(list!(warnings = warnings, expected_wait_note = note).into());
@@ -186,6 +194,8 @@ fn rs_detailed_itineraries(
     let mut cumulative_fare = Vec::new();
     let mut links: [Vec<String>; 4] = Default::default();
     let mut ride = RideColumns::default();
+    let mut metres: [Vec<Option<i32>>; 3] = Default::default();
+    let mut not_avoided = Vec::new();
     for (k, its) in res.iter().enumerate() {
         for it in its {
             for (j, l) in it.legs.iter().enumerate() {
@@ -214,6 +224,12 @@ fn rs_detailed_itineraries(
                 if ride_details {
                     ride.push(l);
                 }
+                if road_features {
+                    metres[0].push(it.toll_distance);
+                    metres[1].push(it.ferry_distance);
+                    metres[2].push(it.unpaved_distance);
+                    not_avoided.push(RoadFeature::names(&it.not_avoided));
+                }
                 if !drop_geometry {
                     geometry.push(l.wkt());
                 }
@@ -231,6 +247,18 @@ fn rs_detailed_itineraries(
         } else {
             ().into()
         }
+    };
+    let [toll, ferry, unpaved] = metres;
+    let road: Robj = if road_features {
+        list!(
+            toll_distance = toll,
+            ferry_distance = ferry,
+            unpaved_distance = unpaved,
+            not_avoided = not_avoided
+        )
+        .into()
+    } else {
+        ().into()
     };
     let [osm, edges, board, alight] = links.map(|v| -> Robj {
         if osm_link_ids {
@@ -267,6 +295,7 @@ fn rs_detailed_itineraries(
         } else {
             ().into()
         },
+        road = road,
         geometry = geometry,
         warnings = warnings,
         expected_wait_note = note

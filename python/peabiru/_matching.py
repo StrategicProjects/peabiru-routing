@@ -148,7 +148,9 @@ def match_trace(
         With ``output="directions"``, one row per maneuver of each stretch
         along the streets: ``stretch`` and the columns of
         [`driving_directions()`][peabiru.driving_directions] from ``step``
-        on. With ``format="osrm"``, one row per trace: ``trace_id`` and
+        on, those of tolls, ferries and unpaved streets included on a network
+        built with ``road_features=True`` (``not_avoided`` is always ``""``:
+        the way is that of the trace). With ``format="osrm"``, one row per trace: ``trace_id`` and
         ``osrm``, the JSON text (``json.loads()`` reads it).
 
         The whole numbers that may be missing are nullable: ``duration`` and

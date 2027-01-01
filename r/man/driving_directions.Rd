@@ -21,7 +21,8 @@ driving_directions(
   drop_geometry = FALSE,
   format = "table",
   geometry = NULL,
-  driving_side = NULL
+  driving_side = NULL,
+  avoid = NULL
 )
 }
 \arguments{
@@ -94,6 +95,11 @@ written, \code{"polyline6"} (what \code{NULL}, the default, stands for) or
 \item{driving_side}{A string, for \code{format = "osrm"} only: \code{"right"} (what
 \code{NULL}, the default, stands for) or \code{"left"}, the side of the road the
 steps report. It changes no maneuver.}
+
+\item{avoid}{A character vector, what the trips keep off: any of \code{"toll"},
+\code{"ferry"} and \code{"unpaved"}, or \code{NULL} (the default) for nothing. It needs a
+network built with \code{build_network(road_features = TRUE)}; any other is an
+error. See "Avoiding tolls, ferries and unpaved streets".}
 }
 \value{
 With \code{format = "table"}, an \code{sf} of \code{LINESTRING}s in EPSG:4326
@@ -124,6 +130,12 @@ maneuver to the next, 0 for the last;
 reached and left by, degrees from north (0 to 359); \code{NA} before the
 first maneuver and after the last;
 \item \code{lon}, \code{lat}: where it happens;
+\item \code{toll_distance}, \code{ferry_distance}, \code{unpaved_distance}, only on a network
+built with \code{road_features = TRUE}: the metres of \code{distance} that have a
+toll, are on a ferry and are unpaved;
+\item \code{not_avoided}, on such a network too: what \code{avoid} asked for and could
+not be avoided, its names with \verb{;} between them, as in \code{"toll;ferry"}, and
+\code{""} when nothing was given up. It is the same in every row of a pair;
 \item \code{geometry}: the line driven from this maneuver to the next (for the
 last, its place twice).
 }
@@ -182,6 +194,26 @@ No text is given: \code{type} and \code{modifier} are words of a fixed list, tho
 of the route steps of 'OSRM' (\url{https://project-osrm.org}), to write the
 instructions from, in any language.
 }
+\section{Avoiding tolls, ferries and unpaved streets}{
+
+On a network built with \code{build_network(road_features = TRUE)}, \code{avoid} keeps
+the trips off any of \code{"toll"}, \code{"ferry"} and \code{"unpaved"}. It is a ban, however
+much longer the way is, with three exceptions:
+\itemize{
+\item the streets that the two points are on may have any of them;
+\item a point may have nothing else around it, as a farm on an unpaved road
+has: the car then takes the fastest way out to the rest of the streets, and
+the ban holds from there on. The same goes, backwards, for a destination.
+Those ways take no ferry that is to be avoided;
+\item when there is still no trip within the time limits, as few of them as
+possible are given up, tolls before ferries and ferries before unpaved
+streets. \code{not_avoided} says which.
+}
+
+The columns \code{toll_distance}, \code{ferry_distance} and \code{unpaved_distance} have
+the metres driven on each, those of the exceptions too.
+}
+
 \section{The format of 'OSRM'}{
 
 With \code{format = "osrm"} each pair has one text, the JSON of a route answer
@@ -194,7 +226,10 @@ streets with the most metres; \code{exit} is on both steps of a roundabout;
 trip has \verb{\{"code":"NoRoute","message":"No route found between points"\}},
 whatever the reason: no way for a car, a point far from any street, or a
 trip over the time limit. There is no \code{distance} nor \code{hint} in the
-waypoints, and no voice or banner instructions, annotations or lanes.
+waypoints, and no voice or banner instructions, annotations or lanes. On a
+network built with \code{road_features = TRUE}, the intersection of a step along
+a toll, a ferry or an unpaved street has \code{classes}, with those of \code{"toll"},
+\code{"ferry"} and \code{"unpaved"} that the step has.
 
 The steps are not always those 'OSRM' would give for the same way: every
 road that ends at another, to both sides, is an \verb{end of road}; a
@@ -219,6 +254,13 @@ steps[, c("type", "modifier", "name", "destination", "distance")]
 answer <- driving_directions(network, points[1, ], points[21, ],
                              format = "osrm", n_threads = 2)
 substr(answer$osrm, 1, 150)
+
+# off the streets with a toll, on a network that knows them
+network <- build_network(data_path, n_threads = 2, street_names = TRUE,
+                         road_features = TRUE)
+steps <- driving_directions(network, points[1, ], points[21, ], avoid = "toll",
+                            drop_geometry = TRUE, n_threads = 2)
+colSums(steps[, c("distance", "toll_distance", "unpaved_distance")])
 }
 \seealso{
 Other routing functions:

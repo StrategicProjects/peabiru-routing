@@ -192,6 +192,35 @@ export interface BuildNetworkInput {
    * change the times of cars.
    */
   carOnly?: boolean;
+  /**
+   * Record which streets have a toll, are ferries or are unpaved, and let
+   * cars take the ferries (default false). `drivingDirections()`, the
+   * directions of `matchTrace()` and `detailedItineraries()` then say how
+   * many metres of each there are, and the option `avoid` of the first and
+   * the last keeps car trips off them. A toll is an OpenStreetMap way with
+   * `toll=yes`; toll booths on a way without that tag do not count. Ferries
+   * are the ways with `route=ferry`, which become streets for cars alone:
+   * those whose `motorcar`, `motor_vehicle`, `vehicle` or `access` tag, the
+   * first there is, lets cars on, and those with none of them, unless they
+   * name only people on foot or by bicycle. A crossing takes the time of its
+   * `duration` tag; without one it is made at 10 km/h when it is shorter than
+   * 2 km, at 20 km/h below 8 km and at 30 km/h from there on. No wait is
+   * added, and no point is linked to a ferry. Every function may take them by
+   * car, so times and ways can change where there is one, with nothing to
+   * avoid. Unpaved are the streets whose `surface` tag (or `tracktype`,
+   * without it) is compacted earth, gravel or worse. A street with neither
+   * tag is taken for unpaved by its class and by how many streets there are
+   * around it: always when it is a `track` or `unclassified`; when it is
+   * `service`, `residential`, `living_street` or `tertiary`, where there are
+   * few. That is a guess.
+   */
+  roadFeatures?: boolean;
+  /**
+   * Slow cars down by the surface of the streets, in every function (default
+   * false): `true`, or an object with the values to replace in the table
+   * that does it (see `SurfaceSpeeds`).
+   */
+  surfaceSpeeds?: boolean | SurfaceSpeeds;
   /** Receives the warnings of the build (about the raster); by default `console.warn`. */
   onWarning?: WarningHandler;
   /**
@@ -213,6 +242,63 @@ export interface BuildNetworkInput {
   useWorkers?: boolean;
 }
 
+/**
+ * Values to replace in the table of `surfaceSpeeds` of `buildNetwork()`, as
+ * in `{ gravel: 0.7, bad: 30 }`. The speed of each street is multiplied by the
+ * factor of its surface, above 0 and up to 1, and is not above the highest
+ * speed of its `smoothness` tag, km/h, above 0 (`Infinity` is no limit).
+ * Streets with no tag of their surface that are taken for unpaved, by the rule
+ * of `roadFeatures`, count as gravel. Ferries keep their times. The values
+ * are peabiru's own choice, not measured speeds.
+ */
+export interface SurfaceSpeeds {
+  /** Asphalt, concrete and the like (factor, default 1). */
+  paved?: number;
+  /** Concrete plates, paving stones (factor, default 0.9). */
+  roughPaved?: number;
+  /** Sett, cobblestones (factor, default 0.7). */
+  cobble?: number;
+  /** Compacted ground (factor, default 0.8). */
+  compacted?: number;
+  /** Gravel (factor, default 0.65). */
+  gravel?: number;
+  /** Earth (factor, default 0.55). */
+  earth?: number;
+  /** Sand, mud, snow (factor, default 0.35). */
+  soft?: number;
+  /** Highest speed of `smoothness=intermediate`, km/h (default 80). */
+  intermediate?: number;
+  /** Of `smoothness=bad` (default 40). */
+  bad?: number;
+  /** Of `smoothness=very_bad` (default 20). */
+  veryBad?: number;
+  /** Of `smoothness=horrible` (default 10). */
+  horrible?: number;
+  /** Of `smoothness=very_horrible` (default 5). */
+  veryHorrible?: number;
+  /** Of `smoothness=impassable` (default 5). */
+  impassable?: number;
+}
+
+/** What the option `avoid` keeps car trips off. */
+export type RoadFeature = "toll" | "ferry" | "unpaved";
+
+/** What a car trip has of each, only on a network built with `roadFeatures: true`. */
+export interface RoadFeatureMetres {
+  /** Metres with a toll; null for an itinerary that is not by car. */
+  toll_distance?: number | null;
+  /** Metres on a ferry, as `toll_distance`. */
+  ferry_distance?: number | null;
+  /** Unpaved metres, as `toll_distance`. */
+  unpaved_distance?: number | null;
+  /**
+   * What `avoid` asked for and could not be avoided, its names with `;`
+   * between them, as in `"toll;ferry"`, and `""` when nothing was given up. It
+   * is the same in every row of a trip.
+   */
+  not_avoided?: string;
+}
+
 /** Sizes of a network, from `network.info()`. */
 export interface NetworkInfo {
   /** Street vertices, including those of the connectors of transit stops. */
@@ -227,6 +313,8 @@ export interface NetworkInfo {
   car_hierarchy: boolean;
   /** Whether the network was built for cars alone (`carOnly` of `buildNetwork()`). */
   car_only: boolean;
+  /** Whether the network knows its tolls, ferries and unpaved streets (`roadFeatures` of `buildNetwork()`), for `avoid`. */
+  road_features: boolean;
   /** The GTFS feed ids, in loading order. */
   feeds: string[];
   /** Transit stops. */
@@ -290,7 +378,7 @@ export declare class Network {
    * routing functions keep in a network to make later calls faster is
    * not among them. A network with street names is saved in format 2 of
    * the bytes, one built with `carHierarchy` (with or without names, and
-   * with the hierarchy) or `carOnly` in format 3, any other in format 1;
+   * with the hierarchy), `carOnly` or `roadFeatures` in format 3, any other in format 1;
    * peabiru 0.1.10 and earlier read format 1 only. `signal` gives the call
    * up.
    *
@@ -779,6 +867,13 @@ export interface DetailedItinerariesOptions extends Omit<RoutingOptions, "drawsP
    * ```
    */
   rideDetails?: boolean;
+  /**
+   * What the trips by car keep off (default null: nothing): any of `"toll"`,
+   * `"ferry"` and `"unpaved"`. It needs `mode: "CAR"`, without public
+   * transport, and a network built with `roadFeatures: true`; anything else is
+   * an error. `drivingDirections()` says what it means exactly.
+   */
+  avoid?: RoadFeature | RoadFeature[] | null;
 }
 
 /**
@@ -803,7 +898,7 @@ export interface RideDetails {
  * decimal, distances metres; `route` is the GTFS `route_id` of a ride,
  * empty for a street leg.
  */
-export interface ItineraryRow extends RideDetails {
+export interface ItineraryRow extends RideDetails, RoadFeatureMetres {
   from_id: string | null;
   from_lat: number;
   from_lon: number;
@@ -958,6 +1053,12 @@ export interface DrivingDirectionsOptions {
    * `"right"` when it is not given. It changes no maneuver.
    */
   drivingSide?: "right" | "left" | null;
+  /**
+   * What the trips keep off (default null: nothing): any of `"toll"`,
+   * `"ferry"` and `"unpaved"`. It needs a network built with
+   * `roadFeatures: true`; any other is an error.
+   */
+  avoid?: RoadFeature | RoadFeature[] | null;
   /** Workers of the network this call uses, as in `RoutingOptions`. */
   nThreads?: number | null;
   /** Stops the call, as in `RoutingOptions`. */
@@ -971,7 +1072,7 @@ export interface DrivingDirectionsOptions {
 }
 
 /** One maneuver of a car trip, from `drivingDirections()`. */
-export interface ManeuverRow {
+export interface ManeuverRow extends RoadFeatureMetres {
   from_id: string | null;
   to_id: string | null;
   /** The number of the maneuver in its pair, from 1. */
@@ -1075,8 +1176,12 @@ export interface OsrmStep {
     modifier?: string;
     exit?: number;
   };
-  /** The junction of the maneuver alone, not those driven past. */
-  intersections: { location: [number, number]; bearings: number[]; entry: boolean[]; in?: number; out?: number }[];
+  /**
+   * The junction of the maneuver alone, not those driven past. On a network
+   * built with `roadFeatures: true`, `classes` has those of `"toll"`, `"ferry"`
+   * and `"unpaved"` that the step has, when it has any.
+   */
+  intersections: { location: [number, number]; bearings: number[]; entry: boolean[]; in?: number; out?: number; classes?: RoadFeature[] }[];
 }
 
 /**
@@ -1125,6 +1230,20 @@ export interface OsrmStep {
  * No text is given: `type` and `modifier` are words of a fixed list, those
  * of the route steps of OSRM, to write the instructions from, in any
  * language.
+ *
+ * On a network built with `roadFeatures: true`, `avoid` keeps the trips off any
+ * of `"toll"`, `"ferry"` and `"unpaved"`. It is a ban, however much longer the
+ * way is, with three exceptions. The streets that the two points are on may
+ * have any of them. A point may have nothing else around it, as a farm on an
+ * unpaved road has: the car then takes the fastest way out to the rest of the
+ * streets, and the ban holds from there on; the same goes, backwards, for a
+ * destination, and those ways take no ferry that is to be avoided. And when
+ * there is still no trip within the time limits, as few of them as possible
+ * are given up, tolls before ferries and ferries before unpaved streets:
+ * `not_avoided` says which.
+ *
+ * `toll_distance`, `ferry_distance` and `unpaved_distance` have the metres
+ * driven on each, those of the exceptions too.
  *
  * ```js
  * const named = await peabiru.buildNetwork({ pbf, streetNames: true });

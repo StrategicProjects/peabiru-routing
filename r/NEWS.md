@@ -66,15 +66,36 @@
   the car hierarchy the saved network is 20% smaller for Chile and 7% for
   Argentina, and without it 33% for Chile.
   Printing the network says that it is for cars alone.
+* Car trips can keep off tolls, ferries and unpaved streets. `build_network()`
+  gains `road_features` (`FALSE` by default), which records which streets have
+  a toll (`toll=yes`), are ferries that take cars or are unpaved (by their
+  `surface` or `tracktype`; without either, by a guess from their class and the
+  streets around them), and lets cars take the ferries. On such a network
+  `driving_directions()` and `detailed_itineraries()` gain `avoid`, any of
+  `"toll"`, `"ferry"` and `"unpaved"`, and their results, with those of
+  `match_trace(output = "directions")`, the columns `toll_distance`,
+  `ferry_distance`, `unpaved_distance` (metres) and `not_avoided` (what could
+  not be avoided, `""` when nothing was given up). `avoid` is a ban, not a
+  cost; the help says what happens around the two points and when there is no
+  other way. `avoid` on any other network is an error, and so it is in
+  `detailed_itineraries()` unless `mode = "CAR"`. As the ferries are ways to go, any
+  travel time by car can change where there is one. Printing the network says that it
+  has road features.
+* `build_network()` gains `surface_speeds` (`FALSE` by default): `TRUE` slows
+  cars down by the surface of the streets and by their `smoothness`, in every
+  function, and a named vector such as `c(gravel = 0.7, earth = 0.5)` replaces
+  some of the values. They are peabiru's own choice, and are listed in the
+  help.
 * `save_network()` writes a network with street names in format 2 of the
   file, which peabiru 0.1.10 and earlier do not read; one without is
-  written as before (format 1), one with the car hierarchy or for cars alone
-  is in format 3, and any with `mappable = TRUE` in format 4;
+  written as before (format 1), one with the car hierarchy, for cars alone or
+  with road features is in format 3, and any with `mappable = TRUE` in format 4;
   `load_network()` reads all of them. With `cache = TRUE`, the
-  cache of a build with street names, with the hierarchy or for cars alone is
-  not taken for one without, nor the other way round.
-* Without `street_names`, `car_hierarchy` and `car_only` no result changes;
-  with the first, no result of any other function does.
+  cache of a build with any of these options is not taken for one without, nor
+  the other way round.
+* Without `street_names`, `car_hierarchy`, `car_only`, `road_features` and
+  `surface_speeds` no result changes; with the first, no result of any other
+  function does.
 
 # peabiru 0.1.10
 

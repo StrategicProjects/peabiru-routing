@@ -128,7 +128,9 @@
 #'
 #'   With `output = "directions"`, one row per maneuver of each stretch along
 #'   the streets: `stretch` and the columns of [driving_directions()] from
-#'   `step` on. With `format = "osrm"`, one row per trace: `trace_id` and
+#'   `step` on, those of tolls, ferries and unpaved streets included on a
+#'   network built with `road_features = TRUE` (`not_avoided` is always `""`:
+#'   the way is that of the trace). With `format = "osrm"`, one row per trace: `trace_id` and
 #'   `osrm`, the JSON text.
 #'
 #'   `r doc_output_class(sf = TRUE)` With "data.table", all are

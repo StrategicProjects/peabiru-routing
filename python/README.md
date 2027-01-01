@@ -58,7 +58,7 @@ access = peabiru.accessibility(
 
 | Function | What it computes |
 |---|---|
-| `build_network(data_path)` | a network from a directory with one `.pbf` and any GTFS `.zip`; with `cache=True`, kept in the directory and read from there next time; with `street_names=True`, with the names of the streets; with `car_hierarchy=True`, with the car trips prepared, for networks as large as a country; with `car_only=True`, with the streets of cars alone |
+| `build_network(data_path)` | a network from a directory with one `.pbf` and any GTFS `.zip`; with `cache=True`, kept in the directory and read from there next time; with `street_names=True`, with the names of the streets; with `car_hierarchy=True`, with the car trips prepared, for networks as large as a country; with `car_only=True`, with the streets of cars alone; with `road_features=True`, knowing its tolls, ferries and unpaved streets; with `surface_speeds`, with cars slower on bad surfaces |
 | `save_network(network, path)`, `load_network(path)`, `verify_network(path)` | a built network kept in a file, and read back in a fraction of the time of building it, or with `mappable=True` used from the file without reading it whole; and the check of all of a file (a `Network` can also be pickled) |
 | `travel_time_matrix(...)` | travel times between every origin and destination |
 | `accessibility(...)` | cumulative or decay-weighted access to opportunities |
@@ -66,7 +66,7 @@ access = peabiru.accessibility(
 | `arrival_travel_time_matrix(...)` | the latest trip that arrives by a given time |
 | `isochrone(...)` | the areas or street segments reached within each cutoff |
 | `detailed_itineraries(...)` | the legs of each trip, with their lines |
-| `driving_directions(...)` | what a driver is told along the fastest car trip: maneuvers, streets, metres and seconds between them, as a table or as a route answer of OSRM |
+| `driving_directions(...)` | what a driver is told along the fastest car trip: maneuvers, streets, metres and seconds between them, as a table or as a route answer of OSRM; off tolls, ferries or unpaved streets with `avoid` |
 | `match_trace(...)`, `read_trace(path)` | map matching: the streets that lines and GPS traces (tables of points, GeoDataFrames, GPX, KML, GeoJSON, CSV) follow by car, as a route, point by point or as driving directions |
 | `setup_fare_structure(...)`, `pareto_frontier(...)` | transit fares, and the trade-off between travel time and fare |
 | `find_snap(...)`, `street_network_to_sf(...)`, `get_gtfs_errors(...)`, ... | where points snap, the streets, stops and routes of a network, the errors of its GTFS feeds |
