@@ -31,7 +31,9 @@ final class NetworkTests: XCTestCase {
     /// That maneuvers are the rows of a table, whose lines are parts of `line`.
     func assertSame(_ maneuvers: [Maneuver], _ rows: [[String: String]], line whole: [Coordinate]) {
         XCTAssertEqual(maneuvers.count, rows.count)
-        let route = Route(duration: 0, distance: 0, line: whole, maneuvers: maneuvers)
+        let route = Route(
+            duration: 0, distance: 0, tollDistance: nil, ferryDistance: nil, unpavedDistance: nil,
+            notAvoided: [], line: whole, maneuvers: maneuvers)
         for (k, (m, row)) in zip(maneuvers, rows).enumerated() {
             XCTAssertEqual(m.type.word(), row["type"])
             XCTAssertEqual(m.modifier?.word(), row["modifier"])
@@ -43,6 +45,10 @@ final class NetworkTests: XCTestCase {
             XCTAssertEqual(m.junctionRef, row["junction_ref"])
             XCTAssertEqual(m.distance, Double(row["distance"]!))
             XCTAssertEqual(m.duration, Double(row["duration"]!))
+            // in no table of a network without them
+            XCTAssertEqual(m.tollDistance, row["toll_distance"].flatMap(Double.init))
+            XCTAssertEqual(m.ferryDistance, row["ferry_distance"].flatMap(Double.init))
+            XCTAssertEqual(m.unpavedDistance, row["unpaved_distance"].flatMap(Double.init))
             XCTAssertEqual(m.bearingBefore, row["bearing_before"].flatMap(Double.init))
             XCTAssertEqual(m.bearingAfter, row["bearing_after"].flatMap(Double.init))
             XCTAssertEqual(m.place.latitude, Double(row["lat"]!))
@@ -76,6 +82,57 @@ final class NetworkTests: XCTestCase {
         }
     }
 
+    func testRoutesKeepOffWhatTheyAreAskedTo() async throws {
+        let network = try Network.open(saved("river"))
+        XCTAssertTrue(network.hasRoadFeatures())
+        let places = try table("river_points.csv").map { row in
+            (row["id"], Coordinate(latitude: Double(row["lat"]!)!, longitude: Double(row["lon"]!)!))
+        }
+        // of `--avoid toll,ferry,unpaved`, on a network without the car
+        // hierarchy, which of two ways as fast may take the other
+        let rows = try table("river_directions.csv")
+        let options = RouteOptions(avoid: [.toll, .ferry, .unpaved])
+        var (ferries, same) = (0, 0)
+        for (from, origin) in places {
+            for (to, destination) in places {
+                let expected = rows.filter { $0["from_id"] == from && $0["to_id"] == to }
+                let route = try await network.route(
+                    from: origin, to: destination, options: options)
+                let sum = { (column: String) in
+                    expected.map { Double($0[column]!)! }.reduce(0, +)
+                }
+                XCTAssertEqual(route.duration, sum("duration"))
+                XCTAssertEqual(route.tollDistance, sum("toll_distance"))
+                XCTAssertEqual(
+                    try XCTUnwrap(route.ferryDistance), sum("ferry_distance"), accuracy: 2)
+                XCTAssertEqual(
+                    try XCTUnwrap(route.unpavedDistance), sum("unpaved_distance"), accuracy: 2)
+                let parts = expected.map { line(wkt: $0["geometry"]!) }
+                if Set(parts.joined()) == Set(route.line) {
+                    assertSame(route.maneuvers, expected, line: route.line)
+                    same += 1
+                }
+                let left = expected[0]["not_avoided"]
+                XCTAssertEqual(route.notAvoided, left == nil ? [] : [.ferry])
+                XCTAssertTrue(left == nil || left == "ferry")
+                ferries += left == nil ? 0 : 1
+            }
+        }
+        XCTAssertEqual(ferries, 8)
+        XCTAssertGreaterThan(same, 12)
+
+        // the bridge is the fastest way
+        let free = try await network.route(from: places[0].1, to: places[1].1)
+        XCTAssertGreaterThan(try XCTUnwrap(free.tollDistance), 0)
+        XCTAssertEqual(free.notAvoided, [])
+
+        let plain = try Network.open(saved("sao-paulo"))
+        XCTAssertFalse(plain.hasRoadFeatures())
+        await assertError("NoRoadFeatures") {
+            _ = try await plain.route(from: self.from, to: self.from, options: options)
+        }
+    }
+
     func testABearingTurnsTheStart() async throws {
         let network = try Network.open(saved("sao-paulo"))
         let points = try samplePoints().map(\.place)
@@ -101,7 +158,7 @@ final class NetworkTests: XCTestCase {
     }
 
     func testTheDefaultsOfTheOptions() {
-        XCTAssertEqual(RouteOptions(), RouteOptions(maximumMinutes: 7 * 24 * 60))
+        XCTAssertEqual(RouteOptions(), RouteOptions(maximumMinutes: 7 * 24 * 60, avoid: []))
         XCTAssertEqual(MatchOptions(), MatchOptions(radius: 50, accuracy: 10, maneuvers: false))
         XCTAssertEqual(Bearing(degrees: 1), Bearing(degrees: 1, tolerance: 90, accuracy: 10))
     }

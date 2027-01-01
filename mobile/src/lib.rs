@@ -19,7 +19,7 @@ pub use error::{PeabiruError, RouteEnd};
 pub use network::{verify_network, CancelToken, Network};
 pub use types::{
     Bearing, Bounds, Coordinate, Maneuver, ManeuverModifier, ManeuverType, MatchOptions,
-    MatchedPoint, MatchedStretch, MatchedTrace, Route, RouteOptions, StreetPosition,
+    MatchedPoint, MatchedStretch, MatchedTrace, RoadFeature, Route, RouteOptions, StreetPosition,
 };
 
 uniffi::setup_scaffolding!();

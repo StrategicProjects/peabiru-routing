@@ -3,8 +3,9 @@
 use peabiru_core as core;
 use peabiru_mobile::{
     verify_network, Bearing, CancelToken, Coordinate, ManeuverModifier, ManeuverType, MatchOptions,
-    Network, PeabiruError, Route, RouteEnd, RouteOptions,
+    Network, PeabiruError, RoadFeature, Route, RouteEnd, RouteOptions,
 };
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -26,10 +27,19 @@ fn build(
     change: impl Fn(&mut core::BuildOptions),
     save: impl Fn(&core::Network, &Path) -> Result<(), core::NetworkError>,
 ) -> String {
+    build_of(&format!("{SAMPLE}/spo_osm.pbf"), name, change, save)
+}
+
+fn build_of(
+    pbf: &str,
+    name: &str,
+    change: impl Fn(&mut core::BuildOptions),
+    save: impl Fn(&core::Network, &Path) -> Result<(), core::NetworkError>,
+) -> String {
     let mut options = core::BuildOptions::default();
     options.car_only = true;
     change(&mut options);
-    let network = core::build_network(Path::new(SAMPLE).join("spo_osm.pbf"), &options).unwrap();
+    let network = core::build_network(pbf, &options).unwrap();
     let file = scratch().join(name);
     save(&network, &file).unwrap();
     file.to_str().unwrap().to_string()
@@ -94,6 +104,14 @@ fn same(route: &Route, rows: &[core::Maneuver]) {
     assert_eq!(route.duration, sum(|m| m.duration));
     assert_eq!(route.distance, sum(|m| m.distance));
     let whole = |x: Option<i32>| x.map(f64::from);
+    let metres = |f: fn(&core::Maneuver) -> Option<i32>| whole(rows.iter().map(f).sum());
+    assert_eq!(route.toll_distance, metres(|m| m.toll_distance));
+    assert_eq!(route.ferry_distance, metres(|m| m.ferry_distance));
+    assert_eq!(route.unpaved_distance, metres(|m| m.unpaved_distance));
+    let left = route.not_avoided.iter().map(|&f| f.into());
+    let mut left: Vec<core::RoadFeature> = left.collect();
+    left.sort_by_key(|f| core::RoadFeature::ALL.iter().position(|g| g == f));
+    assert_eq!(left, rows[0].not_avoided);
     for (k, (m, r)) in route.maneuvers.iter().zip(rows).enumerate() {
         assert_eq!(m.r#type.word(), r.r#type.name());
         assert_eq!(
@@ -108,6 +126,9 @@ fn same(route: &Route, rows: &[core::Maneuver]) {
         );
         assert_eq!(m.distance, f64::from(r.distance));
         assert_eq!(m.duration, f64::from(r.duration));
+        assert_eq!(m.toll_distance, whole(r.toll_distance));
+        assert_eq!(m.ferry_distance, whole(r.ferry_distance));
+        assert_eq!(m.unpaved_distance, whole(r.unpaved_distance));
         assert_eq!(m.bearing_before, whole(r.bearing_before));
         assert_eq!(m.bearing_after, whole(r.bearing_after));
         assert_eq!(m.place, at((r.lat, r.lon)));
@@ -160,6 +181,78 @@ fn routes_are_the_directions_of_the_core() {
     );
 }
 
+/// Two towns with a toll bridge, a ferry and gravel between them
+/// (`tools/river_sample.py`).
+#[test]
+fn routes_keep_off_what_they_are_asked_to() {
+    let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../js/tests/data");
+    let marked = |o: &mut core::BuildOptions| {
+        o.street_names = true;
+        o.car_hierarchy = true;
+        o.road_features = true;
+    };
+    let pbf = format!("{data}/river_osm.pbf");
+    let file = build_of(&pbf, "river.network", marked, |n, f| n.save_mappable(f));
+    let (ours, theirs) = (
+        Network::open(file.clone()).unwrap(),
+        core::Network::open(&file).unwrap(),
+    );
+    assert!(ours.has_road_features() && !sample().0.has_road_features());
+    let text = std::fs::read_to_string(format!("{data}/river_points.csv")).unwrap();
+    let places = text.lines().skip(1).map(|line| {
+        let mut cells = line.split(',').skip(1).map(|x| x.parse::<f64>().unwrap());
+        let (lon, lat) = (cells.next().unwrap(), cells.next().unwrap());
+        (lat, lon)
+    });
+    let places: Vec<(f64, f64)> = places.collect();
+    let all = [RoadFeature::Toll, RoadFeature::Ferry, RoadFeature::Unpaved];
+    let (mut routes, mut left) = (HashSet::new(), HashSet::new());
+    for ban in 0..8 {
+        let chosen = all.iter().enumerate().filter(|(i, _)| ban >> i & 1 == 1);
+        let avoid: HashSet<RoadFeature> = chosen.map(|(_, &f)| f).collect();
+        let mut p = core::DrivingParams::default();
+        p.avoid = avoid.iter().map(|&f| f.into()).collect();
+        for &from in &places {
+            for &to in &places {
+                let rows = core::driving_directions(&theirs, &[from], &[to], &p).unwrap();
+                let options = RouteOptions {
+                    avoid: avoid.clone(),
+                    ..RouteOptions::default()
+                };
+                let route = ours.route(at(from), at(to), None, options, token());
+                let route = route.unwrap();
+                same(&route, &rows[0]);
+                for (metres, f) in [
+                    (route.toll_distance, RoadFeature::Toll),
+                    (route.ferry_distance, RoadFeature::Ferry),
+                ] {
+                    // no point of the sample is on either
+                    let kept = avoid.contains(&f) && !route.not_avoided.contains(&f);
+                    assert!(!kept || metres == Some(0.0));
+                }
+                left.extend(route.not_avoided.iter().copied());
+                routes.insert((route.duration as i32, route.distance as i32));
+            }
+        }
+    }
+    assert!(routes.len() > 30, "{}", routes.len());
+    assert!(left.contains(&RoadFeature::Ferry), "{left:?}");
+
+    let avoid = RouteOptions {
+        avoid: HashSet::from([RoadFeature::Toll]),
+        ..RouteOptions::default()
+    };
+    let p = points();
+    let e = sample()
+        .0
+        .route(at(p[21]), at(p[15]), None, avoid, token())
+        .unwrap_err();
+    assert!(matches!(e, PeabiruError::NoRoadFeatures { .. }), "{e:?}");
+    assert!(e.to_string().contains("--road-features"), "{e}");
+    let route = go(p[21], p[15], None).unwrap();
+    assert!(route.toll_distance.is_none() && route.not_avoided.is_empty());
+}
+
 #[test]
 fn a_tolerance_and_an_accuracy_reach_the_core() {
     let points = points();
@@ -191,7 +284,10 @@ fn a_route_says_why_there_is_none() {
     };
     assert_eq!(end(go(FAR, p[0], None)), RouteEnd::Origin);
     assert_eq!(end(go(p[0], FAR, None)), RouteEnd::Destination);
-    let short = RouteOptions { maximum_minutes: 1 };
+    let short = RouteOptions {
+        maximum_minutes: 1,
+        ..RouteOptions::default()
+    };
     let cut = sample().0.route(at(p[21]), at(p[15]), None, short, token());
     assert!(matches!(cut, Err(PeabiruError::NoRoute { .. })), "{cut:?}");
 }
@@ -272,6 +368,10 @@ fn traces_are_matched_as_the_core_matches_them() {
                     let route = Route {
                         duration: a.duration.unwrap(),
                         distance: a.distance,
+                        toll_distance: None,
+                        ferry_distance: None,
+                        unpaved_distance: None,
+                        not_avoided: HashSet::new(),
                         line,
                         maneuvers: a.maneuvers.clone(),
                     };
@@ -321,7 +421,10 @@ fn input_out_of_range_is_refused() {
         "the point",
     );
     for maximum_minutes in [0, 10_081, u32::MAX] {
-        let options = RouteOptions { maximum_minutes };
+        let options = RouteOptions {
+            maximum_minutes,
+            ..RouteOptions::default()
+        };
         let r = network.route(at(p[0]), at(p[1]), None, options, token());
         invalid(r.unwrap_err(), "maximumMinutes");
     }

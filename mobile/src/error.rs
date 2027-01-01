@@ -19,6 +19,9 @@ pub enum PeabiruError {
     /// The network was built without the names of the streets, which
     /// maneuvers need.
     NoStreetNames { message: String },
+    /// The network was built without its tolls, ferries and unpaved streets,
+    /// which `RouteOptions.avoid` needs.
+    NoRoadFeatures { message: String },
     /// A coordinate, a bearing or an option is out of range.
     InvalidInput { message: String },
     /// The trace has more points, or is longer, than one call takes: cut it
@@ -52,6 +55,7 @@ impl std::fmt::Display for PeabiruError {
             | DamagedFile { message }
             | NoCarHierarchy { message }
             | NoStreetNames { message }
+            | NoRoadFeatures { message }
             | InvalidInput { message }
             | TraceTooLong { message }
             | NoStreetNear { message, .. }

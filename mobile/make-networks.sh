@@ -8,6 +8,8 @@
 #       the network of the tables that all packages are tested with
 #       (js/tests/data)
 #   swift/Tests/Networks/no-hierarchy.network      without the car hierarchy
+#   swift/Tests/Networks/river.network             with the tolls, ferries and
+#       unpaved streets of js/tests/data/river_osm.pbf (tools/river_sample.py)
 set -euo pipefail
 cd "$(dirname "$0")"
 sample=../r/inst/extdata/spo
@@ -22,4 +24,5 @@ save $sample/spo_osm.pbf "$app/sao-paulo.network" --car-hierarchy --car-only
 cp "$app/sao-paulo.network" "$tests/"
 save $sample "$tests/with-transit.network" --car-hierarchy
 save $sample/spo_osm.pbf "$tests/no-hierarchy.network" --car-only
+save ../js/tests/data/river_osm.pbf "$tests/river.network" --car-hierarchy --car-only --road-features
 ls -l "$app/sao-paulo.network" "$tests"

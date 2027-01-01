@@ -107,6 +107,12 @@ impl Network {
         self.0.has_street_names()
     }
 
+    /// Whether it knows its tolls, its ferries and its unpaved streets, which
+    /// `RouteOptions.avoid` needs.
+    pub fn has_road_features(&self) -> bool {
+        self.0.has_road_features()
+    }
+
     /// The box its streets are in; `nil` for a network without streets.
     pub fn bounds(&self) -> Option<Bounds> {
         let [west, south, east, north] = self.0.street().bbox();
@@ -149,10 +155,16 @@ impl Network {
             }
             self.needs_names("a route")?;
             self.needs_hierarchy("a route")?;
+            if !options.avoid.is_empty() && !self.0.has_road_features() {
+                let message = missing("avoid", "the tolls, ferries and unpaved streets")
+                    + ", and with --road-features";
+                return Err(PeabiruError::NoRoadFeatures { message });
+            }
             let mut p = core::DrivingParams::default();
             p.max_car_time = minutes as i32;
             p.max_trip_duration = minutes as i32;
             p.bearings = bearing.map(|b| Some(b.into())).into_iter().collect();
+            p.avoid = options.avoid.iter().map(|&f| f.into()).collect();
             p.hierarchy_only = true;
             p.n_threads = 1;
             p.cancel = cancel.0.clone();

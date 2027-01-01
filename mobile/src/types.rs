@@ -3,6 +3,7 @@
 
 use crate::PeabiruError;
 use peabiru_core as core;
+use std::collections::HashSet;
 
 /// A place, in degrees (WGS 84).
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
@@ -80,19 +81,64 @@ impl From<Bearing> for core::Bearing {
 /// The longest route looked for, minutes: a week of driving.
 pub(crate) const MOST_MINUTES: u32 = 7 * 24 * 60;
 
+/// What a route can keep off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum RoadFeature {
+    /// A street with a toll.
+    Toll,
+    /// A ferry that takes cars.
+    Ferry,
+    /// A street that is not paved, or, where OpenStreetMap does not say, that
+    /// is taken for one by its kind and by the streets around it.
+    Unpaved,
+}
+
+impl From<RoadFeature> for core::RoadFeature {
+    fn from(f: RoadFeature) -> core::RoadFeature {
+        match f {
+            RoadFeature::Toll => core::RoadFeature::Toll,
+            RoadFeature::Ferry => core::RoadFeature::Ferry,
+            RoadFeature::Unpaved => core::RoadFeature::Unpaved,
+        }
+    }
+}
+
+/// Those of a list of the core, which can have no others: it has what was
+/// asked to be avoided.
+fn features_of(features: &[core::RoadFeature]) -> HashSet<RoadFeature> {
+    let all = [RoadFeature::Toll, RoadFeature::Ferry, RoadFeature::Unpaved];
+    let given = |f: &RoadFeature| features.contains(&(*f).into());
+    all.into_iter().filter(given).collect()
+}
+
 /// Options of `Network.route`.
-#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RouteOptions {
     /// The longest drive, in minutes, from 1 to 10,080 (a week, the default,
     /// which cuts no route). A longer one is the error `NoRoute`.
     #[uniffi(default = 10080)]
     pub maximum_minutes: u32,
+    /// What the route is to keep off, on a network built with
+    /// `--road-features`; on another anything here is the error
+    /// `NoRoadFeatures`.
+    ///
+    /// It is a ban, however much longer the way is, with three exceptions.
+    /// The streets that the two points are on may have any of it. A point
+    /// may have nothing else around it, as a farm on an unpaved road has: the
+    /// car then takes the fastest way out to the rest of the streets, by no
+    /// ferry that is to be avoided, and the ban holds from there on; the same
+    /// goes, backwards, for the destination. And when there is still no route,
+    /// as few of them as possible are given up, tolls before ferries and
+    /// ferries before unpaved streets: `Route.notAvoided` says which.
+    #[uniffi(default)]
+    pub avoid: HashSet<RoadFeature>,
 }
 
 impl Default for RouteOptions {
     fn default() -> Self {
         RouteOptions {
             maximum_minutes: MOST_MINUTES,
+            avoid: HashSet::new(),
         }
     }
 }
@@ -258,6 +304,13 @@ pub struct Maneuver {
     pub distance: f64,
     /// Seconds from this maneuver to the next, whole; 0 for the last.
     pub duration: f64,
+    /// Metres of that distance with a toll, whole; `nil` on a network built without
+    /// `--road-features`, as the two that follow.
+    pub toll_distance: Option<f64>,
+    /// Metres of it on a ferry, whole.
+    pub ferry_distance: Option<f64>,
+    /// Metres of it unpaved, whole.
+    pub unpaved_distance: Option<f64>,
     /// The bearing the junction is reached by, degrees from north; `nil` at
     /// the start.
     pub bearing_before: Option<f64>,
@@ -294,6 +347,9 @@ fn told(rows: Vec<core::Maneuver>) -> (Vec<Maneuver>, Vec<Coordinate>) {
             junction_ref: m.junction_ref,
             distance: f64::from(m.distance),
             duration: f64::from(m.duration),
+            toll_distance: m.toll_distance.map(f64::from),
+            ferry_distance: m.ferry_distance.map(f64::from),
+            unpaved_distance: m.unpaved_distance.map(f64::from),
             bearing_before: m.bearing_before.map(f64::from),
             bearing_after: m.bearing_after.map(f64::from),
             place: Coordinate::of([m.lon, m.lat]),
@@ -310,6 +366,17 @@ pub struct Route {
     pub duration: f64,
     /// Metres driven, whole.
     pub distance: f64,
+    /// Metres of them with a toll, whole; `nil` on a network built without
+    /// `--road-features`, as the two that follow.
+    pub toll_distance: Option<f64>,
+    /// Metres of them on a ferry, whole.
+    pub ferry_distance: Option<f64>,
+    /// Metres of them unpaved, whole.
+    pub unpaved_distance: Option<f64>,
+    /// What the options asked to keep off and the route could not, which no
+    /// other can: empty when the ban held. What a route has because there is
+    /// nothing else around one of its ends is in the metres alone.
+    pub not_avoided: HashSet<RoadFeature>,
     /// The line driven, from the place where the origin meets the street to
     /// the one where the destination does.
     pub line: Vec<Coordinate>,
@@ -319,10 +386,18 @@ pub struct Route {
 
 impl Route {
     pub(crate) fn of(rows: Vec<core::Maneuver>) -> Route {
+        // the same in every row
+        let not_avoided = rows.first().map_or(&[][..], |m| &m.not_avoided);
+        let not_avoided = features_of(not_avoided);
         let (maneuvers, line) = told(rows);
+        let metres = |of: fn(&Maneuver) -> Option<f64>| maneuvers.iter().map(of).sum();
         Route {
             duration: maneuvers.iter().map(|m| m.duration).sum(),
             distance: maneuvers.iter().map(|m| m.distance).sum(),
+            toll_distance: metres(|m| m.toll_distance),
+            ferry_distance: metres(|m| m.ferry_distance),
+            unpaved_distance: metres(|m| m.unpaved_distance),
+            not_avoided,
             line,
             maneuvers,
         }

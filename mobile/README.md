@@ -59,6 +59,11 @@ maneuvers, without the car hierarchy no routes, and a file saved without
 `--mappable` is refused, because it would be read whole into memory.
 `--car-only` leaves out what a car does not use.
 
+`--road-features` adds the tolls, the unpaved streets and the ferries that take
+cars, which routes may then use, and which `RouteOptions.avoid` keeps them off. With
+`--surface-speeds` cars are slower on gravel, earth and other bad surfaces, by
+factors that are peabiru's own choice (see `peabiru build --help`).
+
 ## Use
 
 ```swift
@@ -79,6 +84,12 @@ for (i, m) in route.maneuvers.enumerated() {
     print(m.type, m.modifier as Any, m.name ?? "", m.distance, route.line(after: i).count)
 }
 
+// on a network built with --road-features
+let free = try await network.route(
+    from: Coordinate(here.coordinate), to: Coordinate(latitude: -33.0472, longitude: -71.6127),
+    options: RouteOptions(avoid: [.toll, .unpaved]))
+print(free.tollDistance ?? 0, free.unpavedDistance ?? 0, free.notAvoided)
+
 // where it is now, for each position (on any thread, some microseconds)
 if let at = try network.snap(point: Coordinate(here.coordinate), bearing: Bearing(here)) {
     print(at.name ?? "", at.place, at.bearing)
@@ -91,10 +102,18 @@ let matched = try await network.matchTrace(points: trace, options: MatchOptions(
 - **Maneuvers** have the types and modifiers of the route steps of OSRM, as enums
   (`.turn`, `.sharpRight`) and, with `word()`, as its words (`"turn"`, `"sharp
   right"`). The text to show or to say is left to the app.
+- **Tolls, ferries and unpaved streets**: what is in `avoid` is a ban, however much
+  longer the way is. The streets of the two points may have it, and so may the
+  fastest way out of a place that has nothing else around it; when there is still no
+  route, as few of them as possible are given up, tolls first and unpaved
+  streets last, and `notAvoided` says which. Routes and maneuvers have the metres of
+  each, `nil` on a network built without `--road-features`, where a route that is
+  to avoid something is the error `NoRoadFeatures`. Many unpaved streets are a guess,
+  because OpenStreetMap does not say what most small roads are made of.
 - **Errors** are a `PeabiruError`: `UnusableFile`, `DamagedFile`,
-  `NoCarHierarchy`, `NoStreetNames`, `InvalidInput`, `TraceTooLong`,
-  `NoStreetNear` (which says the `end`), `NoRoute`, `InternalFailure` and
-  `Cancelled`.
+  `NoCarHierarchy`, `NoStreetNames`, `NoRoadFeatures`, `InvalidInput`,
+  `TraceTooLong`, `NoStreetNear` (which says the `end`), `NoRoute`,
+  `InternalFailure` and `Cancelled`.
 - **Cancelling** the task of an `async` call stops it, and it throws
   `CancellationError`. A `CancelToken` does the same for the calls that block the
   thread, which have the same names and take one (`cancel:`). The core looks at
