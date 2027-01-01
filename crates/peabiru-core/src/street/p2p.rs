@@ -40,7 +40,7 @@
 
 use super::flags::*;
 use super::labels::cms_to_ms;
-use super::link::Split;
+use super::link::{is_round, Split};
 use super::router::{bicycle_end_mode, bicycle_mode_on, car_turn_cost, Mode};
 use super::StreetNetwork;
 use std::cmp::Ordering;
@@ -1229,10 +1229,10 @@ impl<'a> Router<'a> {
     }
 
     /// Whether the search may end on the directed edge `e`, along a part of
-    /// it: a car where cars may go, or where there is nothing to go along;
-    /// other modes where the split is.
+    /// it: a car where cars may go, but for going round to where it is, or
+    /// where there is nothing to go along; other modes where the split is.
     fn may_arrive_by(&self, e: u32) -> bool {
-        self.may_go_along(e) || self.is_there(e)
+        self.is_there(e) || self.may_go_along(e) && !is_round(self.net, self.there, e)
     }
 
     fn may_go_along(&self, e: u32) -> bool {

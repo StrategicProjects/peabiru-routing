@@ -2,6 +2,7 @@
 //! directions of any trip on many pairs of the São Paulo sample.
 
 mod bearing;
+mod ends;
 pub(crate) mod osrm;
 
 use super::path::PathStep;

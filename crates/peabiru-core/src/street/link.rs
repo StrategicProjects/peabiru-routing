@@ -435,13 +435,29 @@ pub(crate) fn is_one_way(net: &StreetNetwork, split: &Split) -> bool {
 /// street is at: the car that gets there need not go onto the street, which
 /// may take a turn back or be forbidden. Of streets with two ways it is not
 /// asked, for the trip to be that of the itineraries.
+///
+/// A street that ends where it starts has one junction, at which the split is
+/// once, where it is along the line: there the car is without going round it
+/// ([`is_round`]).
 pub(crate) fn at_ends(net: &StreetNetwork, split: &Split) -> super::p2p::AtEnds {
     let one_way = is_one_way(net, split);
     let is_at = |v: u32| {
         let v = v as usize;
         one_way && (net.v_lat[v], net.v_lon[v]) == (split.fixed_lat, split.fixed_lon)
     };
+    if split.vertex0 == split.vertex1 && is_at(split.vertex0) {
+        let first = split.distance0_mm <= split.distance1_mm;
+        return [first, !first];
+    }
     [is_at(split.vertex0), is_at(split.vertex1)]
+}
+
+/// Whether going onto the directed edge `onto` of the street of a place that
+/// is at the ends `there` of it is going round a street that ends where it
+/// starts, back to where the car already is.
+pub(crate) fn is_round(net: &StreetNetwork, there: super::p2p::AtEnds, onto: u32) -> bool {
+    let onto = onto as usize;
+    !there[onto % 2] && there[1 - onto % 2] && net.edge_from(onto) == net.edge_to(onto)
 }
 
 /// Points linked per batch by [`link_points`].

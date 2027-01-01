@@ -41,7 +41,7 @@ pub(crate) use ahead::SecondsTo;
 pub(crate) use query::Scratch;
 
 use super::labels::cms_to_ms;
-use super::link::Split;
+use super::link::{is_round, Split};
 use super::p2p::AtEnds;
 use super::router::{advance_restrictions, car_turn_cost};
 use super::StreetNetwork;
@@ -105,6 +105,9 @@ pub(crate) fn ends_at(
         (to.edge, to.vertex0, to.distance0_mm),
         (to.edge + 1, to.vertex1, to.distance1_mm),
     ] {
+        if is_round(net, there, onto) {
+            continue;
+        }
         let there = there[onto as usize % 2];
         if net.edge_flags[onto as usize] & super::flags::ALLOWS_CAR == 0 && !there {
             continue;
