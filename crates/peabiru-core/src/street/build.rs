@@ -128,10 +128,10 @@ pub struct BuildOptions {
     ///   first there is, lets cars on, and those with none of them, unless
     ///   they have only people on foot or by bicycle. A crossing takes its
     ///   `duration`, by a speed in whole centimetres per second, which
-    ///   changes those of long waits by up to 4%; without that tag it is made
+    ///   changes those of long waits by up to 5%; without that tag it is made
     ///   at 10 km/h when it is shorter than 2 km, at 20 km/h below 8 km and
     ///   at 30 km/h from there on. So is one whose `duration` is not
-    ///   believed: it would be slower than 0.5 km/h, as where `10:00`, which
+    ///   believed: it would be slower than 0.4 km/h, as where `10:00`, which
     ///   is ten hours, was written for ten minutes, or faster than 100 km/h;
     ///   or the file has only a part of the way. These speeds and limits are
     ///   a choice of this project. No wait is added. Points are never linked

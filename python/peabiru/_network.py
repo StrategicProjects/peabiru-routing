@@ -617,7 +617,7 @@ def build_network(
       takes the time of its ``duration`` tag; without one it is made at 10 km/h
       when it is shorter than 2 km, at 20 km/h below 8 km and at 30 km/h from
       there on. So is one whose ``duration`` is not believed: it would be
-      slower than 0.5 km/h (``10:00``, which is ten hours, written for ten
+      slower than 0.4 km/h (``10:00``, which is ten hours, written for ten
       minutes) or faster than 100 km/h, or the file has only a part of the way.
       These speeds and limits are peabiru's own choice. No wait is added, and
       no point is linked to a ferry. Every function may take them by car, so

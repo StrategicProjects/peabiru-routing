@@ -489,14 +489,15 @@ const FASTEST_FERRY: f64 = 100.0;
 
 /// The slowest, km/h, likewise: `10:00` is ten hours, and is written for ten
 /// minutes on crossings of some hundred metres. A choice of this project: of
-/// the 71 ferries for cars with a `duration` in Brazil, 14 are slower, none
-/// of the 51 in Argentina and Chile.
-const SLOWEST_FERRY: f64 = 0.5;
+/// the 71 ferries for cars with a `duration` in Brazil, 11 are slower, up to
+/// 0.30 km/h, and none of the 51 in Argentina and Chile. The next three, from
+/// 0.46 to 0.49 km/h, are short crossings with a long wait.
+const SLOWEST_FERRY: f64 = 0.4;
 
 /// How a car goes along a ferry: whether it may, forward and backward, and
 /// the speed, cm/s, which is that of the crossing by its `duration`: to the
-/// whole cm/s, so that the slowest crossing may be off its `duration` by 4 in
-/// a hundred (2 is the most in the three countries above). Without one, or
+/// whole cm/s, so that the slowest crossing may be off its `duration` by 5 in
+/// a hundred (3 is the most in the three countries above). Without one, or
 /// with one that no ferry takes, it is 10 km/h for a ferry of less than 2 km,
 /// 20 below 8 km and 30 from there on, all with the waits in them that short
 /// crossings are mostly of. Of a way that is not `whole`, with a node that

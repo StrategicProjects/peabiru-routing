@@ -328,7 +328,7 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   the ferries that take cars (`route=ferry`), which become streets for cars
   alone. A ferry takes cars unless its tags refuse them or name only other
   users, and takes the time of its `duration` tag, or that of a speed by its
-  length, as where the tag makes it slower than 0.5 km/h (minutes written as
+  length, as where the tag makes it slower than 0.4 km/h (minutes written as
   hours); no point is linked to one. As ferries are ways to go, every result of the
   mode CAR can change where there is one.
 - A street is paved or not by its `surface`, or `tracktype` without one. One

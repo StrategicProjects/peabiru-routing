@@ -194,7 +194,7 @@ fn a_crossing_takes_its_duration() {
         &[][..],
         &[("duration", "1")],
         &[("duration", "soon")],
-        &[("duration", "17:00")],
+        &[("duration", "25:00")],
     ] {
         assert_eq!(speed(1_999.0, more), 278);
         assert_eq!(speed(7_999.0, more), 556);
@@ -204,16 +204,20 @@ fn a_crossing_takes_its_duration() {
 }
 
 /// Ten minutes written as ten hours (way 38214575, the river Paracauari in
-/// Brazil) do not close a crossing; a long wait is believed, down to half a
-/// kilometre an hour.
+/// Brazil) do not close a crossing; a long wait is believed, down to 0.4
+/// km/h.
 #[test]
 fn a_duration_slower_than_any_ferry_is_not_believed() {
     let speed = |metres, text| ferry_of(&[("duration", text)], metres, true).1;
     assert_eq!(speed(810.0, "10:00"), 278);
     assert_eq!(speed(14_864.0, "50:00"), 833);
-    // 500 m in an hour, 13.9 cm/s, and a metre less
-    assert_eq!(speed(500.0, "01:00"), 14);
-    assert_eq!(speed(499.0, "01:00"), 278);
+    // metres in an hour: 0.45 km/h are 12.5 cm/s, and 0.4 are 11.1
+    assert_eq!(speed(450.0, "01:00"), 13);
+    assert_eq!(speed(401.0, "01:00"), 11);
+    assert_eq!(speed(399.0, "01:00"), 278);
+    assert_eq!(speed(350.0, "01:00"), 278);
+    // way 197210180, from Itajai to Navegantes, with its wait
+    assert_eq!(speed(304.0, "00:40"), 13);
 }
 
 /// The `duration` is that of all of the way: a part of it, where the file
