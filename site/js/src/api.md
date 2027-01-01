@@ -1592,7 +1592,7 @@ export declare function streetNetworkBbox(network: Network, output: "bbox"): Pro
 export declare function streetNetworkBbox(network: Network, output?: "polygon"): Promise<Polygon>;
 ```
 
-The bounding box of the street network: the envelope of the street layer, which covers every OpenStreetMap node of the ways streets were made from. `output` is `"polygon"` (the default, a Polygon whose ring starts at the south-west corner and goes counter-clockwise), `"bbox"` (the GeoJSON bbox `[xmin, ymin, xmax, ymax]`) or `"vector"` (an object).
+The bounding box of the street network: the envelope of the street layer, which covers every OpenStreetMap node of the ways streets were made from. The ferries of a network built with `roadFeatures` are left out of it, and may go beyond it. `output` is `"polygon"` (the default, a Polygon whose ring starts at the south-west corner and goes counter-clockwise), `"bbox"` (the GeoJSON bbox `[xmin, ymin, xmax, ymax]`) or `"vector"` (an object).
 
 ```js
 console.log(await peabiru.streetNetworkBbox(network, "vector"));

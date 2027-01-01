@@ -23,7 +23,8 @@ Package 'sf' is needed for the first two.
 The bounding box of the street network: the envelope of the street
 layer, which covers every 'OpenStreetMap' node of the ways streets were
 made from (it can be a little larger than the box of the edges of
-\code{\link[=street_network_to_sf]{street_network_to_sf()}}).
+\code{\link[=street_network_to_sf]{street_network_to_sf()}}). The ferries of a network built with
+\code{road_features = TRUE} are left out of it, and may go beyond it.
 }
 \examples{
 data_path <- system.file("extdata/spo", package = "peabiru")

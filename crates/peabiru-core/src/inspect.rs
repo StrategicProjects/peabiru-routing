@@ -160,7 +160,9 @@ impl StreetNetwork {
     /// `[xmin, ymin, xmax, ymax]` (longitude, latitude degrees).
     /// It covers every OpenStreetMap node of the ways street edges were
     /// made from, even edges then dropped, so it can be a little
-    /// larger than the box of the edges. A network without streets gives
+    /// larger than the box of the edges. The ferries of a network with
+    /// [`BuildOptions::road_features`](crate::BuildOptions::road_features)
+    /// are left out of it, and may go beyond it. A network without streets gives
     /// JTS's empty envelope, `[0, 0, -1, -1]`.
     pub fn bbox(&self) -> [f64; 4] {
         match self.envelope {

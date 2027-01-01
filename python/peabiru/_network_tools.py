@@ -115,9 +115,11 @@ def find_snap(
 def street_network_bbox(network: Network, output: str = "polygon") -> Any:
     """The bounding box of the street network.
 
-    The envelope of the street layer, which covers every OpenStreetMap node of the ways streets were made from
-    (it can be a little larger than the box of the edges of
-    [`street_network_to_sf()`][peabiru.street_network_to_sf]).
+    The envelope of the street layer, which covers every OpenStreetMap node of
+    the ways streets were made from (it can be a little larger than the box of
+    the edges of [`street_network_to_sf()`][peabiru.street_network_to_sf]). The
+    ferries of a network built with ``road_features=True`` are left out of it,
+    and may go beyond it.
 
     Parameters
     ----------

@@ -95,7 +95,8 @@ find_snap <- function(network,
 #' The bounding box of the street network: the envelope of the street
 #' layer, which covers every 'OpenStreetMap' node of the ways streets were
 #' made from (it can be a little larger than the box of the edges of
-#' [street_network_to_sf()]).
+#' [street_network_to_sf()]). The ferries of a network built with
+#' `road_features = TRUE` are left out of it, and may go beyond it.
 #'
 #' @inheritParams find_snap
 #' @param output A character string specifying the desired output format.

@@ -113,7 +113,8 @@ impl Network {
         self.0.has_road_features()
     }
 
-    /// The box its streets are in; `nil` for a network without streets.
+    /// The box its streets are in, ferries left out; `nil` for a network
+    /// without streets.
     pub fn bounds(&self) -> Option<Bounds> {
         let [west, south, east, north] = self.0.street().bbox();
         (west <= east).then_some(Bounds {
