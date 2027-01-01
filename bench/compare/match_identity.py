@@ -7,9 +7,7 @@ ids included.
 The traces are made of car trips between points of the network: their lines
 as they are, points along them with errors of a few metres to 20 m and 30 m
 to 1 km apart, some that leave the streets for a while, and one on no street.
-They are written with all their digits, but for those of the CSV, with 10
-decimals: with 17 digits, `as.numeric()` of R may be one unit in the last
-place off what the others read.
+They are written with all their digits.
 By default on the sample network and its points; give another data directory,
 or a network saved with street names, and points (`id`, `lon`, `lat`), and
 how many traces to make. Needs the Python package installed, the R package in
@@ -193,7 +191,7 @@ def write_files(tmp, traces):
     (tmp / "traces_utm.geojson").write_text(
         json.dumps({"type": "FeatureCollection", "crs": crs, "features": features}), encoding="utf-8")
     (tmp / "traces.csv").write_text("trace_id,lon,lat\n" + "".join(
-        f"0{k},{n(round(x, 10))},{n(round(y, 10))}\n" for k, (_, p) in enumerate(traces) for x, y in p))
+        f"0{k},{n(x)},{n(y)}\n" for k, (_, p) in enumerate(traces) for x, y in p))
 
 
 def rows_of_features(gj, table):
