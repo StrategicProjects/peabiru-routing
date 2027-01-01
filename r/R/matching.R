@@ -68,7 +68,10 @@
 #'   * a data frame of points with columns `lon` and `lat` (WGS 84) and, for
 #'     more than one trace, `trace_id`. The order of the rows is the order
 #'     the points were passed by, and traces come in the order they first
-#'     appear. Without `trace_id` all are one trace, `"1"`;
+#'     appear. Without `trace_id` all are one trace, `"1"`. An id is text or a
+#'     number: a missing one (`NA`, `NaN` or blank) is an error, and so is a
+#'     double of 2^53 or more, which may not be the number that was written
+#'     (the `integer64` of 'bit64' are exact);
 #'   * an `sf` or `sfc` of `LINESTRING`s or `MULTILINESTRING`s, each line a
 #'     trace. The id of a feature is the first it has of the columns
 #'     `trace_id`, `id` and `name`, when no other feature has it, and else
@@ -336,10 +339,10 @@ trace_from_table <- function(x, name) {
     stop("A coordinate is missing in row ", missing[1], " of '", name,
          "': leave the point out.", call. = FALSE)
   }
-  if (is.null(x$trace_id)) {
+  if (!"trace_id" %in% names(x)) {
     return(list(ids = "1", n_points = length(lon), lon = lon, lat = lat))
   }
-  id <- id_text(x$trace_id)
+  id <- id_text(x[["trace_id"]], name)
   missing <- which(is.na(id))
   if (length(missing) > 0) {
     stop("The trace_id is missing in row ", missing[1], " of '", name, "'.",
@@ -383,7 +386,8 @@ trace_from_lines <- function(x, name) {
   names <- rep(NA_character_, length(with_lines))
   for (column in intersect(c("trace_id", "id", "name"), names(x))) {
     if (inherits(x, "sf") && column != attr(x, "sf_column")) {
-      names <- ifelse(is.na(names), id_text(x[[column]])[with_lines], names)
+      none <- which(is.na(names))
+      names[none] <- id_text(x[[column]], name, with_lines[none])
     }
   }
   ids <- rs_trace_ids(enc2utf8(names), lengths(lines))
@@ -393,12 +397,27 @@ trace_from_lines <- function(x, name) {
        lon = as.double(xy[, 1]), lat = as.double(xy[, 2]))
 }
 
-# Ids as text, `NA` for a blank one; whole numbers without an exponent.
-id_text <- function(x) {
+# The ids of these rows of a column of `name` as text, `NA` for a blank one and
+# for NaN; whole numbers without an exponent. A double of 2^53 or more may not be
+# the number that was written, and two ids may be one: an error.
+id_text <- function(x, name, rows = seq_along(x)) {
+  if (inherits(x, "integer64")) {
+    # of 'bit64': the integers are the bits of the doubles, and without the
+    # package loaded R takes them for these
+    return(rs_integer64_text(as.double(unclass(x))[rows]))
+  }
+  x <- x[rows]
   text <- as.character(x)
-  if (is.numeric(x) && !is.factor(x)) {
-    whole <- which(is.finite(x) & x == trunc(x) & abs(x) < 1e15)
-    text[whole] <- sprintf("%.0f", x[whole])
+  if (is.numeric(x)) {
+    x <- as.double(x)
+    large <- which(abs(x) >= 2^53)
+    if (length(large) > 0) {
+      stop("An id of '", name, "' is the number ", sprintf("%.0f", x[large[1]]),
+           ", too large to be exact (2^53 or more): give it as text.", call. = FALSE)
+    }
+    whole <- which(x == trunc(x))
+    text[whole] <- sprintf("%.0f", x[whole] + 0)
+    text[is.na(x)] <- NA
   }
   text[!is.na(text) & !nzchar(trimws(text))] <- NA
   enc2utf8(text)

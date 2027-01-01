@@ -1293,7 +1293,10 @@ export declare function drivingDirections(
  * - points: an array of `{lon, lat}` objects or an object of columns `lon`,
  *   `lat` (WGS 84), with `trace_id` for more than one trace. The order of the
  *   rows is the order the points were passed by, and traces come in the
- *   order they first appear. Without `trace_id` all are one trace, `"1"`;
+ *   order they first appear. Without `trace_id` all are one trace, `"1"`. An
+ *   id is text or a number: a missing one (`null`, `NaN` or blank) is an
+ *   error, and so is a number of 2^53 or more, which may not be the one that
+ *   was written (a `bigint` is exact);
  * - a GeoJSON object with lines (a `FeatureCollection`, a `Feature`, a
  *   `LineString`, a `MultiLineString` or a `GeometryCollection`), each line a
  *   trace, in WGS 84 (a `crs` is not read: give the file for that). The id of a feature is the first it has of `trace_id` and `id` in
@@ -1304,8 +1307,8 @@ export declare function drivingDirections(
  *   `readTrace()` reads it. Of a `.csv` file, give the rows.
  */
 export type Traces =
-  | { trace_id?: string | number; lon: number; lat: number }[]
-  | { trace_id?: ArrayLike<string | number>; lon: ArrayLike<number>; lat: ArrayLike<number> }
+  | { trace_id?: string | number | bigint; lon: number; lat: number }[]
+  | { trace_id?: ArrayLike<string | number | bigint>; lon: ArrayLike<number>; lat: ArrayLike<number> }
   | { type: string; features?: unknown[]; geometry?: unknown; coordinates?: unknown; [key: string]: unknown }
   | { name: string; data: Uint8Array | ArrayBuffer | ArrayBufferView | string };
 

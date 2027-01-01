@@ -75,7 +75,10 @@ def match_trace(
         - a DataFrame of points with columns ``lon`` and ``lat`` (WGS 84)
           and, for more than one trace, ``trace_id``. The order of the rows
           is the order the points were passed by, and traces come in the
-          order they first appear. Without ``trace_id`` all are one trace,
+          order they first appear. An id is text or a number: a missing one
+          (``None``, ``NaN`` or blank) is an error, and so is a float of 2^53
+          or more, which may not be the number that was written (integers
+          are exact). Without ``trace_id`` all are one trace,
           ``"1"``;
         - a GeoDataFrame or GeoSeries of ``LineString`` or
           ``MultiLineString`` in EPSG:4326, or shapely lines (one or a list,
@@ -492,7 +495,7 @@ def _from_table(x: pd.DataFrame, name: str) -> _Traces:
         )
     if "trace_id" not in x.columns:
         return _Traces(["1"], [len(lon)], lon, lat)
-    ids = [_id_text(v) for v in x["trace_id"].tolist()]
+    ids = [_id_text(v, name) for v in x["trace_id"].tolist()]
     if None in ids:
         raise ValueError(f"The trace_id is missing in row {ids.index(None) + 1} of '{name}'.")
     number: dict = {}
@@ -546,17 +549,24 @@ def _depth() -> int:
 
 
 def _first_id(values: Iterable[Any]) -> Optional[str]:
-    return next((i for i in map(_id_text, values) if i is not None), None)
+    texts = (_id_text(v, "trace") for v in values)
+    return next((i for i in texts if i is not None), None)
 
 
-def _id_text(x: Any) -> Optional[str]:
-    """An id as text, None for a missing or a blank one; whole numbers
-    without decimals."""
+def _id_text(x: Any, name: str) -> Optional[str]:
+    """An id of ``name`` as text, None for a missing or a blank one; whole
+    numbers without decimals. A float of 2**53 or more may not be the number
+    that was written, and two ids may be one: an error."""
     if isinstance(x, str):
         return x if x.strip() else None
     if x is None or isinstance(x, (list, dict)) or pd.isna(x):
         return None
     if isinstance(x, (float, np.floating)):
         x = float(x)
-        return f"{x:.0f}" if x.is_integer() and abs(x) < 1e15 else repr(x)
+        if abs(x) >= 2**53:
+            raise ValueError(
+                f"An id of '{name}' is the number {x:.0f}, too large to be exact (2^53 or "
+                "more): give it as text."
+            )
+        return str(int(x)) if x.is_integer() else repr(x)
     return str(x)

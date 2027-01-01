@@ -397,7 +397,7 @@ fn number_text(token: &str) -> String {
     let x = token.parse::<f64>().unwrap_or(f64::NAN);
     if !x.is_finite() {
         token.to_string()
-    } else if x.fract() == 0.0 && x.abs() < 1e15 {
+    } else if x.fract() == 0.0 && x.abs() < 9_007_199_254_740_992.0 {
         format!("{x:.0}")
     } else if (1e-5..1e-4).contains(&x.abs()) {
         x.to_string()

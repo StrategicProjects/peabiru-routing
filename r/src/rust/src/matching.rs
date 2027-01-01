@@ -222,9 +222,22 @@ fn rs_trace_ids(names: Strings, n_lines: &[i32]) -> Result<Vec<String>> {
     Ok(traces.into_iter().map(|t| t.id).collect())
 }
 
+/// The integers whose bits these doubles are, as the class `integer64` of
+/// 'bit64' has them, as text; its `NA`, the least of them, is `NA`.
+/// @noRd
+#[extendr]
+fn rs_integer64_text(x: &[f64]) -> Strings {
+    let text = |x: &f64| match x.to_bits() as i64 {
+        i64::MIN => Rstr::na(),
+        n => Rstr::from(n.to_string()),
+    };
+    x.iter().map(text).collect()
+}
+
 extendr_module! {
     mod matching;
     fn rs_match_trace;
     fn rs_read_traces;
     fn rs_trace_ids;
+    fn rs_integer64_text;
 }

@@ -312,3 +312,64 @@ test_that("the arguments are checked", {
   expect_identical(match_trace(named_network(), transform(two, trace_id = 1e5), mode = "car",
                                drop_geometry = TRUE, n_threads = 2)$trace_id, "100000")
 })
+
+test_that("ids that are numbers are told apart", {
+  ids <- function(id) {
+    x <- data.frame(lon = c(1, 2, 3), lat = 1)
+    x$trace_id <- id
+    assign_trace(x)$ids
+  }
+  expect_identical(ids(c(7L, 7L, -8L)), c("7", "-8"))
+  expect_identical(ids(c(1e5, 2^53 - 1, 0.5)), c("100000", "9007199254740991", "0.5"))
+  expect_identical(ids(factor(c("b", "a", "b"))), c("b", "a"))
+  expect_error(ids(c(1, 2^53, 3)), "the number 9007199254740992, too large to be exact")
+  expect_error(ids(c(1, -Inf, 3)), "An id of 'trace' is the number -Inf, too large")
+  for (none in list(NA, NA_character_, " ")) {
+    expect_error(ids(c("a", "b", none)), "The trace_id is missing in row 3")
+  }
+  for (none in list(NaN, NA, NA_real_, NA_character_, " ")) {
+    expect_error(ids(rep(none, 3)), "The trace_id is missing in row 1")
+  }
+  expect_error(ids(c(1, NaN, 3)), "The trace_id is missing in row 2")
+
+  # integer64 as its bits, with no package loaded for it: 2^53, 2^53 + 1, -3
+  raw <- readBin(as.raw(c(0, 0, 0, 0, 0, 0, 0x20, 0, 1, 0, 0, 0, 0, 0, 0x20, 0,
+                          0xfd, rep(0xff, 7))), "double", 3, endian = "little")
+  exact <- structure(raw, class = "integer64")
+  expect_identical(ids(exact), c("9007199254740992", "9007199254740993", "-3"))
+  expect_identical(id_text(exact, "trace", 2L), "9007199254740993")
+  least <- readBin(as.raw(c(rep(0, 7), 0x80)), "double", 1, endian = "little")
+  expect_error(ids(structure(c(raw[1:2], least), class = "integer64")),
+               "The trace_id is missing in row 3")
+  # a column whose name starts the same is another
+  other <- data.frame(lon = 1:2, lat = 1, trace_id_of = c("a", "b"))
+  expect_identical(assign_trace(other)$ids, "1")
+})
+
+test_that("integer64 ids of the packages that make them are exact", {
+  skip_if_not_installed("bit64")
+  id <- bit64::as.integer64(c("9007199254740993", "9007199254740993", "-9223372036854775807"))
+  x <- data.frame(lon = 1:3, lat = 1)
+  x$trace_id <- id
+  want <- c("9007199254740993", "-9223372036854775807")
+  expect_identical(assign_trace(x)$ids, want)
+  x$trace_id[2] <- bit64::NA_integer64_
+  expect_error(assign_trace(x), "The trace_id is missing in row 2")
+  skip_if_not_installed("data.table")
+  text <- "trace_id,lon,lat\n9007199254740993,1,1\n9007199254740993,2,1\n-9223372036854775807,3,1\n"
+  expect_identical(assign_trace(data.table::fread(text = text))$ids, want)
+})
+
+test_that("the ids of lines are numbers too", {
+  skip_if_not_installed("sf")
+  line <- sf::st_linestring(rbind(c(1, 2), c(3, 4)))
+  point <- sf::st_point(c(1, 2))
+  ids <- function(...) {
+    suppressWarnings(assign_trace(sf::st_sf(..., geometry = sf::st_sfc(line, point, line, crs = 4326)))$ids)
+  }
+  # NaN is no id, and one that is not needed is not looked at
+  expect_identical(ids(id = c(NaN, 1, 5), name = c("a", "b", "c")), c("a", "5"))
+  expect_identical(ids(id = c(1, Inf, 5), name = c(Inf, 1, 1)), c("1", "5"))
+  expect_error(ids(id = c(1, 1, 2^60)), "too large to be exact")
+  expect_identical(ids(id = structure(c(0, 0, 0), class = "integer64"), name = 1:3), c("1", "2"))
+})

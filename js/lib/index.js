@@ -3091,10 +3091,18 @@ function lineFeatures(rows, x, y, nPoints) {
 // ---------------------------------------------------------------------------
 // Map matching
 
-/** An id as text; null for a missing or a blank one, and for what is no id. */
+/**
+ * An id as text; null for a missing or a blank one, and for what is no id. A number of 2^53 or more may not be the
+ * one that was written, and two ids may be one: an error.
+ */
 function idText(x) {
   if (typeof x === "string") return x.trim() === "" ? null : x;
-  return typeof x === "number" || typeof x === "bigint" ? String(x) : null;
+  if (typeof x === "bigint") return String(x);
+  if (typeof x !== "number" || Number.isNaN(x)) return null;
+  if (Math.abs(x) >= 2 ** 53) {
+    throw new RangeError(`An id of 'trace' is the number ${Number.isFinite(x) ? BigInt(x) : x}, too large to be exact (2^53 or more): give it as text.`);
+  }
+  return String(x);
 }
 
 /** The traces of the bytes, or the text, of a .gpx, .kml, .geojson or .json file. */
@@ -3186,7 +3194,8 @@ function traceLines(json, warn) {
     // a line with no points is no trace
     const kept = all.filter((l) => l.length > 0);
     const p = (isFeature && f.properties) || {};
-    names.push([p.trace_id, p.id, isFeature ? f.id : null, p.name].map(idText).find((i) => i !== null) ?? "");
+    const first = [p.trace_id, p.id, isFeature ? f.id : null, p.name].find((v) => idText(v) !== null);
+    names.push(idText(first) ?? "");
     nLines.push(kept.length);
     for (const l of kept) lines.push(l);
   }

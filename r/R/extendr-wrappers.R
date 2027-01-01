@@ -358,6 +358,11 @@ rs_read_traces <- function(path) .Call(wrap__rs_read_traces, path)
 #' @noRd
 rs_trace_ids <- function(names, n_lines) .Call(wrap__rs_trace_ids, names, n_lines)
 
+#' The integers whose bits these doubles are, as the class `integer64` of
+#' 'bit64' has them, as text; its `NA`, the least of them, is `NA`.
+#' @noRd
+rs_integer64_text <- function(x) .Call(wrap__rs_integer64_text, x)
+
 #' The network of `ptr` with the modifications applied, as a new network.
 #' Each modification is a named list: `type`, `route_id`, `direction_id`,
 #' `pattern`, `trip_id`, `start` and `end` (seconds), `factor`,

@@ -6,6 +6,7 @@ crates/peabiru-cli keeps them so, here and in the other packages)."""
 
 import csv
 import json
+import math
 import warnings
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pandas as pd
 import pytest
 
 import peabiru
+from peabiru import _matching
 
 DATA = Path(__file__).parent / "data"
 RIDE = DATA / "spo_ride.gpx"
@@ -360,3 +362,42 @@ def test_the_arguments_are_checked(named, options, message):
 def test_a_mode_in_any_case_and_ids_that_are_numbers(named):
     x = peabiru.match_trace(named, TWO.assign(trace_id=1e5), mode="car", drop_geometry=True)
     assert x["trace_id"].tolist() == ["100000"]
+
+
+def test_ids_that_are_numbers_are_told_apart():
+    def ids(values, dtype=None):
+        n = len(values)
+        x = pd.DataFrame({"lon": range(1, n + 1), "lat": 1, "trace_id": pd.Series(values, dtype=dtype)})
+        return _matching._assign_trace(x).ids
+
+    big = 2**53 + 1
+    for dtype in ("int64", "Int64", object):
+        assert ids([7, big, -(2**63) + 1], dtype) == ["7", "9007199254740993", "-9223372036854775807"]
+    assert ids([2**64 - 1], "uint64") == ["18446744073709551615"]
+    assert ids([1e5, 2.0**53 - 1, 0.5, -0.0]) == ["100000", "9007199254740991", "0.5", "0"]
+    with pytest.raises(ValueError, match="the number 9007199254740992, too large to be exact"):
+        ids([1, 2.0**53, 3])
+    with pytest.raises(ValueError, match="An id of 'trace' is the number -inf, too large"):
+        ids([1, -math.inf, 3])
+    # integers are floats in a column with a missing one: which is told first
+    for none in (math.nan, None, pd.NA, pd.NaT, " "):
+        with pytest.raises(ValueError, match="The trace_id is missing in row 3"):
+            ids(["a", "b", none], object)
+    with pytest.raises(ValueError, match="The trace_id is missing in row 2"):
+        ids([big, None], "Int64")
+
+
+def test_ids_of_lines_that_are_numbers():
+    gpd = pytest.importorskip("geopandas")
+    from shapely import LineString
+
+    lines = [LineString([(1, 2), (3, 4)])] * 2
+
+    def ids(**columns):
+        return _matching._assign_trace(gpd.GeoDataFrame(columns, geometry=lines, crs=4326)).ids
+
+    # NaN is no id, and one that is not needed is not looked at
+    assert ids(id=[math.nan, 5], name=["a", "b"]) == ["a", "5"]
+    assert ids(id=[1.0, 5.0], name=[math.inf, 1]) == ["1", "5"]
+    with pytest.raises(ValueError, match="too large to be exact"):
+        ids(id=[1, 2.0**60])

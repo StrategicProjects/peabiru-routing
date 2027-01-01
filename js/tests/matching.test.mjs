@@ -282,3 +282,25 @@ test("the options are checked", async () => {
   });
   await assert.rejects(async () => peabiru.matchTrace(await sampleNetwork(), TWO, { output: "directions" }), /built without them.*streetNames: true/);
 });
+
+test("ids that are numbers are told apart", async () => {
+  const net = await sampleNetwork();
+  const call = { output: "points" };
+  const ids = async (id, points) => {
+    const trace = id.flatMap((trace_id) => [{ trace_id, lon: -46.9, lat: -23.9 }, { trace_id, lon: -46.91, lat: -23.9 }]);
+    return [...new Set((await peabiru.matchTrace(net, points ? points(id) : trace, { ...call, onWarning: () => {} })).map((r) => r.trace_id))];
+  };
+  assert.deepEqual(await ids([7, 2 ** 53 - 1, 0.5, 1e5, -0]), ["7", "9007199254740991", "0.5", "100000", "0"]);
+  assert.deepEqual(await ids([2n ** 53n + 1n, 2n ** 53n]), ["9007199254740993", "9007199254740992"]);
+  assert.deepEqual(await ids([5n], (id) => ({ lon: [1, 2], lat: [1, 1], trace_id: BigInt64Array.of(id[0], id[0]) })), ["5"]);
+  await assert.rejects(ids([1, 2 ** 53]), { name: "RangeError", message: /the number 9007199254740992, too large to be exact/ });
+  await assert.rejects(ids([1, -Infinity]), { name: "RangeError", message: /An id of 'trace' is the number -Infinity, too large/ });
+  for (const none of [NaN, null, undefined, " "]) {
+    await assert.rejects(ids(["a", none]), { message: /The trace_id is missing in row 3/ });
+  }
+  // NaN is no id, and one that is not needed is not looked at
+  const feature = (properties) => ({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [[1, 2], [1, 3]] } });
+  const lines = (features) => ids([], () => ({ type: "FeatureCollection", features }));
+  assert.deepEqual(await lines([feature({ id: NaN, name: "a" }), feature({ id: 5, name: Infinity })]), ["a", "5"]);
+  await assert.rejects(lines([feature({ id: 2 ** 60 })]), { message: /too large to be exact/ });
+});
