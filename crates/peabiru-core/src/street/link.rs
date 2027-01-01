@@ -112,10 +112,30 @@ pub fn pair_bbox(net: &StreetNetwork, k: usize) -> (i32, i32, i32, i32) {
     b
 }
 
+/// Half a turn, fixed-point.
+const HALF_TURN: f64 = 180.0 * FIXED_FACTOR;
+
+/// Whether pair `k`, whose box is `(_, min_lon, _, max_lon)`, is drawn from
+/// one side of the 180th meridian to the other. By its coordinates it goes
+/// round the world the other way, along places it is nowhere near.
+fn crosses_the_180th(
+    net: &StreetNetwork,
+    k: usize,
+    (_, lon0, _, lon1): (i32, i32, i32, i32),
+) -> bool {
+    from_to(lon0, lon1) > HALF_TURN && {
+        let before = net.pair_points(k);
+        let mut steps = before.zip(net.pair_points(k).skip(1));
+        steps.any(|(a, b)| from_to(a.1, b.1).abs() > HALF_TURN)
+    }
+}
+
 impl EdgeIndex {
-    /// The index of all the pairs of `net` but the ferries, made over up to
-    /// `n_threads` threads. (Nothing is linked to a ferry, and those of a few
-    /// segments across the sea would be in most of the cells.)
+    /// The index of all the pairs of `net` but the ferries and those drawn
+    /// across the 180th meridian, made over up to `n_threads` threads.
+    /// (Nothing is linked to a ferry, and those of a few segments across the
+    /// sea would be in most of the cells; nor to a street across the
+    /// meridian, of which OpenStreetMap has none: its ways end there.)
     pub fn build(net: &StreetNetwork, n_threads: usize) -> Self {
         let n_pairs = net.pair_from.len();
         if n_pairs == 0 {
@@ -125,7 +145,8 @@ impl EdgeIndex {
             .step_by(1 << 14)
             .map(|k| k..(k + (1 << 14)).min(n_pairs))
             .collect();
-        let indexed = |k: &usize| !net.is_ferry(2 * k);
+        let indexed =
+            |&k: &usize| !net.is_ferry(2 * k) && !crosses_the_180th(net, k, pair_bbox(net, k));
         let mut all = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
         par::in_order(
             &blocks,
@@ -613,6 +634,13 @@ fn select_split(
     Some(from.split(net, &best))
 }
 
+/// The units from `a` to `b`, which an `i32` may not have room for: a
+/// segment may go from one end of the longitudes to the other.
+#[inline]
+fn from_to(a: i32, b: i32) -> f64 {
+    f64::from(b) - f64::from(a)
+}
+
 /// A point to be linked, and the radius around it.
 struct Around {
     fixed_lat: i32,
@@ -669,8 +697,8 @@ impl Around {
             };
             let (lat1, lon1) = (plat, plon);
             let part = segment_fraction(lon0, lat0, lon1, lat1, fixed_lon, fixed_lat, cos_lat);
-            let p_lon = java_int(f64::from(lon0) + part * f64::from(lon1 - lon0));
-            let p_lat = java_int(f64::from(lat0) + part * f64::from(lat1 - lat0));
+            let p_lon = java_int(f64::from(lon0) + part * from_to(lon0, lon1));
+            let p_lat = java_int(f64::from(lat0) + part * from_to(lat0, lat1));
             let dx = (f64::from(p_lon.wrapping_sub(fixed_lon)) * cos_lat) as i64;
             let dy = i64::from(p_lat) - i64::from(fixed_lat);
             let square = dx * dx + dy * dy;
@@ -698,8 +726,8 @@ impl Around {
             };
             let seg = seg_plus_one - 1;
             if seg <= near.seg {
-                let dx = f64::from(plon - lon0) * self.cos_lat;
-                let dy = f64::from(plat - lat0);
+                let dx = from_to(lon0, plon) * self.cos_lat;
+                let dy = from_to(lat0, plat);
                 let mut len = (dx * dx + dy * dy).sqrt();
                 if seg == near.seg {
                     len *= near.part;
@@ -938,6 +966,34 @@ pub(crate) mod tests {
             for (w, pairs) in index.offsets.windows(2).zip(cells.values()) {
                 assert_eq!(&index.pairs[w[0] as usize..w[1] as usize], &pairs[..]);
             }
+        }
+    }
+
+    /// The places on a segment longer than an `i32` has room for are where
+    /// its coordinates say (nothing finds such a one by the index, which a
+    /// file may say otherwise).
+    #[test]
+    fn a_segment_may_be_longer_than_an_i32_has_room_for() {
+        let mut ex = jittered_grid(&mut Rng(5), 10, -16.8, 179.0, 0.002);
+        ex.node_ids.push(5_000);
+        ex.lat.push(ex.lat[0]);
+        ex.lon.push(-1_790_000_000);
+        ex.ref_counts.push(1);
+        ex.ways.push(Way {
+            id: 5_000,
+            tags: Tags(vec![("highway".into(), "residential".into())]),
+            nodes: vec![1, 5_000],
+        });
+        let net = network_from_extract(ex);
+        let all: Vec<u32> = (0..net.pair_from.len() as u32).collect();
+        let lat = f64::from(net.v_lat[net.pair_from[net.pair_from.len() - 1] as usize]) / 1e7;
+        for lon in [-178.0, -90.0, 0.0, 100.0, 178.0] {
+            let by = (Mode::Car, Open::BothWays);
+            let split = select_split(&net, lat + 1e-4, lon, LINK_RADIUS_M, by, &all);
+            let split = split.expect("the long street");
+            assert_eq!(net.pair_way[split.edge as usize / 2], 5_000);
+            let off = f64::from(split.fixed_lon) - lon * 1e7;
+            assert!(off.abs() < 10.0, "{split:?} for {lon}");
         }
     }
 

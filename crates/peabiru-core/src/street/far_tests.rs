@@ -219,3 +219,110 @@ fn a_town_gives_the_same_trips_at_any_longitude() {
         }
     }
 }
+
+/// Two towns on either side of the 180th meridian, with the streets that
+/// `across` makes of the nodes at the ends of the sixth street of each: the
+/// node of the western town, that of the eastern one and a number for more.
+fn at_the_180th(across: impl Fn(&mut Extract, [i64; 2])) -> StreetNetwork {
+    const SHIFT: i64 = 1_000_000;
+    let mut all = streets(-16.8, 179.999 - SPAN);
+    let mut east = streets(-16.8, -179.999);
+    for w in &mut east.ways {
+        w.id += SHIFT;
+        w.nodes.iter_mut().for_each(|n| *n += SHIFT);
+    }
+    all.node_ids
+        .extend(east.node_ids.iter().map(|id| id + SHIFT));
+    all.lat.append(&mut east.lat);
+    all.lon.append(&mut east.lon);
+    all.ref_counts.append(&mut east.ref_counts);
+    all.ways.append(&mut east.ways);
+    let row = 5 * N as i64;
+    across(&mut all, [row + N as i64, SHIFT + row + 1]);
+    network_from_extract_with(all, false)
+}
+
+fn add_street(ex: &mut Extract, id: i64, nodes: Vec<i64>) {
+    ex.ways.push(crate::osm::pbf::Way {
+        id,
+        tags: crate::osm::pbf::Tags(vec![("highway".into(), "residential".into())]),
+        nodes,
+    });
+}
+
+const WEST: Pt = (-16.795, 179.985);
+const EAST: Pt = (-16.785, -179.985);
+
+/// The ways of OpenStreetMap end at the meridian, those of one side at 180
+/// degrees and those of the other at -180: the streets are apart. A point
+/// meets those of its own side, and no trip goes across.
+#[test]
+fn streets_on_either_side_of_the_180th_meridian_are_apart() {
+    let net = at_the_180th(|ex, [west, east]| {
+        let lat = ex.lat[ex.node_ids.iter().position(|&id| id == west).unwrap()];
+        for (id, lon, to) in [(5_000, 1_800_000_000, west), (6_000, -1_800_000_000, east)] {
+            ex.node_ids.push(id);
+            ex.lat.push(lat);
+            ex.lon.push(lon);
+            ex.ref_counts.push(1);
+            add_street(ex, id, vec![to, id]);
+        }
+    });
+    let scratch = &mut Vec::new();
+    let mut rng = Rng(3);
+    for side in [1.0, -1.0] {
+        for _ in 0..300 {
+            let p = (
+                -16.8 + rng.unit() * SPAN,
+                side * (180.0 - rng.unit() * SPAN),
+            );
+            for mode in MODES {
+                let split = find_split(&net, p.0, p.1, mode, scratch).expect("a street");
+                assert!(
+                    f64::from(split.fixed_lon) * side > 1.7e9,
+                    "{p:?}: {split:?}"
+                );
+                let metres = f64::from(split.distance_to_edge_mm) / 1000.0;
+                assert!(metres < metres_to_streets(&net, p) * 1.2 + 0.1, "{p:?}");
+            }
+        }
+    }
+    let params = RouteParams::default();
+    for mode in MODES {
+        let p = [WEST, EAST];
+        let minutes = street_travel_time_matrix(&net, &p, &p, mode, &params).unwrap();
+        assert_eq!(minutes.as_slice()[1..3], [None, None]);
+        assert!(minutes.get(0, 0).is_some() && minutes.get(1, 1).is_some());
+    }
+}
+
+/// A street drawn across the meridian in one piece goes, by its coordinates,
+/// round the world: no point meets it, wherever on its way, the points near
+/// it meet the nearest of the others, and the index is no larger.
+#[test]
+fn no_point_meets_a_street_drawn_across_the_180th_meridian() {
+    let net = at_the_180th(|ex, [west, east]| add_street(ex, 7_000, vec![west, east]));
+    let apart = at_the_180th(|_, _| ());
+    let k = net.pair_way.iter().position(|&id| id == 7_000).unwrap();
+    // (the length is that of the way across)
+    assert!(net.pair_length_mm[k] < 400_000, "{}", net.pair_length_mm[k]);
+    let line = net.pair_points(k).next().unwrap();
+    let scratch = &mut Vec::new();
+    for lon in [-170.0, -60.0, 0.0, 90.0, 179.9] {
+        for mode in MODES {
+            let split = find_split(&net, f64::from(line.0) / 1e7, lon, mode, scratch);
+            assert_eq!(split, None, "{lon}");
+        }
+    }
+    for lon in [179.9985, 179.9999, -179.9999, -179.9985] {
+        for lat in [-16.7895, -16.7901, -16.7905] {
+            for mode in MODES {
+                let split = find_split(&net, lat, lon, mode, scratch).expect("a street");
+                assert_ne!(net.pair_way[split.edge as usize / 2], 7_000);
+                let without = find_split(&apart, lat, lon, mode, scratch).expect("a street");
+                assert_eq!(split.fixed_lon, without.fixed_lon);
+                assert_eq!(split.distance_to_edge_mm, without.distance_to_edge_mm);
+            }
+        }
+    }
+}

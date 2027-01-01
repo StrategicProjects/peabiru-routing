@@ -54,6 +54,17 @@ The columns are `point_id`, `lat`, `lon`, `snap_lat`, `snap_lon`,
 `found`; `snap_lat`, `snap_lon` and `distance` are `NaN` where a point does
 not snap.
 
+The 180th meridian is an edge of the map. The ways of OpenStreetMap end at
+it, on both sides, and peabiru does not join them: a point meets only
+streets on its own side, and no trip goes from one side to the other, on
+foot, by bicycle or by car, not even on Taveuni in Fiji, which the meridian
+cuts in two. A street that a file made elsewhere draws across it in one
+piece is not supported: points do not meet it, and a car trip over it may
+not be the fastest. The bounding box of a network with streets on both sides
+(New Zealand with the Chatham Islands, Fiji, Russia) goes round the world,
+and the polygons of [`isochrone()`](api.md#isochrone) are refused, with an
+error, when their grid would be too large.
+
 ## The bounding box
 
 [`streetNetworkBbox()`](api.md#streetNetworkBbox) gives the envelope of the

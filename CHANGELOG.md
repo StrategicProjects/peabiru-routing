@@ -322,6 +322,13 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   A saved network from there with public transport or park-and-rides is to be
   built again, for its stops to be on their streets. A difference from r5r
   (`diff:linking-at-far-longitudes`).
+- The 180th meridian is an edge of the map, and the guides now say so: the
+  ways of OpenStreetMap end at it, a point meets only the streets of its own
+  side and no trip by street goes across (as before). A street that a file
+  made elsewhere draws across it in one piece goes round the world by its
+  coordinates: no point meets it, and it is left out of the index that points
+  are looked up in, where it could take hundreds of megabytes. OpenStreetMap
+  has none.
 
 ### Trips that start the way the car is going (Rust crate)
 

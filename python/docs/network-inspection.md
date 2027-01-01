@@ -50,6 +50,17 @@ print(peabiru.find_snap(network, far).to_string())
 0  far away -23.6 -46.7       NaN       NaN       NaN  False
 ```
 
+The 180th meridian is an edge of the map. The ways of OpenStreetMap end at
+it, on both sides, and peabiru does not join them: a point meets only
+streets on its own side, and no trip goes from one side to the other, on
+foot, by bicycle or by car, not even on Taveuni in Fiji, which the meridian
+cuts in two. A street that a file made elsewhere draws across it in one
+piece is not supported: points do not meet it, and a car trip over it may
+not be the fastest. The bounding box of a network with streets on both sides
+(New Zealand with the Chatham Islands, Fiji, Russia) goes round the world,
+and the polygons of [`isochrone()`][peabiru.isochrone] are refused, with an
+error, when their grid would be too large.
+
 ## The extent of the street network
 
 [`street_network_bbox()`][peabiru.street_network_bbox] gives the box that

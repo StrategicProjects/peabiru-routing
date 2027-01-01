@@ -125,6 +125,10 @@
   town at the coordinates of Wellington, and so were transit stops. Everywhere
   else nothing changes. Networks with public transport that were saved there
   are to be built again. 'r5r' 2.5.0 has the places from before.
+* The article on inspecting a network says what happens at the 180th meridian,
+  where the ways of 'OpenStreetMap' end: no trip by street goes across it, as
+  before. A street drawn across it in one piece, which 'OpenStreetMap' does
+  not have, is met by no point.
 * A park-and-ride on the street of a mandatory turn no longer ends
   `build_network()` with an error.
 * Otherwise, without `street_names`, `car_hierarchy`, `car_only`,
