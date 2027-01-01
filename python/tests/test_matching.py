@@ -324,6 +324,7 @@ def test_radius_accuracy_and_scenario_are_used(network):
     (dict(radius=1001), "'radius'"),
     (dict(radius=None), "'radius'"),
     (dict(gps_accuracy=-1), "'gps_accuracy'"),
+    (dict(gps_accuracy=1e-200), "Element 1 is not >= 0.01"),
     (dict(gps_accuracy="10"), "'gps_accuracy'"),
     (dict(output="table"), "'output' must be \"route\", \"points\" or \"directions\", not \"table\""),
     (dict(format="csv"), "'format' must be \"table\" or \"osrm\", not \"csv\""),

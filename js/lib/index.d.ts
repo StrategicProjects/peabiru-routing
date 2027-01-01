@@ -1315,7 +1315,7 @@ export interface MatchTraceOptions {
   mode?: string;
   /** Metres between a point and the streets it may be on, at most (default 50): more than 0, up to 1000. Keep it at four times `gpsAccuracy` or more. */
   radius?: number;
-  /** How far the points are from where the car was, metres (their standard deviation; default 10): more than 0, up to 1000. */
+  /** How far the points are from where the car was, metres (their standard deviation; default 10): from 0.01 to 1000. */
   gpsAccuracy?: number;
   /** What to return: `"route"` (default), one row per stretch; `"points"`, one per point; `"directions"`, one per maneuver, for which the network needs `streetNames: true`. */
   output?: "route" | "points" | "directions";

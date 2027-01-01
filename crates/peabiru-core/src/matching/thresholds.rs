@@ -3,6 +3,10 @@
 //! and points 10 metres to 5 kilometres apart, on the São Paulo sample and
 //! on Helsinki.
 
+/// The least accuracy, metres. Coordinates are kept to a centimetre; with much
+/// less than that the cost of a place is no longer a number.
+pub(super) const LEAST_ACCURACY_M: f64 = 0.01;
+
 /// The points that vote are this many times the accuracy apart. More loses
 /// short streets of lines without noise, fewer makes noise look like a drive.
 pub(super) const VOTERS_APART: f64 = 2.0;

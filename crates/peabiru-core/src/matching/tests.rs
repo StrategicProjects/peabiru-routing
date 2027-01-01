@@ -403,6 +403,10 @@ fn what_is_refused() {
             "gps_accuracy must",
         );
     }
+    for x in [1e-200, 1e-154, 0.0099] {
+        let p = with(&|p| p.gps_accuracy = x);
+        refused(&net, &line, &p, "gps_accuracy must be from 0.01 to 1000");
+    }
     refused(&net, &line, &with(&|p| p.directions = true), "street_names");
     for bad in [
         (f64::NAN, 0.0),
@@ -424,6 +428,28 @@ fn what_is_refused() {
         match_trace(&net, &line, &p),
         Err(RouteError::Cancelled)
     ));
+}
+
+/// The least accuracy there is, and the nearest street one with no way to it.
+#[test]
+fn the_least_accuracy() {
+    let mut town = Town::default();
+    town.way(
+        "highway=residential|oneway=yes",
+        &[(0.0, 0.0), (400.0, 0.0)],
+    );
+    let bends = [(250.0, 100.0), (220.0, 12.0), (180.0, 12.0), (150.0, 100.0)];
+    let mut beside = vec![(300.0, 400.0)];
+    beside.extend(bends);
+    beside.push((100.0, 400.0));
+    town.way("highway=residential|oneway=yes", &beside);
+    town.bends = bends.to_vec();
+    let net = town.network(false);
+    let mut p = MatchParams::default();
+    p.gps_accuracy = thresholds::LEAST_ACCURACY_M;
+    let t = matched_with(&net, &[(100.0, 0.0), (200.0, 7.0)], &p);
+    assert_eq!(parts(&t), [(true, 1, 2)]);
+    assert_eq!(t.stretches[0].edge_ids, [0]);
 }
 
 /// What the OSRM text cannot be made of.

@@ -3244,10 +3244,9 @@ export async function matchTrace(network, trace, options) {
   if (scalar(opt.mode).toUpperCase() !== "CAR") {
     unsupported(`mode "${opt.mode}" in matchTrace()`, ': traces are matched to the streets of cars ("CAR")');
   }
-  for (const name of ["radius", "gpsAccuracy"]) {
-    assertNumber(opt[name], name, { lower: 0, upper: 1000 });
-    if (scalar(opt[name]) === 0) fail(name, "Element 1 is not > 0");
-  }
+  assertNumber(opt.radius, "radius", { lower: 0, upper: 1000 });
+  if (scalar(opt.radius) === 0) fail("radius", "Element 1 is not > 0");
+  assertNumber(opt.gpsAccuracy, "gpsAccuracy", { lower: 0.01, upper: 1000 });
   assertOneOf(opt.output, "output", ["route", "points", "directions"]);
   assertFlag(opt.dropGeometry, "dropGeometry");
   const osrm = osrmArg(opt);

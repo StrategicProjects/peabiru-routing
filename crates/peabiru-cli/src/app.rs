@@ -1533,7 +1533,7 @@ pub struct MatchArgs {
     pub radius: String,
     /// How far the points are from where the car was, metres (their
     /// standard deviation): 10 for a phone, 5 or less for a line drawn
-    /// along the streets, a fourth of --radius at most
+    /// along the streets, a fourth of --radius at most (from 0.01 to 1000)
     #[arg(
         long,
         value_name = "M",

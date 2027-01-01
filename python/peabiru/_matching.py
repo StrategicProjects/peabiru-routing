@@ -91,7 +91,7 @@ def match_trace(
         than 0, up to 1000.
     gps_accuracy : float, default 10
         How far the points are from where the car was, metres (their
-        standard deviation). More than 0, up to 1000.
+        standard deviation). From 0.01 to 1000.
     output : {"route", "points", "directions"}, default "route"
         What to return: one row per stretch, per point or per maneuver.
     format : {"table", "osrm"}, default "table"
@@ -250,8 +250,10 @@ def match_trace(
             f'mode "{scalar(mode)}" in match_trace()',
             ': traces are matched to the streets of cars ("CAR")',
         )
-    _assert_metres(radius, "radius")
-    _assert_metres(gps_accuracy, "gps_accuracy")
+    assert_number(radius, "radius", lower=0, upper=1000)
+    if scalar(radius) == 0:
+        fail_assert("radius", "Element 1 is not > 0")
+    assert_number(gps_accuracy, "gps_accuracy", lower=0.01, upper=1000)
     output = _one_of(output, "output", _OUTPUTS)
     assert_flag(drop_geometry, "drop_geometry")
     drop = bool(scalar(drop_geometry))
@@ -399,12 +401,6 @@ def read_trace(path: PathLike) -> pd.DataFrame:
         "lon": t.lon,
         "lat": t.lat,
     })
-
-
-def _assert_metres(x: Any, name: str) -> None:
-    assert_number(x, name, lower=0, upper=1000)
-    if scalar(x) == 0:
-        fail_assert(name, "Element 1 is not > 0")
 
 
 @dataclass

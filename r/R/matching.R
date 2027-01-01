@@ -78,8 +78,8 @@
 #' @param radius A number. Metres between a point and the streets it may be
 #'   on, at most. More than 0, up to 1000; defaults to 50.
 #' @param gps_accuracy A number. How far the points are from where the car
-#'   was, metres (their standard deviation). More than 0, up to 1000;
-#'   defaults to 10.
+#'   was, metres (their standard deviation). From 0.01 to 1000; defaults to
+#'   10.
 #' @param output A string, what to return: `"route"` (the default), one row
 #'   per stretch; `"points"`, one row per point; or `"directions"`, one row
 #'   per maneuver.
@@ -192,8 +192,9 @@ match_trace <- function(network,
     unsupported(paste0("mode \"", mode, "\" in match_trace()"),
                 ": traces are matched to the streets of cars (\"CAR\")")
   }
-  assert_metres(radius, "radius")
-  assert_metres(gps_accuracy, "gps_accuracy")
+  assert_number(radius, "radius", lower = 0, upper = 1000)
+  if (radius == 0) fail_assert("radius", "Element 1 is not > 0")
+  assert_number(gps_accuracy, "gps_accuracy", lower = 0.01, upper = 1000)
   assert_one_of(output, "output", c("route", "points", "directions"))
   assert_flag(drop_geometry, "drop_geometry")
   osrm <- assign_osrm(format, geometry, driving_side, drop_geometry)
@@ -293,11 +294,6 @@ read_trace <- function(path) {
     lon = trace$lon,
     lat = trace$lat
   )), kind)
-}
-
-assert_metres <- function(x, name) {
-  assert_number(x, name, lower = 0, upper = 1000)
-  if (x == 0) fail_assert(name, "Element 1 is not > 0")
 }
 
 # The traces of match_trace(): list(ids, n_points, lon, lat), the first two

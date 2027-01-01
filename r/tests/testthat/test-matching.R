@@ -277,6 +277,7 @@ test_that("the arguments are checked", {
   fails("'radius'", radius = 1001)
   fails("'radius'", radius = NA_real_)
   fails("'gps_accuracy'", gps_accuracy = -1)
+  fails("Element 1 is not >= 0.01", gps_accuracy = 1e-200)
   fails("'gps_accuracy'", gps_accuracy = "10")
   fails("'output' must be \"route\", \"points\" or \"directions\", not \"table\"", output = "table")
   fails("'format' must be \"table\" or \"osrm\"", format = "csv")

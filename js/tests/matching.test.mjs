@@ -251,6 +251,7 @@ test("the options are checked", async () => {
     [{ radius: 1001 }, /'radius'/],
     [{ radius: null }, /'radius'/],
     [{ gpsAccuracy: -1 }, /'gpsAccuracy'/],
+    [{ gpsAccuracy: 1e-200 }, /Element 1 is not >= 0\.01/],
     [{ gpsAccuracy: "10" }, /'gpsAccuracy'/],
     [{ output: "table" }, /'output' must be "route", "points" or "directions", not "table"/],
     [{ format: "csv" }, /'format' must be "table" or "osrm", not "csv"/],

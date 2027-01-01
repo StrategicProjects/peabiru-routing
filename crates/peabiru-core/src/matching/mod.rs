@@ -27,6 +27,7 @@ use crate::street::{Mode, StreetNetwork};
 use crate::{CancelToken, RouteError};
 use hidden::{drives, Drive, Rules};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use thresholds::LEAST_ACCURACY_M;
 
 /// A line, or the points of a GPS trace, to match to the streets with
 /// [`match_trace`](crate::match_trace); [`read_traces`](crate::read_traces)
@@ -62,7 +63,7 @@ pub struct MatchParams {
     /// (default 50, up to 1000).
     pub radius: f64,
     /// How far the points are from where the car was, metres: their standard
-    /// deviation (default 10). Points closer to each other than twice this
+    /// deviation (default 10), from 0.01 to 1000. Points closer to each other than twice this
     /// say nothing of where the car goes and are placed on the drive found by
     /// the others. A [`radius`](Self::radius) of less than about four times
     /// this leaves out points that are on the street, and breaks the trace.
@@ -112,9 +113,9 @@ impl MatchParams {
                 self.radius
             ));
         }
-        if !(self.gps_accuracy > 0.0 && self.gps_accuracy <= 1000.0) {
+        if !(LEAST_ACCURACY_M..=1000.0).contains(&self.gps_accuracy) {
             return invalid(format!(
-                "gps_accuracy must be more than 0 and at most 1000 metres, got {}",
+                "gps_accuracy must be from {LEAST_ACCURACY_M} to 1000 metres, got {}",
                 self.gps_accuracy
             ));
         }
