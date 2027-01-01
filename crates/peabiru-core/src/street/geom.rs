@@ -114,8 +114,20 @@ pub fn first_last_angles(pts: &[(f64, f64)]) -> (f64, f64) {
     (first, last)
 }
 
+/// A fixed-point longitude of R5's stretched projection, *divided* by
+/// `cos_lat` and cut to a whole number. R5 keeps it as an `int`, which has no
+/// room for it where the degrees of longitude are more than 214.7 times the
+/// cosine of the latitude (most of New Zealand, Alaska, the north-west of
+/// Canada and the east of Siberia): there every longitude became the same.
+/// Everywhere else it is that `int` to the bit (the sum is for the sign of a
+/// zero, which an `int` does not have).
+#[inline]
+fn stretched(lon: i32, cos_lat: f64) -> f64 {
+    (f64::from(lon) / cos_lat).trunc() + 0.0
+}
+
 /// Fraction along a segment of the projection of a point, all fixed-point,
-/// with R5's stretched projection: longitudes are *divided* by `cos_lat`
+/// with R5's [`stretched`] projection
 /// (`GeometryUtils.segmentFraction` + JTS `LineSegment.segmentFraction`).
 pub fn segment_fraction(
     lon0: i32,
@@ -126,9 +138,9 @@ pub fn segment_fraction(
     lat: i32,
     cos_lat: f64,
 ) -> f64 {
-    let x0 = f64::from(java_int(f64::from(lon0) / cos_lat));
-    let x1 = f64::from(java_int(f64::from(lon1) / cos_lat));
-    let x = f64::from(java_int(f64::from(lon) / cos_lat));
+    let x0 = stretched(lon0, cos_lat);
+    let x1 = stretched(lon1, cos_lat);
+    let x = stretched(lon, cos_lat);
     let (y0, y1, y) = (f64::from(lat0), f64::from(lat1), f64::from(lat));
     let r = if x == x0 && y == y0 {
         0.0
@@ -189,5 +201,78 @@ mod tests {
         assert_eq!(segment_fraction(0, 0, 10, 0, -5, 3, c), 0.0);
         assert_eq!(segment_fraction(0, 0, 10, 0, 50, 3, c), 1.0);
         assert_eq!(segment_fraction(0, 0, 0, 0, 5, 3, c), 1.0); // degenerate: NaN -> 1
+    }
+
+    /// The [`segment_fraction`] of R5, whose stretched longitudes are `int`s.
+    fn with_ints(s: [i32; 6], cos_lat: f64) -> f64 {
+        let [lon0, lat0, lon1, lat1, lon, lat] = s;
+        let int = |lon: i32| f64::from(java_int(f64::from(lon) / cos_lat));
+        let (x0, x1, x) = (int(lon0), int(lon1), int(lon));
+        let (y0, y1, y) = (f64::from(lat0), f64::from(lat1), f64::from(lat));
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let r = match dx * dx + dy * dy {
+            _ if (x, y) == (x0, y0) => 0.0,
+            _ if (x, y) == (x1, y1) => 1.0,
+            len if len > 0.0 => ((x - x0) * dx + (y - y0) * dy) / len,
+            _ => 1.0,
+        };
+        r.clamp(0.0, 1.0)
+    }
+
+    /// Where an `int` has room for the stretched longitudes the fraction is
+    /// that of R5, to the bit: on short segments anywhere, on segments across
+    /// the world, and where there is barely room.
+    #[test]
+    fn segment_fractions_are_those_of_ints_where_these_have_room() {
+        let mut rng = crate::street::link::tests::Rng(0x1234_5678_9abc_def1);
+        let (mut compared, mut beyond, mut differ) = (0u32, 0u32, 0u32);
+        for i in 0..6_000_000u32 {
+            let lat = (rng.unit() - 0.5) * 179.8;
+            let cos_lat = lat.to_radians().cos();
+            let most = (f64::from(i32::MAX) * cos_lat / FIXED_FACTOR).min(180.0);
+            let lon = match i % 4 {
+                0 => (rng.unit() - 0.5) * 360.0,
+                // within some metres of the last longitude with room
+                1 => most.copysign(rng.unit() - 0.5) * (1.0 - rng.unit() * 1e-6),
+                _ => (rng.unit() - 0.5) * 2.0 * most,
+            };
+            let reach = [1e-6, 1e-4, 1e-2, 30.0][rng.next() as usize % 4];
+            let mut near = |x: f64, most: f64| {
+                let x = x + (rng.unit() - 0.5) * reach;
+                java_int(x.clamp(-most, most) * FIXED_FACTOR)
+            };
+            let s = [
+                near(lon, 180.0),
+                near(lat, 90.0),
+                near(lon, 180.0),
+                near(lat, 90.0),
+                java_int(lon * FIXED_FACTOR),
+                java_int(lat * FIXED_FACTOR),
+            ];
+            let has_room = |lon: i32| (f64::from(lon) / cos_lat).abs() < 2_147_483_648.0;
+            let new = segment_fraction(s[0], s[1], s[2], s[3], s[4], s[5], cos_lat);
+            let old = with_ints(s, cos_lat);
+            if [s[0], s[2], s[4]].into_iter().all(has_room) {
+                assert_eq!(new.to_bits(), old.to_bits(), "{s:?} at {lat}");
+                compared += 1;
+            } else {
+                beyond += 1;
+                differ += u32::from(new != old);
+            }
+        }
+        assert!(compared > 4_000_000, "{compared}");
+        assert!(differ > beyond / 2, "{differ} of {beyond}");
+    }
+
+    /// A street to the east in the South Island of New Zealand, and the same
+    /// one at a longitude with room: a quarter of the way along is a quarter.
+    #[test]
+    fn segment_fraction_has_room_for_every_longitude() {
+        let cos_lat = (-43.5f64).to_radians().cos();
+        for lon in [200_000_000, 1_726_000_000, -1_765_000_000] {
+            let at = |part: i32| lon + 10_000 * part;
+            let r = segment_fraction(at(0), 0, at(4), 0, at(1), 50, cos_lat);
+            assert!((r - 0.25).abs() < 1e-3, "{r} at {lon}");
+        }
     }
 }

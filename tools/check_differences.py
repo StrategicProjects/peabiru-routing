@@ -73,6 +73,9 @@ ITEMS: dict[str, frozenset[str]] = {
     # r5r's turn restrictions lose their turn where a stop, a park-and-ride
     # or another street cuts one of their streets; peabiru's do not
     "car-restrictions-on-cut-streets": ALL | {"Rust"},
+    # r5r puts points at the corners of their streets where the longitudes
+    # are many for the latitude (New Zealand, Alaska); peabiru does not
+    "linking-at-far-longitudes": ALL | {"Rust"},
     # r5r rides the parts of the street segments at the two ends of a
     # bicycle trip whatever they allow; peabiru walks those a cyclist may
     # not ride

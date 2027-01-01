@@ -15,6 +15,8 @@ pub(crate) mod car_only;
 mod ch;
 #[cfg(test)]
 pub(crate) mod cuts_tests;
+#[cfg(test)]
+mod far_tests;
 pub(crate) mod features;
 pub(crate) mod geom;
 pub(crate) mod labels;

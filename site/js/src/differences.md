@@ -312,6 +312,20 @@ three packages; they are listed here as they apply to JavaScript.
   feeds 57 restrictions were lost, and keeping them makes 865 pairs take a
   minute more.
 
+<!-- diff:linking-at-far-longitudes -->
+- r5r places a point on its street with longitudes divided by the cosine of
+  the latitude, in numbers that have no room for the result where the
+  degrees of longitude are more than 214.7 times that cosine: in New Zealand
+  but for the far north, in most of Alaska, in the north-west of Canada, in
+  the east of Siberia and in the far north of Greenland. There every
+  longitude becomes the same, and points are put elsewhere along their
+  street, or on another one. peabiru puts them where they are. In a made-up
+  town at the coordinates of Wellington, 330 of 400 points move by more than
+  a metre, by up to 127, and 20% of the walking times, 6% of those by
+  bicycle and 4% of those by car by more than 30 seconds. Transit stops and
+  park-and-rides are linked by the same rule. Everywhere else the places are
+  r5r's.
+
 <!-- diff:bicycle-end-parts -->
 - A point meets the streets on a street segment (the street between two
   intersections), and a trip by bicycle starts and ends on the part of that

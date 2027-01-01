@@ -303,6 +303,26 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   restrictions is to be built again to have these. The cache that an
   earlier version made with `build_network(cache = TRUE)` is not used.
 
+### Points far from Greenwich and from the equator (all packages): times change there
+
+- Points meet the streets by the rule of everywhere else also where the
+  degrees of longitude are more than 214.7 times the cosine of the latitude:
+  New Zealand but for the far north, most of Alaska, the north-west of Canada
+  (Yukon, Yellowknife, the north of British Columbia), the east of Siberia
+  (Yakutsk, Magadan, Kamchatka, Chukotka) and Norilsk, and the far north of
+  Greenland. The numbers that held the longitudes had no room there, and
+  points were put elsewhere along their street, often at a corner, or on
+  another street. It was so for the points of every function but
+  `match_trace()`, for transit stops and for park-and-rides.
+- In a made-up town at the coordinates of Wellington, 330 of 400 points move by
+  more than a metre, by up to 127; 20% of the walking times change by more than
+  30 seconds (by up to 381), 6% of those by bicycle and 4% of those by car. It
+  is much the same at those of Anchorage and Yakutsk.
+- Everywhere else the places are the same, to the bit, and so is every result.
+  A saved network from there with public transport or park-and-rides is to be
+  built again, for its stops to be on their streets. A difference from r5r
+  (`diff:linking-at-far-longitudes`).
+
 ### Trips that start the way the car is going (Rust crate)
 
 - `DrivingParams::bearings` gives the bearing of the car at each origin of

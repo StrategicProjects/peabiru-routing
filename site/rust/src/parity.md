@@ -86,6 +86,16 @@ reproducing R5's random number stream, and using Apache Commons Math's
   most of all on those with feeds: on the city of Porto Alegre, 21% of the
   pairs take a minute or more less than in r5r 2.5.0.
   `bench/compare/car_relation.R` has the counts.
+<!-- diff:linking-at-far-longitudes -->
+- A point is placed on its street at any longitude. R5 keeps the longitudes
+  divided by the cosine of the latitude in an `int`, which has no room for
+  them where the degrees of longitude are more than 214.7 times that cosine
+  (New Zealand but for the far north, most of Alaska, the north-west of
+  Canada, the east of Siberia): every longitude becomes the same there, and
+  points are put elsewhere along their street or on another one. In a
+  made-up town at the coordinates of Wellington, 330 of 400 points move by
+  more than a metre, by up to 127. Everywhere else the places are R5's, to
+  the bit.
 <!-- diff:bicycle-end-parts -->
 - By bicycle, the parts of the street segments at the two ends of a trip
   (between each point's place on its segment and the segment's ends) are

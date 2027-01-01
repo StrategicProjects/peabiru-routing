@@ -117,6 +117,14 @@
   change. Networks that were saved keep the restrictions of the version that
   built them: build them again. 'r5r' 2.5.0 has the times from before (see the
   article on coming from 'r5r').
+* Points meet the streets by the rule of everywhere else also where the
+  degrees of longitude are more than 214.7 times the cosine of the latitude:
+  New Zealand but for the far north, most of Alaska, the north-west of Canada,
+  the east of Siberia and the far north of Greenland. They were put elsewhere
+  along their street or on another street, up to 127 metres away in a made-up
+  town at the coordinates of Wellington, and so were transit stops. Everywhere
+  else nothing changes. Networks with public transport that were saved there
+  are to be built again. 'r5r' 2.5.0 has the places from before.
 * A park-and-ride on the street of a mandatory turn no longer ends
   `build_network()` with an error.
 * Otherwise, without `street_names`, `car_hierarchy`, `car_only`,
