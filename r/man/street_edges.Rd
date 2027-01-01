@@ -39,7 +39,20 @@ are separated by semicolons, as they are tagged;
 trunk roads are \code{"OTHER"});
 \item \code{roundabout}: whether the way is a roundabout;
 \item \code{ramp}: whether the way is a ramp (a \code{highway} that ends in \verb{_link});
-\item \code{length_m}: the length of the edge in metres.
+\item \code{length_m}: the length of the edge in metres;
+\item \code{surface}, only on a network built with \code{road_features = TRUE}, as the
+three below: what the street is made of, by its \code{surface} tag (the
+worst of several values) or, without one, its \code{tracktype}: from the best
+to the worst \code{"paved"}, \code{"rough_paved"}, \code{"cobble"}, \code{"compacted"},
+\code{"gravel"}, \code{"earth"} or \code{"soft"}, the names of the \code{surface_speeds} of
+\code{\link[=build_network]{build_network()}}. \code{NA} where the tags do not say it, and for ferries
+and connectors;
+\item \code{toll}, \code{ferry}, \code{unpaved}: whether the street has a toll, is a ferry
+and is unpaved, which the argument \code{avoid} of \code{\link[=driving_directions]{driving_directions()}}
+goes by. A street is unpaved when its \code{surface} is \code{"compacted"} or
+worse and also, with a \code{surface} of \code{NA}, when it was taken for unpaved
+by its class and the streets around it (the section "Tolls, ferries and
+unpaved streets" of \code{\link[=build_network]{build_network()}} has the rule).
 }
 
 A text is \code{NA} where the way does not have the tag.
@@ -59,6 +72,9 @@ with \code{build_network(street_names = TRUE)}. On any other network they are
 \code{NA}, and \code{ramp} is \code{FALSE}, whatever the street, with a warning; the
 other columns are the same either way. Printing a network says whether
 it has street names.
+
+The columns from \code{surface} to \code{unpaved} are there only on a network built
+with \code{build_network(road_features = TRUE)}.
 
 An itinerary lists the edges it starts and ends on, which it travels
 only in part, and of a roundabout the first edge travelled alone, so the

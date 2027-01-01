@@ -174,7 +174,7 @@ The other commands:
 | `allocate` | a budget of facilities shared among groups from what each further facility adds in each (`--curves`, `--groups`, `--budget`, `--criterion utilitarian\|maximin`, `--weights`, `--tiers`, `--eligible`; `--table steps\|groups`); no network | `allocate_budget()` |
 | `snap` | where points meet the streets | `find_snap()` |
 | `network` | `--layer edges`, `vertices`, `stops`, `routes` or `bbox` | `street_network_to_sf()`, `transit_network_to_sf()`, `street_network_bbox()` |
-| `street-edges` | the name, number, destination, exit, `highway` tag, class and length of the street edges `--edge-ids` (those of the column `edge_id_list` of `itineraries --osm-link-ids`), on a network built with `--street-names` | `street_edges()` |
+| `street-edges` | the name, number, destination, exit, `highway` tag, class and length of the street edges `--edge-ids` (those of the column `edge_id_list` of `itineraries --osm-link-ids`), on a network built with `--street-names`; on one built with `--road-features`, also its `surface` and whether it has a `toll`, is a `ferry` or is `unpaved` | `street_edges()` |
 | `patterns` | the trip patterns and timetables as tables: `--table patterns`, `stops`, `trips`, `frequencies` or `stop_times` | `transit_patterns()` |
 | `supply` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band on `--date` (`--time-bands 06:00-09:00,09:00-16:00`, `--by route_direction\|route\|pattern`, `--layover`) | `transit_supply()` |
 | `vehicles` | the vehicles that run the trips of `--date` (`--layover`, `--resolution`, `--terminal-radius`; `--table summary`, `blocks` or `in_service`) | `transit_vehicles()` |

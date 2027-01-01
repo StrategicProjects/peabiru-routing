@@ -1,0 +1,41 @@
+edge_id,osm_id,name,ref,destination,destination_ref,junction_ref,highway,class,roundabout,ramp,length_m,surface,toll,ferry,unpaved
+0,1,West Street 1,,,,,residential,OTHER,false,false,220.102,paved,false,false,false
+14,2,West Street 2,,,,,residential,OTHER,false,false,220.103,paved,false,false,false
+28,3,West Street 3,,,,,residential,OTHER,false,false,220.105,rough_paved,false,false,false
+42,4,West Street 4,,,,,residential,OTHER,false,false,220.106,paved,false,false,false
+56,5,West Street 5,,,,,secondary,SECONDARY,false,false,220.107,paved,false,false,false
+70,6,West Street 6,,,,,residential,OTHER,false,false,220.108,paved,false,false,false
+84,7,West Street 7,,,,,residential,OTHER,false,false,220.109,paved,false,false,false
+98,8,West Street 8,,,,,residential,OTHER,false,false,220.11,paved,false,false,false
+112,9,West Avenue 1,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+126,10,West Avenue 2,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+140,11,West Avenue 3,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+154,12,West Avenue 4,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+168,13,West Avenue 5,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+182,14,West Avenue 6,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+196,15,West Avenue 7,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+210,16,West Avenue 8,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+224,17,East Street 1,,,,,residential,OTHER,false,false,220.102,paved,false,false,false
+236,18,East Street 2,,,,,residential,OTHER,false,false,220.103,paved,false,false,false
+248,19,East Street 3,,,,,residential,OTHER,false,false,220.105,rough_paved,false,false,false
+260,20,East Street 4,,,,,residential,OTHER,false,false,220.106,paved,false,false,false
+272,21,East Street 5,,,,,secondary,SECONDARY,false,false,220.107,paved,false,false,false
+284,22,East Street 6,,,,,residential,OTHER,false,false,220.108,paved,false,false,false
+296,23,East Street 7,,,,,residential,OTHER,false,false,220.109,paved,false,false,false
+308,24,East Avenue 1,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+320,25,East Avenue 2,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+332,26,East Avenue 3,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+344,27,East Avenue 4,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+356,28,East Avenue 5,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+368,29,East Avenue 6,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+380,30,East Avenue 7,,,,,residential,OTHER,false,false,222.265,paved,false,false,false
+392,31,River Bridge,T 1,,,,trunk,OTHER,false,false,2201.071,paved,true,false,false
+394,32,Old Causeway,,,,,unclassified,OTHER,false,false,2212.69,gravel,false,false,true
+396,33,River Ferry,,,,,,OTHER,false,false,2212.289,,false,true,false
+398,34,Long Way Round,,,,,primary,PRIMARY,false,false,13063.491,paved,false,false,false
+400,35,Farm Lane,,,,,unclassified,OTHER,false,false,1653.1,,false,false,true
+402,36,Harbour Road,,,,,secondary,SECONDARY,false,false,915.906,paved,true,false,false
+404,37,Coast Street,,,,,tertiary,TERTIARY,false,false,3323.249,paved,false,false,false
+406,38,Island Ferry,,,,,,OTHER,false,false,986.318,,false,true,false
+408,39,Island Street,,,,,residential,OTHER,false,false,220.116,paved,false,false,false
+412,40,Chapel Lane,,,,,residential,OTHER,false,false,664.649,earth,false,false,true

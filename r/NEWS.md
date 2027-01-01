@@ -81,6 +81,12 @@
   `detailed_itineraries()` unless `mode = "CAR"`. As the ferries are ways to go, any
   travel time by car can change where there is one. Printing the network says that it
   has road features.
+* On a network built with `road_features = TRUE`, `street_edges()` has four more
+  columns: `surface`, what the street is made of by its tags (`"paved"`,
+  `"rough_paved"`, `"cobble"`, `"compacted"`, `"gravel"`, `"earth"` or `"soft"`,
+  the names of `surface_speeds`; `NA` where they do not say it), and `toll`,
+  `ferry` and `unpaved`, which `avoid` goes by. A street taken for unpaved
+  without a tag is `unpaved` with a `surface` of `NA`.
 * `build_network()` gains `surface_speeds` (`FALSE` by default): `TRUE` slows
   cars down by the surface of the streets and by their `smoothness`, in every
   function, and a named vector such as `c(gravel = 0.7, earth = 0.5)` replaces

@@ -145,6 +145,14 @@ print(along.loc[8:15, ["name", "destination", "highway", "ramp", "length_m"]].to
 The names are those of OpenStreetMap, and None where it has none. On a
 network built without them the texts are all None, with a warning.
 
+On a network built with `road_features=True`, which knows
+its [tolls, ferries and unpaved streets](driving-directions.md#tolls-ferries-and-unpaved-streets), each
+edge also has its `surface` (`"paved"`, `"rough_paved"`, `"cobble"`, `"compacted"`,
+`"gravel"`, `"earth"` or `"soft"`, and None where its tags do not say it) and
+whether it has a `toll`, is a `ferry` or is `unpaved`. A street with no tag of its
+surface can be `unpaved` too, when it is taken for it by its class and the streets
+around it.
+
 ## Public transport stops and routes
 
 [`transit_network_to_sf()`][peabiru.transit_network_to_sf] returns the

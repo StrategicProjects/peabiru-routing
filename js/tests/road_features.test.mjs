@@ -90,6 +90,39 @@ test("a matched trace has the metres too", async () => {
   assert.ok(x.every((r) => r.not_avoided === ""));
 });
 
+test("streetEdges has the surface and the marks", async () => {
+  const want = written("river_street_edges.csv");
+  const ids = want.map((r) => Number(r.edge_id));
+  const x = await peabiru.streetEdges(await marked(), ids);
+  assert.deepEqual(Object.keys(x[0]).slice(-5), ["length_m", "surface", ...ALL]);
+  assert.deepEqual(x.map(text), want);
+  const of = (name) => {
+    const { surface, toll, ferry, unpaved } = x.find((r) => r.name === name);
+    return [surface, toll, ferry, unpaved];
+  };
+  assert.deepEqual(of("River Bridge"), ["paved", true, false, false]);
+  assert.deepEqual(of("River Ferry"), [null, false, true, false]);
+  // taken for unpaved, with nothing said of its surface
+  assert.deepEqual(of("Farm Lane"), [null, false, false, true]);
+  const pool = await river({ streetNames: true, nThreads: 2 });
+  assert.deepEqual(await peabiru.streetEdges(pool, ids), x);
+  pool.free();
+  // the columns do not need the names
+  const unnamed = await river();
+  const warned = [];
+  const y = await peabiru.streetEdges(unnamed, ids, { onWarning: (m) => warned.push(m) });
+  assert.equal(warned.length, 1);
+  assert.deepEqual(y.map((r) => [r.surface, r.toll, r.ferry, r.unpaved]), x.map((r) => [r.surface, r.toll, r.ferry, r.unpaved]));
+  unnamed.free();
+  // on a network without road features they are not there
+  const plain = await peabiru.buildNetwork({ pbf, streetNames: true });
+  const without = await peabiru.streetEdges(plain, [0, 14, 28, 392, 394]);
+  const cut = (await peabiru.streetEdges(await marked(), [0, 14, 28, 392, 394])).map(({ surface, toll, ferry, unpaved, ...row }) => row);
+  assert.deepEqual(without, cut);
+  assert.equal(Object.keys(without[0]).at(-1), "length_m");
+  plain.free();
+});
+
 test("a network without them gives the rows it gave", async () => {
   const plain = await peabiru.buildNetwork({ pbf, streetNames: true });
   assert.equal(plain.info().road_features, false);

@@ -182,7 +182,9 @@
 //! what could not be avoided ([`RoadFeature`]). With
 //! [`BuildOptions::surface_speeds`] cars are slower on streets with a bad
 //! surface, in every function ([`SurfaceSpeeds`]). Both are off unless asked
-//! for.
+//! for. [`street_edge_attributes`] gives what such a network knows of each
+//! street edge: its surface, and whether it has a toll, is a ferry or is
+//! unpaved.
 //!
 //! # Map matching
 //!

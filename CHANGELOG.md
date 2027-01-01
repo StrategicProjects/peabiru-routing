@@ -330,6 +330,14 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   only on a network with road features. What was not avoided is one text,
   `"toll;ferry"`, empty when nothing was given up. In `detailed_itineraries()`
   `avoid` goes with the mode `CAR` alone; any other is an error.
+- On a network with road features `street_edges()` (`streetEdges()` in
+  JavaScript, `street_edge_attributes()` in the core, `peabiru street-edges`)
+  has four more columns, after `length_m`: `surface`, by the `surface` tag or
+  the `tracktype` of the street, one of the names `paved`, `rough_paved`,
+  `cobble`, `compacted`, `gravel`, `earth` and `soft` of `surface_speeds`,
+  missing where the tags do not say it; and `toll`, `ferry` and `unpaved`, which
+  `avoid` goes by. A street taken for unpaved without a tag is `unpaved` with
+  no `surface`. On any other network the table is as it was.
 - Swift (`mobile/`): `avoid` in `RouteOptions`, a set of `RoadFeature`; the
   metres in `Route` and `Maneuver`, and `notAvoided` in `Route`;
   `hasRoadFeatures()`; and the error `NoRoadFeatures`.

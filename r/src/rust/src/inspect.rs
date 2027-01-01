@@ -104,15 +104,16 @@ fn rs_street_vertices(ptr: Robj) -> Result<Robj> {
 }
 
 /// The columns of `street_edges()` for the edges `edge_ids` (0-based and
-/// not negative), one row each; `NA` for a missing text. An error for an
-/// id that is not an edge of the network.
+/// not negative), one row each; `NA` for a missing text. On a network with
+/// road features also `surface`, `toll`, `ferry` and `unpaved`. An error for
+/// an id that is not an edge of the network.
 /// @noRd
 #[extendr]
 fn rs_street_edge_attributes(ptr: Robj, edge_ids: &[i32]) -> Result<Robj> {
     let n = network(&ptr)?;
     let ids: Vec<u32> = edge_ids.iter().map(|&i| i as u32).collect();
     let t = street_edge_attributes(&n.net, &ids).map_err(err)?;
-    let columns: [(&str, Robj); 12] = [
+    let mut columns: Vec<(&str, Robj)> = vec![
         ("edge_id", int(&t.edge_id).into()),
         // way ids need more than 32 bits: doubles, as in
         // street_network_to_sf()
@@ -135,6 +136,10 @@ fn rs_street_edge_attributes(ptr: Robj, edge_ids: &[i32]) -> Result<Robj> {
         ("ramp", t.ramp.into()),
         ("length_m", t.length_m.into()),
     ];
+    columns.extend(t.surface.map(|surface| ("surface", surface.into())));
+    for (name, marks) in [("toll", t.toll), ("ferry", t.ferry), ("unpaved", t.unpaved)] {
+        columns.extend(marks.map(|marks| (name, marks.into())));
+    }
     Ok(List::from_pairs(columns).into())
 }
 

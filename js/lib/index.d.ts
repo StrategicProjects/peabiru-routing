@@ -196,8 +196,9 @@ export interface BuildNetworkInput {
    * Record which streets have a toll, are ferries or are unpaved, and let
    * cars take the ferries (default false). `drivingDirections()`, the
    * directions of `matchTrace()` and `detailedItineraries()` then say how
-   * many metres of each there are, and the option `avoid` of the first and
-   * the last keeps car trips off them. A toll is an OpenStreetMap way with
+   * many metres of each there are, the option `avoid` of the first and the
+   * last keeps car trips off them, and `streetEdges()` says which streets they
+   * are and the surface of each. A toll is an OpenStreetMap way with
    * `toll=yes`; toll booths on a way without that tag do not count. Ferries
    * are the ways with `route=ferry`, which become streets for cars alone:
    * those whose `motorcar`, `motor_vehicle`, `vehicle` or `access` tag, the
@@ -2392,7 +2393,11 @@ export interface StreetEdgesOptions extends InspectOptions {
   onWarning?: WarningHandler;
 }
 
-/** One street edge, from `streetEdges()`. A text is null where the way does not have the tag. */
+/**
+ * One street edge, from `streetEdges()`. A text is null where the way does not
+ * have the tag. The last four are there only on a network built with
+ * `roadFeatures: true`; `toll`, `ferry` and `unpaved` are what `avoid` goes by.
+ */
 export interface StreetEdgeRow {
   /** The edge, as asked for. */
   edge_id: number;
@@ -2428,6 +2433,24 @@ export interface StreetEdgeRow {
   ramp: boolean;
   /** The length of the edge in metres. */
   length_m: number;
+  /**
+   * What the street is made of, by its `surface` tag (the worst of several
+   * values) or, without one, its `tracktype`: one of the seven groups of
+   * `SurfaceSpeeds` (`roughPaved` there), from the best to the worst. Null where the tags do not
+   * say it, and for ferries and connectors.
+   */
+  surface?: "paved" | "rough_paved" | "cobble" | "compacted" | "gravel" | "earth" | "soft" | null;
+  /** Whether the street has a toll (`toll=yes`). */
+  toll?: boolean;
+  /** Whether the edge is a ferry. */
+  ferry?: boolean;
+  /**
+   * Whether the street is unpaved: `surface` is `"compacted"`, `"gravel"`,
+   * `"earth"` or `"soft"`, or is null and the street was taken for unpaved by
+   * its class and the streets around it (the rule is in `roadFeatures` of
+   * `buildNetwork()`).
+   */
+  unpaved?: boolean;
 }
 
 /**
@@ -2453,6 +2476,9 @@ export interface StreetEdgeRow {
  * other network they are null, and `ramp` is false, whatever the street,
  * with a warning (`onWarning`); the other columns are the same either way.
  * `network.info().street_names` says whether a network has them.
+ *
+ * On a network built with `roadFeatures: true` each row also has the `surface`
+ * of the street and whether it has a `toll`, is a `ferry` or is `unpaved`.
  *
  * An itinerary lists the edges it starts and ends on, which it travels only
  * in part, and of a roundabout the first edge travelled alone, so the

@@ -214,7 +214,8 @@ which are ferries and which are unpaved. On such a network
 \code{\link[=driving_directions]{driving_directions()}}, the directions of \code{\link[=match_trace]{match_trace()}} and
 \code{\link[=detailed_itineraries]{detailed_itineraries()}} say how many metres of each there are, and the
 argument \code{avoid} of \code{\link[=driving_directions]{driving_directions()}} and \code{\link[=detailed_itineraries]{detailed_itineraries()}}
-keeps car trips off them.
+keeps car trips off them. \code{\link[=street_edges]{street_edges()}} says which streets they are, and
+the surface of each.
 \itemize{
 \item A toll is an 'OpenStreetMap' way with \code{toll=yes}. Toll booths on a way
 without that tag do not count.

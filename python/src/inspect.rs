@@ -129,8 +129,10 @@ fn street_vertices<'py>(py: Python<'py>, network: &Network) -> PyResult<Bound<'p
 
 /// The columns of `street_edges()` for the edges `edge_ids`, one row each:
 /// `edge_id` (i32), `osm_id` (i64), `length_m` (f64), `roundabout` and
-/// `ramp` (bool bytes), and the texts as lists (`None` where missing). An
-/// error for an id that is not an edge of the network.
+/// `ramp` (bool bytes), and the texts as lists (`None` where missing); on a
+/// network with road features also `surface` (a text), `toll`, `ferry` and
+/// `unpaved` (bool bytes). An error for an id that is not an edge of the
+/// network.
 #[pyfunction]
 fn street_edge_attributes<'py>(
     py: Python<'py>,
@@ -155,6 +157,14 @@ fn street_edge_attributes<'py>(
     d.set_item("roundabout", bool_bytes(py, &t.roundabout))?;
     d.set_item("ramp", bool_bytes(py, &t.ramp))?;
     d.set_item("length_m", f64_bytes(py, &t.length_m)?)?;
+    if let Some(surface) = t.surface {
+        d.set_item("surface", surface)?;
+    }
+    for (name, marks) in [("toll", t.toll), ("ferry", t.ferry), ("unpaved", t.unpaved)] {
+        if let Some(marks) = marks {
+            d.set_item(name, bool_bytes(py, &marks))?;
+        }
+    }
     Ok(d)
 }
 

@@ -10,7 +10,7 @@ These functions report what the network holds (the packages'
 | `network.street().bbox()` | the box of the street network, `[xmin, ymin, xmax, ymax]` |
 | `street_vertices(network)` | the street vertices, with their position and park-and-ride flag |
 | `street_edges(network)` | the directed street edges: OSM way id, street class, length, permissions, car speed, level of traffic stress, line |
-| `street_edge_attributes(network, edge_ids)` | for the edges asked for: name, number, destination, exit, `highway` tag, class, roundabout, ramp, length |
+| `street_edge_attributes(network, edge_ids)` | for the edges asked for: name, number, destination, exit, `highway` tag, class, roundabout, ramp, length, and on a network with road features surface, toll, ferry and unpaved |
 | `transit_stops(network)` | the stops, with their position on the streets and whether they are linked to them |
 | `transit_routes(network)` | one row per trip pattern: agency, route ids and names, mode, line |
 | `transit_service_dates(network)` | the dates on which some service runs |
@@ -83,6 +83,11 @@ their surface. `BuildOptions::surface_speeds` slows cars down by the surface of 
 streets, with the values of
 [`SurfaceSpeeds`](api/peabiru_core/struct.SurfaceSpeeds.html), which are this
 project's own choice.
+
+On such a network `street_edge_attributes` also has the columns `surface` (the name of
+one of the first seven fields of `SurfaceSpeeds`, or `None` where the tags do not say
+it), `toll`, `ferry` and `unpaved`, which `avoid` goes by; on any other they are `None`.
+A street taken for unpaved by that rule is `unpaved` with no `surface`.
 
 ## GTFS errors
 

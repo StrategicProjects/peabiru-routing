@@ -132,9 +132,6 @@ impl RoadFeatures {
     }
 
     /// The group of the surface of edge pair `k`, 0 when nothing is said.
-    /// Kept with the network for what may come to tell of it; nothing does
-    /// yet.
-    #[cfg(test)]
     pub(crate) fn surface(&self, k: usize) -> u8 {
         self.pairs[k] >> 3 & 7
     }

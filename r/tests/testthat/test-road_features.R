@@ -119,6 +119,37 @@ test_that("the trace matched to the streets has the metres too", {
   expect_true(all(x$not_avoided == ""))
 })
 
+test_that("street_edges has the surface and the marks", {
+  local_output("data.frame")
+  want <- read.csv(test_path("fixtures", "river_street_edges.csv"), na.strings = "",
+                   encoding = "UTF-8")
+  x <- street_edges(river_network(), want$edge_id)
+  added <- c("surface", all_three)
+  expect_identical(names(x)[12:16], c("length_m", added))
+  expect_identical(vapply(x[added], typeof, "", USE.NAMES = FALSE),
+                   c("character", "logical", "logical", "logical"))
+  for (column in names(x)) {
+    if (is.logical(x[[column]])) want[[column]] <- want[[column]] == "true"
+    storage.mode(want[[column]]) <- typeof(x[[column]])
+  }
+  expect_identical(x, want)
+  of <- function(name) as.list(x[which(x$name == name), added])
+  expect_identical(unname(of("River Bridge")), list("paved", TRUE, FALSE, FALSE))
+  expect_identical(unname(of("River Ferry")), list(NA_character_, FALSE, TRUE, FALSE))
+  # taken for unpaved, with nothing said of its surface
+  expect_identical(unname(of("Farm Lane")), list(NA_character_, FALSE, FALSE, TRUE))
+  # no edge, and the columns all the same
+  none <- street_edges(river_network(), integer())
+  expect_identical(vapply(none, typeof, ""), vapply(x, typeof, ""))
+  # they do not need the names
+  expect_warning(unnamed <- street_edges(river(), want$edge_id), "without street names")
+  expect_identical(unnamed[added], x[added])
+  # and are not there on a network without road features
+  some <- c(0, 14, 28, 392, 394)
+  plain <- street_edges(river(road_features = FALSE, street_names = TRUE), some)
+  expect_identical(plain, street_edges(river_network(), some)[names(x)[1:12]])
+})
+
 test_that("a network without road features gives the tables it gave", {
   local_output("data.frame")
   plain <- river(street_names = TRUE, road_features = FALSE)

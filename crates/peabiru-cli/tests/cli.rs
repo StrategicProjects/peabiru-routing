@@ -3442,7 +3442,8 @@ fn road_features_and_surface_speeds() {
 
 /// The same with road features, on the river of `tools/river_sample.py`:
 /// what each package must give with `avoid`, as the directions, the answers of
-/// OSRM and the itineraries, and with streets slowed by their surface.
+/// OSRM and the itineraries, with streets slowed by their surface, and for the
+/// street edges.
 #[test]
 fn road_features_the_packages_compare_with() {
     let data = format!("{}/../../js/tests/data", env!("CARGO_MANIFEST_DIR"));
@@ -3473,6 +3474,46 @@ fn road_features_the_packages_compare_with() {
         ends(",toll") && ends(",toll;ferry") && ends(",0,0,0,"),
         "{gone}"
     );
+    // the first street edge of each way, of the 414 there are
+    let edges = |ids: &str, extra: &[&str]| {
+        let mut a = vec!["street-edges", &river, "--edge-ids", ids, "-q"];
+        a.extend(extra);
+        ok(&run(&a))
+    };
+    let marked = ["--street-names", "--road-features"];
+    let ids: Vec<String> = (0..414).map(|e| e.to_string()).collect();
+    let every = edges(&ids.join(","), &marked);
+    let mut ways = std::collections::HashSet::new();
+    let way = |l: &str| l.split(',').nth(1).unwrap().to_string();
+    let firsts: String = every
+        .lines()
+        .filter(|l| ways.insert(way(l)))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_eq!(firsts.lines().count(), 1 + 40);
+    let (names, rows) = firsts.split_once('\n').unwrap();
+    assert!(names.ends_with(",ramp,length_m,surface,toll,ferry,unpaved"));
+    for (street, with) in [
+        ("River Bridge", ",paved,true,false,false"),
+        ("Old Causeway", ",gravel,false,false,true"),
+        ("River Ferry", ",,false,true,false"),
+        ("Farm Lane", ",,false,false,true"),
+        ("West Street 3", ",rough_paved,false,false,false"),
+        ("Chapel Lane", ",earth,false,false,true"),
+    ] {
+        let row = rows.lines().find(|l| l.contains(street)).unwrap();
+        assert!(row.ends_with(with), "{row}");
+    }
+    // without road features there are no such columns (the ids are others,
+    // for there are no ferries, but the first are the same)
+    let few = "0,14,28,392,394";
+    let cut = |table: &str| -> Vec<String> {
+        let cells = |l: &str| l.split(',').take(12).collect::<Vec<_>>().join(",");
+        table.lines().map(cells).collect()
+    };
+    let plain = edges(few, &named);
+    let with = edges(few, &marked);
+    assert_eq!(plain.lines().collect::<Vec<_>>(), cut(&with));
     let speeds = ["--surface-speeds=gravel=0.5,rough_paved=0.4"];
     let slower = call("itineraries", &[&trips[..], &speeds].concat());
     same_in_each_package(&[
@@ -3484,5 +3525,6 @@ fn road_features_the_packages_compare_with() {
         ("river_directions.jsonl", &osrm),
         ("river_itineraries.csv", &gone),
         ("river_itineraries_slower.csv", &slower),
+        ("river_street_edges.csv", &firsts),
     ]);
 }

@@ -297,3 +297,109 @@ fn a_cut_street_keeps_its_features() {
         assert_eq!(new.parts.len(), street.n_edges());
     }
 }
+
+/// The table of the street edges says what the network knows of each, and has
+/// no such columns on a network that knows nothing.
+#[test]
+fn the_edges_have_their_surface_and_marks() {
+    type Told = (Option<&'static str>, [bool; 3]);
+    let (o, x) = (false, true);
+    // tags of each way, and its surface, toll, ferry and unpaved; streets are
+    // some 1.1 km from one another, so that an untagged one has few around it
+    let told: [(&[(&str, &str)], Told); 13] = [
+        (
+            &[("surface", "asphalt"), ("toll", "yes")],
+            (Some("paved"), [x, o, o]),
+        ),
+        (&[("surface", "sett")], (Some("rough_paved"), [o, o, o])),
+        (&[("surface", "cobblestone")], (Some("cobble"), [o, o, o])),
+        (&[("surface", "compacted")], (Some("compacted"), [o, o, x])),
+        (
+            &[("surface", "gravel"), ("toll", "yes")],
+            (Some("gravel"), [x, o, x]),
+        ),
+        // the worst of several, and the track type where there is no surface
+        (&[("surface", "asphalt;dirt")], (Some("earth"), [o, o, x])),
+        (&[("tracktype", "grade5")], (Some("soft"), [o, o, x])),
+        // nothing said: taken for unpaved, by its class, or not
+        (&[("highway", "unclassified")], (None, [o, o, x])),
+        (&[], (None, [o, o, x])),
+        (&[("highway", "primary")], (None, [o, o, o])),
+        (
+            &[("highway", "primary"), ("surface", "lava")],
+            (None, [o, o, o]),
+        ),
+        (&[("highway", "footway")], (None, [o, o, o])),
+        (&[("highway", "primary"), ("toll", "no")], (None, [o, o, o])),
+    ];
+    let mut ex = jittered_grid(&mut Rng(21), 8, -8.0, -35.0, 0.01);
+    for way in &mut ex.ways {
+        let tags = told.get(way.id as usize - 1).map_or(&[][..], |t| t.0);
+        // (the last of the same key does not count: take the class away)
+        if tags.iter().any(|t| t.0 == "highway") {
+            way.tags.0.clear();
+        }
+        let owned = tags.iter().map(|(k, v)| (k.to_string(), v.to_string()));
+        way.tags.0.extend(owned);
+    }
+    let build = |ex: &crate::osm::pbf::Extract, road_features| {
+        let how = BuildOptions {
+            road_features,
+            street_names: true,
+            ..BuildOptions::default()
+        };
+        let street = network_from_extract_as(ex.clone(), &how);
+        Network::new(street, TransitLayer::default())
+    };
+    let table = |net: &Network, ids: &[u32]| crate::street_edge_attributes(net, ids).unwrap();
+    let all = |net: &Network| (0..net.street().n_edges() as u32).collect::<Vec<u32>>();
+
+    // without the option there are no columns, and the others are the same
+    let (plain, marked) = (build(&ex, false), build(&ex, true));
+    let mut with = table(&marked, &all(&marked));
+    let without = table(&plain, &all(&plain));
+    assert!(with.surface.is_some() && with != without);
+    (with.surface, with.toll, with.ferry, with.unpaved) = (None, None, None, None);
+    assert_eq!(with, without);
+
+    let tags = [("route", "ferry"), ("toll", "yes"), ("surface", "asphalt")];
+    ex.ways.push(crate::osm::pbf::Way {
+        id: 99,
+        tags: crate::osm::pbf::Tags(tags.map(|(k, v)| (k.to_string(), v.to_string())).to_vec()),
+        nodes: vec![1, 64],
+    });
+    let net = build(&ex, true);
+    // the order asked for, with one edge twice
+    let mut ids = all(&net);
+    ids.reverse();
+    ids.push(ids[0]);
+    let t = table(&net, &ids);
+    let (surface, toll) = (t.surface.unwrap(), t.toll.unwrap());
+    let (ferry, unpaved) = (t.ferry.unwrap(), t.unpaved.unwrap());
+    let mut seen = std::collections::HashSet::new();
+    for (i, &way) in t.osm_id.iter().enumerate() {
+        let want = match way {
+            99 => (None, [x, x, o]),
+            _ => told
+                .get(way as usize - 1)
+                .map_or((None, [o, o, x]), |t| t.1),
+        };
+        let got = (surface[i], [toll[i], ferry[i], unpaved[i]]);
+        assert_eq!(got, want, "way {way}");
+        seen.insert(way);
+    }
+    assert_eq!((seen.len(), surface.len()), (17, ids.len()));
+
+    // every group has the name of its field in SurfaceSpeeds
+    let speeds = crate::SurfaceSpeeds::default().values();
+    for (group, (name, _)) in (1u8..8).zip(speeds) {
+        assert_eq!(crate::street::surface::group_name(group), Some(name));
+        assert!(surface.contains(&Some(name)));
+    }
+    assert_eq!(crate::street::surface::group_name(0), None);
+
+    // no edge, no rows, and the columns all the same
+    let none = table(&net, &[]);
+    assert_eq!(none.surface, Some(vec![]));
+    assert_eq!(none.unpaved, Some(vec![]));
+}

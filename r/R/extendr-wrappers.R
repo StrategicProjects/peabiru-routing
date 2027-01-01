@@ -160,8 +160,9 @@ rs_street_bbox <- function(ptr) .Call(wrap__rs_street_bbox, ptr)
 rs_street_vertices <- function(ptr) .Call(wrap__rs_street_vertices, ptr)
 
 #' The columns of `street_edges()` for the edges `edge_ids` (0-based and
-#' not negative), one row each; `NA` for a missing text. An error for an
-#' id that is not an edge of the network.
+#' not negative), one row each; `NA` for a missing text. On a network with
+#' road features also `surface`, `toll`, `ferry` and `unpaved`. An error for
+#' an id that is not an edge of the network.
 #' @noRd
 rs_street_edge_attributes <- function(ptr, edge_ids) .Call(wrap__rs_street_edge_attributes, ptr, edge_ids)
 

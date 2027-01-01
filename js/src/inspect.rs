@@ -97,12 +97,17 @@ pub fn street_vertices(network: &Network) -> Array {
 /// `[edge_id (Int32Array), osm_id (Float64Array), name, ref, destination,
 /// destination_ref, junction_ref, highway (arrays, null where missing),
 /// class (array), roundabout, ramp (Uint8Array), length_m
-/// (Float64Array)]`. An error for an id that is not an edge of the network.
+/// (Float64Array)]`, and on a network with road features `[..., surface
+/// (array, null where missing), toll, ferry, unpaved (Uint8Array)]`. An error
+/// for an id that is not an edge of the network.
 #[wasm_bindgen]
 pub fn street_edge_attributes(network: &Network, edge_ids: &[u32]) -> Result<Array, JsError> {
     let t = street_edge_attributes_core(&network.net, edge_ids).map_err(route_err)?;
     let ids: Vec<i32> = t.edge_id.iter().map(|&i| i as i32).collect();
     let osm: Vec<f64> = t.osm_id.iter().map(|&i| i as f64).collect();
+    let surface = t.surface.iter().map(|s| opt_strings(s));
+    let marks = [&t.toll, &t.ferry, &t.unpaved];
+    let road = surface.chain(marks.into_iter().flatten().map(|m| bools(m)));
     Ok([
         i32_array(&ids),
         f64_array(&osm),
@@ -118,6 +123,7 @@ pub fn street_edge_attributes(network: &Network, edge_ids: &[u32]) -> Result<Arr
         f64_array(&t.length_m),
     ]
     .into_iter()
+    .chain(road)
     .collect())
 }
 

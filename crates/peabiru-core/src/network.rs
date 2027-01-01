@@ -755,6 +755,10 @@ pub fn street_edges(network: &Network) -> StreetEdges {
 /// [`StreetEdgeAttributes::ramp`] is all `false`
 /// ([`Network::has_street_names`] tells the two apart).
 ///
+/// On a network built with [`BuildOptions::road_features`] the surface of
+/// each street and whether it has a toll, is a ferry or is unpaved are there
+/// too.
+///
 /// The ids are those of this network's directed edges, from 0 to
 /// [`StreetNetwork::n_edges`] less 1. A network built from other data, or
 /// a scenario that adds stops to this one, numbers its edges its own way:

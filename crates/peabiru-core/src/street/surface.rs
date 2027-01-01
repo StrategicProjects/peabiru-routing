@@ -26,6 +26,23 @@ pub(crate) const GRAVEL: u8 = 5;
 pub(crate) const EARTH: u8 = 6;
 pub(crate) const SOFT: u8 = 7;
 
+/// The names of the groups, from [`PAVED`] on: those of the first fields of
+/// [`SurfaceSpeeds`].
+const GROUPS: [&str; 7] = [
+    "paved",
+    "rough_paved",
+    "cobble",
+    "compacted",
+    "gravel",
+    "earth",
+    "soft",
+];
+
+/// The name of a group, `None` for 0.
+pub(crate) fn group_name(group: u8) -> Option<&'static str> {
+    GROUPS.get(usize::from(group).checked_sub(1)?).copied()
+}
+
 /// How much slower a car goes on each kind of surface, for
 /// [`BuildOptions::surface_speeds`](crate::BuildOptions::surface_speeds).
 /// Fill it in by changing the fields of [`SurfaceSpeeds::default()`].
@@ -121,21 +138,16 @@ impl SurfaceSpeeds {
     /// Every value with the name of its field, in their order.
     pub fn values(&self) -> Vec<(&'static str, f64)> {
         let (f, k) = self.tables();
-        vec![
-            ("paved", f[1]),
-            ("rough_paved", f[2]),
-            ("cobble", f[3]),
-            ("compacted", f[4]),
-            ("gravel", f[5]),
-            ("earth", f[6]),
-            ("soft", f[7]),
+        let mut values: Vec<_> = GROUPS.into_iter().zip(f.into_iter().skip(1)).collect();
+        values.extend([
             ("intermediate", k[1]),
             ("bad", k[2]),
             ("very_bad", k[3]),
             ("horrible", k[4]),
             ("very_horrible", k[5]),
             ("impassable", k[6]),
-        ]
+        ]);
+        values
     }
 
     /// Change the value of the field `name`; `false` when there is none of

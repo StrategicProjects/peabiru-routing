@@ -82,7 +82,7 @@ route on several threads, build the network with workers:
 | `findSnap(network, points, options)` | where points snap to the streets |
 | `streetNetworkBbox(network, output)` | the bounding box of the street network |
 | `streetNetworkToSf(network)`, `transitNetworkToSf(network)` | the street and public transport networks as GeoJSON |
-| `streetEdges(network, edgeIds)` | the name, number, destination, exit, class and length of street edges, such as those an itinerary goes along |
+| `streetEdges(network, edgeIds)` | the name, number, destination, exit, class and length of street edges, such as those an itinerary goes along; on a network with road features, also the surface, tolls, ferries and unpaved streets |
 | `transitPatterns(network, options)` | the trip patterns, their stops, the trips, the periods of the frequency trips and the stop times, as tables |
 | `transitSupply(network, options)` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band, with a planning estimate of the cycle time and of the vehicles |
 | `transitVehicles(network, options)` | the vehicles that run the trips of a date: the trips of each vehicle, the vehicles in service along the day and a summary per route |

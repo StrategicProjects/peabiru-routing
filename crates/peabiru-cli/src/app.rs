@@ -117,8 +117,9 @@ pub enum Command {
     #[command(after_help = NETWORK_EXAMPLES)]
     Network(NetworkExportArgs),
     /// The name, number, destination, class and length of given street
-    /// edges, such as those of an itinerary (street_edge_attributes() of
-    /// the Rust crate)
+    /// edges, such as those of an itinerary, and on a network built with
+    /// --road-features the surface of each and whether it has a toll, is a
+    /// ferry or is unpaved (street_edge_attributes() of the Rust crate)
     #[command(after_help = STREET_EDGES_EXAMPLES)]
     StreetEdges(StreetEdgesArgs),
     /// The trip patterns and timetables of the network as tables: the
@@ -394,8 +395,10 @@ pub struct NetworkArgs {
     pub car_hierarchy: bool,
     /// Know the tolls, the ferries and the unpaved streets, for --avoid of
     /// `peabiru directions` and `peabiru itineraries`, which then say the
-    /// metres of each. The ferries that take cars become streets for them,
-    /// so that the results of the mode CAR change where there is one
+    /// metres of each, and for `peabiru street-edges`, which has them and
+    /// the surface of each street. The ferries that take cars become streets
+    /// for them, so that the results of the mode CAR change where there is
+    /// one
     #[arg(long, help_heading = "Network")]
     pub road_features: bool,
     /// Slow cars down by the surface of the streets: on each, the speed is
@@ -510,8 +513,10 @@ pub struct TimesOrNetworkArgs {
     pub car_hierarchy: bool,
     /// Know the tolls, the ferries and the unpaved streets, for --avoid of
     /// `peabiru directions` and `peabiru itineraries`, which then say the
-    /// metres of each. The ferries that take cars become streets for them,
-    /// so that the results of the mode CAR change where there is one
+    /// metres of each, and for `peabiru street-edges`, which has them and
+    /// the surface of each street. The ferries that take cars become streets
+    /// for them, so that the results of the mode CAR change where there is
+    /// one
     #[arg(long, help_heading = "Network")]
     pub road_features: bool,
     /// Slow cars down by the surface of the streets: on each, the speed is

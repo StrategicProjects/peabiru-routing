@@ -623,7 +623,7 @@ pub fn street_edges_table(a: StreetEdgesArgs) -> Res<()> {
         );
     }
     let mut out = Out::open(a.out.output.as_deref())?;
-    out.row(&[
+    let mut header = vec![
         "edge_id",
         "osm_id",
         "name",
@@ -636,9 +636,13 @@ pub fn street_edges_table(a: StreetEdgesArgs) -> Res<()> {
         "roundabout",
         "ramp",
         "length_m",
-    ])?;
+    ];
+    if t.surface.is_some() {
+        header.extend(["surface", "toll", "ferry", "unpaved"]);
+    }
+    out.row(&header)?;
     for i in 0..ids.len() {
-        out.row(&[
+        let mut row = vec![
             t.edge_id[i].to_string(),
             t.osm_id[i].to_string(),
             opt(t.name[i].as_ref()),
@@ -651,7 +655,12 @@ pub fn street_edges_table(a: StreetEdgesArgs) -> Res<()> {
             t.roundabout[i].to_string(),
             t.ramp[i].to_string(),
             num(t.length_m[i]),
-        ])?;
+        ];
+        // on a network with road features
+        row.extend(t.surface.iter().map(|s| opt(s[i])));
+        let marks = [&t.toll, &t.ferry, &t.unpaved];
+        row.extend(marks.into_iter().flatten().map(|m| m[i].to_string()));
+        out.row(&row)?;
     }
     out.finish()?;
     ctx.progress(format!("{} street edges", ids.len()));

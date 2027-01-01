@@ -3768,17 +3768,20 @@ export async function streetEdges(network, edgeIds, options) {
   const warn = warner(opt);
   assertNetwork(network);
   const ids = edgeIdsInput(edgeIds);
-  const [edgeId, osmId, name, ref, destination, destinationRef, junctionRef, highway, classes, roundabout, ramp, length] =
+  const [edgeId, osmId, name, ref, destination, destinationRef, junctionRef, highway, classes, roundabout, ramp, length, ...road] =
     await network._one("street_edge_attributes", [ids], opt.signal);
   if (!network.info().street_names) {
     warn("The network was built without street names: the columns 'name' to 'highway' are null and 'ramp' is false whatever the street. Build it with buildNetwork({ ..., streetNames: true }).");
   }
+  // on a network with road features
+  const [surface, toll, ferry, unpaved] = road;
+  const marks = (i) => (surface ? { surface: surface[i], toll: toll[i] === 1, ferry: ferry[i] === 1, unpaved: unpaved[i] === 1 } : {});
   const rows = new Array(edgeId.length);
   for (let i = 0; i < rows.length; i++) {
     rows[i] = {
       edge_id: edgeId[i], osm_id: osmId[i], name: name[i], ref: ref[i], destination: destination[i],
       destination_ref: destinationRef[i], junction_ref: junctionRef[i], highway: highway[i], class: classes[i],
-      roundabout: roundabout[i] === 1, ramp: ramp[i] === 1, length_m: length[i],
+      roundabout: roundabout[i] === 1, ramp: ramp[i] === 1, length_m: length[i], ...marks(i),
     };
   }
   return rows;

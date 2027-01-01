@@ -70,7 +70,7 @@ access = peabiru.accessibility(
 | `match_trace(...)`, `read_trace(path)` | map matching: the streets that lines and GPS traces (tables of points, GeoDataFrames, GPX, KML, GeoJSON, CSV) follow by car, as a route, point by point or as driving directions |
 | `setup_fare_structure(...)`, `pareto_frontier(...)` | transit fares, and the trade-off between travel time and fare |
 | `find_snap(...)`, `street_network_to_sf(...)`, `get_gtfs_errors(...)`, ... | where points snap, the streets, stops and routes of a network, the errors of its GTFS feeds |
-| `street_edges(network, edge_ids)` | the name, number, destination, exit, class and length of street edges, such as those an itinerary goes along |
+| `street_edges(network, edge_ids)` | the name, number, destination, exit, class and length of street edges, such as those an itinerary goes along; on a network with road features, also the surface, tolls, ferries and unpaved streets |
 | `transit_patterns(network)` | the trip patterns, their stops, the trips, the periods of the frequency trips and the stop times of a network, as tables |
 | `transit_supply(network, date)` | trips, headways, running times, vehicle-hours and vehicle-kilometres per route and time band, with a planning estimate of the cycle time and of the vehicles |
 | `transit_vehicles(network, date)` | the vehicles that run the trips of a date: the trips of each vehicle, the vehicles in service along the day and a summary per route |

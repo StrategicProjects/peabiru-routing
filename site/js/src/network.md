@@ -113,6 +113,14 @@ to another:
 The names are those of OpenStreetMap, and null where it has none. On a
 network built without them the texts are all null, with a warning.
 
+On a network built with `roadFeatures: true`, which knows
+its [tolls, ferries and unpaved streets](driving-directions.md#tolls-ferries-and-unpaved-streets), each
+edge also has its `surface` (`"paved"`, `"rough_paved"`, `"cobble"`, `"compacted"`,
+`"gravel"`, `"earth"` or `"soft"`, and null where its tags do not say it) and
+whether it has a `toll`, is a `ferry` or is `unpaved`. A street with no tag of its
+surface can be `unpaved` too, when it is taken for it by its class and the streets
+around it.
+
 ## The public transport network
 
 [`transitNetworkToSf()`](api.md#transitNetworkToSf) gives `stops` (a

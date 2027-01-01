@@ -603,7 +603,8 @@ def build_network(
     [`match_trace()`][peabiru.match_trace] and
     [`detailed_itineraries()`][peabiru.detailed_itineraries] say how many
     metres of each there are, and the argument ``avoid`` of the first and the
-    last keeps car trips off them.
+    last keeps car trips off them. [`street_edges()`][peabiru.street_edges]
+    says which streets they are, and the surface of each.
 
     - A toll is an OpenStreetMap way with ``toll=yes``. Toll booths on a way
       without that tag do not count.

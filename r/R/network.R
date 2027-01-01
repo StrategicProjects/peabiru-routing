@@ -123,7 +123,8 @@
 #' [driving_directions()], the directions of [match_trace()] and
 #' [detailed_itineraries()] say how many metres of each there are, and the
 #' argument `avoid` of [driving_directions()] and [detailed_itineraries()]
-#' keeps car trips off them.
+#' keeps car trips off them. [street_edges()] says which streets they are, and
+#' the surface of each.
 #'
 #' * A toll is an 'OpenStreetMap' way with `toll=yes`. Toll booths on a way
 #'   without that tag do not count.

@@ -1,8 +1,8 @@
 """Networks with their tolls, ferries and unpaved streets, and with cars slowed
 by the surface, are the same in the R, Python and JavaScript packages as on the
 command line: driving_directions(), its OSRM answers and the car trips of
-detailed_itineraries(), with several sets of `avoid`, every value of every
-column, the lines, and the texts byte for byte. So is a network without them,
+detailed_itineraries(), with several sets of `avoid`, and street_edges() of every
+edge (of 14,000, on a network with more), every value of every column, the lines, and the texts byte for byte. So is a network without them,
 whose results have none of the columns.
 
     R_LIBS=<library with peabiru> PEABIRU_CLI=target/release/peabiru \\
@@ -31,6 +31,7 @@ DEPARTURE = "2019-05-13T14:00:00"
 SAMPLE = ROOT / "js/tests/data"
 ROAD = ["toll_distance", "ferry_distance", "unpaved_distance", "not_avoided"]
 ALL = ["toll", "ferry", "unpaved"]
+EDGES = ["surface", *ALL]
 # the networks: name, road_features, surface_speeds, car_hierarchy, and the
 # sets to avoid on each
 NETWORKS = [
@@ -58,10 +59,15 @@ save <- function(x, file) {
 }
 departure <- as.POSIXct("%s", format = "%%Y-%%m-%%dT%%H:%%M:%%S")
 k <- 0
-for (n in networks) {
+for (j in seq_along(networks)) {
+  n <- networks[[j]]
   speeds <- if (is.list(n[[3]])) unlist(n[[3]]) else n[[3]]
   net <- build_network(a[1], street_names = TRUE, road_features = n[[2]], surface_speeds = speeds,
                        car_hierarchy = n[[4]])
+  edges <- street_edges(net, seq_len(peabiru:::rs_network_info(net$ptr)$edges) - 1)
+  con <- file(file.path(a[4], paste0("r-e", j - 1, ".json")), open = "w", encoding = "UTF-8")
+  writeLines(jsonlite::toJSON(as.list(edges), digits = I(17), na = "null", auto_unbox = FALSE), con)
+  close(con)
   for (avoid in n[[5]]) {
     avoid <- unlist(avoid)
     save(driving_directions(net, pts, pts, all_to_all = TRUE, avoid = avoid), paste0("r-d", k, ".json"))
@@ -86,8 +92,11 @@ const pbf = readFileSync(join(dir, readdirSync(dir).find((f) => f.endsWith(".pbf
 const pts = JSON.parse(readFileSync(points, "utf8"));
 const departureDatetime = new Date("%s");
 let k = 0;
+let j = 0;
 for (const [, roadFeatures, surfaceSpeeds, carHierarchy, sets] of JSON.parse(readFileSync(networks, "utf8"))) {
   const network = await peabiru.buildNetwork({ pbf, streetNames: true, roadFeatures, surfaceSpeeds, carHierarchy });
+  const edges = await peabiru.streetEdges(network, Array.from({ length: network.info().edges }, (_, i) => i));
+  writeFileSync(join(out, `js-e${j++}.json`), JSON.stringify(edges));
   for (const avoid of sets) {
     const save = (kind, x) => writeFileSync(join(out, `js-${kind}${k}.json`), JSON.stringify(x));
     save("d", await peabiru.drivingDirections(network, pts, pts, { allToAll: true, avoid }));
@@ -108,6 +117,62 @@ def of_frame(x):
     return rows_of(columns)
 
 
+def edge_rows(columns):
+    """The names of the columns, and the rows, of a table of street edges."""
+    return list(columns), list(zip(*columns.values()))
+
+
+def compare_edges(network, names, tmp, j, features, name):
+    """How many of the tables of every street edge of network `j` differ from
+    the command line's, and how many edges are compared."""
+    n = network.info()["edges"]
+    # no more ids than an argument of the command line can have; the step is
+    # odd, for edges of both directions
+    edges = list(range(0, n, -(-n // 14_000) | 1))
+    count, ids = len(edges), ",".join(map(str, edges))
+    path = tmp / f"cli-e{j}.csv"
+    subprocess.run([CLI, "street-edges", names, "--edge-ids", ids, "-q", "-o", str(path)],
+                   check=True)
+    want = pd.read_csv(path, dtype=str, keep_default_na=False)
+    bad = 0
+    if [c for c in want.columns if c in EDGES] != (EDGES if features else []):
+        bad += 1
+        print(f"the columns of the street edges, {name}: {list(want.columns)}")
+    x = peabiru.street_edges(network, edges)
+    rows = json.loads((tmp / f"js-e{j}.json").read_text("utf-8"))
+
+    def every(table):  # the packages wrote all the edges
+        return table[0], [table[1][e] for e in edges]
+
+    mine = {
+        "Python": edge_rows({c: [None if pd.isna(v) else v for v in x[c].tolist()] for c in x}),
+        "R": every(edge_rows(json.loads((tmp / f"r-e{j}.json").read_text("utf-8")))),
+        "JavaScript": every((list(rows[0]), [tuple(r.values()) for r in rows])),
+    }
+
+    def same(v, text):
+        if v is None or isinstance(v, (bool, str)):
+            return ("" if v is None else str(v).lower() if isinstance(v, bool) else v) == text
+        return float(v) == float(text)
+
+    there = list(want.itertuples(index=False, name=None))
+    for who, (columns, got) in mine.items():
+        if columns != list(want.columns) or len(got) != len(there):
+            bad += 1
+            print(f"{who}, street edges, {name}: {len(got)} rows of {columns}")
+            continue
+        wrong = [i for i, (a, b) in enumerate(zip(got, there)) if not all(map(same, a, b))]
+        if wrong:
+            bad += 1
+            i = wrong[0]
+            print(f"{who}, street edges, {name}: {len(wrong)} rows differ, first {got[i]} != {there[i]}")
+    if features:
+        kinds = Counter(want["surface"])
+        marks = {c: int((want[c] == "true").sum()) for c in ALL}
+        print(f"{name}: {count} street edges, {marks}, surfaces {dict(kinds)}")
+    return bad, count
+
+
 def main():
     given = sys.argv[1:] or [SAMPLE / "river_osm.pbf", SAMPLE / "river_points.csv"]
     pbf, points = (Path(p).resolve() for p in given)
@@ -126,8 +191,8 @@ def main():
         subprocess.run(["Rscript", str(tmp / "dump.R"), *given], check=True)
         subprocess.run(["node", str(tmp / "dump.mjs"), *given], check=True)
 
-        k = 0
-        for name, features, speeds, hierarchy, sets in NETWORKS:
+        k = edges = 0
+        for j, (name, features, speeds, hierarchy, sets) in enumerate(NETWORKS):
             saved = str(tmp / "cli.network")
             options = ["--street-names"]
             options += ["--road-features"] if features else []
@@ -140,6 +205,8 @@ def main():
             network = peabiru.build_network(
                 str(data), street_names=True, road_features=features, surface_speeds=speeds,
                 car_hierarchy=hierarchy)
+            wrong, count = compare_edges(network, saved, tmp, j, features, name)
+            bad, edges = bad + wrong, edges + count
 
             for avoid in sets:
                 def cli(command, *extra):
@@ -190,7 +257,7 @@ def main():
                 print(line)
                 k += 1
 
-    print(f"{rows} rows and {k} sets of OSRM answers of {len(pts) ** 2} pairs, in R, Python and "
+    print(f"{rows} rows and {k} sets of OSRM answers of {len(pts) ** 2} pairs and {edges} street edges, in R, Python and "
           f"JavaScript against the command line: {'identical' if bad == 0 else f'{bad} differences'}")
     return 1 if bad else 0
 

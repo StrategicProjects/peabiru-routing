@@ -274,6 +274,9 @@ def street_edges(network: Network, edge_ids: Union[str, Sequence[int]]) -> pd.Da
     ``UserWarning``; the other columns are the same either way.
     ``network.info()["street_names"]`` says whether a network has them.
 
+    The columns from ``surface`` to ``unpaved`` are there only on a network
+    built with ``build_network(road_features=True)``.
+
     Parameters
     ----------
     network : Network
@@ -315,7 +318,22 @@ def street_edges(network: Network, edge_ids: Union[str, Sequence[int]]) -> pd.Da
         - ``roundabout``: whether the way is a roundabout;
         - ``ramp``: whether the way is a ramp (a ``highway`` that ends in
           ``_link``);
-        - ``length_m``: the length of the edge in metres.
+        - ``length_m``: the length of the edge in metres;
+        - ``surface``, only on a network built with ``road_features=True``,
+          as the three below: what the street is made of, by its ``surface``
+          tag (the worst of several values) or, without one, its
+          ``tracktype``: from the best to the worst ``"paved"``,
+          ``"rough_paved"``, ``"cobble"``, ``"compacted"``, ``"gravel"``,
+          ``"earth"`` or ``"soft"``, the names of the ``surface_speeds`` of
+          [`build_network()`][peabiru.build_network]. ``None`` where the
+          tags do not say it, and for ferries and connectors;
+        - ``toll``, ``ferry``, ``unpaved``: whether the street has a toll, is
+          a ferry and is unpaved, which the argument ``avoid`` of
+          [`driving_directions()`][peabiru.driving_directions] goes by. A
+          street is unpaved when its ``surface`` is ``"compacted"`` or worse
+          and also, with a ``surface`` of ``None``, when it was taken for
+          unpaved by its class and the streets around it (the Notes of
+          [`build_network()`][peabiru.build_network] have the rule).
 
         Text columns are of object dtype, ``None`` where the way does not
         have the tag.
@@ -374,6 +392,13 @@ def street_edges(network: Network, edge_ids: Union[str, Sequence[int]]) -> pd.Da
         "roundabout": _bools(r["roundabout"]),
         "ramp": _bools(r["ramp"]),
         "length_m": _f64(r["length_m"]).copy(),
+        # on a network with road features
+        **({
+            "surface": text("surface"),
+            "toll": _bools(r["toll"]),
+            "ferry": _bools(r["ferry"]),
+            "unpaved": _bools(r["unpaved"]),
+        } if "surface" in r else {}),
     })
 
 

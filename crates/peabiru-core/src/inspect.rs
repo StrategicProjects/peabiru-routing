@@ -4,9 +4,11 @@
 //! `StreetNetwork`, `TransitNetwork` and `TransitServiceDates`).
 
 use crate::street::bearing::Taken;
+use crate::street::features::{FERRY, TOLL, UNPAVED};
 use crate::street::flags::{LINK, ROUNDABOUT};
 use crate::street::geom::FIXED_FACTOR;
 use crate::street::link::{find_split_driving, find_split_moving, find_split_radius};
+use crate::street::surface::group_name;
 use crate::street::vertex_flags::PARK_AND_RIDE;
 use crate::street::{class_name, Bearing, Mode, StreetNetwork};
 use crate::transit::matrix::{check_date, weekday};
@@ -230,6 +232,13 @@ pub(crate) fn street_vertices(net: &StreetNetwork) -> StreetVertices {
 /// [`Network::has_street_names`](crate::Network::has_street_names)). They
 /// are `None` too for a tag the way does not have, and for the connectors
 /// of transit stops and park-and-rides, which are made from no way.
+///
+/// The columns from `surface` to `unpaved` are there only on a network built
+/// with [`BuildOptions::road_features`](crate::BuildOptions::road_features)
+/// (see [`Network::has_road_features`](crate::Network::has_road_features)),
+/// and `None` on any other. `toll`, `ferry` and `unpaved` are what the
+/// `avoid` of car trips goes by
+/// ([`DrivingParams::avoid`](crate::DrivingParams::avoid)).
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct StreetEdgeAttributes {
@@ -268,6 +277,23 @@ pub struct StreetEdgeAttributes {
     pub ramp: Vec<bool>,
     /// The length of the edge, metres.
     pub length_m: Vec<f64>,
+    /// The group of the street's surface, by its `surface` tag (the worst,
+    /// when the tag has several values) or, without one that is known, its
+    /// `tracktype`: `"paved"`, `"rough_paved"`, `"cobble"`, `"compacted"`,
+    /// `"gravel"`, `"earth"` or `"soft"`, the fields of
+    /// [`SurfaceSpeeds`](crate::SurfaceSpeeds), which say what is in each.
+    /// `None` where neither tag says it, for a ferry and for a connector.
+    pub surface: Option<Vec<Option<&'static str>>>,
+    /// Whether the street has a toll (`toll=yes`).
+    pub toll: Option<Vec<bool>>,
+    /// Whether the edge is a ferry (`route=ferry`).
+    pub ferry: Option<Vec<bool>>,
+    /// Whether the street is unpaved: its `surface` is `"compacted"` or one
+    /// after it, or is `None` and the street was taken for unpaved by its
+    /// class and by how many streets there are around it
+    /// ([`UntaggedStreets`](crate::UntaggedStreets)), which one that cars
+    /// may not use never is.
+    pub unpaved: Option<Vec<bool>>,
 }
 
 /// The work of [`crate::street_edge_attributes`].
@@ -302,6 +328,14 @@ pub(crate) fn street_edge_attributes(
         t.ramp
             .push(names.highway.is_some_and(|h| h.ends_with("_link")));
         t.length_m.push(f64::from(net.pair_length_mm[k]) / 1000.0);
+    }
+    if let Some(features) = &net.features {
+        let pairs = || edge_ids.iter().map(|&id| id as usize / 2);
+        let marked = |mark: u8| Some(pairs().map(|k| features.marks(k) & mark != 0).collect());
+        t.surface = Some(pairs().map(|k| group_name(features.surface(k))).collect());
+        t.toll = marked(TOLL);
+        t.ferry = marked(FERRY);
+        t.unpaved = marked(UNPAVED);
     }
     Ok(t)
 }

@@ -231,6 +231,9 @@ street_network_to_sf <- function(network) {
 #' other columns are the same either way. Printing a network says whether
 #' it has street names.
 #'
+#' The columns from `surface` to `unpaved` are there only on a network built
+#' with `build_network(road_features = TRUE)`.
+#'
 #' An itinerary lists the edges it starts and ends on, which it travels
 #' only in part, and of a roundabout the first edge travelled alone, so the
 #' lengths given here do not add up to its distance.
@@ -270,7 +273,20 @@ street_network_to_sf <- function(network) {
 #'     trunk roads are `"OTHER"`);
 #'   * `roundabout`: whether the way is a roundabout;
 #'   * `ramp`: whether the way is a ramp (a `highway` that ends in `_link`);
-#'   * `length_m`: the length of the edge in metres.
+#'   * `length_m`: the length of the edge in metres;
+#'   * `surface`, only on a network built with `road_features = TRUE`, as the
+#'     three below: what the street is made of, by its `surface` tag (the
+#'     worst of several values) or, without one, its `tracktype`: from the best
+#'     to the worst `"paved"`, `"rough_paved"`, `"cobble"`, `"compacted"`,
+#'     `"gravel"`, `"earth"` or `"soft"`, the names of the `surface_speeds` of
+#'     [build_network()]. `NA` where the tags do not say it, and for ferries
+#'     and connectors;
+#'   * `toll`, `ferry`, `unpaved`: whether the street has a toll, is a ferry
+#'     and is unpaved, which the argument `avoid` of [driving_directions()]
+#'     goes by. A street is unpaved when its `surface` is `"compacted"` or
+#'     worse and also, with a `surface` of `NA`, when it was taken for unpaved
+#'     by its class and the streets around it (the section "Tolls, ferries and
+#'     unpaved streets" of [build_network()] has the rule).
 #'
 #'   A text is `NA` where the way does not have the tag.
 #'

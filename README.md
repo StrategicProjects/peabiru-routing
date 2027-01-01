@@ -133,7 +133,8 @@ crossed South America from the Atlantic to the Andes.
 - **Tolls, ferries and unpaved streets** (not yet in a release): on a network
   built with `road_features = TRUE`, `avoid = c("toll", "ferry", "unpaved")`
   keeps driving directions and car itineraries off any of them, and the results
-  have the metres of each. `surface_speeds = TRUE` slows cars down on gravel,
+  have the metres of each; `street_edges()` gives the surface of each street.
+  `surface_speeds = TRUE` slows cars down on gravel,
   earth and other bad surfaces.
 - **Map matching** (not yet in a release): `match_trace()` finds the
   streets that lines and GPS traces (GPX, KML, GeoJSON, CSV or tables of

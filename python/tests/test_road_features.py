@@ -141,6 +141,37 @@ def test_a_matched_trace_has_the_metres_too(marked):
     assert (x["not_avoided"] == "").all()
 
 
+def test_street_edges_has_the_surface_and_the_marks(river, marked):
+    want = pd.read_csv(DATA / "river_street_edges.csv", dtype=str, keep_default_na=False)
+    ids = want["edge_id"].astype(int).tolist()
+    x = peabiru.street_edges(marked, ids)
+    assert list(x.columns[11:]) == ["length_m", "surface", *ALL]
+    assert [str(t) for t in x[["surface", *ALL]].dtypes] == ["object", "bool", "bool", "bool"]
+    for column in x.columns:
+        if str(x[column].dtype) == "bool":
+            assert x[column].map({True: "true", False: "false"}).tolist() == want[column].tolist()
+        elif str(x[column].dtype) == "object":
+            assert x[column].tolist() == [v or None for v in want[column]]
+        else:
+            assert x[column].tolist() == want[column].astype(x[column].dtype).tolist()
+    by_name = x.set_index("name")[["surface", *ALL]]
+    assert by_name.loc["River Bridge"].tolist() == ["paved", True, False, False]
+    assert by_name.loc["River Ferry"].tolist() == [None, False, True, False]
+    # taken for unpaved, with nothing said of its surface
+    assert by_name.loc["Farm Lane"].tolist() == [None, False, False, True]
+    # no edge, and the columns all the same
+    none = peabiru.street_edges(marked, [])
+    assert none.shape == (0, 16) and [str(t) for t in none.dtypes] == [str(t) for t in x.dtypes]
+    # they do not need the names
+    with pytest.warns(UserWarning, match="without street names"):
+        unnamed = peabiru.street_edges(river(), ids)
+    pd.testing.assert_frame_equal(unnamed[["surface", *ALL]], x[["surface", *ALL]])
+    # and are not there on a network without road features
+    plain = peabiru.street_edges(river(road_features=False, street_names=True), [0, 14, 28, 392, 394])
+    some = peabiru.street_edges(marked, [0, 14, 28, 392, 394])
+    pd.testing.assert_frame_equal(plain, some.drop(columns=["surface", *ALL]))
+
+
 def test_a_network_without_them_gives_the_tables_it_gave(river, steps, trips):
     plain = river(road_features=False, street_names=True)
     assert plain.info()["road_features"] is False
