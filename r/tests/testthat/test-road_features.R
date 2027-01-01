@@ -183,6 +183,7 @@ test_that("avoid is checked", {
 })
 
 test_that("surface_speeds is checked", {
+  expect_identical(assign_surface_speeds(list(gravel = 0.5, bad = 3L)), c(gravel = 0.5, bad = 3))
   bad <- list(
     list(NA, "surface_speeds"), list("yes", "Must be TRUE, FALSE or a named numeric vector"),
     list(0.5, "Must be TRUE, FALSE or a named"), list(numeric(), "Must be TRUE, FALSE or a named"),
@@ -190,7 +191,12 @@ test_that("surface_speeds is checked", {
     list(c(gravel = 5), "gravel must be a factor above 0 and up to 1, not 5"),
     list(c(gravel = NA_real_), "gravel must be a factor"),
     list(c(earth = 0), "earth must be a factor"), list(c(bad = 0), "bad must be a speed above 0"),
-    list(c(bad = 3, bad = 4), "\"bad\" more than once"), list(NULL, "surface_speeds")
+    list(c(bad = 3, bad = 4), "\"bad\" more than once"), list(NULL, "surface_speeds"),
+    # a list has the same values, and R would make numbers of these
+    list(list(gravel = 0.5, bad = TRUE), "Must be TRUE, FALSE or a named numeric vector"),
+    list(list(gravel = 0.5, bad = factor("a")), "Must be TRUE, FALSE or a named numeric"),
+    list(list(gravel = 0.5, bad = "3"), "Must be TRUE, FALSE or a named numeric vector"),
+    list(list(gravel = 5), "gravel must be a factor above 0 and up to 1, not 5")
   )
   for (case in bad) {
     expect_error(river(surface_speeds = case[[1]]), case[[2]])

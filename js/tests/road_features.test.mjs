@@ -161,6 +161,7 @@ test("surfaceSpeeds and roadFeatures are checked", async () => {
     [{ gravel: NaN }, /gravel must be a factor/],
     [{ gravel: "much" }, /gravel must be a factor/],
     [{ earth: 0 }, /earth must be a factor/],
+    [{ gravel: 0.5, bad: true }, /bad must be a speed above 0/],
     [{ veryBad: 0 }, /veryBad must be a speed above 0/],
     [{ veryBad: 3, very_bad: 4 }, /"veryBad" more than once/],
   ]) {

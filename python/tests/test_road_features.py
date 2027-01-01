@@ -212,6 +212,7 @@ def test_avoid_is_checked(steps, trips, network, points):
     ({"gravel": math.nan}, "gravel must be a factor"),
     ({"gravel": "much"}, "gravel must be a factor"),
     ({"earth": 0}, "earth must be a factor"),
+    ({"gravel": 0.5, "bad": True}, "bad must be a speed above 0"),
     ({"bad": 0}, "bad must be a speed above 0"),
 ])
 def test_surface_speeds_is_checked(river, value, message):

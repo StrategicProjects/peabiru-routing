@@ -371,7 +371,8 @@ assign_surface_speeds <- function(x) {
     assert_flag(x, "surface_speeds")
     return(if (x) numeric() else NULL)
   }
-  if (is.list(x) && all(lengths(x) == 1)) x <- unlist(x)
+  # of a list each value, before unlist() makes a number of TRUE or of a factor
+  if (is.list(x) && all(lengths(x) == 1) && all(vapply(x, is.numeric, NA))) x <- unlist(x)
   if (!is.numeric(x) || length(x) == 0 || is.null(names(x))) {
     fail_assert("surface_speeds",
                 "Must be TRUE, FALSE or a named numeric vector of the values to replace")
