@@ -115,7 +115,9 @@ fn features_of(features: &[core::RoadFeature]) -> HashSet<RoadFeature> {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RouteOptions {
     /// The longest drive, in minutes, from 1 to 10,080 (a week, the default,
-    /// which cuts no route). A longer one is the error `NoRoute`.
+    /// which cuts no route). A longer one is the error `NoRoute`. The way
+    /// between the two points and their streets, on foot at 3.6 km/h, counts
+    /// here, though it is not in `Route.duration`.
     #[uniffi(default = 10080)]
     pub maximum_minutes: u32,
     /// What the route is to keep off, on a network built with
@@ -300,9 +302,9 @@ pub struct Maneuver {
     pub destination_ref: Option<String>,
     /// The number of the junction or of the motorway exit.
     pub junction_ref: Option<String>,
-    /// Metres from this maneuver to the next, whole; 0 for the last.
+    /// Metres driven from this maneuver to the next, whole; 0 for the last.
     pub distance: f64,
-    /// Seconds from this maneuver to the next, whole; 0 for the last.
+    /// Seconds driven from this maneuver to the next, whole; 0 for the last.
     pub duration: f64,
     /// Metres of that distance with a toll, whole; `nil` on a network built without
     /// `--road-features`, as the two that follow.
@@ -362,7 +364,9 @@ fn told(rows: Vec<core::Maneuver>) -> (Vec<Maneuver>, Vec<Coordinate>) {
 /// The fastest way by car between two points.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct Route {
-    /// Seconds, whole, at the speeds of the network, without traffic.
+    /// Seconds driven, whole, at the speeds of the network, without traffic:
+    /// those of the maneuvers. The way between the two points and their
+    /// streets is not in them, nor is it in the metres.
     pub duration: f64,
     /// Metres driven, whole.
     pub distance: f64,

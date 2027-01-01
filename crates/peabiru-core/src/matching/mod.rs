@@ -18,7 +18,7 @@ mod tests;
 mod thresholds;
 mod xml;
 
-use crate::guidance::path::{PathEnd, PathStep, StreetPath};
+use crate::guidance::path::{PathStep, StreetPath};
 use crate::guidance::{check_names, directions_along, Maneuver};
 use crate::itinerary::geom::{java_round, line_length_raw, without_repeats, Line};
 use crate::itinerary::wkt;
@@ -26,7 +26,6 @@ use crate::street::p2p::on_edges::drive_steps;
 use crate::street::{Mode, StreetNetwork};
 use crate::{CancelToken, RouteError};
 use hidden::{drives, Drive, Rules};
-use places::Place;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A line, or the points of a GPS trace, to match to the streets with
@@ -396,14 +395,10 @@ fn matched(
     }
 }
 
-/// The drive as a path along the streets, with nothing on foot at its ends.
+/// The drive as a path along the streets.
 fn path_of(net: &StreetNetwork, drive: &Drive) -> StreetPath {
     let (from_mm, to_mm) = drive.ends_mm(net);
     let steps = drive_steps(net, &drive.edges, from_mm, to_mm);
-    let end = |place: &Place| PathEnd {
-        split: place.split(net),
-        off_street_s: 0,
-    };
     StreetPath {
         steps: drive
             .edges
@@ -411,7 +406,7 @@ fn path_of(net: &StreetNetwork, drive: &Drive) -> StreetPath {
             .zip(steps)
             .map(|(&edge, (seconds, mm))| PathStep { edge, seconds, mm })
             .collect(),
-        origin: end(&drive.start),
-        destination: end(&drive.end),
+        origin: drive.start.split(net),
+        destination: drive.end.split(net),
     }
 }

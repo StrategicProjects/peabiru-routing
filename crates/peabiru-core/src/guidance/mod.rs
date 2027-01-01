@@ -43,10 +43,12 @@ pub struct DrivingParams {
     /// Longest drive in minutes (default 120).
     pub max_car_time: i32,
     /// Trip limit in whole minutes (default 120); the lower of the two
-    /// limits counts.
+    /// limits counts. Both are of the time from point to point, with the
+    /// stretches between the points and the streets, which are in no
+    /// [`Maneuver::duration`].
     pub max_trip_duration: i32,
     /// Walking speed, km/h (default 3.6), of the stretches between the
-    /// points and the streets.
+    /// points and the streets. They count for the limits alone.
     pub walk_speed: f64,
     /// The bearing the car has at each origin, one element per origin (`None`
     /// for one that is not known), or empty, the default, for none of them.
@@ -350,10 +352,9 @@ pub struct Maneuver {
     /// what is rounded, so that the values of a pair add up to the whole
     /// length driven, rounded.
     pub distance: i32,
-    /// Seconds from this maneuver to the next, the turn at this one
-    /// included, 0 for the last. The seconds on foot between the origin and
-    /// its street are in the first maneuver, and those between the
-    /// destination and its street in the last one before `arrive`.
+    /// Seconds driven from this maneuver to the next, the turn at this one
+    /// included; 0 for the last. Those between the points and the streets are
+    /// not counted, as their metres are not.
     pub duration: i32,
     /// Of the metres of [`distance`](Self::distance), those on streets with
     /// a toll, on ferries and on unpaved streets (a street may be more than

@@ -487,8 +487,8 @@ fn a_destination_that_cannot_be_reached() {
     let last = |rows: &[Maneuver]| rows[rows.len() - 1].name.clone().unwrap();
     assert_eq!((&last(&long)[..], &last(&short)[..]), ("Única", "Rua Sul"));
     assert!(metres(&long) > 10_000 && metres(&short) == 130, "{short:?}");
-    // the walk from the street is counted, and is in the limit too
-    assert!(seconds(&short) > 20 + 130 / 14);
+    // what is driven, without the 20 m on foot from the street
+    assert!((130 / 14..20).contains(&seconds(&short)), "{short:?}");
     let made = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
     net.car_hierarchy = Some(std::sync::Arc::new(made.0));
     for (minutes, want) in [(120, &long), (10, &short)] {

@@ -112,7 +112,7 @@ fn the_lines_of_itineraries_give_their_edges_back() {
 }
 
 /// The line of the directions of a trip, matched, is as long as they say and
-/// takes their time, but for the seconds on foot at its ends.
+/// takes their time.
 #[test]
 fn a_matched_line_takes_the_time_of_its_trip() {
     let Some(dir) = crate::sample_data::spo() else {
@@ -123,9 +123,7 @@ fn a_matched_line_takes_the_time_of_its_trip() {
     let network = crate::build_from_dir(dir, &build).unwrap();
     let net = network.street();
     let points = scattered(net, 600);
-    let mut p = crate::DrivingParams::default();
-    // the points are up to 1.6 km from the streets: nothing at this speed
-    p.walk_speed = 5000.0;
+    let p = crate::DrivingParams::default();
     let trips =
         crate::guidance::driving_directions(net, &points[..300], &points[300..], &p).unwrap();
     let (mut compared, mut turns) = (0, 0);

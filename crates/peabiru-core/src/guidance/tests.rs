@@ -4,12 +4,14 @@
 mod bearing;
 pub(crate) mod osrm;
 
-use super::path::{PathEnd, PathStep};
+use super::path::PathStep;
 use super::*;
 use crate::itinerary::detailed_itineraries_noted;
+use crate::itinerary::geom::off_street_s;
 use crate::osm::pbf::{Extract, Member, MemberKind, Relation, Tags, Way};
 use crate::street::build::network_from_extract_with;
 use crate::street::link::{find_split, find_split_driving, Split};
+use crate::street::p2p::Req;
 
 /// A place in metres east and north of (0, 0).
 pub(crate) type At = (f64, f64);
@@ -180,20 +182,17 @@ impl Town {
             let (fixed_lat, fixed_lon) = fixed(p);
             let at_first = net.pair_from[k] as usize == vertex(p);
             let length = net.pair_length_mm[k];
-            PathEnd {
-                split: Split {
-                    edge: 2 * k as u32,
-                    vertex0: net.pair_from[k],
-                    vertex1: net.pair_to[k],
-                    distance0_mm: if at_first { 0 } else { length },
-                    distance1_mm: if at_first { length } else { 0 },
-                    distance_to_edge_mm: 0,
-                    // every street is a single straight line
-                    seg: 0,
-                    fixed_lat,
-                    fixed_lon,
-                },
-                off_street_s: 0,
+            Split {
+                edge: 2 * k as u32,
+                vertex0: net.pair_from[k],
+                vertex1: net.pair_to[k],
+                distance0_mm: if at_first { 0 } else { length },
+                distance1_mm: if at_first { length } else { 0 },
+                distance_to_edge_mm: 0,
+                // every street is a single straight line
+                seg: 0,
+                fixed_lat,
+                fixed_lon,
             }
         };
         let path = StreetPath {
@@ -235,17 +234,27 @@ fn meets_the_same(net: &StreetNetwork, (lat, lon): (f64, f64)) -> bool {
     find_split(net, lat, lon, Mode::Car, links) == find_split_driving(net, lat, lon, links)
 }
 
-/// The durations of the rows are the itinerary's, when both have the same
-/// ends.
+/// Seconds on foot, at the walking speed of `p`, between a point and its
+/// street, which meet at `split`.
+fn off_the_street(split: &Split, p: &DrivingParams) -> i32 {
+    off_street_s(split, Req::new(p.walk_speed, 12.0, 2).walk)
+}
+
+/// The durations of the rows, and the seconds between the two points and
+/// their streets, are the itinerary's, when both have the same ends.
 fn assert_adds_up(net: &StreetNetwork, from: At, to: At, rows: &[Maneuver]) {
     if ![from, to].iter().all(|&p| meets_the_same(net, degrees(p))) {
         return;
     }
-    let p = DrivingParams::default().itinerary();
-    let (its, _) =
-        detailed_itineraries_noted(net, None, &[degrees(from)], &[degrees(to)], &p).unwrap();
+    let p = DrivingParams::default();
+    let (o, d) = (degrees(from), degrees(to));
+    let (its, _) = detailed_itineraries_noted(net, None, &[o], &[d], &p.itinerary()).unwrap();
     let seconds: i32 = rows.iter().map(|m| m.duration).sum();
-    assert_eq!(seconds, its[0][0].total_duration_s);
+    let off = [o, d].map(|(lat, lon)| {
+        let split = find_split_driving(net, lat, lon, &mut Vec::new()).unwrap();
+        off_the_street(&split, &p)
+    });
+    assert_eq!(seconds + off[0] + off[1], its[0][0].total_duration_s);
 }
 
 const RES: &str = "highway=residential|name=";
@@ -1014,24 +1023,62 @@ fn a_trip_that_starts_at_a_junction() {
     }
 }
 
-/// The seconds between a point and its street are in the durations, and the
-/// metres are in no distance.
+/// What is between a point and its street is in no distance and in no
+/// duration: the maneuvers of two points off their streets are those of the
+/// places where they meet them. The itinerary has the seconds of both
+/// stretches, and so has the limit of the trip.
 #[test]
-fn metres_off_the_street_are_not_driven() {
+fn the_way_to_the_street_is_not_driven() {
     let t = cross("residential");
-    let near = t.drive((-200.0, 0.0), (0.0, 100.0));
-    let far = t.drive((-200.0, -36.0), (18.0, 100.0));
-    let of = |rows: &[Maneuver]| -> Vec<(i32, i32)> {
-        rows.iter().map(|m| (m.distance, m.duration)).collect()
+    let net = t.network(true);
+    let (near, far) = (
+        [(200.0, 0.0), (0.0, 100.0)],
+        [(200.0, 150.0), (80.0, 100.0)],
+    );
+    let p = DrivingParams::default();
+    let rows = |[from, to]: [At; 2], p: &DrivingParams| {
+        let rows = driving_directions(&net, &[degrees(from)], &[degrees(to)], p).unwrap();
+        rows.into_iter().next().unwrap()
     };
-    let (near, far) = (of(&near), of(&far));
-    // a millimetre or so short of 36 s and 18 s, whole seconds each
-    let walk = [35, 17, 0];
-    assert_eq!(near.len(), 3);
-    for k in 0..3 {
-        assert_eq!(far[k], (near[k].0, near[k].1 + walk[k]), "{far:?} {near:?}");
-    }
-    assert_eq!((far[0].0, far[1].0), (200, 100));
+    let door_to_door = |[from, to]: [At; 2]| {
+        let (from, to) = ([degrees(from)], [degrees(to)]);
+        let (its, _) = detailed_itineraries_noted(&net, None, &from, &to, &p.itinerary()).unwrap();
+        its[0][0].total_duration_s
+    };
+    let seconds = |rows: &[Maneuver]| rows.iter().map(|m| m.duration).sum::<i32>();
+
+    let told = rows(far, &p);
+    assert_eq!(told, rows(near, &p));
+    let metres: Vec<i32> = told.iter().map(|m| m.distance).collect();
+    assert_eq!(metres, [200, 100, 0]);
+    assert_eq!(seconds(&told), door_to_door(near));
+    // a millimetre or so short of 150 s and 80 s, whole seconds each
+    assert_eq!(seconds(&told) + 149 + 79, door_to_door(far));
+
+    // to the same place, nothing is driven
+    let still = rows([far[0]; 2], &p);
+    let of: Vec<_> = still
+        .iter()
+        .map(|m| (m.r#type, m.distance, m.duration))
+        .collect();
+    assert_eq!(
+        of,
+        [(ManeuverType::Depart, 0, 0), (ManeuverType::Arrive, 0, 0)]
+    );
+    assert_eq!(door_to_door([far[0]; 2]), 149 + 149);
+
+    // the limit is of the time from point to point
+    let minutes = |max_trip_duration| DrivingParams {
+        max_trip_duration,
+        ..p.clone()
+    };
+    let whole = door_to_door(far);
+    assert!(
+        seconds(&told) < 60 && (240..300).contains(&whole),
+        "{whole}"
+    );
+    assert!(rows(far, &minutes(4)).is_empty());
+    assert_eq!(rows(far, &minutes(5)), told);
 }
 
 #[test]
@@ -1192,6 +1239,7 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
     let (its, _) = detailed_itineraries_noted(net, None, &from, &to, &p.itinerary()).unwrap();
     let mut scratch = Vec::new();
     let (mut trips, mut along, mut rings, mut still, mut one_way) = (0, 0, 0, 0, 0);
+    let mut far = 0;
     for (i, (rows, its)) in all.iter().zip(&its).enumerate() {
         // the itinerary, where it has the ends of the drive
         let as_usual = meets_the_same(net, from[i]) && meets_the_same(net, to[i]);
@@ -1214,11 +1262,7 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
             .iter()
             .any(|k| matches!(k, ManeuverType::Depart | ManeuverType::Arrive)));
 
-        // the time is the leg's
         let seconds = rows.iter().map(|m| m.duration).sum::<i32>();
-        if let Some(leg) = leg {
-            assert_eq!(seconds, leg.duration_s, "pair {i}");
-        }
         assert!(rows.iter().all(|m| m.duration >= 0 && m.distance >= 0));
 
         // the lines joined are the leg's, cut where the points meet the
@@ -1294,9 +1338,14 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
             let s = &path.steps[k];
             assert!(k > 0 && k + 1 == path.steps.len() && (s.seconds, s.mm) == (0, 0));
         }
-        let off = path.origin.off_street_s + path.destination.off_street_s;
         let on = path.steps.iter().map(|s| s.seconds).sum::<i32>();
-        assert_eq!(seconds, on + off, "pair {i}");
+        assert_eq!(seconds, on, "pair {i}");
+        // with those between the points and the streets they are the leg's
+        if let Some(leg) = leg {
+            let off = [path.origin, path.destination].map(|s| off_the_street(&s, &p));
+            assert_eq!(seconds + off[0] + off[1], leg.duration_s, "pair {i}");
+            far += usize::from(off[0] > 0 && off[1] > 0);
+        }
         let degrees = |v: usize| [f64::from(net.v_lon[v]) / 1e7, f64::from(net.v_lat[v]) / 1e7];
         let corners: Vec<[f64; 2]> = path.steps[1..]
             .iter()
@@ -1362,7 +1411,7 @@ fn trips_agree_with_their_itineraries(dir: &str) -> usize {
          {rings} roundabouts"
     );
     assert!(trips > 500 && along > 100, "{trips} {along}");
-    assert!(one_way > 100, "{one_way}");
+    assert!(one_way > 100 && far > 100, "{one_way} {far}");
 
     // the same rows whatever the threads, and without the lines
     let one = DrivingParams {

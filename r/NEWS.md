@@ -15,12 +15,14 @@
   fastest car trip of each pair, one row per maneuver, with its type and
   modifier (in the words of the route steps of 'OSRM'), the exit of a
   roundabout, the name, number and destinations of the street that follows,
-  the metres driven and the seconds to the next maneuver, the bearings, and
+  the metres and the seconds driven to the next maneuver, the bearings, and
   the line between the two (an `sf`, or a table with
   `drop_geometry = TRUE`). The way is the fastest one, between the nearest
   streets that a car may use, one-way streets included;
   `detailed_itineraries()` with `mode = "CAR"`, whose points meet only streets
-  with two ways, gives the same trip where no one-way street is nearer. With
+  with two ways, gives the same trip where no one-way street is nearer. The way
+  between the points and their streets is in no distance or duration, while the
+  itineraries and `travel_time_matrix()` count it. With
   `format = "osrm"`, one JSON text per pair, in the format of a route answer of
   'OSRM'. The network must be built with `street_names = TRUE`; any other is an
   error.

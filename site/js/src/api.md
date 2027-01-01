@@ -551,9 +551,11 @@ export declare function drivingDirections(
 
 What a driver is told along the fastest car trip of each pair: one row per maneuver (depart, turn, take a ramp, leave a roundabout by its second exit, arrive), with the street that follows, the metres and seconds to the next maneuver, and the line between the two. The rows are a GeoJSON [`FeatureCollection`](#FeatureCollection) or, with `dropGeometry`, an array; pairs without a car trip have none. The network must be built with `streetNames: true`; any other is an error. Every option is in [`DrivingDirectionsOptions`](#DrivingDirectionsOptions).
 
-The way is the fastest one. Each point meets the nearest street that a car may use, one-way streets included but not motorways, tunnels and covered ways, and the car leaves a one-way street, or arrives by it, in its direction. When no trip gets to the one-way street of a destination within the time limits, the destination meets the nearest street with two ways instead. `detailedItineraries()` and the travel time matrices leave the one-way streets out: their points meet the nearest street with two ways. Where both points of a pair meet the same streets by either rule, the way is that of `detailedItineraries()` with `mode: "CAR"` and the same options, and the durations of the pair add up to the duration of that itinerary; near one-way streets the two trips can start and end on other streets and take other times.
+The way is the fastest one. Each point meets the nearest street that a car may use, one-way streets included but not motorways, tunnels and covered ways, and the car leaves a one-way street, or arrives by it, in its direction. When no trip gets to the one-way street of a destination within the time limits, the destination meets the nearest street with two ways instead. `detailedItineraries()` and the travel time matrices leave the one-way streets out: their points meet the nearest street with two ways. Where both points of a pair meet the same streets by either rule, the way is that of `detailedItineraries()` with `mode: "CAR"` and the same options; near one-way streets the two trips can start and end on other streets and take other times.
 
-The distances and the lines are of what is driven, from the place where the origin meets the street to the one where the destination does: an itinerary has the whole of its first and last street segments in its distance and line, and the metres between the points and the streets in its distance. The seconds of those two stretches, on foot at `walkSpeed`, are in the durations of the first maneuver and of the last one before `arrive`; their metres are not counted.
+The distances, the durations and the lines are of what is driven: the metres and the seconds along the streets, from the place where the origin meets its street to the one where the destination meets its own. The way between each point and its street is in none of them, so that from a point to itself there are 0 m and 0 s. `detailedItineraries()` and `travelTimeMatrix()` do count it, on foot at `walkSpeed`, so their times are longer for points away from a street. An itinerary also has its metres in the distance, and the whole of its first and last street segments in its distance and line.
+
+The limits `maxTripDuration` and `maxCarTime` are of the time from point to point, the way to the streets included: a pair may have no rows though what would be driven takes less than the limit.
 
 A junction gets a maneuver when there is something to say: not at a bend where no other street meets, nor where the way goes on as anyone would expect, as along a road that a ramp leaves. Where other streets meet and a car may take none of them, only a turn of more than 40 degrees is told. The ramps are those of motorways and trunk roads (`motorway_link`, `trunk_link`); the links of lesser roads are streets like others. Junctions a few metres apart that a driver takes for one (a slip lane, the two carriageways of a divided road, two side streets not quite in front of each other) get one maneuver or none. A street that changes name with no turn is told when the new one is followed for 200 m or more, and not when the road keeps its number. Nothing is told at a junction less than 1 m from where the drive starts or ends.
 
@@ -588,7 +590,7 @@ Options of `drivingDirections()`.
 - `departureDatetime?: DateTime | null`: The current time by default. The times of a car do not depend on it: it is checked and changes nothing else.
 - `maxCarTime?: number`: Longest drive in minutes; `Infinity` (default) means the trip limit.
 - `maxTripDuration?: number`: The longest trip, in whole minutes (default 120).
-- `walkSpeed?: number`: Walking speed between the points and the streets, km/h (default 3.6).
+- `walkSpeed?: number`: Walking speed between the points and the streets, km/h (default 3.6). It counts for the time limits alone: that way is in no `distance` or `duration`.
 - `allToAll?: boolean`: Route from every origin to every destination (default false: pair them row by row, a single origin or destination repeated to match the other).
 - `newCarspeeds?: ScenarioTable | GeoJsonFeatureCollection | null`: A scenario of car speeds (default null), as in [`RoutingOptions`](#RoutingOptions).
 - `carspeedScale?: number`: The factor for the car speeds of the edges `newCarspeeds` leaves out, at least 0 (default 1).
@@ -652,7 +654,7 @@ Also takes every option of [`RoadFeatureMetres`](#RoadFeatureMetres).
 - `destination_ref: string | null`: The numbers of the roads it leads to.
 - `junction_ref: string | null`: The number of the exit.
 - `distance: number`: Metres driven from this maneuver to the next, 0 for the last.
-- `duration: number`: Seconds from this maneuver to the next, 0 for the last.
+- `duration: number`: Seconds driven from this maneuver to the next, 0 for the last.
 - `bearing_before: number | null`: The bearing the junction is reached by, degrees from north (0 to 359); null before the first maneuver.
 - `bearing_after: number | null`: The bearing it is left by; null after the last maneuver.
 - `lon: number`: Where it happens.
@@ -711,8 +713,8 @@ export interface OsrmRoute
 
 The route of an [`OsrmAnswer`](#OsrmAnswer), with one leg whose steps are the maneuvers.
 
-- `distance: number`: Metres.
-- `duration: number`: Seconds.
+- `distance: number`: Metres driven.
+- `duration: number`: Seconds driven.
 - `weight: number`: The seconds again.
 - `weight_name: "duration"`
 - `geometry: string | { type: "LineString"; coordinates: [number, number][] }`: A string (`"polyline6"`, `"polyline"`) or a GeoJSON LineString, by the option `geometry`.

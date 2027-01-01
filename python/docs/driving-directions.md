@@ -21,7 +21,7 @@ print(steps[["type", "modifier", "name", "destination", "distance", "duration"]]
 
 ```text
         type      modifier                             name                                                destination  distance  duration
-0     depart          None              Viaduto do Glicério  Alternativa Radial Leste;Brás;Parque Dom Pedro;Zona Norte       351        33
+0     depart          None              Viaduto do Glicério  Alternativa Radial Leste;Brás;Parque Dom Pedro;Zona Norte       351        26
 1   new name      straight              Viaduto 31 de Março                                                       None       609        49
 2       turn   slight left                             None                                Elevado;Zona Sul;Zona Oeste       133        10
 3   new name      straight        Viaduto Antônio Nakashima                                                       None       368        33
@@ -38,7 +38,7 @@ print(steps[["type", "modifier", "name", "destination", "distance", "duration"]]
 14      turn          left               Rua Major Quedinho                                                       None       177        46
 15      turn         right                Rua Santo Antônio                                                       None       356        45
 16      turn         right                             None                                                       None       208        32
-17      turn          left                             None                                                       None       195        93
+17      turn          left                             None                                                       None       195        51
 18    arrive          None                Rua Santo Antônio                                                       None         0         0
 ```
 
@@ -84,13 +84,18 @@ destination meets the nearest street with two ways instead.
 `detailed_itineraries()` and the travel time matrices leave the one-way streets
 out: their points meet the nearest street with two ways. Where both points of a
 pair meet the same streets by either rule, the way is that of
-`detailed_itineraries()` with `mode="CAR"`, and the durations of the pair add
-up to the duration of that itinerary; near one-way streets the two trips can
-start and end on other streets and take other times.
+`detailed_itineraries()` with `mode="CAR"`; near one-way streets the two
+trips can start and end on other streets and take other times.
 
-The distances and the lines are of what is driven, from where the origin meets
-the street to where the destination does. What gets a maneuver and what does
-not is in the notes of [`driving_directions()`][peabiru.driving_directions].
+The distances, the durations and the lines are of what is driven: the metres
+and the seconds along the streets, from where the origin meets its street to
+where the destination meets its own. The way between each point and its street
+is in none of them. `detailed_itineraries()` and the travel time matrices do
+count it, on foot at `walk_speed`, so their times are longer for points away
+from a street. `max_trip_duration` is a limit for that longer time.
+
+What gets a maneuver and what does not is in the notes of
+[`driving_directions()`][peabiru.driving_directions].
 For the directions along a GPS trace or a line, see [Map
 matching](map-matching.md).
 
@@ -281,7 +286,7 @@ print(seconds(every), seconds(slower))
 ```
 
 ```text
-632 678
+583 629
 ```
 
 ## The format of OSRM
@@ -303,7 +308,7 @@ print(json.dumps(route["legs"][0]["steps"][1]["maneuver"], indent=2))
 ```
 
 ```text
-Ok 5342 633 Viaduto 31 de Março, Avenida Radial Leste-Oeste
+Ok 5342 584 Viaduto 31 de Março, Avenida Radial Leste-Oeste
 {
   "location": [
     -46.6267876,

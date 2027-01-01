@@ -79,7 +79,7 @@ let route = try await network.route(
     from: Coordinate(here.coordinate),
     to: Coordinate(latitude: -33.0472, longitude: -71.6127),
     bearing: Bearing(here))
-print(route.distance, route.duration)       // metres, seconds
+print(route.distance, route.duration)       // metres, seconds driven on the streets
 for (i, m) in route.maneuvers.enumerated() {
     print(m.type, m.modifier as Any, m.name ?? "", m.distance, route.line(after: i).count)
 }

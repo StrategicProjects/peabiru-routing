@@ -91,7 +91,7 @@ test("workers give the same directions, and can be stopped", async () => {
   }
 });
 
-test("the durations are those of the car itineraries with the same ends", async () => {
+test("with the way to the streets the durations are those of the car itineraries with the same ends", async () => {
   const net = await namedNetwork();
   const options = { allToAll: true, dropGeometry: true, walkSpeed: 5 };
   const rows = await peabiru.drivingDirections(net, pts, pts, options);
@@ -110,19 +110,26 @@ test("the durations are those of the car itineraries with the same ends", async 
     const i = snap.point_id.indexOf(id);
     return Math.abs(r.lon - snap.snap_lon[i]) < 2e-7 && Math.abs(r.lat - snap.snap_lat[i]) < 2e-7;
   };
+  // the seconds are those driven; an itinerary has those on foot between the
+  // points and the streets too, whole at each end
+  const walk = (id) => Math.floor(snap.distance[snap.point_id.indexOf(id)] / (5 / 3.6));
   let same = 0;
   let most = 0;
+  let longest = 0;
   for (const t of trips) {
     const { seconds, first, last } = drives.get(`${t.from_id} ${t.to_id}`);
-    const off = Math.abs(seconds / 60 - t.total_duration);
+    const walked = walk(t.from_id) + walk(t.to_id);
+    const off = Math.abs((seconds + walked) / 60 - t.total_duration);
     if (usual(t.from_id, first) && usual(t.to_id, last)) {
       same += 1;
+      longest = Math.max(longest, walked);
       assert.ok(off <= 0.0501);
     } else {
       most = Math.max(most, off);
     }
   }
   assert.equal(same, 25);
+  assert.equal(longest, 66);
   assert.ok(most > 1);
 });
 

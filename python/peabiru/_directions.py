@@ -145,17 +145,23 @@ def driving_directions(
     the nearest street with two ways. Where both points of a pair meet the
     same streets by either rule, the way is that of
     [`detailed_itineraries()`][peabiru.detailed_itineraries] with
-    ``mode="CAR"`` and the same arguments, and the durations of the pair add
-    up to the duration of that itinerary; near one-way streets the two trips
+    ``mode="CAR"`` and the same arguments; near one-way streets the two trips
     can start and end on other streets and take other times.
 
-    The distances and the lines are of what is driven, from the place where
-    the origin meets the street to the one where the destination does: an
-    itinerary has the whole of its first and last street segments in its
-    distance and line, and the metres between the points and the streets in
-    its distance. The seconds of those two stretches, on foot at
-    ``walk_speed``, are in the durations of the first maneuver and of the last
-    one before ``arrive``; their metres are not counted.
+    The distances, the durations and the lines are of what is driven: the
+    metres and the seconds along the streets, from the place where the origin
+    meets its street to the one where the destination meets its own. The way
+    between each point and its street is in none of them, so that from a point
+    to itself there are 0 m and 0 s.
+    [`detailed_itineraries()`][peabiru.detailed_itineraries] and
+    [`travel_time_matrix()`][peabiru.travel_time_matrix] do count it, on foot
+    at ``walk_speed``, so their times are longer for points away from a
+    street. An itinerary also has its metres in the distance, and the whole of
+    its first and last street segments in its distance and line.
+
+    The limits ``max_trip_duration`` and ``max_car_time`` are of the time from
+    point to point, the way to the streets included: a pair may have no rows
+    though what would be driven takes less than the limit.
 
     Parameters
     ----------
@@ -173,7 +179,9 @@ def driving_directions(
     max_car_time, max_trip_duration, new_carspeeds, carspeed_scale, n_threads, verbose, progress
         As in [`travel_time_matrix()`][peabiru.travel_time_matrix].
     walk_speed : float, default 3.6
-        Walking speed in km/h between the points and the streets.
+        Walking speed in km/h between the points and the streets. It counts
+        for the time limits alone: that way is in no ``distance`` or
+        ``duration``.
     all_to_all : bool, default False
         Whether to route from every origin to every destination.
     drop_geometry : bool, default False
@@ -220,7 +228,7 @@ def driving_directions(
           it leads, the numbers of the roads it leads to and the number of
           the exit, as in [`street_edges()`][peabiru.street_edges];
           ``None`` where it has none;
-        - ``distance``, ``duration``: the metres driven and the seconds
+        - ``distance``, ``duration``: the metres and the seconds driven
           from this maneuver to the next, 0 for the last;
         - ``bearing_before``, ``bearing_after``: the bearings the junction
           is reached and left by, degrees from north (0 to 359); missing

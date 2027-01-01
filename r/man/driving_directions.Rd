@@ -49,7 +49,8 @@ whole trip. \code{Inf}, the default, leaves only \code{max_trip_duration}.}
 minutes. Defaults to 120.}
 
 \item{walk_speed}{A number. Walking speed in km/h between the points and
-the streets. Defaults to 3.6.}
+the streets. Defaults to 3.6. It counts for the time limits alone: that
+way is in no \code{distance} or \code{duration}.}
 
 \item{all_to_all}{A logical. Whether to route from every origin to
 every destination (\code{TRUE}) or pair them row by row (\code{FALSE}, the
@@ -124,7 +125,7 @@ name of the street after the maneuver (for a roundabout, of the
 street taken out of it), its number, where it leads, the numbers of
 the roads it leads to and the number of the exit, as in
 \code{\link[=street_edges]{street_edges()}}; \code{NA} where it has none;
-\item \code{distance}, \code{duration}: the metres driven and the seconds from this
+\item \code{distance}, \code{duration}: the metres and the seconds driven from this
 maneuver to the next, 0 for the last;
 \item \code{bearing_before}, \code{bearing_after}: the bearings the junction is
 reached and left by, degrees from north (0 to 359); \code{NA} before the
@@ -165,17 +166,22 @@ instead. \code{\link[=detailed_itineraries]{detailed_itineraries()}} and the tra
 one-way streets out: their points meet the nearest street with two ways.
 Where both points of a pair meet the same streets by either rule, the way is
 that of \code{\link[=detailed_itineraries]{detailed_itineraries()}} with \code{mode = "CAR"} and the same
-arguments, and the durations of the pair add up to the duration of that
-itinerary; near one-way streets the two trips can start and end on other
+arguments; near one-way streets the two trips can start and end on other
 streets and take other times.
 
-The distances and the lines are of what is driven, from the place where the
-origin meets the street to the one where the destination does: an itinerary
-has the whole of its first and last street segments in its distance and
-line, and the metres between the points and the streets in its distance.
-The seconds of those two stretches, on foot at \code{walk_speed}, are in the
-durations of the first maneuver and of the last one before \code{arrive}; their
-metres are not counted.
+The distances, the durations and the lines are of what is driven: the
+metres and the seconds along the streets, from the place where the origin
+meets its street to the one where the destination meets its own. The way
+between each point and its street is in none of them, so that from a point
+to itself there are 0 m and 0 s. \code{\link[=detailed_itineraries]{detailed_itineraries()}} and
+\code{\link[=travel_time_matrix]{travel_time_matrix()}} do count it, on foot at \code{walk_speed}, so their times
+are longer for points away from a street. An itinerary also has its metres
+in the distance, and the whole of its first and last street segments in its
+distance and line.
+
+The limits \code{max_trip_duration} and \code{max_car_time} are of the time from point
+to point, the way to the streets included: a pair may have no rows though
+what would be driven takes less than the limit.
 
 A junction gets a maneuver when there is something to say: not at a bend
 where no other street meets, nor where the way goes on as anyone would

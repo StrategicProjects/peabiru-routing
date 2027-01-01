@@ -41,13 +41,18 @@ destination meets the nearest street with two ways instead.
 `detailedItineraries()` and the travel time matrices leave the one-way streets
 out: their points meet the nearest street with two ways. Where both points of a
 pair meet the same streets by either rule, the way is that of
-`detailedItineraries()` with `mode: "CAR"`, and the durations of the pair add
-up to the duration of that itinerary; near one-way streets the two trips can
-start and end on other streets and take other times.
+`detailedItineraries()` with `mode: "CAR"`; near one-way streets the two
+trips can start and end on other streets and take other times.
 
-The distances and the lines are of what is driven, from where the origin meets
-the street to where the destination does. For the directions along a GPS trace
-or a line, see [Map matching](map-matching.md).
+The distances, the durations and the lines are of what is driven: the metres
+and the seconds along the streets, from where the origin meets its street to
+where the destination meets its own. The way between each point and its street
+is in none of them. `detailedItineraries()` and the travel time matrices do
+count it, on foot at `walkSpeed`, so their times are longer for points away
+from a street. `maxTripDuration` is a limit for that longer time.
+
+For the directions along a GPS trace or a line, see
+[Map matching](map-matching.md).
 
 ## Large networks
 

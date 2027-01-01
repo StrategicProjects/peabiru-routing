@@ -122,7 +122,7 @@ def test_the_osrm_format_is_the_text_of_the_command_line(way):
     assert way(format="osrm", geometry="polyline")["osrm"].iloc[0] != x["osrm"].iloc[0]
 
 
-def test_the_durations_are_those_of_the_car_itineraries_with_the_same_ends(named):
+def test_with_the_way_to_the_streets_the_durations_are_those_of_the_car_itineraries(named):
     pts = peabiru.sample_points()
     options = dict(all_to_all=True, drop_geometry=True, walk_speed=5, n_threads=2)
     x = peabiru.driving_directions(named, pts, pts, **options)
@@ -141,7 +141,12 @@ def test_the_durations_are_those_of_the_car_itineraries_with_the_same_ends(named
 
     same = usual(trips["from_id"], pairs.head(1)) & usual(trips["to_id"], pairs.tail(1))
     assert same.sum() == 25
-    off = np.abs(seconds.to_numpy() / 60 - trips["total_duration"].to_numpy())
+    # the seconds are those driven; an itinerary has those on foot between the
+    # points and the streets too, whole at each end
+    walk = np.floor(snap["distance"] / (5 / 3.6))
+    walk = walk.loc[trips["from_id"]].to_numpy() + walk.loc[trips["to_id"]].to_numpy()
+    assert walk[same].max() == 66
+    off = np.abs((seconds.to_numpy() + walk) / 60 - trips["total_duration"].to_numpy())
     assert off[same].max() <= 0.0501
     assert off[~same].max() > 1
 

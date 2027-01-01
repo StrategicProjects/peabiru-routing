@@ -18,15 +18,9 @@ pub(crate) struct PathStep {
     pub(crate) mm: i32,
 }
 
-/// An end of a [`StreetPath`]: a point and where it meets the street.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct PathEnd {
-    pub(crate) split: Split,
-    /// Seconds on foot between the point and the street.
-    pub(crate) off_street_s: i32,
-}
-
-/// A path along the streets from an origin to a destination.
+/// A path along the streets from an origin to a destination: from the place
+/// where the one meets the street to the place where the other does, without
+/// the way between each point and its street.
 ///
 /// The first and the last step are the parts travelled of the edges the
 /// two points meet; a path with a single step runs along one edge from one
@@ -34,27 +28,24 @@ pub(crate) struct PathEnd {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct StreetPath {
     pub(crate) steps: Vec<PathStep>,
-    pub(crate) origin: PathEnd,
-    pub(crate) destination: PathEnd,
+    pub(crate) origin: Split,
+    pub(crate) destination: Split,
 }
 
 impl StreetPath {
-    /// The path of a direct trip. Its seconds, those off the street
-    /// included, are [`DirectWay::seconds`].
+    /// The path of a direct trip. Its seconds are those of
+    /// [`DirectWay::seconds`] without the two stretches off the streets.
     pub(crate) fn of(way: &DirectWay) -> StreetPath {
         let router = &way.router;
-        let end = |split: Split| PathEnd {
-            split,
-            off_street_s: off_street_s(&split, router.req.walk),
-        };
-        let (origin, destination) = (end(way.origin), end(way.destination));
+        let (origin, destination) = (way.origin, way.destination);
         // the search starts with the walk to the street
-        let mut before = (origin.off_street_s, origin.split.distance_to_edge_mm);
+        let walked = off_street_s(&origin, router.req.walk);
+        let mut before = (walked, origin.distance_to_edge_mm);
         let steps = match &way.route {
             DirectRoute::Along(a) => vec![PathStep {
                 edge: a.edge,
-                seconds: a.dur - origin.off_street_s,
-                mm: (destination.split.distance0_mm - origin.split.distance0_mm).abs(),
+                seconds: a.dur - walked,
+                mm: (destination.distance0_mm - origin.distance0_mm).abs(),
             }],
             DirectRoute::Search(last) => router
                 .path(*last)
@@ -86,7 +77,7 @@ impl StreetPath {
     /// joins or leaves the street.
     pub(crate) fn line(&self, net: &StreetNetwork, i: usize) -> Line {
         let (first, last) = (i == 0, i + 1 == self.steps.len());
-        let (o, d) = (&self.origin.split, &self.destination.split);
+        let (o, d) = (&self.origin, &self.destination);
         if first && last {
             return split_to_split_line(net, o, d);
         }
@@ -138,23 +129,19 @@ impl StreetPath {
     }
 
     /// Per junction `0..=steps.len()` of the path (0 the origin, then the
-    /// end of each step), the seconds from the origin, those on foot off the
-    /// streets included, and the metres driven, not rounded.
+    /// end of each step), the seconds and the metres driven so far, the
+    /// metres not rounded.
     pub(crate) fn progress(&self, lines: &[Line]) -> Vec<(i32, f64)> {
-        let n = self.steps.len();
-        let mut out = Vec::with_capacity(n + 1);
+        let mut out = Vec::with_capacity(self.steps.len() + 1);
         out.push((0, 0.0));
-        let mut seconds = self.origin.off_street_s;
+        let mut seconds = 0;
         let mut metres = 0.0f64;
-        for (i, (step, line)) in self.steps.iter().zip(lines).enumerate() {
+        for (step, line) in self.steps.iter().zip(lines) {
             seconds += step.seconds;
             // summed segment by segment from the start, as the length of the
             // whole line is
             for w in line.windows(2) {
                 metres += line_length_raw(w);
-            }
-            if i + 1 == n {
-                seconds += self.destination.off_street_s;
             }
             out.push((seconds, metres));
         }

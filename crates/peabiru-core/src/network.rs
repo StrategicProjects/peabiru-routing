@@ -905,17 +905,24 @@ pub fn detailed_itineraries_noted(
 /// meet the nearest street with two ways.
 /// So where both points of a pair meet the same streets by either rule, the
 /// way is that of the car itinerary of [`detailed_itineraries`] with the
-/// same parameters, and the durations of the pair add up to the duration of
-/// that itinerary; where a one-way street is nearer, the two trips have
+/// same parameters; where a one-way street is nearer, the two trips have
 /// other ends and other seconds.
 ///
-/// The distances and the lines are of what is driven, from the place where
-/// the origin meets the street to the one where the destination does,
-/// whereas an itinerary has the whole of its first and last street segments
-/// in its distance and line, and the metres between the points and the
-/// streets in its distance. The seconds of those two stretches, on foot at
-/// `p.walk_speed`, are in the durations of the first maneuver and of the
-/// last one before `arrive`; their metres are not counted.
+/// The distances, the durations and the lines are of what is driven: the
+/// metres and the seconds along the streets, from the place where the origin
+/// meets its street to the one where the destination meets its own. The way
+/// between each point and its street is in none of them, so that from a
+/// point to itself there are 0 m and 0 s. [`detailed_itineraries`] and the
+/// travel time matrices do count it, on foot at `p.walk_speed`, and their
+/// times are longer by it: those of an itinerary along the same way are the
+/// durations of the pair and the whole seconds of each of the two stretches.
+/// An itinerary also has the metres of both in its distance, and the whole of
+/// its first and last street segments in its distance and line.
+///
+/// The limits, [`DrivingParams::max_trip_duration`] and
+/// [`DrivingParams::max_car_time`], are of the time from point to point, the
+/// two stretches included: a pair may have no maneuvers though what would be
+/// driven takes less than the limit.
 ///
 /// A junction gets a maneuver when there is something to say: not at a bend
 /// where no other street meets, nor where the way goes on as anyone would
@@ -999,7 +1006,8 @@ pub fn driving_directions(
 /// one leg, whose steps are the maneuvers.
 ///
 /// - `distance` and `duration` are the metres and seconds of the maneuvers
-///   and their sums, whole numbers; `weight` is the duration.
+///   and their sums, whole numbers, all of them of what is driven; `weight`
+///   is the duration.
 /// - `geometry` is each maneuver's line, and those of the pair joined, in
 ///   the format of [`OsrmParams::geometry`](crate::OsrmParams::geometry).
 /// - `summary` has the two streets with the most metres, in the order they
@@ -1083,8 +1091,9 @@ pub fn osrm_route(maneuvers: &[Maneuver], p: &OsrmParams) -> Result<String, Rout
 /// (more than five times it and 100 m); and where the points cross a street
 /// without following it. A trace on no street at all is one gap, not an
 /// error. The distances are those driven, from the place of the first point
-/// to that of the last, and a duration is that of a car itinerary along the
-/// same way: the times of a trace are not used.
+/// to that of the last, and a duration is the seconds a car takes along the
+/// same way at the speeds of the network, turns included: the times of a
+/// trace are not used.
 ///
 /// For a line drawn along the streets, as that of an itinerary, a
 /// `gps_accuracy` of 5 or less also keeps loops and side streets of a few

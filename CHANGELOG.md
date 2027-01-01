@@ -61,9 +61,9 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   Motorways, tunnels and covered ways are not met, as in the itineraries and
   matrices.
   `detailed_itineraries()`, matrices, accessibility and isochrones go on
-  meeting the nearest street with two ways: the seconds of the directions are
-  those of the car itinerary where both points meet the same streets by either
-  rule, and near one-way streets they can differ.
+  meeting the nearest street with two ways: the way of the directions is that
+  of the car itinerary where both points meet the same streets by either rule,
+  and near one-way streets they can differ.
 - A bend where no other street meets is not told, nor is going straight on,
   nor staying on a road that a ramp leaves; ramps are the links of motorways
   and trunk roads, and those of lesser roads are streets to turn onto;
@@ -71,12 +71,15 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   none; a new street name is told when the street is followed for 200 m or
   more and does not keep its number. Nothing is told at a junction less than
   1 m from where the drive starts or ends.
-- The durations of a pair add up to that of its car itinerary. The distances
-  and lines are of what is driven, from where the origin meets the street to
-  where the destination does; the itinerary, which does not change, has the
-  whole of its first and last street segments, and the metres between the
-  points and the streets. The seconds on foot of those two stretches are in
-  the durations of the first maneuver and of the last one before `arrive`.
+- The distances, the durations and the lines are of what is driven: the metres
+  and the seconds along the streets, from where the origin meets its street to
+  where the destination meets its own, in the table and in OSRM's format. The
+  way between each point and its street is in none of them. The itinerary and
+  the travel time matrices, which do not change, count it, on foot at
+  `walk_speed`, so their times are longer for points away from a street; the
+  itinerary also has its metres, and the whole of its first and last street
+  segments. The time limits are of the time from point to point, that way
+  included.
 - The network must have street names (`BuildOptions::street_names`,
   `--street-names`); it is an error otherwise. The scenarios of car speeds
   apply.

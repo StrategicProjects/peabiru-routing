@@ -1522,8 +1522,8 @@ fn a_saved_network_stands_for_its_directory() {
 }
 
 /// Driving directions, as CSV and as GeoJSON, that take the time of the car
-/// itinerary, between points that meet no one-way street; refused on a
-/// network without street names.
+/// itinerary but for that between the points and the streets, between points
+/// that meet no one-way street; refused on a network without street names.
 #[test]
 fn directions_of_a_car_trip() {
     let od = |name: &str, row: &str| file(name, &format!("id,lon,lat\n{row}\n"));
@@ -1568,8 +1568,18 @@ fn directions_of_a_car_trip() {
         .unwrap()
         .parse()
         .unwrap();
+    // on foot from `a` to its street, and from that of `b` to it
+    let snap = |points: &str| {
+        let found = ok(&run(&[
+            "snap", SPO, "--points", points, "--mode", "CAR", "-q",
+        ]));
+        let row: Vec<&str> = found.lines().nth(1).unwrap().split(',').collect();
+        (row[5].parse::<f64>().unwrap() / (5.0 / 3.6)) as i32
+    };
+    let off = snap(&o) + snap(&d);
+    assert_eq!(off, 6);
     assert!(
-        (f64::from(seconds) / 60.0 - minutes).abs() <= 0.051,
+        (f64::from(seconds + off) / 60.0 - minutes).abs() <= 0.051,
         "{seconds} s, {minutes} min"
     );
 

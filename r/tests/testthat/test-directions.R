@@ -82,7 +82,7 @@ test_that("format = \"osrm\" gives the texts of the command line", {
   expect_false(identical(directions(format = "osrm", geometry = "polyline")$osrm, x$osrm))
 })
 
-test_that("the durations are those of the car itineraries with the same ends", {
+test_that("with the way to the streets the durations are those of the car itineraries with the same ends", {
   local_output("data.frame")
   pts <- fixture_points()
   x <- driving_directions(named_network(), pts, pts, all_to_all = TRUE,
@@ -104,7 +104,13 @@ test_that("the durations are those of the car itineraries with the same ends", {
   last <- x[!duplicated(pair, fromLast = TRUE), ]
   same <- usual(first$from_id, first) & usual(last$to_id, last)
   expect_identical(sum(same), 25L)
-  off <- abs(as.vector(rowsum(x$duration, pair, reorder = FALSE)) / 60 - trips$total_duration)
+  # the seconds are those driven; an itinerary has those on foot between the
+  # points and the streets too, whole at each end
+  seconds <- as.vector(rowsum(x$duration, pair, reorder = FALSE))
+  walk <- floor(snap$distance / (5 / 3.6))
+  walk <- walk[match(first$from_id, snap$point_id)] + walk[match(last$to_id, snap$point_id)]
+  expect_identical(max(walk[same]), 66)
+  off <- abs((seconds + walk) / 60 - trips$total_duration)
   expect_lte(max(off[same]), 0.0501)
   expect_gt(max(off[!same]), 1)
 })

@@ -36,7 +36,7 @@ arrive: Rua Santo Antônio, 0 m
   lon: -46.6267876,
   lat: -23.554261
 }
-Ok 5342 632 Viaduto 31 de Março, Avenida Radial Leste-Oeste
+Ok 5342 583 Viaduto 31 de Março, Avenida Radial Leste-Oeste
 {
   location: [ -46.6267876, -23.554261 ],
   bearing_before: 39,
@@ -49,4 +49,4 @@ true
 true true
 5342 0 0 0
 true
-632 678
+583 629

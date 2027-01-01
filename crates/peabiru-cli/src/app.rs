@@ -91,8 +91,8 @@ pub enum Command {
     #[command(after_help = ITINERARIES_EXAMPLES)]
     Itineraries(ItinerariesArgs),
     /// Driving directions between pairs of points: one row per maneuver of
-    /// the fastest car trip, with its street, the metres driven and the
-    /// seconds to the next one, on a network with street names
+    /// the fastest car trip, with its street, the metres and seconds driven
+    /// to the next one, on a network with street names
     /// (driving_directions() of the Rust crate)
     #[command(after_help = DIRECTIONS_EXAMPLES)]
     Directions(DirectionsArgs),
@@ -1451,7 +1451,8 @@ pub struct DirectionsArgs {
         help_heading = "Limits"
     )]
     pub max_car_time: String,
-    /// Longest trip in minutes
+    /// Longest trip in minutes, from point to point: the time between the
+    /// points and the streets counts here, though it is in no duration
     #[arg(
         long,
         value_name = "MIN",
@@ -1459,9 +1460,10 @@ pub struct DirectionsArgs {
         help_heading = "Limits"
     )]
     pub max_trip_duration: String,
-    /// Walking speed between the points and the streets, km/h: these
-    /// seconds are in the durations of the first maneuver and of the last
-    /// one before the arrival, and the metres are not counted
+    /// Walking speed between the points and the streets, km/h. It counts
+    /// for the limits alone: distance and duration are the metres and
+    /// seconds driven, whereas those of `peabiru itineraries`, and the times
+    /// of `peabiru matrix`, have the way between each point and its street too
     #[arg(
         long,
         value_name = "KMH",

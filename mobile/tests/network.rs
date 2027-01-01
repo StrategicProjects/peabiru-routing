@@ -179,6 +179,11 @@ fn routes_are_the_directions_of_the_core() {
         routes > 1000 && turned > 100,
         "{routes} routes, {turned} others with a bearing"
     );
+    // from a point to itself nothing is driven, however far its street is
+    for &p in &points {
+        let route = go(p, p, None).unwrap();
+        assert_eq!((route.duration, route.distance), (0.0, 0.0));
+    }
 }
 
 /// Two towns with a toll bridge, a ferry and gravel between them
