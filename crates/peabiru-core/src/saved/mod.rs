@@ -19,10 +19,12 @@
 //!
 //! then the sections, each a header of 16 bytes (a tag of four ASCII
 //! letters, four zero bytes, the length of its body as `u64`) and its
-//! body, a whole number of 8-byte words. The checksum (64-bit FNV-1a over
-//! 8-byte words) is that of everything after the header followed by the
-//! header's first 56 bytes, so it covers every byte of the file but
-//! itself. The sections, in this order:
+//! body, a whole number of 8-byte words. The checksum is that of everything
+//! after the header followed by the header's first 56 bytes, so it covers
+//! every byte of the file but itself. It goes over the 8-byte words by 64-bit
+//! FNV-1a in versions 1 and 2 and by the round of XXH64 from 3 on, which sees
+//! changes that the other does not ([`Checksum`]). The sections, in this
+//! order:
 //!
 //! | versions 1 to 3 | version 4 | |
 //! |---|---|---|
@@ -168,6 +170,14 @@ fn sections_of(format: u32) -> Option<&'static [[u8; 4]]> {
     }
 }
 
+/// The checksum that a file of version `format` has, of nothing yet.
+fn checksum_of(format: u32) -> Checksum {
+    match format {
+        FORMAT | FORMAT_NAMES => Checksum::plain(),
+        _ => Checksum::mixed(),
+    }
+}
+
 /// How many sections, from `tag` on, a file of version `format` with these
 /// flags may be without, all of them or none: the names in versions 3 and 4,
 /// the road features where no flag says that they are there, and the three
@@ -309,7 +319,7 @@ fn write_sections(
     let flag = |there, flag| if there { flag } else { 0 };
     let flags = flag(streets.car_only, CAR_ONLY) | flag(features, ROAD_FEATURES);
     let tags = sections_of(format).expect("a version this crate reads");
-    let mut sum = Checksum::new();
+    let mut sum = checksum_of(format);
     let mut payload = 0u64;
     let mut pass = |part: &[u8]| {
         sum.update(part);
@@ -629,9 +639,10 @@ fn check_length(bytes: &[u8], payload: u64) -> Result<(), Bad> {
     Ok(())
 }
 
-/// Whether the bytes, of the right length, have this checksum.
-fn check_sum(bytes: &[u8], checksum: u64) -> Result<(), Bad> {
-    let mut sum = Checksum::new();
+/// Whether the bytes of a file of version `format`, of the right length, have
+/// this checksum.
+fn check_sum(format: u32, bytes: &[u8], checksum: u64) -> Result<(), Bad> {
+    let mut sum = checksum_of(format);
     sum.update(&bytes[HEADER..]);
     sum.update(&bytes[..56]);
     if sum.value() != checksum {
@@ -663,7 +674,7 @@ fn from_sections<'a>(
 fn from_bytes(bytes: &[u8]) -> Result<Network, Bad> {
     let (loader, payload, checksum) = read_header(bytes)?;
     check_length(bytes, payload)?;
-    check_sum(bytes, checksum)?;
+    check_sum(loader.format, bytes, checksum)?;
     from_sections(bytes, loader, |range| bytes.get(range).map(Source::new))
 }
 
@@ -676,7 +687,7 @@ fn in_place(owner: &Owner, whole: bool) -> Result<Network, Bad> {
     let (loader, payload, checksum) = read_header(bytes)?;
     check_length(bytes, payload)?;
     if whole {
-        check_sum(bytes, checksum)?;
+        check_sum(loader.format, bytes, checksum)?;
     }
     let mut net = from_sections(bytes, loader, |range| {
         all.get(range).map(|held| Source::held(held, whole))
@@ -749,7 +760,7 @@ fn from_reader(
     }
     let mut file = Summed {
         from: file,
-        sum: Checksum::new(),
+        sum: checksum_of(loader.format),
         part: Vec::new(),
         read: 0,
     };

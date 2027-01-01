@@ -242,7 +242,7 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - `peabiru info FILE --sections` lists what the space of a saved network goes to.
 - **Saved networks**: format 4 is the one used from its file, written only
   when asked for. A network for cars alone is otherwise written in format 3,
-  with a mark that earlier versions refuse. Formats 1 to 3 are written, byte for
+  with a mark that earlier versions refuse. Format 1 is written, byte for
   byte, as before, and all four are read. The cache of a build for cars alone
   does not stand for one of all streets, nor the other way round, and is kept
   in the formats that are read whole.

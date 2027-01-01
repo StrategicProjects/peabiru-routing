@@ -16,32 +16,70 @@ pub(crate) type Bad = String;
 /// The result of reading part of a saved network.
 pub(crate) type Read<T> = Result<T, Bad>;
 
-/// 64-bit FNV-1a over the 8-byte little-endian words of the data (every
-/// part of a file is a whole number of words). Each step is a bijection
-/// of the state, so two inputs that differ in a single word never have
-/// the same checksum.
+/// The checksum of a saved network, over the 8-byte little-endian words of
+/// the data (every part of a file is a whole number of words). It is one of
+/// two, by the version of the format. In both each step is a bijection of the
+/// state for a given word, and of the word for a given state, so two inputs
+/// that differ in a single word never have the same checksum.
 #[derive(Clone, Copy)]
-pub(crate) struct Checksum(u64);
+pub(crate) struct Checksum {
+    state: u64,
+    mixed: bool,
+}
+
+/// The factors of a round of XXH64.
+const ROUND: [u64; 2] = [0xc2b2_ae3d_27d4_eb4f, 0x9e37_79b1_85eb_ca87];
 
 impl Checksum {
-    pub(crate) fn new() -> Self {
-        Checksum(0xcbf2_9ce4_8422_2325)
+    /// That of formats 1 and 2, the first of which released versions of
+    /// peabiru write and read: 64-bit FNV-1a, a word at a time. What a
+    /// multiplication does to a bit never comes down to lower ones, so this
+    /// does not see every change of two words or more: the highest bit of a
+    /// word changes the highest bit of the state and nothing else, and that
+    /// of any other word changes it back.
+    pub(crate) fn plain() -> Self {
+        Checksum {
+            state: 0xcbf2_9ce4_8422_2325,
+            mixed: false,
+        }
+    }
+
+    /// That of the later ones: the round that XXH64 has for each of its
+    /// lanes, here one after the other in a single lane. The rotation between
+    /// two multiplications brings the high bits down, so what a changed bit
+    /// does to the state after the next word is no longer what another bit
+    /// can undo: no two bits of neighbouring words cancel out, and two
+    /// changes farther apart do as often as two numbers of 64 bits
+    /// drawn at random are the same.
+    pub(crate) fn mixed() -> Self {
+        Checksum {
+            mixed: true,
+            ..Checksum::plain()
+        }
     }
 
     /// Add `bytes`, whose length is a multiple of 8.
     pub(crate) fn update(&mut self, bytes: &[u8]) {
         debug_assert_eq!(bytes.len() % 8, 0);
-        let mut h = self.0;
-        for w in bytes.chunks_exact(8) {
-            let w = u64::from_le_bytes(w.try_into().expect("8 bytes"));
-            h = (h ^ w).wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        self.0 = h;
+        let words = bytes
+            .chunks_exact(8)
+            .map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes")));
+        self.state = if self.mixed {
+            words.fold(self.state, |h, w| {
+                h.wrapping_add(w.wrapping_mul(ROUND[0]))
+                    .rotate_left(31)
+                    .wrapping_mul(ROUND[1])
+            })
+        } else {
+            words.fold(self.state, |h, w| {
+                (h ^ w).wrapping_mul(0x0000_0100_0000_01b3)
+            })
+        };
     }
 
     pub(crate) fn value(self) -> u64 {
-        // spread the high bits, which the multiplications never bring down
-        self.0 ^ (self.0 >> 32)
+        // spread the high bits once more
+        self.state ^ (self.state >> 32)
     }
 }
 
@@ -623,17 +661,76 @@ mod tests {
         assert!(Source::new(&bytes[..4]).u64().is_err());
     }
 
+    fn sum(kind: fn() -> Checksum, b: &[u8]) -> u64 {
+        let mut c = kind();
+        c.update(b);
+        c.value()
+    }
+
     #[test]
     fn the_checksum_tells_words_apart() {
-        let sum = |b: &[u8]| {
-            let mut c = Checksum::new();
-            c.update(b);
-            c.value()
-        };
         let a = [0u8; 16];
         let mut b = a;
         b[15] = 0x80;
-        assert_ne!(sum(&a), sum(&b));
-        assert_ne!(sum(&a), sum(&a[..8]));
+        for kind in [Checksum::plain, Checksum::mixed] {
+            assert_ne!(sum(kind, &a), sum(kind, &b));
+            assert_ne!(sum(kind, &a), sum(kind, &a[..8]));
+            // in one go or in parts
+            let mut parts = kind();
+            parts.update(&b[..8]);
+            parts.update(&b[8..]);
+            assert_eq!(parts.value(), sum(kind, &b));
+        }
+    }
+
+    /// Every two bits of a few words, those of one word and of two: the sum
+    /// of the first formats misses some, the other none.
+    #[test]
+    fn two_changed_bits_never_cancel_out() {
+        let words = 12;
+        let mut rng = crate::street::link::tests::Rng(41);
+        let mut data: Vec<u8> = (0..words).flat_map(|_| rng.next().to_le_bytes()).collect();
+        let flip = |data: &mut [u8], bit: usize| data[bit / 8] ^= 1 << (bit % 8);
+        let mut missed = [0, 0];
+        for (kind, missed) in [Checksum::plain, Checksum::mixed]
+            .into_iter()
+            .zip(&mut missed)
+        {
+            let right = sum(kind, &data);
+            for a in 0..64 * words {
+                flip(&mut data, a);
+                assert_ne!(sum(kind, &data), right, "bit {a}");
+                for b in 0..a {
+                    flip(&mut data, b);
+                    *missed += usize::from(sum(kind, &data) == right);
+                    flip(&mut data, b);
+                }
+                flip(&mut data, a);
+            }
+        }
+        assert!(missed[0] >= words * (words - 1) / 2, "{missed:?}");
+        assert_eq!(missed[1], 0);
+    }
+
+    /// In neighbouring words, whatever the data: a bit changes the sum of a
+    /// word and the state by plus or minus one number, and so the state
+    /// after the rotation by one of four, the carries out of its two parts.
+    /// None, multiplied, is what a bit of the next word takes back.
+    #[test]
+    fn no_data_lets_two_bits_of_neighbouring_words_cancel_out() {
+        let by_bit = |i: u32| (1u64 << i).wrapping_mul(ROUND[0]);
+        let signed = |x: u64| [x, x.wrapping_neg()];
+        let all: std::collections::HashSet<u64> = (0..64).flat_map(|i| signed(by_bit(i))).collect();
+        for d in (0..64).flat_map(|i| signed(by_bit(i))) {
+            for carries in [
+                0,
+                1,
+                (1u64 << 31).wrapping_neg(),
+                1u64.wrapping_sub(1 << 31),
+            ] {
+                let after = d.rotate_left(31).wrapping_add(carries);
+                assert!(!all.contains(&after.wrapping_mul(ROUND[1])));
+            }
+        }
     }
 }
