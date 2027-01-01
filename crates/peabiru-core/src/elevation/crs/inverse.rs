@@ -151,8 +151,14 @@ impl Projection {
         };
         let near = |(lon, lat): (f64, f64)| (lon - cm).abs() <= reach && lat.abs() <= 90.0;
         let (lon, lat) = match *self {
-            // both ways are exact
-            Projection::PseudoMercator => backward(x, y),
+            // both ways are exact, and the two ends of the map, 180 degrees
+            // away, come out an instant beyond them
+            Projection::PseudoMercator => {
+                let (lon, lat) = backward(x, y);
+                let beyond = lon.abs() - 180.0;
+                let at_end = beyond > 0.0 && beyond <= TOLERANCE_DEG;
+                (if at_end { 180f64.copysign(lon) } else { lon }, lat)
+            }
             _ if !near(backward(x, y)) => return None,
             _ => refine((x, y), forward, backward),
         };
@@ -438,6 +444,28 @@ mod tests {
             let (x, y) = crs.apply(-46.63, -23.55);
             assert_eq!(crs.invert(x, y), crs.invert_by(crs.datum, x, y));
         }
+    }
+
+    /// The map of EPSG:3857 ends at 20037508.342789244 m, which the constants
+    /// of the projection take to 180.00000000000003 degrees.
+    #[test]
+    fn the_two_ends_of_the_pseudo_mercator() {
+        let crs = lookup(3857).unwrap();
+        let end = 20_037_508.342_789_244;
+        for (x, lon) in [
+            (end, Some(180.0)),
+            (end + 1e-7, Some(180.0)),
+            (end + 1e-3, None),
+            (20_037_508.35, None),
+        ] {
+            assert_eq!(crs.invert(x, 0.0).map(|p| p.0), lon, "{x}");
+            assert_eq!(crs.invert(-x, 0.0).map(|p| p.0), lon.map(|l| -l), "-{x}");
+        }
+        let (lon, lat) = crs.invert(end, end).unwrap();
+        assert!(
+            lon == 180.0 && (lat - 85.051_128_779_806_59).abs() < 1e-9,
+            "{lat}"
+        );
     }
 
     #[test]
