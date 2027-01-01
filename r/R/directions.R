@@ -62,7 +62,8 @@
 #' much longer the way is, with three exceptions:
 #'
 #' * the streets that the two points are on may have any of them (an origin at
-#'   a junction is on none);
+#'   a junction starts along one to avoid only when no other way leads from
+#'   there to the rest of the streets);
 #' * a point may have nothing else around it, as a farm on an unpaved road
 #'   has: the car then takes the fastest way out to the rest of the streets, and
 #'   the ban holds from there on. The same goes, backwards, for a destination.

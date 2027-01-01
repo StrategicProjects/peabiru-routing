@@ -246,14 +246,8 @@ impl<'a> Reference<'a> {
     }
 
     /// The ends of the way out of some states, or into them, and its
-    /// seconds; those of them that a trip which keeps the ban may have when
-    /// these are not cut off.
-    fn way_out(
-        &self,
-        [keeping, at]: [&[(usize, u64)]; 2],
-        back: bool,
-        ban: u8,
-    ) -> (Vec<(usize, u64)>, u64, bool) {
+    /// seconds; these states when they are not cut off.
+    fn way_out(&self, at: &[(usize, u64)], back: bool, ban: u8) -> (Vec<(usize, u64)>, u64, bool) {
         let large =
             (0..self.states.len()).filter(|&x| self.large[ban as usize][self.states[x].0 as usize]);
         let large: Vec<(usize, u64)> = large.map(|x| (x, 0)).collect();
@@ -261,8 +255,8 @@ impl<'a> Reference<'a> {
             false => self.fastest(at, &[x], ban),
             true => self.fastest(&[x], at, ban),
         };
-        if large.iter().any(|&x| to(keeping, x, ban) < FAR) {
-            return (keeping.to_vec(), 0, false);
+        if large.iter().any(|&x| to(at, x, ban) < FAR) {
+            return (at.to_vec(), 0, false);
         }
         let secs = large.iter().map(|&x| (x.0, to(at, x, ban & FERRY)));
         let secs: Vec<(usize, u64)> = secs.collect();
@@ -273,7 +267,8 @@ impl<'a> Reference<'a> {
 
     /// A trip under one ban, driven for `limit` seconds at most. At a
     /// junction the streets that the car starts along are entered
-    /// (`entered`), as any other on the way is.
+    /// (`entered`), as any other on the way is; but when it is cut off
+    /// without those to keep off, it is on them.
     fn trip(
         &self,
         [starts, ends]: &[Vec<(usize, u64)>; 2],
@@ -291,8 +286,11 @@ impl<'a> Reference<'a> {
         if kept <= limit {
             return Said::Kept(kept);
         }
-        let (out, out_s, a) = self.way_out([keeping, starts], false, ban);
-        let (into, in_s, b) = self.way_out([ends, ends], true, ban);
+        let (out, out_s, a) = self.way_out(keeping, false, ban);
+        if a && entered {
+            return self.trip(&[starts.clone(), ends.clone()], false, ban, limit);
+        }
+        let (into, in_s, b) = self.way_out(ends, true, ban);
         if (!a && !b) || out_s.max(in_s) > limit {
             return Said::None;
         }
@@ -339,6 +337,8 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
     let mut seen = Seen::default();
     // origins with streets that only a way out may take
     let mut fewer = 0;
+    // and those of them that are cut off, and so are on these streets
+    let mut on_them = 0;
     for seed in 1..=n {
         let mut rng = Rng(u64::wrapping_mul(seed, 0xa076_1d64_78bd_642f));
         let net = random_network(&mut rng);
@@ -399,8 +399,17 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
                     let mut starts = r.starts();
                     let keeps = |e: u32| out.is_empty() || net.marks(e as usize) & ban == 0;
                     starts.sort_by_key(|s| !keeps(s.0));
-                    let keep = starts.iter().filter(|s| keeps(s.0)).count();
-                    fewer += usize::from(keep < starts.len());
+                    let mut keep = starts.iter().filter(|s| keeps(s.0)).count();
+                    if keep < starts.len() {
+                        fewer += 1;
+                        let alone =
+                            [None, Some(&h)].map(|h| is_cut_off(&net, h, &starts[..keep], ban));
+                        assert_eq!(alone[0], alone[1], "{seed}");
+                        if alone[0] {
+                            keep = starts.len();
+                            on_them += 1;
+                        }
+                    }
                     let entered = !out.is_empty();
                     let walked = off_street_s(&o, r.req.walk);
                     let ends = said.ends((&starts, walked as u64), &d, there);
@@ -456,6 +465,7 @@ fn ways_out_are_what_the_words_say_on_random_networks() {
     println!("{seen:?}");
     assert!(seen.kept > 10_000 && seen.ways_out > 2_000 && seen.near > 2_000);
     assert!(seen.none > 10_000 && fewer > 2_000, "{fewer}");
+    assert!(on_them > 500 && fewer > on_them + 500, "{fewer} {on_them}");
 }
 
 /// A town of `n` by `n` blocks with some streets closed one way, and tolls,

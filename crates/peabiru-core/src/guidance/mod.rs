@@ -81,8 +81,10 @@ pub struct DrivingParams {
     /// There are three exceptions.
     ///
     /// - *The streets that the two points are on* may have any of them. (An
-    ///   origin at a junction is on none of those that meet there: see
-    ///   [`driving_directions`](crate::driving_directions).)
+    ///   origin at a junction, which the car leaves by any street
+    ///   ([`driving_directions`](crate::driving_directions)), is on none of
+    ///   those that meet there, so that it starts along one to avoid only
+    ///   when no other way leads from there to a large part of the streets.)
     /// - *The way out of where a point is.* Some points have only streets of
     ///   the kind to avoid around them, as a farm on an unpaved road has.
     ///   Take the streets that are left without what is avoided. A part of

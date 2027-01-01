@@ -144,6 +144,63 @@ fn a_car_at_a_junction_has_come_by_no_street() {
     }
 }
 
+/// A junction of unpaved streets alone is as any other place on one of them:
+/// the car goes along the one that serves the trip best and turns either way
+/// at its end, as it does with nothing to keep off.
+#[test]
+fn a_car_at_a_junction_of_unpaved_streets_turns_either_way_at_their_end() {
+    use crate::street::features::{RoadFeatures, UNPAVED};
+    let j = (0.0, 0.0);
+    let mut t = Town::default();
+    t.way(
+        "highway=residential|name=Terra",
+        &[(0.0, 50.0), j, (0.0, -300.0)],
+    );
+    t.way("highway=residential|name=Beco", &[j, (-200.0, 0.0)]);
+    // a paved street across the end of Terra, a long block to the west, and
+    // to the east a short one
+    t.way(
+        "highway=residential|name=Calma",
+        &[
+            (-1500.0, 50.0),
+            (-800.0, 50.0),
+            (0.0, 50.0),
+            (30.0, 50.0),
+            (900.0, 50.0),
+        ],
+    );
+    t.way(RES, &[(-800.0, 50.0), (-800.0, 400.0)]);
+    t.way(RES, &[(30.0, 50.0), (30.0, 400.0)]);
+    let mut net = t.network(true);
+    let names = net.names.clone().unwrap();
+    let unpaved = |k: usize| matches!(names.edge(2 * k).name, Some("Terra" | "Beco"));
+    let marks = |k: usize| (u8::from(unpaved(k)) * UNPAVED, 0);
+    let marks: Vec<(u8, u8)> = (0..net.pair_from.len()).map(marks).collect();
+    net.features = Some(RoadFeatures::of_pairs(marks.into_iter()));
+    net.find_parts_of(4);
+    let mut fast = net.clone();
+    let (h, _) = CarHierarchy::of(&fast, 1, &CancelToken::new(), |_, _| ()).unwrap();
+    fast.car_hierarchy = Some(std::sync::Arc::new(h));
+    for (to, metres) in [((-1200.0, 50.0), 1_250), ((700.0, 50.0), 750)] {
+        let all = [&net, &fast].map(|net| {
+            [vec![], vec![RoadFeature::Unpaved]].map(|avoid| {
+                let p = DrivingParams {
+                    avoid,
+                    ..DrivingParams::default()
+                };
+                let (o, d) = ([degrees(j)], [degrees(to)]);
+                driving_directions(net, &o, &d, &p).unwrap().remove(0)
+            })
+        });
+        assert_eq!(all[0], all[1]);
+        let [free, keeping] = &all[0];
+        assert_eq!(driven(free).0, metres);
+        assert_eq!(free, keeping);
+        assert_eq!(keeping[0].unpaved_distance, Some(50));
+        assert_eq!(keeping[0].not_avoided, []);
+    }
+}
+
 /// With a toll to keep off, a street that starts at the junction and has one
 /// is entered as any other would be: not while there is another way, and told
 /// as what could not be avoided when there is none.

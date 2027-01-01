@@ -1251,14 +1251,14 @@ export interface OsrmStep {
  * On a network built with `roadFeatures: true`, `avoid` keeps the trips off any
  * of `"toll"`, `"ferry"` and `"unpaved"`. It is a ban, however much longer the
  * way is, with three exceptions. The streets that the two points are on may
- * have any of them (an origin at a junction is on none). A point may have
- * nothing else around it, as a farm on an unpaved road has: the car then takes
- * the fastest way out to the rest of the streets, and the ban holds from there
- * on; the same goes, backwards, for a destination, and those ways take no ferry
- * that is to be avoided. And when
- * there is still no trip within the time limits, as few of them as possible
- * are given up, tolls before ferries and ferries before unpaved streets:
- * `not_avoided` says which.
+ * have any of them (an origin at a junction starts along one to avoid only
+ * when no other way leads from there to the rest of the streets). A point may
+ * have nothing else around it, as a farm on an unpaved road has: the car then
+ * takes the fastest way out to the rest of the streets, and the ban holds from
+ * there on; the same goes, backwards, for a destination, and those ways take
+ * no ferry that is to be avoided. And when there is still no trip within the
+ * time limits, as few of them as possible are given up, tolls before ferries
+ * and ferries before unpaved streets: `not_avoided` says which.
  * A destination on a one-way street meets the nearest street with two ways
  * instead only when no trip gets to its own within the time limits, whatever is
  * given up: a trip to its street that has to break the ban is given first.

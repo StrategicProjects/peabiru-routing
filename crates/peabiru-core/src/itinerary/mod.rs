@@ -40,7 +40,7 @@ pub(crate) use links::list_text as id_list;
 use options::expected_wait_itineraries;
 pub(crate) use options::trip_options_impl;
 
-use crate::street::avoid::{with_ways_out, Ask, Broken};
+use crate::street::avoid::{is_cut_off, with_ways_out, Ask, Broken};
 use crate::street::bearing::heading;
 use crate::street::features::{self, RoadFeature, FERRY, TOLL, UNPAVED};
 use crate::street::link::{
@@ -666,8 +666,9 @@ impl DirectWay<'_> {
 /// gets to in time, be it one that gives up all that it was to keep off, is
 /// looked for once more, on the nearest street with two ways; one at a
 /// junction is reached with the junction ([`at_ends`]). And an origin at a
-/// junction, without a bearing, is on none of the streets that meet there: the
-/// car leaves by the one that serves the trip best.
+/// junction, without a bearing, is on none of the streets that meet there, but
+/// where those to keep off are all that lead away: the car leaves by the one
+/// that serves the trip best.
 ///
 /// The limit of the trip is of what is driven: the seconds on the streets,
 /// without those on foot at the two ends.
@@ -690,6 +691,9 @@ struct Start {
     /// it starts at a junction and may leave by any
     /// ([`ways_out_of_junction`]); empty for any other start.
     ways: Vec<(Split, u32)>,
+    /// Whether a car at a junction is on the streets of `ways`, as one
+    /// anywhere else is on its own, and enters none of them.
+    on_them: bool,
 }
 
 /// The trip needs the search, and it was not to be made.
@@ -724,6 +728,7 @@ pub(crate) fn direct_way<'a>(
                 split: os,
                 heading: None,
                 ways: Vec::new(),
+                on_them: false,
             };
             (from, find_split(net, d.0, d.1, mode, scratch))
         }
@@ -741,6 +746,7 @@ pub(crate) fn direct_way<'a>(
                     Some(_) => Vec::new(),
                     None => ways_out_of_junction(net, &os),
                 },
+                on_them: false,
             };
             (from, find_split_driving(net, d.0, d.1, scratch))
         }
@@ -791,10 +797,12 @@ fn way_to<'a>(
 
 /// The way from a place on the streets to another that keeps off the marks
 /// `ban` as [`avoid`](crate::street::avoid) says: a street that starts at the
-/// junction the car stands at is entered as any other is. With a `drive`, none
-/// that is driven for longer than the limit of the trip; with a ban alone,
-/// none that takes longer than that from point to point, which it may take in
-/// full; with neither, the limit is that of the search of the itineraries.
+/// junction the car stands at is entered as any other is, unless no others
+/// lead from there to the rest of the streets ([`Start::on_them`]). With a
+/// `drive`, none that is driven for longer than the limit of the trip; with a
+/// ban alone, none that takes longer than that from point to point, which it
+/// may take in full; with neither, the limit is that of the search of the
+/// itineraries.
 fn way_between<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
@@ -830,10 +838,12 @@ fn way_between<'a>(
     }
     via.prepare(&mut router);
     let marked = |e: u32, ban: u8| net.marks(e as usize) & ban != 0;
+    // (a ferry is no street to be on)
+    let entered = if from.on_them { ban & FERRY } else { ban };
     if from.ways.is_empty() {
         router.set_origin_heading(os, from.heading);
     }
-    for &(split, e) in from.ways.iter().filter(|w| !marked(w.1, ban)) {
+    for &(split, e) in from.ways.iter().filter(|w| !marked(w.1, entered)) {
         router.set_origin_heading(split, Some(e));
     }
     let there = drive.map_or([false; 2], |_| at_ends(net, &ds));
@@ -939,9 +949,19 @@ fn way_between<'a>(
     if latest <= 0 {
         return Ok(None);
     }
-    // out of a junction that is cut off, by any street but a banned ferry
+    let hierarchy = net.car_hierarchy.as_deref().filter(|_| via.as_built());
+    // the streets there with one of the marks, but for a banned ferry
+    let others = |e: u32| marked(e, entered) && !marked(e, ban & FERRY);
+    if from.ways.iter().any(|w| others(w.1)) && is_cut_off(net, hierarchy, &starts, ban) {
+        let from = Start {
+            ways: from.ways.clone(),
+            on_them: true,
+            ..*from
+        };
+        return way_between(net, p, &from, ds, via, drive, (ban, given_up));
+    }
     for &(split, e) in &from.ways {
-        if marked(e, ban) && !marked(e, ban & FERRY) {
+        if others(e) {
             let before = way.router.states.len();
             way.router.set_origin_heading(split, Some(e));
             starts.push((e, way.router.states[before].dur));
@@ -960,7 +980,6 @@ fn way_between<'a>(
         #[cfg(test)]
         estimate: !way.router.no_estimate,
     };
-    let hierarchy = net.car_hierarchy.as_deref().filter(|_| via.as_built());
     let mut last = None;
     for hierarchy in [hierarchy, None] {
         if hierarchy.is_none() && only_hierarchy {
