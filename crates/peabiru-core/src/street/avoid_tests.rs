@@ -490,11 +490,11 @@ fn trips_give_up_as_little_as_can_be() {
             let ends = said.ends(&starts, &ds, at_ends(&net, &ds));
             let straight = r.along_segment(&os, &ds).map(|a| (a.edge, a.dur as u64));
             let straight = straight.filter(|a| heading.map_or(true, |h| h == a.0));
+            // the limit is of what is driven, and these seconds have those
+            // on foot to the street before it
             let off = off_street_s(&ds, r.req.walk) as u64;
-            let limit = (p.max_trip_duration.min(p.max_car_time) * 60) as u64;
-            let Some(limit) = limit.checked_sub(off) else {
-                continue;
-            };
+            let limit = (p.max_trip_duration.min(p.max_car_time) * 60) as u64
+                + off_street_s(&os, r.req.walk) as u64;
             for ban in 1..SETS as u8 {
                 let mut want = (Said::None, 0);
                 for up in given_up(ban) {

@@ -297,6 +297,42 @@ fn a_route_says_why_there_is_none() {
     assert!(matches!(cut, Err(PeabiruError::NoRoute { .. })), "{cut:?}");
 }
 
+/// The limit is of the duration of the route, and not of the way to the
+/// streets.
+#[test]
+fn the_longest_route_is_of_the_time_driven() {
+    let points = points();
+    let (mut kept, mut elsewhere) = (0, 0);
+    for &from in &points {
+        for &to in &points {
+            let route = go(from, to, None).unwrap();
+            let within = |maximum_minutes: u32| {
+                let options = RouteOptions {
+                    maximum_minutes,
+                    ..RouteOptions::default()
+                };
+                sample().0.route(at(from), at(to), None, options, token())
+            };
+            let minutes = (route.duration / 60.0).ceil().max(1.0) as u32;
+            assert_eq!(within(minutes).as_ref(), Ok(&route));
+            kept += 1;
+            if minutes == 1 {
+                continue;
+            }
+            match within(minutes - 1) {
+                Err(e) => assert!(matches!(e, PeabiruError::NoRoute { .. }), "{e}"),
+                // to another street than the one-way street of the destination
+                Ok(other) => {
+                    assert!(other.duration <= f64::from(minutes - 1) * 60.0);
+                    assert_ne!(other.line.last(), route.line.last());
+                    elsewhere += 1;
+                }
+            }
+        }
+    }
+    assert!(kept > 700 && elsewhere > 0, "{kept} {elsewhere}");
+}
+
 #[test]
 fn snaps_are_those_of_the_core() {
     let mut p = core::SnapParams::default();

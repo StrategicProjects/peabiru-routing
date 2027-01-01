@@ -49,7 +49,8 @@ and the seconds along the streets, from where the origin meets its street to
 where the destination meets its own. The way between each point and its street
 is in none of them. `detailedItineraries()` and the travel time matrices do
 count it, on foot at `walkSpeed`, so their times are longer for points away
-from a street. `maxTripDuration` is a limit for that longer time.
+from a street. `maxTripDuration` is a limit for the time driven here, and for
+that longer time in them.
 
 For the directions along a GPS trace or a line, see
 [Map matching](map-matching.md).

@@ -156,8 +156,40 @@ def test_limits_and_scenarios(way):
     slow = way(drop_geometry=True, carspeed_scale=0.5)
     assert slow["duration"].sum() > x["duration"].sum()
     short = way(drop_geometry=True, max_car_time=7)
-    assert short.groupby("to_id")["duration"].sum().max() <= 8 * 60
+    assert short.groupby("to_id")["duration"].sum().max() <= 7 * 60
     assert short["to_id"].nunique() < x["to_id"].nunique()
+
+
+def test_the_limits_are_of_the_time_driven_whatever_the_walk_to_the_streets(named):
+    pts = peabiru.sample_points()
+    pair = ["from_id", "to_id"]
+
+    def all_pairs(f, **options):
+        return f(named, pts, pts, all_to_all=True, drop_geometry=True, n_threads=2, **options)
+
+    def pairs(x):
+        return set(x[pair].itertuples(index=False, name=None))
+
+    def places(x):
+        return x[x["type"] == "arrive"].set_index(pair)[["lon", "lat"]]
+
+    full = all_pairs(peabiru.driving_directions)
+    x = full[full.groupby(pair)["duration"].transform("sum") <= 360]
+    short = all_pairs(peabiru.driving_directions, max_trip_duration=6)
+    in_time = pd.MultiIndex.from_frame(short[pair]).isin(pairs(x))
+    pd.testing.assert_frame_equal(
+        short[in_time].reset_index(drop=True), x.reset_index(drop=True))
+    # the others go to another street than the one-way street of the destination,
+    # which they do not reach in time
+    others = places(short[~in_time])
+    assert (others != places(full).loc[others.index]).any(axis=1).all()
+    assert short.groupby(pair)["duration"].sum().max() <= 360
+    slow = all_pairs(peabiru.driving_directions, max_car_time=6, walk_speed=0.5)
+    pd.testing.assert_frame_equal(slow, short)
+    # the itinerary of as long a limit has that walk in it
+    trips = all_pairs(
+        peabiru.detailed_itineraries, mode="CAR", max_trip_duration=6, walk_speed=0.5)
+    assert len(pairs(short) - pairs(trips)) > 50
 
 
 def test_a_single_point_is_repeated(named):

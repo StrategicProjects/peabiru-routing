@@ -1029,9 +1029,9 @@ export interface DrivingDirectionsOptions {
   departureDatetime?: DateTime | null;
   /** Longest drive in minutes; `Infinity` (default) means the trip limit. */
   maxCarTime?: number;
-  /** The longest trip, in whole minutes (default 120). */
+  /** The longest trip, in whole minutes driven (default 120): a limit for the sum of the `duration` of a pair. */
   maxTripDuration?: number;
-  /** Walking speed between the points and the streets, km/h (default 3.6). It counts for the time limits alone: that way is in no `distance` or `duration`. */
+  /** Walking speed between the points and the streets, km/h (default 3.6). That way counts for no `distance`, no `duration` and no limit: the speed changes neither the pairs that have a trip nor the seconds of one. (Of ways that take the same seconds, a network with `carHierarchy` may give another.) */
   walkSpeed?: number;
   /** Route from every origin to every destination (default false: pair them row by row, a single origin or destination repeated to match the other). */
   allToAll?: boolean;
@@ -1211,14 +1211,16 @@ export interface OsrmStep {
  * meets its street to the one where the destination meets its own. The way
  * between each point and its street is in none of them, so that from a point
  * to itself there are 0 m and 0 s. `detailedItineraries()` and
- * `travelTimeMatrix()` do count it, on foot at `walkSpeed`, so their times are
- * longer for points away from a street. An itinerary also has its metres in
- * the distance, and the whole of its first and last street segments in its
- * distance and line.
+ * `travelTimeMatrix()` do count it, on foot at their `walkSpeed`, so their
+ * times are longer for points away from a street. An itinerary also has its
+ * metres in the distance, and the whole of its first and last street segments
+ * in its distance and line.
  *
- * The limits `maxTripDuration` and `maxCarTime` are of the time from point to
- * point, the way to the streets included: a pair may have no rows though what
- * would be driven takes less than the limit.
+ * The limits `maxTripDuration` and `maxCarTime` are of the time driven too: a
+ * pair has rows when their durations add up to the limit or less. In
+ * `detailedItineraries()` and the travel time matrices the same options are of
+ * the time from point to point, the way to the streets included, so a pair may
+ * have directions and no itinerary within the same limit.
  *
  * A junction gets a maneuver when there is something to say: not at a bend
  * where no other street meets, nor where the way goes on as anyone would

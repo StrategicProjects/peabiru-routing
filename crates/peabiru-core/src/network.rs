@@ -913,16 +913,19 @@ pub fn detailed_itineraries_noted(
 /// meets its street to the one where the destination meets its own. The way
 /// between each point and its street is in none of them, so that from a
 /// point to itself there are 0 m and 0 s. [`detailed_itineraries`] and the
-/// travel time matrices do count it, on foot at `p.walk_speed`, and their
-/// times are longer by it: those of an itinerary along the same way are the
-/// durations of the pair and the whole seconds of each of the two stretches.
-/// An itinerary also has the metres of both in its distance, and the whole of
-/// its first and last street segments in its distance and line.
+/// travel time matrices do count it, on foot at their own `walk_speed`, and
+/// their times are longer by it: those of an itinerary along the same way are
+/// the durations of the pair and the whole seconds of each of the two
+/// stretches. An itinerary also has the metres of both in its distance, and
+/// the whole of its first and last street segments in its distance and line.
 ///
 /// The limits, [`DrivingParams::max_trip_duration`] and
-/// [`DrivingParams::max_car_time`], are of the time from point to point, the
-/// two stretches included: a pair may have no maneuvers though what would be
-/// driven takes less than the limit.
+/// [`DrivingParams::max_car_time`], are of the time driven too: a pair has
+/// maneuvers when their durations add up to the lower of the two, or to less.
+/// In [`detailed_itineraries`] and the travel time matrices the parameters of
+/// the same names are of the time from point to point, the two stretches
+/// included, so that a pair may have directions and no itinerary within the
+/// same limit.
 ///
 /// A junction gets a maneuver when there is something to say: not at a bend
 /// where no other street meets, nor where the way goes on as anyone would

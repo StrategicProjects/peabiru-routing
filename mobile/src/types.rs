@@ -115,9 +115,9 @@ fn features_of(features: &[core::RoadFeature]) -> HashSet<RoadFeature> {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RouteOptions {
     /// The longest drive, in minutes, from 1 to 10,080 (a week, the default,
-    /// which cuts no route). A longer one is the error `NoRoute`. The way
-    /// between the two points and their streets, on foot at 3.6 km/h, counts
-    /// here, though it is not in `Route.duration`.
+    /// which cuts no route). A longer one is the error `NoRoute`. It is a
+    /// limit for `Route.duration`, the time driven: the way between the two
+    /// points and their streets does not count.
     #[uniffi(default = 10080)]
     pub maximum_minutes: u32,
     /// What the route is to keep off, on a network built with

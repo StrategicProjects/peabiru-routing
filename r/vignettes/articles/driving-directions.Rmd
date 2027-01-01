@@ -65,7 +65,8 @@ and the seconds along the streets, from where the origin meets its street to
 where the destination meets its own. The way between each point and its street
 is in none of them. `detailed_itineraries()` and the travel time matrices do
 count it, on foot at `walk_speed`, so their times are longer for points away
-from a street. `max_trip_duration` is a limit for that longer time.
+from a street. `max_trip_duration` is a limit for the time driven here, and for
+that longer time in them.
 
 What gets a maneuver and what does not is in the help of
 `driving_directions()`. For the directions along a GPS trace or a line, see

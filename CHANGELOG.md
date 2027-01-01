@@ -78,8 +78,12 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   the travel time matrices, which do not change, count it, on foot at
   `walk_speed`, so their times are longer for points away from a street; the
   itinerary also has its metres, and the whole of its first and last street
-  segments. The time limits are of the time from point to point, that way
-  included.
+  segments.
+- The time limits (`max_trip_duration`, `max_car_time`) are of the time driven
+  as well: a pair has maneuvers when their durations add up to the limit or
+  less. In the itineraries and the matrices the same parameters go on being of
+  the time from point to point. `walk_speed` changes neither the pairs that
+  have directions nor their seconds.
 - The network must have street names (`BuildOptions::street_names`,
   `--street-names`); it is an error otherwise. The scenarios of car speeds
   apply.

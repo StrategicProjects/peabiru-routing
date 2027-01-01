@@ -642,11 +642,17 @@ impl DirectWay<'_> {
     /// the same speed, so that the direct trip counts the off-street stretch
     /// at both ends, as the travel-time matrices do.
     pub(crate) fn seconds(&self) -> i32 {
-        let on_street = match &self.route {
+        self.arrival()
+            .saturating_add(off_street_s(&self.destination, self.router.req.walk))
+    }
+
+    /// Seconds from the origin to where the destination meets its street,
+    /// the walk from the origin to its own street included.
+    fn arrival(&self) -> i32 {
+        match &self.route {
             DirectRoute::Along(a) => a.dur,
             DirectRoute::Search(last) => self.router.states[*last as usize].dur,
-        };
-        on_street.saturating_add(off_street_s(&self.destination, self.router.req.walk))
+        }
     }
 }
 
@@ -658,6 +664,9 @@ impl DirectWay<'_> {
 /// ([`find_split_moving`]). A destination on a one-way street that no trip
 /// gets to in time is looked for once more, on the nearest street with two
 /// ways; one at a junction is reached with the junction ([`at_ends`]).
+///
+/// The limit of the trip is of what is driven: the seconds on the streets,
+/// without those on foot at the two ends.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Drive {
     /// The bearing of the car at the origin: of a street open both ways it
@@ -677,9 +686,9 @@ pub(crate) struct NeedsSearch;
 /// reached.
 ///
 /// With `drive`, the trip is that of a car that is told the way
-/// ([`Drive`]), and none that takes longer than the limit of the trip with
-/// the walk to the destination; without it, that of the itineraries. What it
-/// was asked to keep off and does not is in [`DirectWay::given_up`].
+/// ([`Drive`]), and none that is driven for longer than the limit of the
+/// trip; without it, that of the itineraries. What it was asked to keep off
+/// and does not is in [`DirectWay::given_up`].
 pub(crate) fn direct_way<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
@@ -734,8 +743,9 @@ pub(crate) fn direct_way<'a>(
 
 /// The way from a place on the streets, along the directed edge given if
 /// there is one, to another, that keeps off the marks `ban` as
-/// [`avoid`](crate::street::avoid) says. With a `drive`, or a ban, none that
-/// takes longer than the limit of the trip.
+/// [`avoid`](crate::street::avoid) says. With a `drive`, none that is driven
+/// for longer than the limit of the trip; with a ban alone, none that takes
+/// longer than that from point to point.
 fn way_between<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,
@@ -751,7 +761,20 @@ fn way_between<'a>(
         limit = limit.min(p.max_time_s(mode));
     }
     let mut router = Router::new(net, mode, p.req(), false);
-    router.time_limit = limit;
+    // The latest to be at the destination's street, on the clock of the
+    // search, which starts with the walk from the origin to its own.
+    let on_time = p.trip_limit_min() * 60;
+    let latest = match &drive {
+        Some(_) => on_time.saturating_add(off_street_s(&os, router.req.walk)),
+        None => on_time - off_street_s(&ds, router.req.walk),
+    };
+    if drive.is_some() {
+        // the hierarchy takes what is below its limit
+        limit = latest.saturating_add(1);
+        router.latest = latest;
+    } else {
+        router.time_limit = limit;
+    }
     via.prepare(&mut router);
     router.set_origin_heading(os, heading);
     let there = drive.map_or([false; 2], |_| at_ends(net, &ds));
@@ -767,7 +790,7 @@ fn way_between<'a>(
     router.ban = ban;
     let starts = router.starts();
     let only_hierarchy = drive.is_some_and(|by| !by.search);
-    let last = match by_hierarchy(&mut router, via, &ds, there) {
+    let last = match by_hierarchy(&mut router, via, (&ds, there), limit) {
         Some(last) => last,
         None if only_hierarchy => return Err(NeedsSearch),
         None => {
@@ -804,8 +827,7 @@ fn way_between<'a>(
         (Some(a), _) => Some(DirectRoute::Along(a)),
         (None, last) => last.map(DirectRoute::Search),
     };
-    let on_time = p.trip_limit_min() * 60;
-    let in_time = |w: &DirectWay| (drive.is_none() && ban == 0) || w.seconds() <= on_time;
+    let in_time = |w: &DirectWay| (drive.is_none() && ban == 0) || w.arrival() <= latest;
     let mut way = DirectWay {
         router,
         origin: os,
@@ -822,17 +844,15 @@ fn way_between<'a>(
     if ban == 0 {
         return Ok(None);
     }
-    // No trip keeps off them all the way. Those with ways out have what the
-    // walk to the destination leaves of the limit.
-    let limit = on_time - off_street_s(&ds, way.router.req.walk);
-    if limit <= 0 {
+    // No trip keeps off them all the way: those with ways out.
+    if latest <= 0 {
         return Ok(None);
     }
     let ask = Ask {
         starts: &starts,
         to: &ds,
         there,
-        limit,
+        limit: latest,
         ban,
         #[cfg(not(test))]
         estimate: true,
@@ -862,18 +882,18 @@ fn way_between<'a>(
 
 /// The search of `router`, whose origin is set, by the network's car
 /// hierarchy: the state at `to`, `Some(None)` when the car does not get
-/// there within the limit. The seconds are those the search would find.
-/// `None` when the search is to be made: another mode, a network without a
-/// hierarchy, or a plan that asks in which order the via ways of the
-/// restrictions are read, which the hierarchy has as they were built. Also
-/// when the trip found cannot be driven: a hierarchy made here has none
-/// (the tests look for them), and one from a file made up to have some gets
-/// the search's answer.
+/// there within `limit` (that of `CarHierarchy::trip`). The seconds are those
+/// the search would find. `None` when the search is to be made: another mode,
+/// a network without a hierarchy, or a plan that asks in which order the via
+/// ways of the restrictions are read, which the hierarchy has as they were
+/// built. Also when the trip found cannot be driven: a hierarchy made here has
+/// none (the tests look for them), and one from a file made up to have some
+/// gets the search's answer.
 fn by_hierarchy(
     router: &mut Router,
     via: &via::ViaOrders,
-    to: &Split,
-    there: AtEnds,
+    (to, there): (&Split, AtEnds),
+    limit: i32,
 ) -> Option<Option<u32>> {
     let net = router.net;
     let h = net.car_hierarchy.as_ref()?;
@@ -885,7 +905,7 @@ fn by_hierarchy(
         net,
         &router.starts(),
         (to, there),
-        router.time_limit,
+        limit,
         router.ban,
         &mut scratch,
     );

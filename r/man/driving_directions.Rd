@@ -43,14 +43,18 @@ current time. The times of a car do not depend on it: it is checked and
 changes nothing else.}
 
 \item{max_car_time}{The maximum time in minutes by car, which here is the
-whole trip. \code{Inf}, the default, leaves only \code{max_trip_duration}.}
+whole trip, from street to street. \code{Inf}, the default, leaves only
+\code{max_trip_duration}.}
 
 \item{max_trip_duration}{An integer, the maximum trip duration in
-minutes. Defaults to 120.}
+minutes: of the time driven, the sum of the \code{duration} of a pair.
+Defaults to 120.}
 
 \item{walk_speed}{A number. Walking speed in km/h between the points and
-the streets. Defaults to 3.6. It counts for the time limits alone: that
-way is in no \code{distance} or \code{duration}.}
+the streets. Defaults to 3.6. That way counts for no \code{distance}, no
+\code{duration} and no limit: the speed changes neither the pairs that have a
+trip nor the seconds of one. (Of ways that take the same seconds, a
+network with \code{car_hierarchy} may give another.)}
 
 \item{all_to_all}{A logical. Whether to route from every origin to
 every destination (\code{TRUE}) or pair them row by row (\code{FALSE}, the
@@ -174,14 +178,16 @@ metres and the seconds along the streets, from the place where the origin
 meets its street to the one where the destination meets its own. The way
 between each point and its street is in none of them, so that from a point
 to itself there are 0 m and 0 s. \code{\link[=detailed_itineraries]{detailed_itineraries()}} and
-\code{\link[=travel_time_matrix]{travel_time_matrix()}} do count it, on foot at \code{walk_speed}, so their times
-are longer for points away from a street. An itinerary also has its metres
-in the distance, and the whole of its first and last street segments in its
-distance and line.
+\code{\link[=travel_time_matrix]{travel_time_matrix()}} do count it, on foot at their \code{walk_speed}, so their
+times are longer for points away from a street. An itinerary also has its
+metres in the distance, and the whole of its first and last street segments
+in its distance and line.
 
-The limits \code{max_trip_duration} and \code{max_car_time} are of the time from point
-to point, the way to the streets included: a pair may have no rows though
-what would be driven takes less than the limit.
+The limits \code{max_trip_duration} and \code{max_car_time} are of the time driven too:
+a pair has rows when their durations add up to the limit or less. In
+\code{\link[=detailed_itineraries]{detailed_itineraries()}} and the travel time matrices the same arguments are
+of the time from point to point, the way to the streets included, so a pair
+may have directions and no itinerary within the same limit.
 
 A junction gets a maneuver when there is something to say: not at a bend
 where no other street meets, nor where the way goes on as anyone would

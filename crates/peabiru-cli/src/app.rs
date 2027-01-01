@@ -1451,8 +1451,9 @@ pub struct DirectionsArgs {
         help_heading = "Limits"
     )]
     pub max_car_time: String,
-    /// Longest trip in minutes, from point to point: the time between the
-    /// points and the streets counts here, though it is in no duration
+    /// Longest trip in minutes driven, those of the durations; in `peabiru
+    /// itineraries` and `peabiru matrix` it is of the time from point to
+    /// point, the way between each point and its street included
     #[arg(
         long,
         value_name = "MIN",
@@ -1460,10 +1461,11 @@ pub struct DirectionsArgs {
         help_heading = "Limits"
     )]
     pub max_trip_duration: String,
-    /// Walking speed between the points and the streets, km/h. It counts
-    /// for the limits alone: distance and duration are the metres and
-    /// seconds driven, whereas those of `peabiru itineraries`, and the times
-    /// of `peabiru matrix`, have the way between each point and its street too
+    /// Walking speed between the points and the streets, km/h. That way counts
+    /// in `peabiru itineraries` and `peabiru matrix`, but here for no
+    /// distance, no duration and no limit: the speed changes neither the pairs
+    /// with a trip nor the seconds of one (of ways that take the same, a
+    /// network with the car hierarchy may give another)
     #[arg(
         long,
         value_name = "KMH",

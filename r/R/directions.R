@@ -24,14 +24,16 @@
 #' meets its street to the one where the destination meets its own. The way
 #' between each point and its street is in none of them, so that from a point
 #' to itself there are 0 m and 0 s. [detailed_itineraries()] and
-#' [travel_time_matrix()] do count it, on foot at `walk_speed`, so their times
-#' are longer for points away from a street. An itinerary also has its metres
-#' in the distance, and the whole of its first and last street segments in its
-#' distance and line.
+#' [travel_time_matrix()] do count it, on foot at their `walk_speed`, so their
+#' times are longer for points away from a street. An itinerary also has its
+#' metres in the distance, and the whole of its first and last street segments
+#' in its distance and line.
 #'
-#' The limits `max_trip_duration` and `max_car_time` are of the time from point
-#' to point, the way to the streets included: a pair may have no rows though
-#' what would be driven takes less than the limit.
+#' The limits `max_trip_duration` and `max_car_time` are of the time driven too:
+#' a pair has rows when their durations add up to the limit or less. In
+#' [detailed_itineraries()] and the travel time matrices the same arguments are
+#' of the time from point to point, the way to the streets included, so a pair
+#' may have directions and no itinerary within the same limit.
 #'
 #' A junction gets a maneuver when there is something to say: not at a bend
 #' where no other street meets, nor where the way goes on as anyone would
@@ -96,13 +98,19 @@
 #' @param network A network built with
 #'   `build_network(street_names = TRUE)`.
 #' @param max_car_time The maximum time in minutes by car, which here is the
-#'   whole trip. `Inf`, the default, leaves only `max_trip_duration`.
+#'   whole trip, from street to street. `Inf`, the default, leaves only
+#'   `max_trip_duration`.
+#' @param max_trip_duration An integer, the maximum trip duration in
+#'   minutes: of the time driven, the sum of the `duration` of a pair.
+#'   Defaults to 120.
 #' @param departure_datetime A `POSIXct`, or `NULL` (the default) for the
 #'   current time. The times of a car do not depend on it: it is checked and
 #'   changes nothing else.
 #' @param walk_speed A number. Walking speed in km/h between the points and
-#'   the streets. Defaults to 3.6. It counts for the time limits alone: that
-#'   way is in no `distance` or `duration`.
+#'   the streets. Defaults to 3.6. That way counts for no `distance`, no
+#'   `duration` and no limit: the speed changes neither the pairs that have a
+#'   trip nor the seconds of one. (Of ways that take the same seconds, a
+#'   network with `car_hierarchy` may give another.)
 #' @param all_to_all A logical. Whether to route from every origin to
 #'   every destination (`TRUE`) or pair them row by row (`FALSE`, the
 #'   default; a single origin or destination is repeated to match the

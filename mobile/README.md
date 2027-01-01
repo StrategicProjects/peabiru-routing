@@ -166,8 +166,9 @@ The limits that keep it so:
 - **How long a cancelled `matchTrace` goes on**: under 10 ms for the drives, and
   up to 0.3 s between points tens of km apart.
 - **A route has no limit of its own but a week of driving**
-  (`RouteOptions.maximumMinutes`, 10,080): its memory grows with its length and not
-  with the limit. The two hours of the other peabiru packages are not used here.
+  (`RouteOptions.maximumMinutes`, 10,080, a limit for `Route.duration`): its memory
+  grows with its length and not with the limit. The two hours of the other peabiru
+  packages are not used here.
 
 ## Size
 

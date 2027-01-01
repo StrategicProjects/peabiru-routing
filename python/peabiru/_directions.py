@@ -155,13 +155,16 @@ def driving_directions(
     to itself there are 0 m and 0 s.
     [`detailed_itineraries()`][peabiru.detailed_itineraries] and
     [`travel_time_matrix()`][peabiru.travel_time_matrix] do count it, on foot
-    at ``walk_speed``, so their times are longer for points away from a
+    at their ``walk_speed``, so their times are longer for points away from a
     street. An itinerary also has its metres in the distance, and the whole of
     its first and last street segments in its distance and line.
 
-    The limits ``max_trip_duration`` and ``max_car_time`` are of the time from
-    point to point, the way to the streets included: a pair may have no rows
-    though what would be driven takes less than the limit.
+    The limits ``max_trip_duration`` and ``max_car_time`` are of the time
+    driven too: a pair has rows when their durations add up to the limit or
+    less. In [`detailed_itineraries()`][peabiru.detailed_itineraries] and the
+    travel time matrices the same arguments are of the time from point to
+    point, the way to the streets included, so a pair may have directions and
+    no itinerary within the same limit.
 
     Parameters
     ----------
@@ -176,12 +179,20 @@ def driving_directions(
     departure_datetime : datetime.datetime, optional
         The current time by default. The times of a car do not depend on
         it: it is checked and changes nothing else.
-    max_car_time, max_trip_duration, new_carspeeds, carspeed_scale, n_threads, verbose, progress
+    max_car_time : int or float, default math.inf
+        The maximum time in minutes by car, which here is the whole trip,
+        from street to street.
+    max_trip_duration : int, default 120
+        The maximum trip duration in minutes: of the time driven, the sum of
+        the ``duration`` of a pair.
+    new_carspeeds, carspeed_scale, n_threads, verbose, progress
         As in [`travel_time_matrix()`][peabiru.travel_time_matrix].
     walk_speed : float, default 3.6
-        Walking speed in km/h between the points and the streets. It counts
-        for the time limits alone: that way is in no ``distance`` or
-        ``duration``.
+        Walking speed in km/h between the points and the streets. That way
+        counts for no ``distance``, no ``duration`` and no limit: the speed
+        changes neither the pairs that have a trip nor the seconds of one. (Of
+        ways that take the same seconds, a network with ``car_hierarchy`` may
+        give another.)
     all_to_all : bool, default False
         Whether to route from every origin to every destination.
     drop_geometry : bool, default False

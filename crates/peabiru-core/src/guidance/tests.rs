@@ -10,7 +10,8 @@ use crate::itinerary::detailed_itineraries_noted;
 use crate::itinerary::geom::off_street_s;
 use crate::osm::pbf::{Extract, Member, MemberKind, Relation, Tags, Way};
 use crate::street::build::network_from_extract_with;
-use crate::street::link::{find_split, find_split_driving, Split};
+use crate::street::car_hierarchy::CarHierarchy;
+use crate::street::link::{find_split, find_split_driving, is_one_way, Split};
 use crate::street::p2p::Req;
 
 /// A place in metres east and north of (0, 0).
@@ -1026,7 +1027,7 @@ fn a_trip_that_starts_at_a_junction() {
 /// What is between a point and its street is in no distance and in no
 /// duration: the maneuvers of two points off their streets are those of the
 /// places where they meet them. The itinerary has the seconds of both
-/// stretches, and so has the limit of the trip.
+/// stretches.
 #[test]
 fn the_way_to_the_street_is_not_driven() {
     let t = cross("residential");
@@ -1067,18 +1068,155 @@ fn the_way_to_the_street_is_not_driven() {
     );
     assert_eq!(door_to_door([far[0]; 2]), 149 + 149);
 
-    // the limit is of the time from point to point
-    let minutes = |max_trip_duration| DrivingParams {
-        max_trip_duration,
+    // and the limit is of what is driven, whereas that of the itinerary is of
+    // the time from point to point
+    let p = DrivingParams {
+        max_trip_duration: 1,
         ..p.clone()
     };
-    let whole = door_to_door(far);
-    assert!(
-        seconds(&told) < 60 && (240..300).contains(&whole),
-        "{whole}"
-    );
-    assert!(rows(far, &minutes(4)).is_empty());
-    assert_eq!(rows(far, &minutes(5)), told);
+    let (from, to) = ([degrees(far[0])], [degrees(far[1])]);
+    let itinerary = |minutes: i32| {
+        let p = DrivingParams {
+            max_trip_duration: minutes,
+            ..p.clone()
+        };
+        let p = p.itinerary();
+        let (its, _) = detailed_itineraries_noted(&net, None, &from, &to, &p).unwrap();
+        its[0].len()
+    };
+    assert!(seconds(&told) < 60 && (240..300).contains(&door_to_door(far)));
+    assert_eq!(rows(far, &p), told);
+    assert_eq!([1, 5].map(itinerary), [0, 1]);
+}
+
+/// The network, and the same one with the car hierarchy.
+fn with_and_without_hierarchy(net: StreetNetwork) -> [StreetNetwork; 2] {
+    let mut fast = net.clone();
+    let made = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
+    fast.car_hierarchy = Some(std::sync::Arc::new(made.0));
+    [net, fast]
+}
+
+/// The limits are of the seconds driven, to the second and the limit
+/// included, however far the points are from their streets and however slow
+/// the walk: along one street segment, and by others to one with a bend or to
+/// a junction, with the hierarchy and without, with a bearing and without.
+#[test]
+fn the_limits_are_of_what_is_driven() {
+    let mut t = Town::default();
+    // a street with nothing between its two ends, and one after a junction
+    t.way(&format!("{RES}Rua Longa"), &[(0.0, 0.0), (1500.0, 0.0)]);
+    let on = [(1500.0, 0.0), (1500.0, 400.0), (1500.0, 2000.0)];
+    t.way(&format!("{RES}Rua do Norte"), &on);
+    let (side, across) = ((1500.0, 400.0), (1700.0, 400.0));
+    t.way(&format!("{RES}Travessa"), &[side, across]);
+    let from = (20.0, -280.0);
+    // one metre after the other, off the street by 250 m or, at the last
+    // one, where the crossing is, by nothing
+    let mut to: Vec<At> = (700..900).map(|m| (f64::from(m), 250.0)).collect();
+    to.extend((700..1900).map(|m| (1500.0 - 250.0, f64::from(m))));
+    to.push(side);
+    let d: Vec<_> = to.iter().map(|&p| degrees(p)).collect();
+    let o = vec![degrees(from); d.len()];
+    let nets = with_and_without_hierarchy(t.network(true));
+    for (i, net) in nets.iter().enumerate() {
+        for bearing in [None, Some(Bearing::new(90.0))] {
+            let rows = |max_trip_duration, max_car_time, walk_speed| {
+                let p = DrivingParams {
+                    max_trip_duration,
+                    max_car_time,
+                    walk_speed,
+                    bearings: vec![bearing; o.len()],
+                    hierarchy_only: i == 1,
+                    ..DrivingParams::default()
+                };
+                driving_directions(net, &o, &d, &p).unwrap()
+            };
+            let all = rows(600, 600, 3.6);
+            let seconds: Vec<i32> = all
+                .iter()
+                .map(|r| r.iter().map(|m| m.duration).sum())
+                .collect();
+            assert!(all.iter().all(|r| r.len() >= 2));
+            let mut at_the_limit = [0; 2];
+            for minutes in 1..=5 {
+                let limit = 60 * minutes;
+                let kept = rows(minutes, 120, 3.6);
+                for (k, (kept, all)) in kept.iter().zip(&all).enumerate() {
+                    let s = seconds[k];
+                    let want: &[Maneuver] = if s <= limit { all } else { &[] };
+                    assert_eq!(kept, want, "{:?}: {s} s, {minutes} min", to[k]);
+                    at_the_limit[0] += usize::from(s == limit);
+                    at_the_limit[1] += usize::from(s == limit + 1);
+                }
+                // either limit, and whatever the walk
+                assert_eq!(rows(120, minutes, 3.6), kept);
+                assert_eq!(rows(minutes, 120, 0.01), kept);
+                assert_eq!(rows(minutes, 120, 500.0), kept);
+            }
+            assert!(at_the_limit.iter().all(|&n| n > 10), "{at_the_limit:?}");
+        }
+    }
+}
+
+/// On the networks of the packages: of many pairs, those kept within a limit
+/// are those whose trip without one is driven in as long or less, and their
+/// maneuvers are the same. A destination on a one-way street that is not
+/// reached in time may be looked for on another street.
+#[test]
+fn a_limit_keeps_the_trips_driven_within_it() {
+    let spo = crate::sample_data::spo().map(String::from);
+    for dir in [spo, crate::sample_data::poa()].into_iter().flatten() {
+        let build = crate::BuildOptions {
+            street_names: true,
+            ..Default::default()
+        };
+        let network = crate::build_from_dir(&dir, &build).unwrap();
+        let nets = with_and_without_hierarchy(network.street().clone());
+        const N: usize = 1500;
+        let points = scattered(&nets[0], 2 * N);
+        let (from, to) = points.split_at(N);
+        // where the nearest street is, they are off it by up to some 100 m
+        let off = |p: f64| p + 4e-4;
+        let from: Vec<_> = from.iter().map(|p| (off(p.0), off(p.1))).collect();
+        let to: Vec<_> = to.iter().map(|p| (off(p.0), off(p.1))).collect();
+        for net in &nets {
+            let rows = |minutes: i32| {
+                let p = DrivingParams {
+                    max_trip_duration: minutes,
+                    ..DrivingParams::default()
+                };
+                driving_directions(net, &from, &to, &p).unwrap()
+            };
+            let seconds = |rows: &[Maneuver]| rows.iter().map(|m| m.duration).sum::<i32>();
+            let all = rows(100_000);
+            let (mut gained, mut elsewhere) = (0, 0);
+            for minutes in [1, 2, 3, 5, 8, 12] {
+                let p = DrivingParams {
+                    max_trip_duration: minutes,
+                    ..DrivingParams::default()
+                };
+                let (its, _) =
+                    detailed_itineraries_noted(net, None, &from, &to, &p.itinerary()).unwrap();
+                for (i, (kept, all)) in rows(minutes).iter().zip(&all).enumerate() {
+                    let what = format!("{dir} {i}, {minutes} min");
+                    if !all.is_empty() && seconds(all) <= 60 * minutes {
+                        assert_eq!(kept, all, "{what}");
+                        gained += usize::from(its[i].is_empty());
+                    } else if !kept.is_empty() {
+                        let split = find_split_driving(net, to[i].0, to[i].1, &mut Vec::new());
+                        assert!(is_one_way(net, &split.unwrap()), "{what}");
+                        assert!(seconds(kept) <= 60 * minutes, "{what}");
+                        let end = |rows: &[Maneuver]| rows.last().map(|m| (m.lat, m.lon));
+                        assert_ne!(end(kept), end(all), "{what}");
+                        elsewhere += 1;
+                    }
+                }
+            }
+            println!("{dir}: {gained} without an itinerary in time, {elsewhere} elsewhere");
+            assert!(gained > 100, "{gained}");
+        }
+    }
 }
 
 #[test]

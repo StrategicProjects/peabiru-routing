@@ -43,12 +43,16 @@ pub struct DrivingParams {
     /// Longest drive in minutes (default 120).
     pub max_car_time: i32,
     /// Trip limit in whole minutes (default 120); the lower of the two
-    /// limits counts. Both are of the time from point to point, with the
-    /// stretches between the points and the streets, which are in no
-    /// [`Maneuver::duration`].
+    /// limits counts. Both are of the time driven, the sum of the
+    /// [`Maneuver::duration`] of the pair, which may be as long as the limit
+    /// and no longer. Those of [`ItineraryParams`](crate::ItineraryParams)
+    /// are of the time from point to point.
     pub max_trip_duration: i32,
     /// Walking speed, km/h (default 3.6), of the stretches between the
-    /// points and the streets. They count for the limits alone.
+    /// points and the streets, which count for no distance, no duration and
+    /// no limit. It is checked, and changes neither the pairs that have a trip
+    /// nor the seconds of one; of ways that take the same seconds, a network
+    /// with the car hierarchy may give another.
     pub walk_speed: f64,
     /// The bearing the car has at each origin, one element per origin (`None`
     /// for one that is not known), or empty, the default, for none of them.

@@ -133,6 +133,39 @@ test("with the way to the streets the durations are those of the car itineraries
   assert.ok(most > 1);
 });
 
+test("the limits are of the time driven, whatever the walk to the streets", async () => {
+  const net = await namedNetwork();
+  const all = { allToAll: true, dropGeometry: true };
+  const byPair = (rows) => {
+    const pairs = new Map();
+    for (const r of rows) {
+      const pair = `${r.from_id} ${r.to_id}`;
+      pairs.set(pair, [...(pairs.get(pair) ?? []), r]);
+    }
+    return pairs;
+  };
+  const driven = (rows) => rows.reduce((s, r) => s + r.duration, 0);
+  const x = byPair(await peabiru.drivingDirections(net, pts, pts, all));
+  const rows = await peabiru.drivingDirections(net, pts, pts, { ...all, maxTripDuration: 6 });
+  const short = byPair(rows);
+  const place = (rows) => `${rows.at(-1).lon} ${rows.at(-1).lat}`;
+  for (const [pair, rows] of x) {
+    if (driven(rows) <= 360) {
+      assert.deepEqual(short.get(pair), rows);
+    } else if (short.has(pair)) {
+      // to another street than the one-way street of the destination, which
+      // it does not reach in time
+      assert.ok(driven(short.get(pair)) <= 360);
+      assert.notEqual(place(short.get(pair)), place(rows));
+    }
+  }
+  const slow = { ...all, maxCarTime: 6, walkSpeed: 0.5 };
+  assert.deepEqual(await peabiru.drivingDirections(net, pts, pts, slow), rows);
+  // the itinerary of as long a limit has that walk in it
+  const trips = byPair(await peabiru.detailedItineraries(net, pts, pts, { ...all, mode: "CAR", maxTripDuration: 6, walkSpeed: 0.5 }));
+  assert.ok([...short.keys()].filter((pair) => !trips.has(pair)).length > 50);
+});
+
 test("limits, scenarios and a single point", async () => {
   const total = (rows) => rows.reduce((s, r) => s + r.duration, 0);
   const pairs = (rows) => new Set(rows.map((r) => r.to_id)).size;

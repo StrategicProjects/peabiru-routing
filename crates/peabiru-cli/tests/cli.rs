@@ -1626,6 +1626,26 @@ fn directions_of_a_car_trip() {
         plain,
         osrm(&["--geometry", "polyline6", "--driving-side", "right"])
     );
+    // the limit is of the seconds driven, however slow the walk to the
+    // streets, and that of the itinerary of the time from point to point
+    let limit = ((seconds + 59) / 60).to_string();
+    let limits = ["--drop-geometry", "--max-trip-duration", &limit];
+    let slow = [&limits[..], &["--walk-speed", "0.05"]].concat();
+    let directions =
+        |extra: &[&str]| ok(&call("directions", &[&["--street-names"], extra].concat()));
+    assert_eq!(directions(&slow), csv);
+    let less = ((seconds - 1) / 60).to_string();
+    let less = directions(&["--drop-geometry", "--max-trip-duration", &less]);
+    assert!(
+        !less.contains("\na,b,") && less.contains("\na,c,"),
+        "{less}"
+    );
+    let its = ok(&call(
+        "itineraries",
+        &[&["--mode", "CAR"], &slow[..]].concat(),
+    ));
+    assert!(!its.contains("\na,b,"), "{its}");
+
     let none = osrm(&["--max-car-time", "1"]);
     assert_eq!(none[0]["osrm"]["code"], "NoRoute");
     assert!(none[0]["osrm"].get("routes").is_none());

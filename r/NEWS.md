@@ -21,8 +21,9 @@
   streets that a car may use, one-way streets included;
   `detailed_itineraries()` with `mode = "CAR"`, whose points meet only streets
   with two ways, gives the same trip where no one-way street is nearer. The way
-  between the points and their streets is in no distance or duration, while the
-  itineraries and `travel_time_matrix()` count it. With
+  between the points and their streets is in no distance or duration, and the
+  time limits are of the time driven, while the itineraries and
+  `travel_time_matrix()` count that way in both. With
   `format = "osrm"`, one JSON text per pair, in the format of a route answer of
   'OSRM'. The network must be built with `street_names = TRUE`; any other is an
   error.

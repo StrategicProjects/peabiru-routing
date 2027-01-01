@@ -122,8 +122,36 @@ test_that("a scenario of car speeds changes the durations", {
   expect_gt(sum(slow$duration), sum(x$duration))
   # a limit in minutes drops the longer trips
   short <- directions(drop_geometry = TRUE, max_car_time = 7)
-  expect_true(all(rowsum(short$duration, short$to_id) <= 8 * 60))
+  expect_true(all(rowsum(short$duration, short$to_id) <= 7 * 60))
   expect_lt(length(unique(short$to_id)), length(unique(x$to_id)))
+})
+
+test_that("the limits are of the time driven, whatever the walk to the streets", {
+  local_output("data.frame")
+  pts <- fixture_points()
+  all_pairs <- function(f, ...) {
+    f(named_network(), pts, pts, all_to_all = TRUE, drop_geometry = TRUE, n_threads = 2, ...)
+  }
+  pair <- function(x) paste(x$from_id, x$to_id)
+  x <- all_pairs(driving_directions)
+  driven <- ave(x$duration, pair(x), FUN = sum)
+  short <- all_pairs(driving_directions, max_trip_duration = 6)
+  in_time <- pair(short) %in% pair(x[driven <= 360, ])
+  rows <- function(x) `rownames<-`(x, NULL)
+  expect_identical(rows(short[in_time, ]), rows(x[driven <= 360, ]))
+  # the others go to another street than the one-way street of the destination,
+  # which they do not reach in time
+  place <- function(x) {
+    x <- x[x$type == "arrive", ]
+    stats::setNames(paste(x$lon, x$lat), pair(x))
+  }
+  others <- place(short[!in_time, ])
+  expect_false(any(others == place(x)[names(others)]))
+  expect_lte(max(rowsum(short$duration, pair(short))), 360)
+  expect_identical(all_pairs(driving_directions, max_car_time = 6, walk_speed = 0.5), short)
+  # the itinerary of as long a limit has that walk in it
+  trips <- all_pairs(detailed_itineraries, mode = "CAR", max_trip_duration = 6, walk_speed = 0.5)
+  expect_gt(length(setdiff(pair(short), pair(trips))), 50)
 })
 
 test_that("a single point is repeated, as in detailed_itineraries()", {

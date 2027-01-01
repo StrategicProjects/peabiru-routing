@@ -426,6 +426,13 @@ pub(crate) struct Router<'a> {
     /// The marks that a street may not have for [`Router::route`] to enter
     /// it ([`features`](super::features)); those of the ends may have any.
     pub(crate) ban: u8,
+    /// The latest that a car search toward a destination is to get there by:
+    /// [`Router::route`] ends when nothing left to look at can. Up to then it
+    /// does the same whatever this is, so a trip in time is the one found
+    /// without a limit, be there others as fast. (`time_limit` leaves states
+    /// out of the queue, which can change the order of those of the same
+    /// time.) The trip found may still be a later one.
+    pub(crate) latest: i32,
     /// Of ways of the same time keep the first by [`Router::by_length`],
     /// and not the first found (set by `route_onto()`).
     ties_by_length: bool,
@@ -509,6 +516,7 @@ impl<'a> Router<'a> {
             car: None,
             by_time: false,
             ban: 0,
+            latest: i32::MAX,
             ties_by_length: false,
             #[cfg(test)]
             no_estimate: false,
@@ -1092,7 +1100,7 @@ impl<'a> Router<'a> {
             // arrival of any path through it); R5 stops on the time so
             // far, which is the same with no estimate and later with one
             if self.car.is_some() {
-                if key > self.best_at_dest {
+                if key > self.best_at_dest.min(self.latest) {
                     break;
                 }
             } else if s0.dur > self.best_at_dest {
