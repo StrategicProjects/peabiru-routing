@@ -756,3 +756,100 @@ fn features_of_what_is_no_collection() {
         assert!(m.contains("a geometry of no known type"), "{m}");
     }
 }
+
+/// A name is in the id of each of its lines: few bytes of a file can ask for
+/// many of ids, and there is an end to it.
+#[test]
+fn a_long_name_of_many_lines() {
+    let text = |name: usize, n: usize| {
+        let name = "x".repeat(name);
+        let lines = vec!["[[1,2]]"; n].join(",");
+        format!(
+            r#"{{"type":"Feature","id":"{name}","geometry":{{"type":"MultiLineString","coordinates":[{lines}]}}}}"#
+        )
+    };
+    let small = read("a.json", &text(10_000, 1_000));
+    assert_eq!(small.len(), 1_000);
+    assert!(small[999].id.ends_with("xx/1000") && small[999].id.len() == 10_005);
+    let start = Instant::now();
+    let m = error("a.json", text(100_000, 50_000).as_bytes());
+    let why = format!(
+        "a.json: the ids of its traces would take 4768 MB, and at most 64 are made: '{}...' is \
+         too long a name for 50000 lines",
+        "x".repeat(40)
+    );
+    assert_eq!(m, why);
+    assert!(start.elapsed() < Duration::from_secs(5));
+    // the same of the tracks of a GPX and of the lines given by the packages
+    let track = format!(
+        "<gpx><trk><name>{}</name>{}</trk></gpx>",
+        "x".repeat(100_000),
+        r#"<trkseg><trkpt lat="1" lon="2"/></trkseg>"#.repeat(1_000)
+    );
+    assert!(error("a.gpx", track.as_bytes()).contains("a.gpx: the ids of its traces would take"));
+    let lines = vec![(Some("x".repeat(1 << 20)), vec![vec![(0.0, 0.0)]; 66])];
+    let given = crate::unstable::traces_with_ids(lines);
+    let Err(RouteError::Invalid(m)) = given else {
+        panic!("{given:?}")
+    };
+    assert!(
+        m.starts_with("'trace': the ids of its traces would take 65 MB"),
+        "{m}"
+    );
+    // a name that two have is the id of none
+    let two = vec![(Some("x".repeat(1 << 20)), vec![vec![(0.0, 0.0)]; 66]); 2];
+    let ids = crate::unstable::traces_with_ids(two).unwrap();
+    assert_eq!((ids[1].id.as_str(), ids[131].id.as_str()), ("1/2", "2/66"));
+}
+
+/// A text with a NUL is no XML; in JSON it may be anywhere but in an id, and
+/// no message has one.
+#[test]
+fn files_with_a_nul() {
+    let gpx = "<gpx><rte><name>a\0b</name><rtept lat=\"1\" lon=\"2\"/></rte></gpx>";
+    error_at("a.gpx", gpx, "\0", "a NUL character");
+    let kml = "<kml><Placemark><name><![CDATA[\0]]></name></Placemark></kml>";
+    error_at("a.kml", kml, "\0", "a NUL character");
+    let line = r#""geometry":{"type":"LineString","coordinates":[[1,2]]}"#;
+    for own in [
+        r#""id":"a\u0000""#,
+        r#""properties":{"name":"\u0000b"}"#,
+        r#""id":1,"properties":{"trace_id":"a\u0000b"}"#,
+    ] {
+        let text = format!(r#"{{"features":[{{"type":"Feature",{own},{line}}}]}}"#);
+        error_at(
+            "a.json",
+            &text,
+            r#"{"type":"F"#,
+            "the id of the lines has a NUL",
+        );
+    }
+    // of what has no lines, or in what is not the id
+    let text = format!(
+        r#"{{"features":[{{"type":"Feature","id":"\u0000","geometry":null}},
+        {{"type":"Feature","id":"a","properties":{{"name":"\u0000"}},{line}}}]}}"#
+    );
+    assert_eq!(told(&read("a.json", &text)), [("a", &[(2.0, 1.0)][..])]);
+    for text in [
+        r#"{"type":"Line\u0000"}"#,
+        r#"{"crs":{"type":"name","properties":{"name":"a\u0000"}}}"#,
+    ] {
+        let m = error("a.json", text.as_bytes());
+        assert!(!m.contains('\0') && m.contains(r"\u0000'"), "{m}");
+    }
+}
+
+/// Two values for one attribute: which is the place cannot be told.
+#[test]
+fn an_attribute_that_is_there_twice() {
+    let text = r#"<gpx><rte><rtept lat="1" lat="80" lon="2"/></rte></gpx>"#;
+    error_at(
+        "a.gpx",
+        text,
+        "<rtept",
+        "<rtept> has the attribute lat twice",
+    );
+    let many: String = (0..50_000).map(|k| format!(" a{k}='1'")).collect();
+    let text = format!(r#"<gpx{many} a7="2"><rte/></gpx>"#);
+    error_at("a.gpx", &text, "<gpx", "<gpx> has the attribute a7 twice");
+}

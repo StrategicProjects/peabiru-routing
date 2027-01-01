@@ -207,10 +207,11 @@ pub(crate) fn read_traces(py: Python<'_>, path: PathBuf) -> PyResult<Bound<'_, P
 /// The ids of the traces that lines are, as those of a file have them: of
 /// each feature its name (`None` for none) and how many lines it has.
 #[pyfunction]
-pub(crate) fn trace_ids(features: Vec<(Option<String>, usize)>) -> Vec<String> {
+pub(crate) fn trace_ids(features: Vec<(Option<String>, usize)>) -> PyResult<Vec<String>> {
     let groups = features
         .into_iter()
         .map(|(name, n)| (name, vec![vec![(0.0, 0.0)]; n]))
         .collect();
-    traces_with_ids(groups).into_iter().map(|t| t.id).collect()
+    let traces = traces_with_ids(groups).map_err(value_err)?;
+    Ok(traces.into_iter().map(|t| t.id).collect())
 }

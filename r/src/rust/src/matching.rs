@@ -209,7 +209,7 @@ fn rs_read_traces(path: &str) -> Result<Robj> {
 /// each feature its name (`NA` for none) and how many lines it has.
 /// @noRd
 #[extendr]
-fn rs_trace_ids(names: Strings, n_lines: &[i32]) -> Vec<String> {
+fn rs_trace_ids(names: Strings, n_lines: &[i32]) -> Result<Vec<String>> {
     let groups = rstrs(&names)
         .iter()
         .zip(n_lines)
@@ -218,7 +218,8 @@ fn rs_trace_ids(names: Strings, n_lines: &[i32]) -> Vec<String> {
             (name, vec![vec![(0.0, 0.0)]; n.max(0) as usize])
         })
         .collect();
-    traces_with_ids(groups).into_iter().map(|t| t.id).collect()
+    let traces = traces_with_ids(groups).map_err(err)?;
+    Ok(traces.into_iter().map(|t| t.id).collect())
 }
 
 extendr_module! {

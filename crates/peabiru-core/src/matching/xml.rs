@@ -25,12 +25,17 @@ pub(super) fn bad<T>(at: usize, why: impl Into<String>) -> Result<T, Bad> {
     })
 }
 
-/// The start of a text of the file, to say what was found.
+/// The start of a text of the file, to say what was found. A NUL, which JSON
+/// may have, is written as JSON has it.
 pub(super) fn shown(text: &str) -> Cow<'_, str> {
-    match text.char_indices().nth(40) {
+    let text = match text.char_indices().nth(40) {
         Some((end, _)) => Cow::Owned(format!("{}...", &text[..end])),
         None => Cow::Borrowed(text),
+    };
+    if text.contains('\0') {
+        return Cow::Owned(text.replace('\0', "\\u0000"));
     }
+    text
 }
 
 /// A piece of a document. The names of the elements are without their
@@ -233,12 +238,26 @@ impl<'a> Reader<'a> {
             }
             attributes.push((key, plain(value, at)?));
         }
+        if let Some(key) = twice(&attributes) {
+            let why = format!("<{}> has the attribute {} twice", shown(name), shown(key));
+            return bad(self.at, why);
+        }
         self.open.push(name);
         Ok(Piece::Start {
             name: local(name),
             attributes,
         })
     }
+}
+
+/// A name that two of the attributes have.
+fn twice<'a>(attributes: &[(&'a str, Cow<'a, str>)]) -> Option<&'a str> {
+    if attributes.len() < 2 {
+        return None;
+    }
+    let mut keys: Vec<&str> = attributes.iter().map(|a| a.0).collect();
+    keys.sort_unstable();
+    keys.windows(2).find(|w| w[0] == w[1]).map(|w| w[0])
 }
 
 /// A text with its entities replaced; it starts at byte `at`.

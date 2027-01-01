@@ -257,11 +257,18 @@ impl Document<'_> {
     fn of_feature(&self, mut m: Members, at: usize) -> (Option<String>, Found) {
         let [trace_id, own, name] = std::mem::take(&mut m.properties);
         let id = trace_id.or(own).or(m.id.take()).or(name);
-        if m.kind.as_deref() != Some("Feature") {
-            return (id, self.of_geometry(m, at));
+        let mut found = if m.kind.as_deref() == Some("Feature") {
+            let mut found = m.geometry.unwrap_or_else(Found::no_line);
+            found.wrong = m.crs.or(found.wrong);
+            found
+        } else {
+            self.of_geometry(m, at)
+        };
+        // JSON may have one, and R has no such strings
+        if !found.lines.is_empty() && id.as_ref().is_some_and(|id| id.contains('\0')) {
+            let why = "the id of the lines has a NUL character (\\u0000)".into();
+            found.wrong = found.wrong.or(Some(Bad { at, why }));
         }
-        let mut found = m.geometry.unwrap_or_else(Found::no_line);
-        found.wrong = m.crs.or(found.wrong);
         (id, found)
     }
 

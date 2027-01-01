@@ -38,10 +38,11 @@ use std::path::Path;
 ///
 /// [`RouteError::Invalid`], with the file and the byte (from 1), for a text
 /// that is not well-formed XML or JSON in UTF-8, one with a document type
-/// declaration, or a point without a latitude and a longitude in degrees;
+/// declaration, an id with a NUL character, or a point without a latitude and a longitude in degrees;
 /// for GeoJSON with a `crs` other than `CRS84` and those listed below, one
 /// given by a link included, which is not followed, or with a member that is
-/// read twice in an object; for a file with no trace; and for any other kind
+/// read twice in an object; for a name of so many lines that their ids would
+/// have more than 64 MB of it; for a file with no trace; and for any other kind
 /// of file, a KMZ among them, which has to be unzipped first.
 ///
 /// The systems of a `crs`, by their EPSG codes: 4326 (WGS 84), 4674 (SIRGAS
@@ -98,15 +99,15 @@ pub(crate) fn from_bytes_with_note(
     };
     let bytes = &bytes[start..];
     let read = || match format {
-        Format::Gpx => Ok((gpx(utf8(declared(bytes)?)?)?, 0)),
-        Format::Kml => Ok((kml(utf8(declared(bytes)?)?)?, 0)),
+        Format::Gpx => Ok((gpx(xml(bytes)?)?, 0)),
+        Format::Kml => Ok((kml(xml(bytes)?)?, 0)),
         Format::GeoJson => geojson(utf8(bytes)?),
     };
     let (groups, others) = read().map_err(|b: Bad| {
         let at = b.at + start + 1;
         RouteError::Invalid(format!("{name}: byte {at}: {}", b.why))
     })?;
-    let traces = with_ids(groups);
+    let traces = with_ids(groups).map_err(|e| RouteError::Invalid(format!("{name}: {e}")))?;
     if traces.is_empty() {
         let what = match format {
             Format::Gpx => "tracks or routes with points (waypoints alone are not a trace)",
@@ -147,9 +148,10 @@ fn utf8(bytes: &[u8]) -> Result<&str, Bad> {
     std::str::from_utf8(bytes).or_else(|e| bad(e.valid_up_to(), "the text is not UTF-8"))
 }
 
-/// The bytes of an XML document; an error where it says it is in another
-/// encoding and has more than ASCII.
-fn declared(bytes: &[u8]) -> Result<&[u8], Bad> {
+/// The text of an XML document; an error where it says it is in another
+/// encoding and has more than ASCII, and where it has a NUL, which no XML
+/// has and the strings of R cannot have.
+fn xml(bytes: &[u8]) -> Result<&str, Bad> {
     let declared = declared_encoding(bytes);
     let other = declared.filter(|e| {
         let e = e.to_ascii_lowercase();
@@ -164,7 +166,11 @@ fn declared(bytes: &[u8]) -> Result<&[u8], Bad> {
             ),
         );
     }
-    Ok(bytes)
+    let text = utf8(bytes)?;
+    match text.find('\0') {
+        Some(at) => bad(at, "a NUL character"),
+        None => Ok(text),
+    }
 }
 
 /// The `encoding` of the XML declaration.
@@ -186,39 +192,73 @@ pub(crate) struct Group {
     pub(crate) lines: Vec<Vec<(f64, f64)>>,
 }
 
-/// The traces of the groups, with their ids (see [`read_traces`]).
-pub(crate) fn with_ids(groups: Vec<Group>) -> Vec<Trace> {
-    let names: Vec<Option<String>> = groups
+/// The most bytes that the second and later lines of the same names may take
+/// with these in their ids. A file holds each name once, so without an end to
+/// it one of 1 MB could ask for gigabytes. A million lines of a name of 60
+/// letters are below it.
+const MOST_COPIED: usize = 64 << 20;
+
+/// The traces of the groups, with their ids (see [`read_traces`]), or why
+/// they cannot have them.
+pub(crate) fn with_ids(groups: Vec<Group>) -> Result<Vec<Trace>, String> {
+    let names: Vec<Option<&str>> = groups
         .iter()
-        .map(|g| g.name.as_deref().map(str::trim))
-        .map(|name| name.filter(|n| !n.is_empty()).map(str::to_string))
+        .map(|g| g.name.as_deref().map(str::trim).filter(|n| !n.is_empty()))
         .collect();
     let mut times: HashMap<&str, usize> = HashMap::new();
     for name in names.iter().flatten() {
         *times.entry(name).or_default() += 1;
     }
-    let id = |i: usize, k: usize, by_name: bool| {
-        let name = names[i].as_deref().filter(|n| by_name && times[n] == 1);
-        let first = name.map_or_else(|| (i + 1).to_string(), str::to_string);
-        if k == 0 {
-            first
-        } else {
-            format!("{first}/{}", k + 1)
-        }
-    };
+    // of each group its name, if it is the id, and how many traces it has
     let lines = |g: &Group| g.lines.iter().filter(|l| !l.is_empty()).count();
-    let places = || {
-        let of = |(i, g): (usize, &Group)| (0..lines(g)).map(move |k| (i, k));
-        groups.iter().enumerate().flat_map(of)
+    let parts: Vec<(Option<&str>, usize)> = names
+        .iter()
+        .zip(&groups)
+        .map(|(name, g)| (name.filter(|n| times[n] == 1), lines(g)))
+        .collect();
+    let copied = |&(name, n): &(Option<&str>, usize)| {
+        let length = name.map_or(0, str::len);
+        length.saturating_mul(n.saturating_sub(1))
     };
-    let mut seen = HashSet::new();
-    let by_name = places().all(|(i, k)| seen.insert(id(i, k, true)));
-    let ids: Vec<String> = places().map(|(i, k)| id(i, k, by_name)).collect();
+    let all = parts.iter().map(copied).fold(0, usize::saturating_add);
+    if all > MOST_COPIED {
+        let most = parts.iter().max_by_key(|p| copied(p));
+        let (name, n) = most.map_or(("", 0), |p| (p.0.unwrap_or(""), p.1));
+        return Err(format!(
+            "the ids of its traces would take {} MB, and at most {} are made: '{}' is too long a \
+             name for {n} lines",
+            all >> 20,
+            MOST_COPIED >> 20,
+            shown(name)
+        ));
+    }
+    let made = |by_name: bool| {
+        let mut ids: Vec<String> = Vec::with_capacity(parts.iter().map(|p| p.1).sum());
+        for (i, &(name, n)) in parts.iter().enumerate() {
+            let first = name.filter(|_| by_name);
+            let first = first.map_or_else(|| (i + 1).to_string(), str::to_string);
+            let at = ids.len();
+            if n > 0 {
+                ids.push(first);
+            }
+            for k in 2..=n {
+                let id = format!("{}/{k}", ids[at]);
+                ids.push(id);
+            }
+        }
+        ids
+    };
+    let mut ids = made(true);
+    let mut seen = HashSet::with_capacity(ids.len());
+    if !ids.iter().all(|id| seen.insert(id.as_str())) {
+        ids = made(false);
+    }
     let lines = groups.into_iter().flat_map(|g| g.lines);
-    ids.into_iter()
+    Ok(ids
+        .into_iter()
         .zip(lines.filter(|l| !l.is_empty()))
         .map(|(id, points)| Trace { id, points })
-        .collect()
+        .collect())
 }
 
 /// A place in degrees from the two numbers of a file.

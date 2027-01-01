@@ -417,9 +417,10 @@ pub mod unstable {
     #[allow(clippy::type_complexity)]
     pub fn traces_with_ids(
         groups: Vec<(Option<String>, Vec<Vec<(f64, f64)>>)>,
-    ) -> Vec<crate::Trace> {
+    ) -> Result<Vec<crate::Trace>, crate::RouteError> {
         let group = |(name, lines)| crate::matching::files::Group { name, lines };
         crate::matching::files::with_ids(groups.into_iter().map(group).collect())
+            .map_err(|e| crate::RouteError::Invalid(format!("'trace': {e}")))
     }
 
     /// [`read_traces`](crate::read_traces) and, for whoever called, a

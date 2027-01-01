@@ -184,11 +184,12 @@ pub fn read_traces(name: &str, bytes: &[u8]) -> Result<JsValue, JsError> {
 /// The ids of the traces that lines are, as those of a file have them: of
 /// each feature its name (blank for none) and how many lines it has.
 #[wasm_bindgen]
-pub fn trace_ids(names: Vec<String>, n_lines: &[i32]) -> Vec<String> {
+pub fn trace_ids(names: Vec<String>, n_lines: &[i32]) -> Result<Vec<String>, JsError> {
     let groups = names
         .into_iter()
         .zip(n_lines)
         .map(|(name, &n)| (Some(name), vec![vec![(0.0, 0.0)]; n.max(0) as usize]))
         .collect();
-    traces_with_ids(groups).into_iter().map(|t| t.id).collect()
+    let traces = traces_with_ids(groups).map_err(route_err)?;
+    Ok(traces.into_iter().map(|t| t.id).collect())
 }
