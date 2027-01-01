@@ -133,12 +133,15 @@
 #' * Ferries are the ways with `route=ferry`, which become streets for cars
 #'   alone: those whose `motorcar`, `motor_vehicle`, `vehicle` or `access` tag,
 #'   the first there is, lets cars on, and those with none of them, unless
-#'   they name only people on foot or by bicycle. A crossing takes the time of its
-#'   `duration` tag; without one it is made at 10 km/h when it is shorter than
-#'   2 km, at 20 km/h below 8 km and at 30 km/h from there on. No wait is
-#'   added, and no point is linked to a ferry. Every function may take them
-#'   by car, so times and ways can change where there is one, with nothing to
-#'   avoid.
+#'   they name only people on foot or by bicycle. A crossing takes the time of
+#'   its `duration` tag; without one it is made at 10 km/h when it is shorter
+#'   than 2 km, at 20 km/h below 8 km and at 30 km/h from there on. So is one
+#'   whose `duration` is not believed: it would be slower than 0.5 km/h
+#'   (`10:00`, which is ten hours, written for ten minutes) or faster than 100
+#'   km/h, or the file has only a part of the way. These speeds and limits are
+#'   peabiru's own choice. No wait is added, and no point is linked to a ferry.
+#'   Every function may take them by car, so times and ways can change where
+#'   there is one, with nothing to avoid.
 #' * Unpaved are the streets whose `surface` tag (or `tracktype`, without it)
 #'   is compacted earth, gravel or worse. A street with neither tag is taken
 #'   for unpaved by its class and by how many streets there are

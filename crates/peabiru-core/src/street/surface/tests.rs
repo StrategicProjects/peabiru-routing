@@ -97,7 +97,7 @@ fn ferries_take_cars_unless_they_say_not() {
         let mut tags = vec![("route", "ferry")];
         tags.extend(more);
         assert!(is_ferry(&tags));
-        ferry_of(&tags, 1_000.0).0
+        ferry_of(&tags, 1_000.0, true).0
     };
     let (yes, no) = ([true; 2], [false; 2]);
     for (tags, want) in [
@@ -125,6 +125,20 @@ fn ferries_take_cars_unless_they_say_not() {
     assert!(!is_ferry(&[("route", "ferry"), ("construction", "yes")]));
 }
 
+/// A ferry that is a street as well, still to be built or gone, is none, and
+/// its way is not in the network; one on a street that is there is.
+#[test]
+fn a_ferry_that_is_not_there_is_none() {
+    let with = |k, v| [("route", "ferry"), (k, v)];
+    for v in ["proposed", "construction", "abandoned", "removed"] {
+        for k in ["highway", "cycleway"] {
+            assert!(!is_ferry(&with(k, v)), "{k}={v}");
+        }
+    }
+    assert!(is_ferry(&with("highway", "primary")));
+    assert!(is_ferry(&with("cycleway", "lane")));
+}
+
 #[test]
 fn a_crossing_takes_its_duration() {
     for (text, want) in [
@@ -148,17 +162,69 @@ fn a_crossing_takes_its_duration() {
     ] {
         assert_eq!(duration_s(text), want, "{text}");
     }
-    let speed = |metres, more: &[(&str, &str)]| ferry_of(more, metres).1;
+    let speed = |metres, more: &[(&str, &str)]| ferry_of(more, metres, true).1;
     // 1,200 m in 10 minutes are 2 m/s
     assert_eq!(speed(1_200.0, &[("duration", "00:10")]), 200);
     // without one, or with one that no ferry makes, by the length
-    for more in [&[][..], &[("duration", "1")], &[("duration", "soon")]] {
+    for more in [
+        &[][..],
+        &[("duration", "1")],
+        &[("duration", "soon")],
+        &[("duration", "17:00")],
+    ] {
         assert_eq!(speed(1_999.0, more), 278);
         assert_eq!(speed(7_999.0, more), 556);
         assert_eq!(speed(8_000.0, more), 833);
     }
-    // (slower than can be kept is as slow as can be)
-    assert_eq!(speed(0.0, &[("duration", "10")]), 1);
+    assert_eq!(speed(0.0, &[("duration", "10")]), 278);
+}
+
+/// Ten minutes written as ten hours (way 38214575, the river Paracauari in
+/// Brazil) do not close a crossing; a long wait is believed, down to half a
+/// kilometre an hour.
+#[test]
+fn a_duration_slower_than_any_ferry_is_not_believed() {
+    let speed = |metres, text| ferry_of(&[("duration", text)], metres, true).1;
+    assert_eq!(speed(810.0, "10:00"), 278);
+    assert_eq!(speed(14_864.0, "50:00"), 833);
+    // 500 m in an hour, 13.9 cm/s, and a metre less
+    assert_eq!(speed(500.0, "01:00"), 14);
+    assert_eq!(speed(499.0, "01:00"), 278);
+}
+
+/// The `duration` is that of all of the way: a part of it, where the file
+/// ends, is not made in as long.
+#[test]
+fn a_part_of_a_crossing_does_not_take_all_of_its_duration() {
+    let tags = [("route", "ferry"), ("duration", "01:00")];
+    assert_eq!(ferry_of(&tags, 12_000.0, true).1, 333);
+    assert_eq!(ferry_of(&tags, 3_000.0, false).1, 556);
+
+    let mut ex = jittered_grid(&mut Rng(5), 6, -8.049, -34.949, 0.0009);
+    let ferry = |id, nodes| crate::osm::pbf::Way {
+        id,
+        tags: Tags(tags.map(|(k, v)| (k.to_string(), v.to_string())).to_vec()),
+        nodes,
+    };
+    // from corner to corner, and the same with a node that is not there
+    ex.ways.push(ferry(900_000, vec![1, 36]));
+    ex.ways.push(ferry(900_001, vec![1, 36, 999_999]));
+    ex.ways.push(ferry(900_002, vec![999_999, 1, 36]));
+    let how = BuildOptions {
+        road_features: true,
+        ..BuildOptions::default()
+    };
+    let net = network_from_extract_as(ex, &how);
+    let speed = |way| {
+        let k = (0..net.pair_from.len()).find(|&k| net.pair_way[k] == way);
+        let (k, metres) = k.map(|k| (k, f64::from(net.pair_length_mm[k]) / 1000.0))?;
+        Some((net.edge_speed_cms[2 * k], (metres / 36.0).round() as i16))
+    };
+    let all = speed(900_000).unwrap();
+    assert_eq!(all.0, all.1);
+    for part in [900_001, 900_002] {
+        assert_eq!(speed(part), Some((278, all.1)), "{part}");
+    }
 }
 
 #[test]

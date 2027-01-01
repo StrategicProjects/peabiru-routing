@@ -127,9 +127,15 @@ pub struct BuildOptions {
     ///   whose `motorcar`, `motor_vehicle`, `vehicle` or `access` tag, the
     ///   first there is, lets cars on, and those with none of them, unless
     ///   they have only people on foot or by bicycle. A crossing takes its
-    ///   `duration`; without that tag it is made at 10 km/h when it is
-    ///   shorter than 2 km, at 20 km/h below 8 km and at 30 km/h from there
-    ///   on. No wait is added. Points are never linked to a ferry.
+    ///   `duration`, by a speed in whole centimetres per second, which
+    ///   changes those of long waits by up to 4%; without that tag it is made
+    ///   at 10 km/h when it is shorter than 2 km, at 20 km/h below 8 km and
+    ///   at 30 km/h from there on. So is one whose `duration` is not
+    ///   believed: it would be slower than 0.5 km/h, as where `10:00`, which
+    ///   is ten hours, was written for ten minutes, or faster than 100 km/h;
+    ///   or the file has only a part of the way. These speeds and limits are
+    ///   a choice of this project. No wait is added. Points are never linked
+    ///   to a ferry.
     /// - Unpaved are the streets whose `surface` (or `tracktype`, where
     ///   there is none) is compacted earth, gravel or worse, and those with
     ///   neither that are taken for unpaved
@@ -268,16 +274,20 @@ impl Nodes {
         (node_fixed(self.lat[i]), node_fixed(self.lon[i]))
     }
 
-    /// The length of a way, as far as the file has its `nodes`.
-    fn metres(&self, nodes: &[u32]) -> f64 {
-        let there = nodes.iter().take_while(|&&i| i != ABSENT);
+    /// The length of a way, of the steps whose two `nodes` the file has, and
+    /// whether it has them all.
+    fn metres(&self, nodes: &[u32]) -> (f64, bool) {
         let deg = |fixed: i32| f64::from(fixed) / FIXED_FACTOR;
-        let places = there.map(|&i| self.fixed(i as usize));
-        let places: Vec<(f64, f64)> = places.map(|(lat, lon)| (deg(lat), deg(lon))).collect();
-        let steps = places.windows(2);
-        steps
-            .map(|w| haversine_m(w[0].0, w[0].1, w[1].0, w[1].1))
-            .sum()
+        let place = |i: u32| {
+            let (lat, lon) = self.fixed(i as usize);
+            (deg(lat), deg(lon))
+        };
+        let steps = nodes.windows(2).filter(|w| !w.contains(&ABSENT));
+        let metres = steps.map(|w| {
+            let (a, b) = (place(w[0]), place(w[1]));
+            haversine_m(a.0, a.1, b.0, b.1)
+        });
+        (metres.sum(), !nodes.contains(&ABSENT))
     }
 
     /// Call `segment(begin, end)` for the parts a way is cut into, by the
@@ -311,8 +321,14 @@ struct WayEdges {
 }
 
 impl WayEdges {
-    /// Those of a way of `metres` (asked for when it is a ferry).
-    fn of(id: i64, tags: &[(&str, &str)], how: &BuildOptions, metres: impl Fn() -> f64) -> Self {
+    /// Those of a way of `metres`, be they all of it or not (asked for when
+    /// it is a ferry).
+    fn of(
+        id: i64,
+        tags: &[(&str, &str)],
+        how: &BuildOptions,
+        metres: impl Fn() -> (f64, bool),
+    ) -> Self {
         let ferry = how.road_features && surface::is_ferry(tags);
         let note = match how.road_features || how.surface_speeds.is_some() {
             true => WayNote::of(tags, &how.untagged_streets, ferry),
@@ -331,7 +347,8 @@ impl WayEdges {
         edges.note = note;
         if ferry {
             // (that of a street too: one may walk onto it, not link to it)
-            let (open, speed) = surface::ferry_of(tags, metres());
+            let (metres, whole) = metres();
+            let (open, speed) = surface::ferry_of(tags, metres, whole);
             for (flags, open) in edges.flags.iter_mut().zip(open) {
                 *flags &= !LINKABLE;
                 if !open {

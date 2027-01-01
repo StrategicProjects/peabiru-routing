@@ -35,16 +35,23 @@ pub fn is_way_routable(tags: &[(&str, &str)]) -> bool {
     if !routable {
         return false;
     }
+    !is_not_there(tags)
+}
+
+/// Whether a way is not there, or not yet, by its tags: still to be built, or
+/// gone.
+pub(crate) fn is_not_there(tags: &[(&str, &str)]) -> bool {
+    let get = |k: &str| tags.iter().find(|(key, _)| *key == k).map(|t| t.1);
     let gone = |v: Option<&str>| {
         matches!(
             v,
             Some("construction" | "abandoned" | "removed" | "proposed" | "propossed" | "unbuilt")
         )
     };
-    !(gone(highway)
+    gone(get("highway"))
         || gone(get("cycleway"))
         || get("construction").is_some()
-        || get("proposed").is_some())
+        || get("proposed").is_some()
 }
 
 // ---------------------------------------------------------------------------

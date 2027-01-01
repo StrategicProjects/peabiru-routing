@@ -11,7 +11,7 @@
 
 use super::features::{RoadFeatures, FERRY, TOLL, UNPAVED};
 use super::flags::{ALLOWS_CAR, LINK};
-use super::labels::{car_directions, is_refusal, speed_to_cms, tag};
+use super::labels::{car_directions, is_not_there, is_refusal, speed_to_cms, tag};
 use super::StreetNetwork;
 use std::collections::HashMap;
 
@@ -404,11 +404,10 @@ pub(crate) fn apply(
     RoadFeatures::of_pairs(pairs)
 }
 
-/// Whether a way is the line of a ferry.
+/// Whether a way is the line of a ferry that there is, by the tags that say
+/// so of a street.
 pub(crate) fn is_ferry(tags: &[(&str, &str)]) -> bool {
-    tag(tags, "route") == Some("ferry")
-        && tag(tags, "construction").is_none()
-        && tag(tags, "proposed").is_none()
+    tag(tags, "route") == Some("ferry") && !is_not_there(tags)
 }
 
 /// Whether a ferry takes cars: what its most precise tag about them says;
@@ -464,11 +463,22 @@ fn duration_s(value: &str) -> Option<f64> {
 /// more has an error in it, and is given a speed by its length.
 const FASTEST_FERRY: f64 = 100.0;
 
+/// The slowest, km/h, likewise: `10:00` is ten hours, and is written for ten
+/// minutes on crossings of some hundred metres. A choice of this project: of
+/// the 71 ferries for cars with a `duration` in Brazil, 14 are slower, none
+/// of the 51 in Argentina and Chile.
+const SLOWEST_FERRY: f64 = 0.5;
+
 /// How a car goes along a ferry: whether it may, forward and backward, and
-/// the speed, cm/s, which is that of the crossing by its `duration`. Without
-/// one it is 10 km/h for a ferry of less than 2 km, 20 below 8 km and 30 from
-/// there on, all with the waits in them that short crossings are mostly of.
-pub(crate) fn ferry_of(tags: &[(&str, &str)], metres: f64) -> ([bool; 2], i16) {
+/// the speed, cm/s, which is that of the crossing by its `duration`: to the
+/// whole cm/s, so that the slowest crossing may be off its `duration` by 4 in
+/// a hundred (2 is the most in the three countries above). Without one, or
+/// with one that no ferry takes, it is 10 km/h for a ferry of less than 2 km,
+/// 20 below 8 km and 30 from there on, all with the waits in them that short
+/// crossings are mostly of. Of a way that is not `whole`, with a node that
+/// the file does not have, `metres` is a part that says nothing of the speed
+/// with a `duration`, which is that of all of it.
+pub(crate) fn ferry_of(tags: &[(&str, &str)], metres: f64, whole: bool) -> ([bool; 2], i16) {
     let by_length = match metres {
         m if m < 2_000.0 => 10.0,
         m if m < 8_000.0 => 20.0,
@@ -477,7 +487,7 @@ pub(crate) fn ferry_of(tags: &[(&str, &str)], metres: f64) -> ([bool; 2], i16) {
     let by_duration = tag(tags, "duration")
         .and_then(duration_s)
         .map(|s| metres / s * 3.6)
-        .filter(|kmh| *kmh <= FASTEST_FERRY);
+        .filter(|kmh| whole && (SLOWEST_FERRY..=FASTEST_FERRY).contains(kmh));
     let speed = speed_to_cms((by_duration.unwrap_or(by_length) / 3.6) as f32);
     let directions = match takes_cars(tags) {
         true => car_directions(tags),

@@ -224,12 +224,15 @@ without that tag do not count.
 \item Ferries are the ways with \code{route=ferry}, which become streets for cars
 alone: those whose \code{motorcar}, \code{motor_vehicle}, \code{vehicle} or \code{access} tag,
 the first there is, lets cars on, and those with none of them, unless
-they name only people on foot or by bicycle. A crossing takes the time of its
-\code{duration} tag; without one it is made at 10 km/h when it is shorter than
-2 km, at 20 km/h below 8 km and at 30 km/h from there on. No wait is
-added, and no point is linked to a ferry. Every function may take them
-by car, so times and ways can change where there is one, with nothing to
-avoid.
+they name only people on foot or by bicycle. A crossing takes the time of
+its \code{duration} tag; without one it is made at 10 km/h when it is shorter
+than 2 km, at 20 km/h below 8 km and at 30 km/h from there on. So is one
+whose \code{duration} is not believed: it would be slower than 0.5 km/h
+(\code{10:00}, which is ten hours, written for ten minutes) or faster than 100
+km/h, or the file has only a part of the way. These speeds and limits are
+peabiru's own choice. No wait is added, and no point is linked to a ferry.
+Every function may take them by car, so times and ways can change where
+there is one, with nothing to avoid.
 \item Unpaved are the streets whose \code{surface} tag (or \code{tracktype}, without it)
 is compacted earth, gravel or worse. A street with neither tag is taken
 for unpaved by its class and by how many streets there are
