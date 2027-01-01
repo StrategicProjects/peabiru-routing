@@ -187,6 +187,21 @@ pub(crate) fn load_arrays(from: &mut Source) -> Read<Arrays> {
     Ok(a)
 }
 
+/// An error unless so many vertices and pairs of edges can be numbered: with
+/// an `i32`, as some searches hold them, which have a negative one for no
+/// vertex or edge.
+fn check_counts(vertices: usize, pairs: usize) -> Read<()> {
+    if vertices > i32::MAX as usize {
+        return Err(format!("streets: {vertices} vertices"));
+    }
+    // (the edges of pair `k` are `2 * k` and `2 * k + 1`; there is room for
+    // sixty times those of Brazil)
+    if pairs > (i32::MAX / 2) as usize {
+        return Err(format!("streets: {pairs} edge pairs"));
+    }
+    Ok(())
+}
+
 impl Arrays {
     pub(crate) fn n_pairs(&self) -> usize {
         self.pair_from.len()
@@ -238,18 +253,8 @@ impl Arrays {
         Ok(())
     }
 
-    /// An error unless the vertices and edges can be numbered.
     fn check_counts(&self) -> Read<()> {
-        // vertices are also held as `i32` (the vertex of a stop) and `u32`
-        let nv = self.v_lat.len();
-        if nv > i32::MAX as usize {
-            return Err(format!("streets: {nv} vertices"));
-        }
-        let np = self.n_pairs();
-        if np > (u32::MAX / 2) as usize {
-            return Err(format!("streets: {np} edge pairs"));
-        }
-        Ok(())
+        check_counts(self.v_lat.len(), self.n_pairs())
     }
 
     /// An error unless every edge joins two vertices that exist, has its
@@ -608,4 +613,23 @@ pub(crate) fn same(a: &StreetNetwork, b: &StreetNetwork) -> Result<(), &'static 
         return Err("index");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_counts;
+
+    /// (A file that says so has gigabytes.)
+    #[test]
+    fn edges_have_numbers_that_an_i32_holds() {
+        let most = (i32::MAX / 2) as usize;
+        assert!(i32::try_from(2 * most - 1).is_ok());
+        assert!(check_counts(most, most).is_ok());
+        assert_eq!(
+            check_counts(most, most + 1).unwrap_err(),
+            "streets: 1073741824 edge pairs"
+        );
+        assert!(check_counts(i32::MAX as usize, 0).is_ok());
+        assert!(check_counts(i32::MAX as usize + 1, 0).is_err());
+    }
 }
