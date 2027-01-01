@@ -39,7 +39,7 @@ jobs:
         with:
           r-version: ${{ matrix.r }}
           use-public-rspm: true
-      - uses: r-lib/actions/setup-pandoc@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+      - uses: r-lib/actions/setup-pandoc@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
       # the package's Imports, and what the build and the check need; sf and
       # data.table (Suggests) are left out: examples and tests must do
       # without them. (pak installs the system libraries too, which R-devel
