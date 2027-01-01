@@ -193,7 +193,7 @@ def assign_mode(mode: Any, mode_egress: Any) -> ModeList:
         lambda: cm.check_names(mode, subset_of=all_modes),
     )
     modes = [str(m) for m in cm.Vec(mode).values]
-    mode_egress = cm.to_upper_unique(mode_egress)
+    mode_egress = cm.to_upper_one(mode_egress)
     cm.cm_assert(cm.check_string(mode_egress), "mode_egress")
     cm.cm_assert(cm.check_names(mode_egress, subset_of=["WALK", "BICYCLE", "CAR"]), "mode_egress")
     egress = str(scalar(mode_egress))

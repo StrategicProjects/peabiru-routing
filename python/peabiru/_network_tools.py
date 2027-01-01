@@ -245,7 +245,10 @@ _EDGE_ID_LIST = re.compile(r"\s*\[\s*([0-9]+(\s*,\s*[0-9]+)*)?\s*\]\s*")
 def _edge_ids(edge_ids: Any) -> List[int]:
     """The ids of street_edges(): whole numbers, or one text as the column
     ``edge_id_list`` of an itinerary holds (``"[12, 14, 20]"``, ``"[]"``)."""
-    if cm.Vec(edge_ids).type == "character":
+    v = cm.Vec(edge_ids)
+    if v.type == "character":
+        # the text may come as the column does, in a list or Series of one
+        edge_ids = v.values[0] if len(v) == 1 else edge_ids
         assert_string(edge_ids, "edge_ids")
         text = str(scalar(edge_ids))
         if not _EDGE_ID_LIST.fullmatch(text):
@@ -751,7 +754,7 @@ def check_transit_availability(
     else:
         start = _parse_dates(start_date, "start_date")
         end = _parse_dates(end_date, "end_date")
-        if len(start) > 1 or len(end) > 1:
+        if any(cm.single(cm.Vec(d)) is not True for d in (start_date, end_date)):
             raise ValueError("`start_date` and `end_date` must each be a single date.")
         if start[0] > end[0]:
             raise ValueError("`start_date` must be before or the same as `end_date`.")

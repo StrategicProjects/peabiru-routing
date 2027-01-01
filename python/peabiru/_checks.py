@@ -123,11 +123,9 @@ def is_integerish_value(x: float) -> bool:
 
 
 def scalar(x: Any) -> Any:
-    """The one element of a value that passed a scalar check (``[5]`` is
-    5, as ``c(5)`` is in R)."""
-    if isinstance(x, (list, tuple, np.ndarray)) or type(x).__name__ == "Series":
-        return list(np.asarray(x, dtype=object).ravel())[0] if isinstance(x, np.ndarray) else list(x)[0]
-    return x
+    """The value of an argument that passed a scalar check: itself, or the
+    element of a numpy array without dimensions."""
+    return x.item() if isinstance(x, np.ndarray) else x
 
 
 def whole(x: Any) -> Any:

@@ -456,6 +456,14 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   there. The `times`, `dwell`, `headway` and `pattern` of a transit scenario, which
   took exact whole numbers alone, follow the rule too. `percentile` of the location
   functions in Python goes from 1 to 99, as `percentiles` does.
+- **One value**: an argument that is one value is an error, which names it, when
+  it comes inside a list, a tuple, an array or a Series (an array or a typed
+  array in JavaScript), also alone. `drop_geometry=[False]` was taken as true, and
+  `[0]` and `["WALK"]` as 0 and "WALK" by some arguments and not by others. Arguments
+  that take several values, such as `mode`, `percentiles` and `cutoffs`, take one in a
+  list as before; `mode_egress` is one value. An array of numpy without
+  dimensions is a value. In JavaScript `verbose` and `progress` of
+  `detailedItineraries()` and `tripOptions()` are checked, as in the other functions.
 
 ### Swift package for car navigation on iOS
 

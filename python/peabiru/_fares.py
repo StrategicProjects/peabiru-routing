@@ -209,9 +209,8 @@ def setup_fare_structure(
     base_fare = float(scalar(base_fare))
     by_options = ["MODE", "AGENCY_ID", "AGENCY_NAME", "GENERIC"]
     # toupper(by): None and [] are character(0)
-    vb = cm.Vec(by)
-    if vb.type == "NULL" or len(vb) == 0 or (vb.type == "character" and len(vb) == 1):
-        by = cm.to_upper_unique(by)
+    if len(cm.Vec(by)) <= 1:
+        by = cm.to_upper_one(by)
     cm.cm_assert_and("by", cm.check_string(by), lambda: cm.check_names(by, subset_of=by_options))
     by = str(scalar(by))
     assert_string(debug_path, "debug_path", none_ok=True)

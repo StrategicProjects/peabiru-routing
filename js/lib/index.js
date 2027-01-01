@@ -213,8 +213,10 @@ function fail(name, msg, Kind = RangeError) {
 // JavaScript's terms: values are read as R vectors (null and undefined are NULL; a
 // boolean, number, string or Date is a vector of one; an array or typed
 // array is a vector of its elements, with NaN, null and invalid Dates
-// missing; an empty array is R's numeric(0); a mix of kinds is a list), and
-// types are named 'boolean', 'number', 'string', 'Date', 'null' and
+// missing; an empty array is R's numeric(0); a mix of kinds is a list). An
+// argument that is one value refuses it inside an array, also alone: [false]
+// is true for JavaScript. Types are named 'boolean', 'number', 'string',
+// 'Date', 'null' and
 // 'Array' (see bench/compare/argument_errors.json, whose "js" rules turn
 // R's messages into these). Positions count from 1, as in R.
 
@@ -239,6 +241,8 @@ class Vec {
   constructor(x) {
     this.x = x;
     this.cls = null;
+    // the type of an array or typed array, whatever its length
+    this.container = null;
     if (x === null || x === undefined) {
       this.type = "NULL";
       this.values = [];
@@ -251,8 +255,10 @@ class Vec {
     }
     let values;
     if (["boolean", "number", "string"].includes(typeof x) || x instanceof Date) values = [x];
-    else if (Array.isArray(x) || ArrayBuffer.isView(x)) values = Array.from(x);
-    else {
+    else if (Array.isArray(x) || ArrayBuffer.isView(x)) {
+      values = Array.from(x);
+      this.container = x.constructor?.name ?? "Array";
+    } else {
       this.type = "other";
       this.values = [x];
       this.cls = typeof x === "object" ? "object" : typeof x;
@@ -323,6 +329,8 @@ const cm = {
     if (maxLen !== undefined && n > maxLen) return `Must have length <= ${rNum(maxLen)}, but has length ${n}`;
     return true;
   },
+  /** That a value is one value, and not an array that holds it. */
+  single: (v) => v.container === null || `Must be a single value, not a value inside a '${v.container}'`,
   checkMissings(v, anyMissing = true, allMissing = true) {
     const na = v.na();
     if (!anyMissing && na.some(Boolean)) return `Contains missing values (element ${na.indexOf(true) + 1})`;
@@ -356,6 +364,7 @@ const cm = {
       if (r !== true) return r;
     }
     if (finite && v.numeric() && v.values.some((x) => !isNA(x) && !Number.isFinite(x))) return "Must be finite";
+    if ((len === 1 || maxLen === 1) && v.length === 1 && cm.single(v) !== true) return cm.single(v);
     return cm.checkUnique(v, unique);
   },
   checkNumeric(x, o = {}) {
@@ -393,7 +402,7 @@ const cm = {
     if (v.type === "NULL") return nullOk ? null : `Must be of type '${expected}', not 'null'`;
     if (!okType) return cm.typeMsg(v, expected, nullOk);
     if (v.length !== 1) return "Must have length 1";
-    return true;
+    return cm.single(v);
   },
   checkCount(x, positive = false) {
     const v = new Vec(x);
@@ -458,11 +467,19 @@ const cm = {
     if (v.type !== "character") return x;
     return [...new Set(v.values)].map((s) => s.toUpperCase());
   },
+  /**
+   * toupper() of an argument that is one string; anything else as
+   * upperUnique() gives it, for the checks to say what it is.
+   */
+  upperOne(x) {
+    if (typeof x === "string") return x.toUpperCase();
+    return new Vec(x).length === 1 ? x : cm.upperUnique(x);
+  },
   /** checkmate's error: a TypeError about the type, else a RangeError. */
   assert(res, name) {
     if (res === true) return;
     const m = String(res);
-    const Kind = m.startsWith("Must be of type") || m.startsWith("Must be a character vector") ? TypeError : RangeError;
+    const Kind = m.startsWith("Must be of type") || m.startsWith("Must be a single value") || m.startsWith("Must be a character vector") ? TypeError : RangeError;
     throw new Kind(`Assertion on '${name}' failed: ${m}.`);
   },
   /** checkmate::assert(..., combine = "and"): the first failing check. */
@@ -484,13 +501,11 @@ function fmt(x) {
  */
 function whole(x) {
   const v = new Vec(x);
-  return v.length === 1 && v.type === "double" && cm.integerish(v)[0] === "ok" ? Math.round(v.values[0]) : x;
+  return v.container === null && v.type === "double" && cm.integerish(v)[0] === "ok" ? Math.round(v.values[0]) : x;
 }
 
 const isNumber = (x) => typeof x === "number";
 const isIntegerish = (x) => Number.isFinite(x) && Math.abs(x - Math.round(x)) < TOL;
-/** The one element of a value that passed a scalar check ([5] is 5, as c(5) in R). */
-const scalar = (x) => (x === CHR0 ? undefined : Array.isArray(x) || ArrayBuffer.isView(x) ? x[0] : x);
 
 function assertNumber(x, name, { lower = -Infinity, upper = Infinity, finite = false, nullOk = false } = {}) {
   cm.assert(cm.checkNumber(x, { lower, upper, finite, nullOk }), name);
@@ -633,10 +648,9 @@ function assignMode(mode, modeEgress) {
   const m = cm.upperUnique(mode);
   cm.assertAnd("mode", cm.checkCharacter(m, { minLen: 1, anyMissing: false }), () => cm.checkNames(m, { subsetOf: all }));
   const modes = new Vec(m).values;
-  const e = cm.upperUnique(modeEgress);
-  cm.assert(cm.checkString(e), "modeEgress");
-  cm.assert(cm.checkNames(e, { subsetOf: ["WALK", "BICYCLE", "CAR"] }), "modeEgress");
-  const egress = scalar(e);
+  const egress = cm.upperOne(modeEgress);
+  cm.assert(cm.checkString(egress), "modeEgress");
+  cm.assert(cm.checkNames(egress, { subsetOf: ["WALK", "BICYCLE", "CAR"] }), "modeEgress");
 
   let direct = modes.filter((m) => DIRECT_MODES.includes(m));
   const transit = modes.filter((m) => TRANSIT_MODES.includes(m));
@@ -707,7 +721,6 @@ function assignDeparture(datetime, modeList, name = "departureDatetime") {
   }
   if (typeof datetime !== "string" && !(datetime instanceof Date)) {
     cm.assert(dateCheck(datetime), name);
-    datetime = scalar(datetime);
   }
   return departureOf(clockParts(datetime, name));
 }
@@ -1546,7 +1559,7 @@ export class Network {
     }
     const mappable = o.mappable === undefined ? false : o.mappable;
     assertFlag(mappable, "mappable");
-    return await this._one("to_bytes", [scalar(mappable)], o.signal);
+    return await this._one("to_bytes", [mappable], o.signal);
   }
 
   /**
@@ -1776,7 +1789,7 @@ export async function buildNetwork(input) {
   if (!useWorkers) {
     let raw;
     try {
-      raw = RawNetwork.build(pbf, feeds, tif, elevation, scalar(streetNames), scalar(carHierarchy), scalar(carOnly), scalar(roadFeatures), ...surfaceSpeeds);
+      raw = RawNetwork.build(pbf, feeds, tif, elevation, streetNames, carHierarchy, carOnly, roadFeatures, ...surfaceSpeeds);
     } catch (e) {
       throw engineError(e);
     }
@@ -1787,10 +1800,10 @@ export async function buildNetwork(input) {
       feeds: feeds.map(([n, b]) => [n, shareBytes(b)]),
       tif: tif === undefined ? undefined : shareBytes(tif),
       elevation,
-      streetNames: scalar(streetNames),
-      carHierarchy: scalar(carHierarchy),
-      carOnly: scalar(carOnly),
-      roadFeatures: scalar(roadFeatures),
+      streetNames,
+      carHierarchy,
+      carOnly,
+      roadFeatures,
       surfaceSpeeds,
     });
     try {
@@ -2063,9 +2076,9 @@ async function fareArg(fareStructure, maxFare, network, signal) {
     await network._one("fare_check", [core], signal);
   }
   assertNumber(maxFare, "maxFare", { lower: 0 });
-  if (Number.isFinite(scalar(maxFare)) && core === null) {
+  if (Number.isFinite(maxFare) && core === null) {
     throw new RangeError(
-      `'maxFare' requires a 'fareStructure'. 'maxFare' is ${rNum(scalar(maxFare))} but 'fareStructure' is null, so no fares are calculated and the limit would be ignored. Pass a fare structure (see 'setupFareStructure()') or leave 'maxFare' as Infinity.`,
+      `'maxFare' requires a 'fareStructure'. 'maxFare' is ${rNum(maxFare)} but 'fareStructure' is null, so no fares are calculated and the limit would be ignored. Pass a fare structure (see 'setupFareStructure()') or leave 'maxFare' as Infinity.`,
     );
   }
   return core;
@@ -2114,14 +2127,11 @@ export async function setupFareStructure(network, baseFare, options = {}) {
   }
   assertNetwork(network);
   cm.assert(cm.checkNumeric(baseFare, { lower: 0, len: 1, anyMissing: false }), "baseFare");
-  baseFare = scalar(baseFare);
   const options_ = ["MODE", "AGENCY_ID", "AGENCY_NAME", "GENERIC"];
   let by = o.by === undefined ? "MODE" : o.by;
   // toupper(by): null and [] are character(0)
-  const vb = new Vec(by);
-  if (vb.type === "NULL" || vb.length === 0 || (vb.type === "character" && vb.length === 1)) by = cm.upperUnique(by);
+  if (new Vec(by).length <= 1) by = cm.upperOne(by);
   cm.assertAnd("by", cm.checkString(by), () => cm.checkNames(by, { subsetOf: options_ }));
-  const byU = scalar(by);
   let debugPath = o.debugPath === undefined ? null : o.debugPath;
   let debugInfo = o.debugInfo === undefined ? null : o.debugInfo;
   if (debugPath !== null) {
@@ -2137,7 +2147,7 @@ export async function setupFareStructure(network, baseFare, options = {}) {
       fail("debugInfo", `Must be a subset of {'MODE','ROUTE','MODE_ROUTE'}, but has additional elements {'${debugInfo}'}`);
     }
   }
-  const fs = fareFromCore(await network._one("fare_setup", [baseFare, byU]));
+  const fs = fareFromCore(await network._one("fare_setup", [baseFare, by]));
   fs.debug_settings = debugPath !== null ? { output_file: debugPath, trip_info: debugInfo } : { output_file: "", trip_info: "MODE" };
   return fs;
 }
@@ -2866,6 +2876,8 @@ export async function detailedItineraries(network, origins, destinations, option
   assertFlag(opt.dropGeometry, "dropGeometry");
   assertFlag(opt.osmLinkIds, "osmLinkIds");
   assertFlag(opt.rideDetails, "rideDetails");
+  assertFlag(opt.verbose, "verbose");
+  assertFlag(opt.progress, "progress");
   if (opt.dropGeometry && opt.osmLinkIds) {
     throw new RangeError("To set osmLinkIds to `true`, the parameter 'dropGeometry' must also be `false`");
   }
@@ -3269,11 +3281,11 @@ export async function matchTrace(network, trace, options) {
   const warn = warner(opt);
   assertNetwork(network);
   assertString(opt.mode, "mode");
-  if (scalar(opt.mode).toUpperCase() !== "CAR") {
+  if (opt.mode.toUpperCase() !== "CAR") {
     unsupported(`mode "${opt.mode}" in matchTrace()`, ': traces are matched to the streets of cars ("CAR")');
   }
   assertNumber(opt.radius, "radius", { lower: 0, upper: 1000 });
-  if (scalar(opt.radius) === 0) fail("radius", "Element 1 is not > 0");
+  if (opt.radius === 0) fail("radius", "Element 1 is not > 0");
   assertNumber(opt.gpsAccuracy, "gpsAccuracy", { lower: 0.01, upper: 1000 });
   assertOneOf(opt.output, "output", ["route", "points", "directions"]);
   assertFlag(opt.dropGeometry, "dropGeometry");
@@ -3305,7 +3317,7 @@ export async function matchTrace(network, trace, options) {
       first += share.length;
       from = to;
       return [
-        ids, nPoints, lat, lon, scalar(opt.radius), scalar(opt.gpsAccuracy), opt.output, scalar(opt.dropGeometry), scenario,
+        ids, nPoints, lat, lon, opt.radius, opt.gpsAccuracy, opt.output, opt.dropGeometry, scenario,
         osrm === null ? undefined : osrm[0], osrm === null ? "" : osrm[1],
       ];
     },
@@ -3414,7 +3426,7 @@ export async function tripOptions(network, origins, destinations, options) {
   assertNumber(opt.maxOptions, "maxOptions", { lower: 1 });
   if (Number.isFinite(opt.maxOptions)) opt.maxOptions = assertCount(opt.maxOptions, "maxOptions", true);
   opt.walkResolution = assertCount(opt.walkResolution, "walkResolution", true);
-  for (const name of ["itineraries", "byDeparture", "dropGeometry", "osmLinkIds", "rideDetails"]) assertFlag(opt[name], name);
+  for (const name of ["itineraries", "byDeparture", "dropGeometry", "osmLinkIds", "rideDetails", "verbose", "progress"]) assertFlag(opt[name], name);
   if (opt.dropGeometry && opt.osmLinkIds) {
     throw new RangeError("To set osmLinkIds to `true`, the parameter 'dropGeometry' must also be `false`");
   }
@@ -3679,7 +3691,6 @@ export async function findSnap(network, points, options) {
   cm.assertAnd("mode", cm.checkString(mode), () => cm.checkNames(mode, { subsetOf: modes }));
   // a zero-length radius is an error
   if (new Vec(radius).length === 0) throw new RangeError("'radius' must be a single number.");
-  radius = scalar(radius);
   // checkmate lets NA through and R5 then snaps nothing
   if (isNA(radius)) radius = 0;
   const p = pointsInput(points, "points", warn);
@@ -3776,9 +3787,11 @@ export async function streetNetworkToSf(network, options) {
  * an itinerary holds ("[12, 14, 20]", "[]").
  */
 function edgeIdsInput(edgeIds) {
-  if (new Vec(edgeIds).type === "character") {
-    assertString(edgeIds, "edgeIds");
-    const text = scalar(edgeIds);
+  const v = new Vec(edgeIds);
+  if (v.type === "character") {
+    // the text may come as the column does, in an array of one
+    const text = v.length === 1 ? v.values[0] : edgeIds;
+    assertString(text, "edgeIds");
     if (!/^\s*\[\s*([0-9]+(\s*,\s*[0-9]+)*)?\s*\]\s*$/.test(text)) {
       fail("edgeIds", `Must be whole numbers, or one string of them as in 'edge_id_list' ("[12, 14, 20]"), not "${text}"`);
     }
@@ -4613,7 +4626,7 @@ export async function checkTransitAvailability(network, options) {
   } else {
     const start = parseDates(opt.startDate, "startDate");
     const end = parseDates(opt.endDate, "endDate");
-    if (start.length > 1 || end.length > 1) throw new RangeError("`startDate` and `endDate` must each be a single date.");
+    if ([opt.startDate, opt.endDate].some((d) => cm.single(new Vec(d)) !== true)) throw new RangeError("`startDate` and `endDate` must each be a single date.");
     const t0 = Date.UTC(start[0].y, start[0].mo - 1, start[0].d);
     const t1 = Date.UTC(end[0].y, end[0].mo - 1, end[0].d);
     if (t0 > t1) throw new RangeError("`startDate` must be before or the same as `endDate`.");

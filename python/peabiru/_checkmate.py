@@ -6,7 +6,8 @@ Values are read as R vectors: ``None`` is ``NULL``; a bool, int, float or
 str is a vector of one; a list, tuple, numpy array or pandas Series is a
 vector of its elements (``None`` and NaN are missing values; an empty one
 passes every type check, as an empty vector does in R); a mix of kinds is a
-list. Types are named in Python's terms (an empty list is
+list. An argument that is one value refuses it inside any of those, also alone:
+``[False]`` is true for Python. Types are named in Python's terms (an empty list is
 R's ``numeric(0)``): ``bool`` for R's logical, ``str``
 for character, ``int`` and ``float`` for integer and double, ``None`` for
 NULL, ``datetime`` for POSIXct (see bench/compare/argument_errors.json,
@@ -80,6 +81,8 @@ class Vec:
     def __init__(self, x: Any):
         self.x = x
         self.cls: Optional[str] = None  # an object that is not a vector
+        # the type of a list, tuple, array or Series, whatever its length
+        self.container: Optional[str] = None
         if x is None:
             self.type, self.values = "NULL", []
             return
@@ -89,6 +92,9 @@ class Vec:
             self.type, self.values = "character", []  # R's character(0)
             return
         elif isinstance(x, (list, tuple, np.ndarray)) or type(x).__name__ == "Series":
+            # an array without dimensions is a value, not a container
+            if not (isinstance(x, np.ndarray) and x.ndim == 0):
+                self.container = type(x).__name__
             values = list(np.asarray(x, dtype=object).ravel()) if isinstance(x, np.ndarray) else list(x)
         else:
             self.type, self.values = "other", [x]
@@ -172,9 +178,16 @@ def whole(x: Any) -> Any:
     as ``integerish()`` takes, as an int; anything else as it is. 29 written
     as ``0.29 * 100`` is 28.999999999999996, and means 29."""
     v = Vec(x)
-    if len(v) != 1 or v.type not in ("integer", "double"):
+    if v.container is not None or len(v) != 1 or v.type not in ("integer", "double"):
         return x
     return int(round(float(v.values[0]))) if integerish(v)[0] == "ok" else x
+
+
+def single(v: Vec) -> Res:
+    """That a value is one value, and not a list or an array that holds it."""
+    if v.container is not None:
+        return "Must be a single value, not a value inside a '%s'" % v.container
+    return True
 
 
 def typed_missing(v: Vec) -> bool:
@@ -241,6 +254,8 @@ def vector_checks(v: Vec, len_=None, min_len=None, max_len=None, any_missing=Tru
             return r
     if finite and v.numeric() and any(math.isinf(float(x)) for x in v.values if not _is_na(x)):
         return "Must be finite"
+    if 1 in (len_, max_len) and len(v) == 1 and single(v) is not True:
+        return single(v)
     return check_unique(v, unique)
 
 
@@ -316,7 +331,7 @@ def scalar_head(v: Vec, expected: str, ok_type: bool, na_ok: bool, null_ok: bool
         return type_msg(v, expected, null_ok)
     if len(v) != 1:
         return "Must have length 1"
-    return True
+    return single(v)
 
 
 def check_count(x: Any, na_ok=False, positive=False, null_ok=False) -> Res:
@@ -455,6 +470,8 @@ def check_choice(x: Any, choices: Sequence[str], null_ok: bool = False) -> Res:
     if v.type not in ("character", "missing"):
         return "Must be element of set %s, but types do not match (%s != str)" % (
             set_collapse(choices), v.guess())
+    if single(v) is not True:
+        return single(v)
     if v.values[0] not in choices:
         return "Must be element of set %s, but is '%s'" % (set_collapse(choices), text(v.values[0]))
     return True
@@ -479,6 +496,16 @@ def to_upper_unique(x: Any) -> Any:
     return [s.upper() for s in out]
 
 
+def to_upper_one(x: Any) -> Any:
+    """toupper() of an argument that is one string; anything else as
+    to_upper_unique() gives it, for the checks to say what it is."""
+    if isinstance(x, np.ndarray) and x.ndim == 0:
+        x = x.item()
+    if isinstance(x, str):
+        return x.upper()
+    return x if len(Vec(x)) == 1 else to_upper_unique(x)
+
+
 def cm_assert(res: Res, name: str, type_error: Optional[bool] = None) -> None:
     """checkmate's error: ``Assertion on '<name>' failed: <message>.``, a
     TypeError when the message is about the type, else a ValueError."""
@@ -487,6 +514,7 @@ def cm_assert(res: Res, name: str, type_error: Optional[bool] = None) -> None:
     msg = "Assertion on '%s' failed: %s." % (name, res)
     is_type = type_error if type_error is not None else (
         str(res).startswith("Must be of type")
+        or str(res).startswith("Must be a single value")
         or str(res).startswith("Must be a character vector")
     )
     raise (TypeError if is_type else ValueError)(msg)

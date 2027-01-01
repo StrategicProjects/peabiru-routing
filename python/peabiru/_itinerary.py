@@ -59,7 +59,6 @@ def _with_ride_details(legs: pd.DataFrame, ride: Optional[dict]) -> pd.DataFrame
 
 def _expand_od_pairs(o: Points, d: Points, all_to_all: Any) -> tuple:
     """The pairs to route: all to all, or row by row."""
-    assert_flag(all_to_all, "all_to_all")
     no, nd = len(o), len(d)
     if all_to_all or no == 1 or nd == 1:
         oi = np.repeat(np.arange(no), nd)
@@ -342,6 +341,7 @@ def detailed_itineraries(
     ['from_id', 'from_lat', 'from_lon', 'to_id']
     """
     assert_network(network)
+    assert_flag(all_to_all, "all_to_all")
     o = assign_points_input(origins, "origins", unique_ids=bool(all_to_all))
     d = assign_points_input(destinations, "destinations", unique_ids=bool(all_to_all))
     o, d = _expand_od_pairs(o, d, all_to_all)

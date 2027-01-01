@@ -214,6 +214,7 @@ def trip_options(
     ['from_id', 'to_id', 'option', 'total_time']
     """
     assert_network(network)
+    assert_flag(all_to_all, "all_to_all")
     o = assign_points_input(origins, "origins", unique_ids=bool(all_to_all))
     d = assign_points_input(destinations, "destinations", unique_ids=bool(all_to_all))
     o, d = _expand_od_pairs(o, d, all_to_all)

@@ -173,7 +173,8 @@ def test_arguments_are_checked(network, points, departure):
         call(mode=["WALK", 1])
     # a repeated egress mode is one mode (R's toupper(unique(x))),
     # but unique() comes first: "WALK" and "walk" are two
-    assert len(call(mode="WALK", mode_egress=["WALK", "WALK"])) == len(call(mode="WALK"))
+    with pytest.raises(TypeError, match="'mode_egress' failed: Must be a single value"):
+        call(mode="WALK", mode_egress=["WALK", "WALK"])
     with pytest.raises(ValueError, match="'mode_egress' failed: Must have length 1"):
         call(mode="WALK", mode_egress=["WALK", "walk"])
     with pytest.raises(ValueError, match="mode_egress"):
