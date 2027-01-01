@@ -288,6 +288,33 @@ fn a_changed_input_or_option_builds_again() {
     assert!(cached(d, &o, &noted).loaded);
 }
 
+/// Of the notes with the same key the last is the one of the network, built
+/// or read, and the only one that the cache has to match.
+#[test]
+fn the_last_note_of_a_key_counts() {
+    let Some(spo) = sample_data::spo() else {
+        return;
+    };
+    let dir = copy_of(spo, &["spo_osm.pbf"], "notes");
+    let opts = BuildOptions::default();
+    let with = |values: &[&str]| {
+        let mut cache = CacheParams::default();
+        cache.notes = values
+            .iter()
+            .map(|v| ("k".to_string(), v.to_string()))
+            .collect();
+        let c = cached(&dir.0, &opts, &cache);
+        assert_eq!(c.network.note("k"), values.last().copied(), "{values:?}");
+        c.loaded
+    };
+    assert!(!with(&["a", "b"]));
+    assert!(!with(&["b", "a"]));
+    assert!(with(&["b", "a"]));
+    assert!(with(&["a"]));
+    assert!(with(&["c", "a"]));
+    assert!(!with(&["a", "c"]));
+}
+
 #[test]
 fn a_cache_that_cannot_be_used_is_replaced() {
     let Some(spo) = sample_data::spo() else {

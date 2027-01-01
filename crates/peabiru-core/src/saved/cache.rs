@@ -13,6 +13,7 @@
 //! modification time (copied with its times kept, say) is not noticed.
 
 use crate::{BuildOptions, Network, NetworkError};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The name of the cache file that [`build_from_dir_cached`] keeps in the
@@ -34,7 +35,8 @@ pub struct CacheParams {
     /// Notes to keep with the network (as [`Network::set_note`] does),
     /// which are part of what the cache must match: a cache saved with
     /// other notes is built again. The packages give here what they
-    /// derive from the directory besides the build options (`has_tif`).
+    /// derive from the directory besides the build options (`has_tif`). Of
+    /// several with the same key, the last counts.
     pub notes: Vec<(String, String)>,
 }
 
@@ -104,9 +106,14 @@ pub fn build_from_dir_cached(
         .unwrap_or_else(|_| dir.to_path_buf())
         .to_string_lossy()
         .into_owned();
+    // one value to a key, in what the cache must match and in the network
+    let mut notes = BTreeMap::new();
+    for (k, v) in &cache.notes {
+        notes.insert(k.as_str(), v.as_str());
+    }
     // described before the build, so that a file changed while it runs
     // makes the next call build again
-    let key = input_key(dir, opts, &cache.notes);
+    let key = input_key(dir, opts, &notes);
     let reason = match &key {
         Err(e) => format!("the directory could not be listed ({e})"),
         Ok(_) if cache.rebuild => "a rebuild was asked for".to_string(),
@@ -125,7 +132,7 @@ pub fn build_from_dir_cached(
         },
     };
     let mut network = crate::build_from_dir(dir, opts)?;
-    for (k, v) in &cache.notes {
+    for (k, v) in &notes {
         network.set_note(k, v);
     }
     network.set_note("data_path", &data_path);
@@ -184,7 +191,7 @@ fn read_cache(path: &Path, key: &str) -> Result<Network, String> {
 fn input_key(
     dir: &Path,
     opts: &BuildOptions,
-    notes: &[(String, String)],
+    notes: &BTreeMap<&str, &str>,
 ) -> std::io::Result<String> {
     use crate::transit::layer::has_suffix;
     use std::fmt::Write as _;
@@ -224,8 +231,6 @@ fn input_key(
         let rows = &opts.untagged_streets.unpaved_below;
         let _ = writeln!(key, "option\tuntagged_streets={rows:?}");
     }
-    let mut notes: Vec<_> = notes.iter().collect();
-    notes.sort();
     for (k, v) in notes {
         let _ = writeln!(key, "option\t{k:?}={v:?}");
     }

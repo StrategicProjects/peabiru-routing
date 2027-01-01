@@ -252,6 +252,10 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - A saved network that says it has as many GTFS tables or trips as a number can
   count is refused with an error. Reading one, made up or damaged in two places
   at once, panicked, in every format (since 0.1.8).
+- `build_from_dir_cached()` in the core: of several `CacheParams::notes` with the
+  same key the last counts, for the network and for whether the cache is valid.
+  The same notes in another order were taken for the same, and the network
+  read from the cache had the value of the first call.
 - The first directions of a process, across Chile, with the car hierarchy:
   0.02 s instead of 0.9 when the system has the file in memory, 0.7 s
   instead of 1.0 when it has not, with 3 MB of memory and 105 MB of pages of the
