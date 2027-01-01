@@ -56,7 +56,7 @@ new_transit_modification <- function(type, route_id, direction_id, pattern, trip
     if (!ok) cli_abort_text("`direction_id` must be 0, 1 or `NULL`.")
   }
   if (!is.null(pattern)) {
-    assert_integerish(pattern, "pattern", lower = 0, min_len = 1)
+    pattern <- assert_integerish(pattern, "pattern", lower = 0, min_len = 1)
   }
   start <- scenario_time(start, "start")
   end <- scenario_time(end, "end")
@@ -67,7 +67,7 @@ new_transit_modification <- function(type, route_id, direction_id, pattern, trip
     c(list(type = type,
            route_id = route_id,
            direction_id = if (is.null(direction_id)) NA_integer_ else as.integer(direction_id),
-           pattern = if (is.null(pattern)) integer(0) else unique(as.integer(pattern)),
+           pattern = if (is.null(pattern)) integer(0) else unique(pattern),
            trip_id = scenario_ids(trip_id, "trip_id"),
            start = start,
            end = end,
@@ -110,19 +110,18 @@ scenario_stretches <- function(speed, times, n_stops) {
     if (!ok) cli_abort_text("`speed` must be a single positive number, in km/h.")
     return(list(speed = as.numeric(speed), times = NULL))
   }
-  assert_integerish(times, "times", lower = 1, min_len = 1)
+  times <- assert_integerish(times, "times", lower = 1, min_len = 1)
   if (length(times) != n_stops - 1L) {
     cli_abort_text(paste0(
       "`times` must have one time for each stretch between two stops: ",
       n_stops - 1L, ", not ", length(times), "."
     ))
   }
-  list(speed = NA_real_, times = as.integer(times))
+  list(speed = NA_real_, times = times)
 }
 
 scenario_dwell <- function(dwell) {
   assert_integerish(dwell, "dwell", lower = 0, min_len = 1, max_len = 1)
-  as.integer(dwell)
 }
 
 scenario_direction <- function(direction_id) {
@@ -631,7 +630,7 @@ add_route <- function(route_id, stops, headways, speed = NULL, times = NULL,
                          name = "headways$start", USE.NAMES = FALSE)
   period_end <- vapply(as.character(headways$end), scenario_time, integer(1),
                        name = "headways$end", USE.NAMES = FALSE)
-  assert_integerish(headways$headway, "headways$headway", lower = 1)
+  headway <- assert_integerish(headways$headway, "headways$headway", lower = 1)
   if (any(period_start >= period_end)) {
     cli_abort_text("Each `start` of `headways` must be before its `end`.")
   }
@@ -649,7 +648,7 @@ add_route <- function(route_id, stops, headways, speed = NULL, times = NULL,
       stop_id = stops,
       headway_start = period_start,
       headway_end = period_end,
-      headway = as.integer(headways$headway),
+      headway = headway,
       speed = stretches$speed,
       times = stretches$times,
       dwell = scenario_dwell(dwell),

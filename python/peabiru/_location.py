@@ -12,7 +12,9 @@ import pandas as pd
 
 from . import _peabiru
 from ._assign import assign_decay_function, assign_n_threads, assign_points_input
-from ._checks import assert_count, assert_flag, assert_number, assert_string, core_errors, scalar
+from ._checks import (
+    assert_count, assert_flag, assert_integerish, assert_number, assert_string, core_errors, scalar,
+)
 from ._network import assert_network
 from ._routing import _f64, _i32, _strings, travel_time_matrix
 
@@ -201,6 +203,12 @@ def _capacity(
     return np.full(sum(len(t.ids) for _, t in tables if t is not None), value)
 
 
+def _percentile(percentile: Any) -> int:
+    values = assert_integerish(percentile, "percentile", lower=1, upper=99, min_len=1, max_len=1)
+    assert values is not None
+    return values[0]
+
+
 def _pairs(
     network: Any,
     rows: _Table,
@@ -229,7 +237,7 @@ def _pairs(
     else:
         if not isinstance(travel_times, pd.DataFrame):
             raise TypeError("'travel_times' must be a 'DataFrame'.")
-        column = f"travel_time_p{int(scalar(percentile)):02d}"
+        column = f"travel_time_p{percentile:02d}"
         if column not in travel_times.columns:
             column = "travel_time"
         if column not in travel_times.columns and "distance" in travel_times.columns:
@@ -238,7 +246,7 @@ def _pairs(
         if missing:
             raise ValueError(
                 "'travel_times' must have the columns 'from_id', 'to_id' and "
-                f"'travel_time_p{int(scalar(percentile)):02d}' (or 'travel_time'); missing: "
+                f"'travel_time_p{percentile:02d}' (or 'travel_time'); missing: "
                 + ", ".join(f"'{c}'" for c in missing)
                 + "."
             )
@@ -504,7 +512,7 @@ def locate_facilities(
             "{'max_cover','set_cover','p_median','p_center'}, but is " + repr(model) + "."
         )
     covering = model in ("max_cover", "set_cover")
-    assert_count(n_facilities, "n_facilities", positive=model != "set_cover")
+    n_facilities = assert_count(n_facilities, "n_facilities", positive=model != "set_cover")
     if covering:
         if cutoff is None:
             raise ValueError(
@@ -524,9 +532,9 @@ def locate_facilities(
     if float(scalar(coverage)) <= 0:
         raise ValueError("Assertion on 'coverage' failed: Must be greater than 0.")
     assert_number(unreachable_time, "unreachable_time", lower=0, finite=True, none_ok=True)
-    assert_count(percentile, "percentile", positive=True)
+    percentile = _percentile(percentile)
     if max_trip_duration is not None:
-        assert_count(max_trip_duration, "max_trip_duration", positive=True)
+        max_trip_duration = assert_count(max_trip_duration, "max_trip_duration", positive=True)
     threads = assign_n_threads(n_threads)
 
     d = _points(demand, "demand", routed)
@@ -564,13 +572,13 @@ def locate_facilities(
             departure_datetime=departure_datetime, n_threads=n_threads,
         )
     pi, pj, pt = _pairs(
-        network, d, sites, travel_times, percentile, int(max_trip_duration), routing, function
+        network, d, sites, travel_times, percentile, max_trip_duration, routing, function
     )
     room = _capacity(capacity, e, c, model)
     with core_errors(function):
         r = _peabiru.locate_facilities(
             len(d.ids), len(sites.ids), pi, pj, pt, np.ascontiguousarray(w).tobytes(),
-            list(range(n_existing)), model, int(scalar(n_facilities)),
+            list(range(n_existing)), model, n_facilities,
             cutoff if covering else math.nan, bool(swap), float(scalar(min_gain)),
             float(scalar(coverage)), np.ascontiguousarray(room).tobytes(),
             None if unreachable_time is None else float(scalar(unreachable_time)), threads,
@@ -759,9 +767,9 @@ def floating_catchment(
         cut = float(scalar(cutoff))
         if cut <= 0:
             raise ValueError("Assertion on 'cutoff' failed: Must be greater than 0.")
-    assert_count(percentile, "percentile", positive=True)
+    percentile = _percentile(percentile)
     if max_trip_duration is not None:
-        assert_count(max_trip_duration, "max_trip_duration", positive=True)
+        max_trip_duration = assert_count(max_trip_duration, "max_trip_duration", positive=True)
     d = _points(demand, "demand", routed)
     s = _points(supply, "supply", routed)
     w = _weights(d, demand_colname, "demand", "demand_colname")
@@ -774,7 +782,7 @@ def floating_catchment(
             departure_datetime=departure_datetime,
         )
     pi, pj, pt = _pairs(
-        network, d, s, travel_times, percentile, int(max_trip_duration), routing, function
+        network, d, s, travel_times, percentile, max_trip_duration, routing, function
     )
     with core_errors(function):
         r = _peabiru.floating_catchment(
@@ -977,7 +985,7 @@ def allocate_budget(
     >>> list(peabiru.allocate_budget(curves, 3, groups, tiers="tier").steps["group"])
     ['north', 'north', 'north']
     """
-    assert_count(budget, "budget", positive=True)
+    budget = assert_count(budget, "budget", positive=True)
     assert_string(criterion, "criterion")
     if criterion not in ("utilitarian", "maximin"):
         raise ValueError(
@@ -1098,7 +1106,7 @@ def allocate_budget(
     with core_errors("allocate_budget"):
         r = _peabiru.allocate_budget(
             np.ascontiguousarray(gains[by_group]).tobytes(), lengths,
-            covered.tolist(), total.tolist(), int(scalar(budget)), criterion,
+            covered.tolist(), total.tolist(), budget, criterion,
             weight.tolist(), tier.astype(np.int64).tolist(), open_.tolist(),
         )
     given = _i32(r["group"])

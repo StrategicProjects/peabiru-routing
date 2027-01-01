@@ -443,6 +443,20 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   that says so. Without the option files are the same, byte for byte.
 - Without these options no result, array or file changes.
 
+### Arguments (Python and JavaScript)
+
+- **Whole numbers**: one rule for every argument that is a count or a whole
+  number (`time_window`, `percentiles`, `max_rides`, `max_lts`, `n_threads`, the
+  limits in minutes, `seed`, `budget` and so on), the same in R, Python and
+  JavaScript. A number within 1.5e-8 of a whole one is that whole number, whichever
+  side it is on, and its bounds and repeats are those of the whole number; any
+  other, such as 2.5, is an error that names the argument. `0.29 * 100`, which is
+  28.999999999999996, was cut to 28 by some arguments of the Python package, and
+  in JavaScript gave the results of `percentile` the name of a column that is not
+  there. The `times`, `dwell`, `headway` and `pattern` of a transit scenario, which
+  took exact whole numbers alone, follow the rule too. `percentile` of the location
+  functions in Python goes from 1 to 99, as `percentiles` does.
+
 ### Swift package for car navigation on iOS
 
 - `mobile/` has a new crate, `peabiru-mobile`, and the Swift package `Peabiru`

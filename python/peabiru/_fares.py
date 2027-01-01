@@ -476,14 +476,14 @@ def pareto_frontier(
         max_walk_time, max_bike_time, max_car_time, walk_speed, bike_speed,
         max_trip_duration, mode_list,
     )
-    assert_count(time_window, "time_window", positive=True)
+    time_window = assert_count(time_window, "time_window", positive=True)
     pcts = assign_percentiles(percentiles)
     check_draws(1, time_window, mcraptor=mode_list.transit)
     s = seed_arg(seed)
     check_speed(walk_speed, "walk")
     check_speed(bike_speed, "bike")
-    assert_count(max_rides, "max_rides", positive=True)
-    check_max_lts(max_lts)
+    max_rides = assert_count(max_rides, "max_rides", positive=True)
+    max_lts = check_max_lts(max_lts)
     threads = assign_n_threads(n_threads)
     check_messages(verbose, progress)
     core = fare_arg(fare_structure, math.inf, network)
@@ -496,9 +496,9 @@ def pareto_frontier(
             network._core, o.lat_bytes(), o.lon_bytes(), d.lat_bytes(), d.lon_bytes(),
             mode_list.access_mode, mode_list.transit_mode if mode_list.transit else "",
             mode_list.egress_mode if mode_list.transit else mode_list.access_mode,
-            departure.yyyymmdd, departure.seconds, int(time_window), pcts,
+            departure.yyyymmdd, departure.seconds, time_window, pcts,
             lim["walk"], lim["bike"], lim["car"], lim["trip"], float(walk_speed),
-            float(bike_speed), int(max_lts), int(max_rides), s, threads, core, cutoffs,
+            float(bike_speed), max_lts, max_rides, s, threads, core, cutoffs,
         )
     frm = np.frombuffer(res["from"], dtype=np.int32)
     to = np.frombuffer(res["to"], dtype=np.int32)

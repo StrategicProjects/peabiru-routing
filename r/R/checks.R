@@ -17,26 +17,29 @@ assert_number <- function(x, name, lower = -Inf, upper = Inf, finite = FALSE,
   invisible(x)
 }
 
-# checkmate::assert_count
+# checkmate::assert_count; gives the whole number as an integer, which the
+# callers go on with (see whole())
 assert_count <- function(x, name, positive = FALSE) {
   cm_assert(check_count(x, positive = positive), name)
-  invisible(x)
+  invisible(whole(x))
 }
 
-# checkmate::assert_int
+# checkmate::assert_int; gives the whole number as an integer, or NULL
 assert_int <- function(x, name, null_ok = FALSE) {
   cm_assert(check_int(x, null.ok = null_ok), name)
-  invisible(x)
+  invisible(whole(x))
 }
 
-# checkmate::assert_integerish(any.missing = FALSE, ...)
+# checkmate::assert_integerish(any.missing = FALSE, ...); gives the whole
+# numbers as integers, or NULL
 assert_integerish <- function(x, name, lower = -Inf, upper = Inf,
                               min_len = NULL, max_len = NULL, unique = FALSE,
                               null_ok = FALSE) {
   cm_assert(check_integerish(x, lower = lower, upper = upper, any.missing = FALSE,
                              min.len = min_len, max.len = max_len, unique = unique,
                              null.ok = null_ok), name)
-  invisible(x)
+  # character(0) passes too
+  invisible(if (!is.null(x)) as.integer(whole(x)))
 }
 
 # checkmate::assert_logical(x, len = 1, any.missing = FALSE)

@@ -95,13 +95,13 @@ expanded_travel_time_matrix <- function(network,
     max_trip_duration, mode_list, max_walk_time, max_bike_time, max_car_time
   )
 
-  assert_count(time_window, "time_window", positive = TRUE)
-  check_draws(draws_per_minute)
+  time_window <- assert_count(time_window, "time_window", positive = TRUE)
+  draws_per_minute <- check_draws(draws_per_minute)
   seed <- seed_args(seed)
   check_speed(walk_speed, "walk")
   check_speed(bike_speed, "bike")
-  assert_count(max_rides, "max_rides", positive = TRUE)
-  check_max_lts(max_lts)
+  max_rides <- assert_count(max_rides, "max_rides", positive = TRUE)
+  max_lts <- check_max_lts(max_lts)
   threads <- assign_n_threads(n_threads)
   check_messages(verbose, progress)
   check_output_dir(output_dir)
@@ -112,10 +112,10 @@ expanded_travel_time_matrix <- function(network,
     network$ptr, origins$lat, origins$lon, destinations$lat, destinations$lon,
     mode_list$transit_mode, mode_list$access_mode, mode_list$egress_mode,
     as.double(bike_speed),
-    as.integer(max_lts), max_bike_time, max_car_time,
-    FALSE, departure$yyyymmdd, departure$seconds, as.integer(time_window),
+    max_lts, max_bike_time, max_car_time,
+    FALSE, departure$yyyymmdd, departure$seconds, time_window,
     max_walk_time, max_trip_duration, as.double(walk_speed),
-    as.integer(max_rides), as.integer(draws_per_minute), seed$has, seed$value,
+    max_rides, draws_per_minute, seed$has, seed$value,
     threads, scenario,
     csv_output(output_dir, origins, destinations, breakdown = breakdown)
   ))
@@ -195,7 +195,7 @@ arrival_travel_time_matrix <- function(network,
       "`travel_time_matrix()`."
     ))
   }
-  assert_number(n_threads, "n_threads", lower = 1)
+  assert_number(whole(n_threads), "n_threads", lower = 1)
   assert_network(network)
 
   origins <- assign_points_input(origins, "origins")
@@ -230,12 +230,12 @@ arrival_travel_time_matrix <- function(network,
   check_transit_availability_on_date(network, departure)
 
   # the time window is max_trip_duration
-  check_draws(draws_per_minute)
+  draws_per_minute <- check_draws(draws_per_minute)
   seed <- seed_args(seed)
   check_speed(walk_speed, "walk")
   check_speed(bike_speed, "bike")
-  assert_count(max_rides, "max_rides", positive = TRUE)
-  check_max_lts(max_lts)
+  max_rides <- assert_count(max_rides, "max_rides", positive = TRUE)
+  max_lts <- check_max_lts(max_lts)
   threads <- assign_n_threads(n_threads)
   check_messages(verbose, progress)
   check_output_dir(output_dir)
@@ -246,10 +246,10 @@ arrival_travel_time_matrix <- function(network,
     network$ptr, origins$lat, origins$lon, destinations$lat, destinations$lon,
     mode_list$transit_mode, mode_list$access_mode, mode_list$egress_mode,
     as.double(bike_speed),
-    as.integer(max_lts), max_bike_time, max_car_time,
+    max_lts, max_bike_time, max_car_time,
     TRUE, departure$yyyymmdd, departure$seconds, max_trip_duration,
     max_walk_time, max_trip_duration, as.double(walk_speed),
-    as.integer(max_rides), as.integer(draws_per_minute), seed$has, seed$value,
+    max_rides, draws_per_minute, seed$has, seed$value,
     threads, scenario,
     csv_output(output_dir, origins, destinations, breakdown = breakdown)
   ))

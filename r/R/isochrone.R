@@ -136,8 +136,11 @@ isochrone <- function(network,
   # NA is neither TRUE nor FALSE: an error
   assert_flag(polygon_output, "polygon_output")
 
-  # the largest cutoff is the trip limit; the user's max_trip_duration is
-  # ignored
+  # one as good as a whole number is that number (see whole()); others stay
+  # as they are
+  cutoffs <- vapply(as.double(cutoffs), function(x) as.double(whole(x)), 0)
+  # the whole minutes of the largest cutoff are the trip limit; the user's
+  # max_trip_duration is ignored
   max_trip_duration <- as.integer(max(cutoffs))
   cutoffs <- sort(unique(c(0, cutoffs)))
   if (length(cutoffs) < 2) {
@@ -146,9 +149,10 @@ isochrone <- function(network,
 
   if (polygon_output) {
     if (is.null(percentiles)) percentiles <- 50L
+    zoom <- whole(zoom)
     cm_assert(check_numeric(zoom, lower = 9, upper = 12, len = 1), "zoom")
     # a fractional or missing zoom is an error, not rounded
-    assert_int(zoom, "zoom")
+    zoom <- assert_int(zoom, "zoom")
     out <- isochrone_polygons(
       network, origins, mode, mode_egress, cutoffs, zoom,
       departure_datetime, time_window, max_walk_time, max_bike_time,
@@ -197,25 +201,25 @@ isochrone_polygons <- function(network, origins, mode, mode_egress, cutoffs,
     max_trip_duration, mode_list, max_walk_time, max_bike_time, max_car_time
   )
 
-  assert_count(time_window, "time_window", positive = TRUE)
+  time_window <- assert_count(time_window, "time_window", positive = TRUE)
   percentiles <- assign_percentiles(percentiles)
-  check_draws(draws_per_minute)
+  draws_per_minute <- check_draws(draws_per_minute)
   seed <- seed_args(seed)
   check_speed(walk_speed, "walk")
   check_speed(bike_speed, "bike")
-  assert_count(max_rides, "max_rides", positive = TRUE)
-  check_max_lts(max_lts)
+  max_rides <- assert_count(max_rides, "max_rides", positive = TRUE)
+  max_lts <- check_max_lts(max_lts)
   threads <- assign_n_threads(n_threads)
   check_messages(verbose, progress)
 
   res <- raise_if_stopped(rs_isochrone_polygons(
     network$ptr, origins$lat, origins$lon,
     mode_list$direct_modes, mode_list$transit_mode, mode_list$egress_mode,
-    as.double(cutoffs), as.integer(zoom), percentiles,
-    departure$yyyymmdd, departure$seconds, as.integer(time_window),
+    as.double(cutoffs), zoom, percentiles,
+    departure$yyyymmdd, departure$seconds, time_window,
     max_walk_time, max_bike_time, max_car_time, max_trip_duration, as.double(walk_speed),
-    as.double(bike_speed), as.integer(max_lts), as.integer(max_rides),
-    as.integer(draws_per_minute), seed$has, seed$value, threads
+    as.double(bike_speed), max_lts, max_rides,
+    draws_per_minute, seed$has, seed$value, threads
   ))
 
   # one sfc per origin and percentile, validated as a whole:

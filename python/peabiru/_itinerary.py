@@ -379,19 +379,19 @@ def detailed_itineraries(
         raise ValueError(
             "To set osm_link_ids to `True`, the parameter 'drop_geometry' must also be `False`"
         )
-    assert_count(time_window, "time_window", positive=True)
+    time_window = assert_count(time_window, "time_window", positive=True)
     check_draws(1, time_window,
                 mcraptor=mode_list.transit and not expected_waits
                 and not (shortest_path and fare_structure is None))
     check_speed(walk_speed, "walk")
     check_speed(bike_speed, "bike")
-    assert_count(max_rides, "max_rides", positive=True)
-    check_max_lts(max_lts)
+    max_rides = assert_count(max_rides, "max_rides", positive=True)
+    max_lts = check_max_lts(max_lts)
     threads = assign_n_threads(n_threads)
     check_messages(verbose, progress)
     fares = fare_arg(fare_structure, max_fare, network)
     out_dir = check_output_dir(output_dir)
-    assert_count(suboptimal_minutes, "suboptimal_minutes")
+    suboptimal_minutes = assert_count(suboptimal_minutes, "suboptimal_minutes")
     if fare_structure is not None and suboptimal_minutes > 0:
         raise ValueError(
             "Assertion on 'suboptimal_minutes' failed: Must be 0 when calculating fares "
@@ -425,12 +425,12 @@ def detailed_itineraries(
         r = _peabiru.itineraries(
             network._core, o.lat_bytes(), o.lon_bytes(), d.lat_bytes(), d.lon_bytes(),
             mode_list.direct_modes, mode_list.transit_mode, mode_list.egress_mode,
-            departure.yyyymmdd, departure.seconds, int(time_window),
+            departure.yyyymmdd, departure.seconds, time_window,
             lim["walk"], lim["bike"], lim["car"], lim["trip"],
-            float(walk_speed), float(bike_speed), int(max_rides), int(max_lts),
+            float(walk_speed), float(bike_speed), max_rides, max_lts,
             bool(shortest_path), threads, scenario, bool(drop_geometry), bool(osm_link_ids),
             None if out_dir is None else (out_dir, [str(i) for i in o.ids], [str(i) for i in d.ids]),
-            int(suboptimal_minutes), fares, float(max_fare), bool(ride_details), avoided,
+            suboptimal_minutes, fares, float(max_fare), bool(ride_details), avoided,
         )
     for w in r["warnings"]:
         warnings.warn(w, stacklevel=2)

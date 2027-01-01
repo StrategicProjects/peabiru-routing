@@ -472,17 +472,17 @@ pareto_frontier <- function(network,
     max_trip_duration, mode_list, max_walk_time, max_bike_time, max_car_time
   )
 
-  assert_count(time_window, "time_window", positive = TRUE)
+  time_window <- assert_count(time_window, "time_window", positive = TRUE)
   # no shortest length: without percentiles the frontier is empty
-  assert_integerish(percentiles, "percentiles", lower = 1, upper = 99, max_len = 5,
-                    unique = TRUE)
-  percentiles <- sort(as.integer(percentiles))
+  percentiles <- assert_integerish(percentiles, "percentiles", lower = 1, upper = 99, max_len = 5,
+                                   unique = TRUE)
+  percentiles <- sort(percentiles)
   check_draws(1L, time_window, mcraptor = mode_list$transit)
   seed <- seed_args(seed)
   check_speed(walk_speed, "walk")
   check_speed(bike_speed, "bike")
-  assert_count(max_rides, "max_rides", positive = TRUE)
-  check_max_lts(max_lts)
+  max_rides <- assert_count(max_rides, "max_rides", positive = TRUE)
+  max_lts <- check_max_lts(max_lts)
   threads <- assign_n_threads(n_threads)
   check_messages(verbose, progress)
   check_fares(fare_structure, Inf, network)
@@ -500,9 +500,9 @@ pareto_frontier <- function(network,
     mode_list$access_mode, if (mode_list$transit) mode_list$transit_mode else "",
     if (mode_list$transit) mode_list$egress_mode else mode_list$access_mode,
     departure$yyyymmdd, departure$seconds,
-    as.integer(time_window), percentiles, max_walk_time, max_bike_time, max_car_time,
+    time_window, percentiles, max_walk_time, max_bike_time, max_car_time,
     max_trip_duration, as.double(walk_speed), as.double(bike_speed),
-    as.integer(max_lts), as.integer(max_rides), seed$has, seed$value, threads,
+    max_lts, max_rides, seed$has, seed$value, threads,
     fare_structure, as.double(fare_cutoffs)
   ))
   out <- new_df(list(

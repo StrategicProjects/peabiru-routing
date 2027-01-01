@@ -371,6 +371,8 @@ const cm = {
     if (err === "type") return cm.typeMsg(v, "integerish", o.nullOk);
     if (err === "range") return `Must be of type 'integerish', but element ${pos} is not in integer range`;
     if (err === "tol") return `Must be of type 'integerish', but element ${pos} is not close to an integer`;
+    // the bounds and the repeats are those of the whole numbers meant
+    v.values = v.values.map((e) => (isNA(e) ? e : Math.round(e)));
     return cm.vectorChecks(v, { ...o, finite: false });
   },
   checkCharacter(x, o = {}) {
@@ -397,7 +399,7 @@ const cm = {
     const v = new Vec(x);
     const h = cm.scalarHead(v, "count", cm.integerish(v)[0] === "ok", false);
     if (h !== true) return h;
-    if (Math.trunc(v.values[0]) < (positive ? 1 : 0)) return `Must be >= ${positive ? 1 : 0}`;
+    if (Math.round(v.values[0]) < (positive ? 1 : 0)) return `Must be >= ${positive ? 1 : 0}`;
     return true;
   },
   checkInt(x, nullOk = false) {
@@ -475,6 +477,16 @@ function fmt(x) {
   return String(x);
 }
 
+/**
+ * The whole number that a number stands for when it is as close to one as
+ * cm.integerish() takes; anything else as it is. 29 written as 0.29 * 100 is
+ * 28.999999999999996, and means 29.
+ */
+function whole(x) {
+  const v = new Vec(x);
+  return v.length === 1 && v.type === "double" && cm.integerish(v)[0] === "ok" ? Math.round(v.values[0]) : x;
+}
+
 const isNumber = (x) => typeof x === "number";
 const isIntegerish = (x) => Number.isFinite(x) && Math.abs(x - Math.round(x)) < TOL;
 /** The one element of a value that passed a scalar check ([5] is 5, as c(5) in R). */
@@ -484,12 +496,16 @@ function assertNumber(x, name, { lower = -Infinity, upper = Infinity, finite = f
   cm.assert(cm.checkNumber(x, { lower, upper, finite, nullOk }), name);
 }
 
+/** Checks a count, and gives its whole number, which the callers go on with. */
 function assertCount(x, name, positive = false) {
   cm.assert(cm.checkCount(x, positive), name);
+  return whole(x);
 }
 
+/** Checks a whole number (or null), and gives it. */
 function assertInt(x, name, nullOk = false) {
   cm.assert(cm.checkInt(x, nullOk), name);
+  return whole(x);
 }
 
 function numberList(x, name, kind) {
@@ -723,14 +739,15 @@ function minusMinutes(datetime, minutes, name) {
 /** The limit of a street mode in minutes: its own, or the trip's when infinite. */
 function maxStreetTime(maxTime, speed, maxTripDuration, mode) {
   const v = `max${mode[0].toUpperCase()}${mode.slice(1)}Time`;
+  maxTime = whole(maxTime);
   assertNumber(maxTime, v, { lower: 1 });
   if (Number.isFinite(maxTime)) assertCount(maxTime, v, true);
   assertNumber(speed, `${mode}Speed`, { finite: true, nullOk: true });
-  assertCount(maxTripDuration, "maxTripDuration", true);
+  maxTripDuration = assertCount(maxTripDuration, "maxTripDuration", true);
   if (speed !== null && speed !== undefined && speed <= 0) {
     throw new RangeError(`Assertion on '${mode}Speed' failed: Must have value greater than 0.`);
   }
-  return Math.round(Number.isFinite(maxTime) ? maxTime : maxTripDuration);
+  return Number.isFinite(maxTime) ? maxTime : maxTripDuration;
 }
 
 /** The trip limit: a street mode alone is capped by its own limit. */
@@ -738,8 +755,7 @@ function streetLimits(o, modeList) {
   const walk = maxStreetTime(o.maxWalkTime, o.walkSpeed, o.maxTripDuration, "walk");
   const bike = maxStreetTime(o.maxBikeTime, o.bikeSpeed, o.maxTripDuration, "bike");
   const car = maxStreetTime(o.maxCarTime, null, o.maxTripDuration, "car");
-  assertCount(o.maxTripDuration, "maxTripDuration", true);
-  let trip = Math.round(o.maxTripDuration);
+  let trip = assertCount(o.maxTripDuration, "maxTripDuration", true);
   if (!modeList.transit) {
     if (modeList.directModes === "WALK" && walk < trip) trip = walk;
     if (modeList.directModes === "BICYCLE" && bike < trip) trip = bike;
@@ -756,6 +772,7 @@ function assignPercentiles(percentiles) {
 /** nThreads: null or Infinity mean all cores. */
 function checkThreads(nThreads) {
   if (nThreads === null || nThreads === undefined) return;
+  nThreads = whole(nThreads);
   assertNumber(nThreads, "nThreads", { lower: 1 });
   if (Number.isFinite(nThreads)) assertCount(nThreads, "nThreads", true);
 }
@@ -767,7 +784,7 @@ function checkSpeed(speed, mode) {
 }
 
 function checkMaxLts(maxLts) {
-  assertCount(maxLts, "maxLts", true);
+  maxLts = assertCount(maxLts, "maxLts", true);
   if (maxLts < 1 || maxLts > 4) {
     throw new RangeError(`${maxLts} is not a valid value for the maximum Level of Transit Stress (LTS).\nPlease enter a value between 1 and 4.`);
   }
@@ -988,7 +1005,7 @@ function checkOutputDir(outputDir) {
 /** The checks every routing function makes; returns the seed for the core. */
 function commonChecks(o) {
   assertCount(o.drawsPerMinute, "drawsPerMinute", true);
-  assertInt(o.seed, "seed", true);
+  const seed = assertInt(o.seed, "seed", true);
   checkSpeed(o.walkSpeed, "walk");
   checkSpeed(o.bikeSpeed, "bike");
   assertCount(o.maxRides, "maxRides", true);
@@ -998,8 +1015,8 @@ function commonChecks(o) {
   assertFlag(o.progress, "progress");
   // Without a seed the draws differ from call to call: a seed drawn at
   // random here.
-  if (o.seed === null || o.seed === undefined) return (Math.random() * 4294967296) | 0;
-  return Math.round(o.seed);
+  if (seed === null || seed === undefined) return (Math.random() * 4294967296) | 0;
+  return seed;
 }
 
 /**
@@ -1672,8 +1689,7 @@ async function buildThreads(o) {
   if (!("nThreads" in o) || o.nThreads === undefined) return 1;
   const n = o.nThreads;
   if (n === null || n === 0 || n === Infinity) return cores();
-  assertCount(n, "nThreads", true);
-  return Math.round(n);
+  return assertCount(n, "nThreads", true);
 }
 
 const SURFACE_FACTORS = ["paved", "roughPaved", "cobble", "compacted", "gravel", "earth", "soft"];
@@ -1752,7 +1768,7 @@ export async function buildNetwork(input) {
   assertFlag(roadFeatures, "roadFeatures");
   const surfaceSpeeds = surfaceSpeedsArg(o.surfaceSpeeds === undefined ? false : o.surfaceSpeeds);
   const threads = await buildThreads(o);
-  const useWorkers = o.useWorkers === undefined ? o.nThreads !== undefined && o.nThreads !== 1 : o.useWorkers;
+  const useWorkers = o.useWorkers === undefined ? o.nThreads !== undefined && whole(o.nThreads) !== 1 : o.useWorkers;
   assertFlag(useWorkers, "useWorkers");
   if (!useWorkers && threads > 1) fail("useWorkers", "Must be true when nThreads is not 1");
   await init();
@@ -1803,7 +1819,7 @@ export async function loadNetwork(bytes, options) {
   }
   const warn = warner(o);
   const threads = await buildThreads(o);
-  const useWorkers = o.useWorkers === undefined ? o.nThreads !== undefined && o.nThreads !== 1 : o.useWorkers;
+  const useWorkers = o.useWorkers === undefined ? o.nThreads !== undefined && whole(o.nThreads) !== 1 : o.useWorkers;
   assertFlag(useWorkers, "useWorkers");
   if (!useWorkers && threads > 1) fail("useWorkers", "Must be true when nThreads is not 1");
   await init();
@@ -1916,7 +1932,7 @@ export async function travelTimeMatrix(network, origins, destinations, options) 
   const swapped = !modeList.transit && modeList.directModes === "WALK" && o.length > d.length && !network._hasTif;
   if (swapped) [o, d] = [d, o];
   const lim = streetLimits(opt, modeList);
-  assertCount(opt.timeWindow, "timeWindow", true);
+  opt.timeWindow = assertCount(opt.timeWindow, "timeWindow", true);
   const pcts = assignPercentiles(opt.percentiles);
   const seed = commonChecks(opt);
   checkMcDraws(opt.drawsPerMinute, opt.timeWindow, opt.fareStructure !== null && opt.fareStructure !== undefined);
@@ -2063,7 +2079,7 @@ async function fareArg(fareStructure, maxFare, network, signal) {
 function checkMcDraws(drawsPerMinute, timeWindow, mcraptor) {
   if (!mcraptor) return;
   const dpm = Math.round(drawsPerMinute);
-  const draws = Math.trunc(timeWindow * dpm);
+  const draws = timeWindow * dpm;
   if (draws === 200) {
     throw new RangeError(
       `A 'timeWindow' of ${timeWindow} minutes with ${dpm} draw(s) per minute gives exactly 200 Monte Carlo draws, which the multi-criteria router does not accept. Use a slightly different 'timeWindow', e.g. ${timeWindow + 1}.`,
@@ -2173,7 +2189,7 @@ export async function paretoFrontier(network, origins, destinations, options) {
   assertNetwork(network);
   if (modeList.transit) await checkTransitAvailabilityOnDate(network, departure, warn, opt.signal);
   const lim = streetLimits(opt, modeList);
-  assertCount(opt.timeWindow, "timeWindow", true);
+  opt.timeWindow = assertCount(opt.timeWindow, "timeWindow", true);
   const pcts = assignPercentiles(opt.percentiles);
   checkMcDraws(1, opt.timeWindow, modeList.transit);
   const seed = commonChecks({ ...opt, drawsPerMinute: 1 });
@@ -2213,11 +2229,11 @@ function assignDecay(fun, value) {
   if (fun === "fixed_exponential" && (value <= 0 || value >= 1)) {
     throw new RangeError("Assertion on decayValue failed: must be a number between 0 and 1 (exclusive) when decayFunction is fixed_exponential.");
   }
-  if ((fun === "logistic" || fun === "linear") && value < 1) {
+  if ((fun === "logistic" || fun === "linear") && (fun === "linear" ? whole(value) : value) < 1) {
     throw new RangeError(`Assertion on decayValue failed: must be a number greater than or equal to 1 when decayFunction is ${fun}.`);
   }
   // R5 takes the linear width as whole minutes, under one hour
-  if (fun === "linear") assertIntegerish(value, "decayValue", { lower: 1, upper: 59 });
+  if (fun === "linear") [value] = assertIntegerish(value, "decayValue", { lower: 1, upper: 59 });
   // the placeholder 0 when there is no decay value (R5 ignores it)
   return none ? 0 : value;
 }
@@ -2282,6 +2298,7 @@ export async function accessibility(network, origins, destinations, options) {
   const fun = opt.decayFunction;
   const value = assignDecay(fun, opt.decayValue);
   const cutoffs = assignCutoffs(opt.cutoffs, fun);
+  opt.maxTripDuration = whole(opt.maxTripDuration);
   assertNumber(opt.maxTripDuration, "maxTripDuration", { lower: 1, finite: true });
   if (opt.cutoffs !== null && opt.cutoffs !== undefined) {
     const top = Math.max(...cutoffs);
@@ -2290,7 +2307,7 @@ export async function accessibility(network, origins, destinations, options) {
     if (fun === "step") opt.maxTripDuration = top;
   }
   const lim = streetLimits(opt, modeList);
-  assertCount(opt.timeWindow, "timeWindow", true);
+  opt.timeWindow = assertCount(opt.timeWindow, "timeWindow", true);
   const pcts = assignPercentiles(opt.percentiles);
   const seed = commonChecks(opt);
   checkMcDraws(opt.drawsPerMinute, opt.timeWindow, opt.fareStructure !== null && opt.fareStructure !== undefined);
@@ -2500,7 +2517,7 @@ export async function locateFacilities(network, demand, candidates, options) {
   }
   const model = opt.model;
   const covering = model === "max_cover" || model === "set_cover";
-  assertCount(opt.nFacilities, "nFacilities", model !== "set_cover");
+  opt.nFacilities = assertCount(opt.nFacilities, "nFacilities", model !== "set_cover");
   if (covering) {
     if (opt.cutoff === null) {
       throw new RangeError(`Assertion on cutoff failed: must not be null when model is ${model} (the minutes within which a demand point is covered).`);
@@ -2515,8 +2532,8 @@ export async function locateFacilities(network, demand, candidates, options) {
   if (opt.coverage <= 0) fail("coverage", "Must be greater than 0");
   assertNumber(opt.unreachableTime, "unreachableTime", { lower: 0, finite: true, nullOk: true });
   if (opt.unreachableTime !== null && opt.unreachableTime <= 0) fail("unreachableTime", "Must be greater than 0");
-  assertIntegerish(opt.percentile, "percentile", { lower: 1, upper: 99, minLen: 1, maxLen: 1 });
-  if (opt.maxTripDuration !== null) assertCount(opt.maxTripDuration, "maxTripDuration", true);
+  [opt.percentile] = assertIntegerish(opt.percentile, "percentile", { lower: 1, upper: 99, minLen: 1, maxLen: 1 });
+  if (opt.maxTripDuration !== null) opt.maxTripDuration = assertCount(opt.maxTripDuration, "maxTripDuration", true);
 
   const d = locationPoints(demand, "demand", warn, routed);
   const c = locationPoints(candidates, "candidates", warn, routed);
@@ -2623,8 +2640,8 @@ export async function floatingCatchment(network, demand, supply, options) {
     if (opt.cutoff <= 0) fail("cutoff", "Must be greater than 0");
     cutoff = opt.cutoff;
   }
-  assertIntegerish(opt.percentile, "percentile", { lower: 1, upper: 99, minLen: 1, maxLen: 1 });
-  if (opt.maxTripDuration !== null) assertCount(opt.maxTripDuration, "maxTripDuration", true);
+  [opt.percentile] = assertIntegerish(opt.percentile, "percentile", { lower: 1, upper: 99, minLen: 1, maxLen: 1 });
+  if (opt.maxTripDuration !== null) opt.maxTripDuration = assertCount(opt.maxTripDuration, "maxTripDuration", true);
   const d = locationPoints(demand, "demand", warn, routed);
   const s = locationPoints(supply, "supply", warn, routed);
   const w = locationWeights(d, opt.demandColname, "demand", "demandColname");
@@ -2697,7 +2714,7 @@ export async function expandedTravelTimeMatrix(network, origins, destinations, o
   assertNetwork(network);
   await checkTransitAvailabilityOnDate(network, departure, warn, opt.signal);
   const lim = streetLimits(opt, modeList);
-  assertCount(opt.timeWindow, "timeWindow", true);
+  opt.timeWindow = assertCount(opt.timeWindow, "timeWindow", true);
   const seed = commonChecks(opt);
   checkOutputDir(opt.outputDir);
   assertFlag(opt.breakdown, "breakdown");
@@ -2852,16 +2869,16 @@ export async function detailedItineraries(network, origins, destinations, option
   if (opt.dropGeometry && opt.osmLinkIds) {
     throw new RangeError("To set osmLinkIds to `true`, the parameter 'dropGeometry' must also be `false`");
   }
-  assertCount(opt.timeWindow, "timeWindow", true);
+  opt.timeWindow = assertCount(opt.timeWindow, "timeWindow", true);
   checkSpeed(opt.walkSpeed, "walk");
   checkSpeed(opt.bikeSpeed, "bike");
-  assertCount(opt.maxRides, "maxRides", true);
+  opt.maxRides = assertCount(opt.maxRides, "maxRides", true);
   checkMaxLts(opt.maxLts);
   checkMcDraws(1, opt.timeWindow, modeList.transit && !expectedWaits && !(opt.shortestPath && (opt.fareStructure === null || opt.fareStructure === undefined)));
   checkThreads(opt.nThreads);
   const fares = await fareArg(opt.fareStructure, opt.maxFare, network, opt.signal);
   checkOutputDir(opt.outputDir);
-  assertCount(opt.suboptimalMinutes, "suboptimalMinutes");
+  opt.suboptimalMinutes = assertCount(opt.suboptimalMinutes, "suboptimalMinutes");
   if (fares !== null && opt.suboptimalMinutes > 0) {
     throw new RangeError("Assertion on 'suboptimalMinutes' failed: Must be 0 when calculating fares with detailedItineraries().");
   }
@@ -3388,14 +3405,15 @@ export async function tripOptions(network, origins, destinations, options) {
   if (modeList.transit) await checkTransitAvailabilityOnDate(network, departure, warn, opt.signal);
   const criteria = tripCriteria(opt.criteria, opt.fareStructure);
   const lim = streetLimits(opt, modeList);
-  assertCount(opt.timeWindow, "timeWindow", true);
+  opt.timeWindow = assertCount(opt.timeWindow, "timeWindow", true);
   checkSpeed(opt.walkSpeed, "walk");
   checkSpeed(opt.bikeSpeed, "bike");
-  assertCount(opt.maxRides, "maxRides", true);
+  opt.maxRides = assertCount(opt.maxRides, "maxRides", true);
   checkMaxLts(opt.maxLts);
+  opt.maxOptions = whole(opt.maxOptions);
   assertNumber(opt.maxOptions, "maxOptions", { lower: 1 });
-  if (Number.isFinite(opt.maxOptions)) assertCount(opt.maxOptions, "maxOptions", true);
-  assertCount(opt.walkResolution, "walkResolution", true);
+  if (Number.isFinite(opt.maxOptions)) opt.maxOptions = assertCount(opt.maxOptions, "maxOptions", true);
+  opt.walkResolution = assertCount(opt.walkResolution, "walkResolution", true);
   for (const name of ["itineraries", "byDeparture", "dropGeometry", "osmLinkIds", "rideDetails"]) assertFlag(opt[name], name);
   if (opt.dropGeometry && opt.osmLinkIds) {
     throw new RangeError("To set osmLinkIds to `true`, the parameter 'dropGeometry' must also be `false`");
@@ -3483,8 +3501,9 @@ const ISOCHRONE = [
 /** The checks of the cutoffs: the cutoffs with 0, sorted and distinct, and the trip limit. */
 function isochroneCutoffs(cutoffs) {
   cm.assert(cm.checkNumeric(cutoffs, { lower: 0, finite: true, anyMissing: false, minLen: 1 }), "cutoffs");
-  const values = new Vec(cutoffs).values;
-  // the largest cutoff is the trip limit (as.integer() truncates; NA out of
+  // one as good as a whole number is that number; others stay as they are
+  const values = new Vec(cutoffs).values.map(whole);
+  // the whole minutes of the largest cutoff are the trip limit (NA out of
   // the integer range, which the trip limit's check then refuses)
   const top = Math.max(...values);
   const limit = top <= INT_MAX ? Math.trunc(top) : NaN;
@@ -3535,10 +3554,10 @@ export async function isochrone(network, origins, options) {
 
 async function isochronePolygons(network, origins, opt, cuts, limit, warn) {
   const percentiles = opt.percentiles === null || opt.percentiles === undefined ? 50 : opt.percentiles;
+  opt.zoom = whole(opt.zoom);
   cm.assert(cm.checkNumeric(opt.zoom, { lower: 9, upper: 12, len: 1 }), "zoom");
   // a whole number
-  assertInt(opt.zoom, "zoom");
-  opt.zoom = scalar(opt.zoom);
+  opt.zoom = assertInt(opt.zoom, "zoom");
   // the travel-time surface is routed past max(cutoffs) so the outer band
   // is interpolated like the inner ones
   const o = pointsInput(origins, "origins", warn);
@@ -3547,7 +3566,7 @@ async function isochronePolygons(network, origins, opt, cuts, limit, warn) {
   const modeList = assignMode(opt.mode, opt.modeEgress);
   const departure = assignDeparture(opt.departureDatetime, modeList);
   const lim = streetLimits({ ...opt, maxTripDuration: limit + 10 }, modeList);
-  assertCount(opt.timeWindow, "timeWindow", true);
+  opt.timeWindow = assertCount(opt.timeWindow, "timeWindow", true);
   const pcts = assignPercentiles(percentiles);
   const seed = commonChecks(opt);
   const parts = await network._route(
@@ -4106,10 +4125,10 @@ export async function assignDemand(network, demand, origins, destinations, optio
   assertNetwork(network);
   await checkTransitAvailabilityOnDate(network, departure, warn, opt.signal);
   const lim = streetLimits(opt, modeList);
-  assertCount(opt.timeWindow, "timeWindow", true);
+  opt.timeWindow = assertCount(opt.timeWindow, "timeWindow", true);
   checkSpeed(opt.walkSpeed, "walk");
   checkSpeed(opt.bikeSpeed, "bike");
-  assertCount(opt.maxRides, "maxRides", true);
+  opt.maxRides = assertCount(opt.maxRides, "maxRides", true);
   if (opt.method === "frequency_share" && opt.maxRides > 8) {
     throw new RangeError(`'maxRides' must be at most 8 with method "frequency_share", not ${opt.maxRides}.`);
   }
@@ -4219,7 +4238,7 @@ export async function transitSupply(network, options) {
   else if (names.length === 1 && names[0] === "route_id") group = "route";
   else if (names.length === 1 && names[0] === "pattern") group = "pattern";
   if (group === null) throw new RangeError("'by' must be [\"route_id\", \"direction_id\"], \"route_id\" or \"pattern\".");
-  assertCount(opt.layover, "layover");
+  opt.layover = assertCount(opt.layover, "layover");
   const warn = warner(opt);
   const c = await network._one("transit_supply", [day, bandStart, bandEnd, group, opt.layover], opt.signal);
   if (typeof c[23] === "string") {
@@ -4286,6 +4305,12 @@ const MODIFICATION_FILE_KEYS = {
 const ROW_FILE_KEYS = { stop_id: "stopId", stop_name: "stopName" };
 
 /**
+ * Whether `v` is a whole number of at least `lowest`, within the tolerance
+ * of the other whole-number options (whole() gives the number).
+ */
+const isWholeFrom = (v, lowest) => isNumber(v) && Math.abs(v) <= INT_MAX && isIntegerish(v) && Math.round(v) >= lowest;
+
+/**
  * One modification of a scenario, checked, as the array the engine takes.
  * A key may be spelled as in the scenario file of the command line
  * (`route_id` for `routeId`), once: messages name it as it was given.
@@ -4350,19 +4375,19 @@ function scenarioModification(modification, where) {
     if (given("speed") === given("times")) throw new RangeError(`'${where}': give 'speed' (km/h) or 'times' (the seconds of each stretch between two stops), one of the two.`);
     let dwell = NaN;
     if (given("dwell")) {
-      if (!(Number.isInteger(m.dwell) && m.dwell >= 0)) throw new RangeError(`'${where}.dwell' must be a whole number of seconds, from 0.`);
-      dwell = m.dwell;
+      if (!isWholeFrom(m.dwell, 0)) throw new RangeError(`'${where}.dwell' must be a whole number of seconds, from 0.`);
+      dwell = whole(m.dwell);
     }
     if (given("speed")) {
       if (!(typeof m.speed === "number" && Number.isFinite(m.speed) && m.speed > 0)) throw new RangeError(`'${where}.speed' must be a positive number, in km/h.`);
       return [m.speed, null, dwell];
     }
     const times = Array.isArray(m.times) ? m.times : ArrayBuffer.isView(m.times) ? Array.from(m.times) : null;
-    if (!times || times.length === 0 || !times.every((v) => Number.isInteger(v) && v >= 1)) {
+    if (!times || times.length === 0 || !times.every((v) => isWholeFrom(v, 1))) {
       throw new RangeError(`'${where}.times' must be an array of whole numbers of seconds, above 0.`);
     }
     if (times.length !== nStops - 1) throw new RangeError(`'${where}.times' must have one time for each stretch between two stops: ${nStops - 1}, not ${times.length}.`);
-    return [NaN, times, dwell];
+    return [NaN, times.map(whole), dwell];
   };
   const rows = (k, keys, example) => {
     const ok = Array.isArray(m[k]) && m[k].length > 0 && m[k].every((r) => r !== null && typeof r === "object" && !Array.isArray(r));
@@ -4410,8 +4435,8 @@ function scenarioModification(modification, where) {
       const start = clock(r.start, `${at}.start`);
       const end = clock(r.end, `${at}.end`);
       if (start >= end) throw new RangeError(`'${at}.start' must be before its 'end'.`);
-      if (!(Number.isInteger(r.headway) && r.headway >= 1)) throw new RangeError(`'${at}.headway' must be a whole number of seconds, above 0.`);
-      return [start, end, r.headway];
+      if (!isWholeFrom(r.headway, 1)) throw new RangeError(`'${at}.headway' must be a whole number of seconds, above 0.`);
+      return [start, end, whole(r.headway)];
     });
     const [speed, times, dwell] = stretches(stops.length);
     if (given("mode") && !ROUTE_MODES.includes(m.mode)) throw new RangeError(`'${where}.mode' must be one of ${ROUTE_MODES.map((x) => `"${x}"`).join(", ")}.`);
@@ -4430,10 +4455,10 @@ function scenarioModification(modification, where) {
   let patterns = [];
   if (given("pattern")) {
     patterns = typeof m.pattern === "number" ? [m.pattern] : Array.isArray(m.pattern) ? m.pattern : ArrayBuffer.isView(m.pattern) ? Array.from(m.pattern) : [];
-    if (patterns.length === 0 || !patterns.every((v) => Number.isInteger(v) && v >= 0)) {
+    if (patterns.length === 0 || !patterns.every((v) => isWholeFrom(v, 0))) {
       throw new RangeError(`'${where}.pattern' must be a pattern number (from 0) or an array of them.`);
     }
-    patterns = [...new Set(patterns)];
+    patterns = [...new Set(patterns.map(whole))];
   }
   const time = (k) => (given(k) ? clock(m[k], `${where}.${k}`) : NaN);
   const start = time("start");
@@ -4507,8 +4532,8 @@ export async function transitVehicles(network, options) {
   const opt = withDefaults(options, { date: undefined, layover: 0, resolution: 300, terminalRadius: 0 }, []);
   assertNetwork(network);
   const day = supplyDate(opt.date);
-  assertCount(opt.layover, "layover");
-  assertCount(opt.resolution, "resolution", true);
+  opt.layover = assertCount(opt.layover, "layover");
+  opt.resolution = assertCount(opt.resolution, "resolution", true);
   assertNumber(opt.terminalRadius, "terminalRadius", { lower: 0, finite: true });
   const [b, t, s] = await network._one("transit_vehicles", [day, opt.layover, opt.resolution, opt.terminalRadius], opt.signal);
   const blocks = new Array(b[0].length);
@@ -4686,7 +4711,7 @@ export function allocateBudget(curves, options) {
   };
   const unknown = Object.keys(opt).filter((k) => !["budget", "groups", "criterion", "weights", "tiers", "eligible"].includes(k));
   if (unknown.length) throw new RangeError(`allocateBudget(): unknown option '${unknown[0]}'.`);
-  assertCount(opt.budget, "budget", true);
+  opt.budget = assertCount(opt.budget, "budget", true);
   assertString(opt.criterion, "criterion");
   if (!["utilitarian", "maximin"].includes(opt.criterion)) {
     fail("criterion", `Must be element of set {'utilitarian','maximin'}, but is '${opt.criterion}'`);

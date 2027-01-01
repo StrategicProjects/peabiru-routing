@@ -21,6 +21,7 @@ from ._assign import (
 from ._checks import (
     as_number_list,
     scalar,
+    whole,
     assert_count,
     assert_flag,
     assert_int,
@@ -226,10 +227,11 @@ def isochrone(
     # one flag, not a vector of them
     assert_flag(polygon_output, "polygon_output")
     polygon_output = bool(scalar(polygon_output))
-    values = [float(v) for v in cm.Vec(cutoffs).values]
+    # one as good as a whole number is that number; others stay as they are
+    values = [float(whole(v)) for v in cm.Vec(cutoffs).values]
 
-    # the largest cutoff is the trip limit (as.integer(): NA out of the
-    # integer range); the user's max_trip_duration is ignored
+    # the whole minutes of the largest cutoff are the trip limit (as.integer():
+    # NA out of the integer range); the user's max_trip_duration is ignored
     top = max(values)
     limit: Any = int(top) if top <= 2147483647 else math.nan
     cuts = sorted(set([0.0] + values))
@@ -239,11 +241,12 @@ def isochrone(
     if polygon_output:
         if percentiles is None:
             percentiles = 50
+        zoom = whole(zoom)
         cm.cm_assert(cm.check_numeric(zoom, lower=9, upper=12, len_=1), "zoom")
         # a whole zoom level, not missing
-        assert_int(zoom, "zoom")
+        zoom = assert_int(zoom, "zoom")
         return _polygons(
-            gpd, shapely, network, origins, mode, mode_egress, cuts, int(round(scalar(zoom))),
+            gpd, shapely, network, origins, mode, mode_egress, cuts, zoom,
             departure_datetime, time_window, max_walk_time, max_bike_time, max_car_time,
             # route past max(cutoffs) so the outer band is interpolated like
             # the inner ones
@@ -281,7 +284,7 @@ def _polygons(
         max_walk_time, max_bike_time, max_car_time, walk_speed, bike_speed,
         max_trip_duration, mode_list,
     )
-    assert_count(time_window, "time_window", positive=True)
+    time_window = assert_count(time_window, "time_window", positive=True)
     pcts = assign_percentiles(percentiles)
     c = _common_checks(
         draws_per_minute, seed, walk_speed, bike_speed, max_rides, max_lts,
@@ -292,9 +295,9 @@ def _polygons(
             network._core, o.lat_bytes(), o.lon_bytes(),
             mode_list.direct_modes, mode_list.transit_mode, mode_list.egress_mode,
             cutoffs, zoom, pcts, departure.yyyymmdd, departure.seconds,
-            int(time_window), lim["walk"], lim["bike"], lim["car"], lim["trip"],
+            time_window, lim["walk"], lim["bike"], lim["car"], lim["trip"],
             float(walk_speed),
-            float(bike_speed), int(max_lts), int(max_rides), int(draws_per_minute),
+            float(bike_speed), c["max_lts"], c["max_rides"], c["draws"],
             c["seed"], c["threads"],
         )
     origin = _i32(r["origin"])

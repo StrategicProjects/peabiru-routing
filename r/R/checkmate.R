@@ -68,6 +68,15 @@ cm_integerish <- function(x, logicals_ok = FALSE, tol = cm_tol) {
 
 cm_is_integerish <- function(x) cm_integerish(x)$err == "ok"
 
+# The whole numbers that the numbers of `x` stand for, as integers, when all
+# are as close to one as cm_integerish() takes; anything else as it is. 29
+# written as 0.29 * 100 is 28.999999999999996, which as.integer() would cut
+# to 28.
+whole <- function(x) {
+  if (!typeof(x) %in% c("integer", "double", "complex") || !cm_is_integerish(x)) return(x)
+  as.integer(round(x))
+}
+
 # a vector of missing values of any atomic type passes the type checks
 # (check_typed_missing with typed.missing = FALSE)
 cm_typed_missing <- function(x) {
@@ -183,6 +192,8 @@ check_integerish <- function(x, lower = -Inf, upper = Inf, any.missing = TRUE,
     return(sprintf("Must be of type 'integerish', but element %g is not close to an integer",
                    ok$pos))
   }
+  # the bounds and the repeats are those of the whole numbers meant
+  if (is.double(x)) x <- round(x)
   cm_vector_checks(x, len, min.len, max.len, any.missing, all.missing, lower,
                    upper, FALSE, unique)
 }
@@ -234,7 +245,7 @@ cm_scalar_head <- function(x, expected, ok_type, na.ok, null.ok) {
 check_count <- function(x, na.ok = FALSE, positive = FALSE, null.ok = FALSE) {
   h <- cm_scalar_head(x, "count", cm_is_integerish(x), na.ok, null.ok)
   if (!isTRUE(h)) return(if (is.na(h)) TRUE else h)
-  if (as.integer(x) < as.integer(positive)) return(sprintf("Must be >= %i", as.integer(positive)))
+  if (whole(x) < as.integer(positive)) return(sprintf("Must be >= %i", as.integer(positive)))
   TRUE
 }
 

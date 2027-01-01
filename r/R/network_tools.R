@@ -334,7 +334,6 @@ assign_edge_ids <- function(edge_ids) {
     edge_ids <- as.numeric(regmatches(edge_ids, gregexpr("[0-9]+", edge_ids))[[1]])
   }
   assert_integerish(edge_ids, "edge_ids", lower = 0)
-  as.integer(round(as.numeric(edge_ids)))
 }
 
 #' Extract transit network in sf format

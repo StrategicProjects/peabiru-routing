@@ -285,19 +285,19 @@ detailed_itineraries <- function(network,
     cli_abort_text(paste("To set osm_link_ids to `TRUE`, the parameter 'drop_geometry'",
                          "must also be `FALSE`"))
   }
-  assert_count(time_window, "time_window", positive = TRUE)
+  time_window <- assert_count(time_window, "time_window", positive = TRUE)
   check_draws(1L, time_window,
               mcraptor = mode_list$transit && !expected_waits &&
                 !(shortest_path && is.null(fare_structure)))
   check_speed(walk_speed, "walk")
   check_speed(bike_speed, "bike")
-  assert_count(max_rides, "max_rides", positive = TRUE)
-  check_max_lts(max_lts)
+  max_rides <- assert_count(max_rides, "max_rides", positive = TRUE)
+  max_lts <- check_max_lts(max_lts)
   threads <- assign_n_threads(n_threads)
   check_messages(verbose, progress)
   check_fares(fare_structure, max_fare, network)
   check_output_dir(output_dir)
-  assert_count(suboptimal_minutes, "suboptimal_minutes")
+  suboptimal_minutes <- assert_count(suboptimal_minutes, "suboptimal_minutes")
   if (!is.null(fare_structure) && suboptimal_minutes > 0) {
     stop("Assertion on 'suboptimal_minutes' failed: Must be 0 when calculating ",
          "fares with detailed_itineraries().", call. = FALSE)
@@ -324,11 +324,11 @@ detailed_itineraries <- function(network,
   res <- raise_if_stopped(rs_detailed_itineraries(
     network$ptr, origins$lat, origins$lon, destinations$lat, destinations$lon,
     mode_list$direct_modes, mode_list$transit_mode, mode_list$egress_mode,
-    departure$yyyymmdd, departure$seconds, as.integer(time_window),
+    departure$yyyymmdd, departure$seconds, time_window,
     max_walk_time, max_bike_time, max_car_time, max_trip_duration,
-    as.double(walk_speed), as.double(bike_speed), as.integer(max_rides),
-    as.integer(max_lts), shortest_path, threads, drop_geometry, scenario, osm_link_ids, output,
-    as.integer(suboptimal_minutes), fare_structure, as.double(max_fare),
+    as.double(walk_speed), as.double(bike_speed), max_rides,
+    max_lts, shortest_path, threads, drop_geometry, scenario, osm_link_ids, output,
+    suboptimal_minutes, fare_structure, as.double(max_fare),
     # for tests: make the first router fail, so that the fallback runs
     isTRUE(getOption("peabiru.fail_fast_raptor")), ride_details, avoid
   ))

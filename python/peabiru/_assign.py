@@ -26,6 +26,7 @@ from ._checks import (
     assert_string,
     fail_assert,
     scalar,
+    whole,
     unique,
     unsupported,
 )
@@ -306,18 +307,19 @@ def assign_max_street_time(
 ) -> int:
     """The limit of a street mode, in whole minutes."""
     var = f"max_{mode}_time"
+    max_time = whole(max_time)
     assert_number(max_time, var, lower=1)
     max_time = scalar(max_time)
     if math.isfinite(float(max_time)):
-        assert_count(max_time, var, positive=True)
+        max_time = assert_count(max_time, var, positive=True)
     assert_number(speed, f"{mode}_speed", finite=True, none_ok=True)
-    assert_count(max_trip_duration, "max_trip_duration", positive=True)
-    speed, max_trip_duration = scalar(speed), scalar(max_trip_duration)
+    max_trip_duration = assert_count(max_trip_duration, "max_trip_duration", positive=True)
+    speed = scalar(speed)
     if speed is not None and speed <= 0:
         raise ValueError(f"Assertion on '{mode}_speed' failed: Must have value greater than 0.")
     if math.isinf(float(max_time)):
-        return int(round(max_trip_duration))
-    return int(round(max_time))
+        return max_trip_duration
+    return max_time
 
 
 def assign_max_trip_duration(
@@ -329,8 +331,7 @@ def assign_max_trip_duration(
 ) -> int:
     """The trip limit: with a street mode alone, the mode's
     own limit caps the trip."""
-    assert_count(max_trip_duration, "max_trip_duration", positive=True)
-    mtd = int(round(scalar(max_trip_duration)))
+    mtd = assert_count(max_trip_duration, "max_trip_duration", positive=True)
     if not modes.transit:
         if modes.direct_modes == "WALK" and max_walk_time < mtd:
             mtd = max_walk_time
@@ -396,7 +397,8 @@ def assign_decay_function(decay_function: Any, decay_value: Any) -> Tuple[str, f
             "Assertion on decay_value failed: must be a number between 0 and 1 "
             "(exclusive) when decay_function is fixed_exponential."
         )
-    if decay_function in ("logistic", "linear") and decay_value < 1:
+    least = whole(decay_value) if decay_function == "linear" else decay_value
+    if decay_function in ("logistic", "linear") and least < 1:
         raise ValueError(
             "Assertion on decay_value failed: must be a number greater than or "
             f"equal to 1 when decay_function is {decay_function}."
@@ -404,6 +406,7 @@ def assign_decay_function(decay_function: Any, decay_value: Any) -> Tuple[str, f
     # R5 takes the linear width as whole minutes, under one hour
     if decay_function == "linear":
         assert_integerish(decay_value, "decay_value", lower=1, upper=59)
+        decay_value = whole(decay_value)
     # the placeholder 0 when decay_value is None (the function ignores it)
     return decay_function, 0.0 if decay_value is None else float(decay_value)
 
@@ -445,12 +448,11 @@ def assign_n_threads(n_threads: Any) -> int:
     core)."""
     if n_threads is None:
         return 0
+    n_threads = whole(n_threads)
     assert_number(n_threads, "n_threads", lower=1)
-    n_threads = scalar(n_threads)
-    if math.isinf(float(n_threads)):
+    if math.isinf(float(scalar(n_threads))):
         return 0
-    assert_count(n_threads, "n_threads", positive=True)
-    return int(round(n_threads))
+    return assert_count(n_threads, "n_threads", positive=True)
 
 
 def check_speed(speed: Any, mode: str) -> None:
@@ -461,15 +463,15 @@ def check_speed(speed: Any, mode: str) -> None:
         raise ValueError(f"Assertion on '{name}' failed: Must have value greater than 0.")
 
 
-def check_max_lts(max_lts: Any) -> None:
+def check_max_lts(max_lts: Any) -> int:
     """The level of traffic stress, 1 to 4."""
-    assert_count(max_lts, "max_lts", positive=True)
-    max_lts = scalar(max_lts)
+    max_lts = assert_count(max_lts, "max_lts", positive=True)
     if max_lts < 1 or max_lts > 4:
         raise ValueError(
             f"{_num(max_lts)} is not a valid value for the maximum Level of Transit "
             "Stress (LTS).\nPlease enter a value between 1 and 4."
         )
+    return max_lts
 
 
 def check_output_dir(output_dir: Any) -> Optional[str]:
@@ -492,15 +494,15 @@ def check_output_dir(output_dir: Any) -> Optional[str]:
     return full
 
 
-def check_draws(draws_per_minute: Any, time_window: Any = 1, mcraptor: bool = False) -> None:
-    """The Monte Carlo draws: with McRAPTOR (a fare structure, or the
+def check_draws(draws_per_minute: Any, time_window: int = 1, mcraptor: bool = False) -> int:
+    """The Monte Carlo draws of each minute: with McRAPTOR (a fare structure, or the
     alternatives of detailed_itineraries()), the draws R5's router cannot
     sample are rejected."""
-    assert_count(draws_per_minute, "draws_per_minute", positive=True)
+    dpm = assert_count(draws_per_minute, "draws_per_minute", positive=True)
     if not mcraptor:
-        return
-    dpm, tw = int(round(scalar(draws_per_minute))), float(scalar(time_window))
-    draws = int(tw * dpm)
+        return dpm
+    tw = time_window
+    draws = tw * dpm
     if draws == 200:
         raise ValueError(
             f"A 'time_window' of {_num(time_window)} minutes with {dpm} draw(s) per minute "
@@ -522,11 +524,11 @@ def check_draws(draws_per_minute: Any, time_window: Any = 1, mcraptor: bool = Fa
             "sample this many departure times and could run indefinitely. Use a lower "
             "'draws_per_minute' or a shorter 'time_window'."
         )
+    return dpm
 
 
 def seed_arg(seed: Any) -> Optional[int]:
-    assert_int(seed, "seed", none_ok=True)
-    return None if seed is None else int(round(scalar(seed)))
+    return assert_int(seed, "seed", none_ok=True)
 
 
 def check_messages(verbose: Any, progress: Any) -> None:

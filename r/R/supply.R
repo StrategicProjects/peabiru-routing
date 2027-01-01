@@ -202,9 +202,9 @@ transit_supply <- function(network,
     cli_abort_text(paste0("`by` must be c(\"route_id\", \"direction_id\"), ",
                           "\"route_id\" or \"pattern\"."))
   }
-  assert_count(layover, "layover")
+  layover <- assert_count(layover, "layover")
   res <- rs_transit_supply(network$ptr, day, bands$start, bands$end, group,
-                           as.integer(layover))
+                           layover)
   if (!is.null(res$direction_note)) {
     peabiru_note(paste0(
       res$direction_note, " Use `by = \"pattern\"` for rows of one direction, and ",
@@ -313,11 +313,11 @@ transit_vehicles <- function(network,
   kind <- output_class()
   assert_network(network)
   day <- supply_date(date)
-  assert_count(layover, "layover")
-  assert_count(resolution, "resolution", positive = TRUE)
+  layover <- assert_count(layover, "layover")
+  resolution <- assert_count(resolution, "resolution", positive = TRUE)
   assert_number(terminal_radius, "terminal_radius", lower = 0, finite = TRUE)
-  res <- rs_transit_vehicles(network$ptr, day, as.integer(layover),
-                             as.integer(resolution), as.numeric(terminal_radius))
+  res <- rs_transit_vehicles(network$ptr, day, layover,
+                             resolution, as.numeric(terminal_radius))
   out <- lapply(res, new_df)
   as_output_list(out, kind, names(out))
 }

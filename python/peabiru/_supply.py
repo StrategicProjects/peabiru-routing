@@ -238,9 +238,9 @@ def transit_supply(
         raise ValueError(
             "'by' must be (\"route_id\", \"direction_id\"), \"route_id\" or \"pattern\"."
         )
-    assert_count(layover, "layover")
+    layover = assert_count(layover, "layover")
     with core_errors("transit_supply"):
-        r = _peabiru.transit_supply(network._core, day, bands, group, int(layover))
+        r = _peabiru.transit_supply(network._core, day, bands, group, layover)
     note = r.pop("direction_note")
     if note is not None:
         warnings.warn(
@@ -380,12 +380,12 @@ def transit_vehicles(
     """
     assert_network(network)
     day = _date(date)
-    assert_count(layover, "layover")
-    assert_count(resolution, "resolution", positive=True)
+    layover = assert_count(layover, "layover")
+    resolution = assert_count(resolution, "resolution", positive=True)
     assert_number(terminal_radius, "terminal_radius", lower=0, finite=True)
     with core_errors("transit_vehicles"):
         r = _peabiru.transit_vehicles(
-            network._core, day, int(layover), int(resolution), float(terminal_radius)
+            network._core, day, layover, resolution, float(terminal_radius)
         )
     b, t, s = r["blocks"], r["in_service"], r["summary"]
     return {

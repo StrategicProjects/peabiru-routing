@@ -167,6 +167,16 @@ def integerish(v: Vec) -> Tuple[str, int]:
     return "ok", 0
 
 
+def whole(x: Any) -> Any:
+    """The whole number that a number stands for when it is as close to one
+    as ``integerish()`` takes, as an int; anything else as it is. 29 written
+    as ``0.29 * 100`` is 28.999999999999996, and means 29."""
+    v = Vec(x)
+    if len(v) != 1 or v.type not in ("integer", "double"):
+        return x
+    return int(round(float(v.values[0]))) if integerish(v)[0] == "ok" else x
+
+
 def typed_missing(v: Vec) -> bool:
     return v.type == "missing"
 
@@ -259,6 +269,9 @@ def check_integerish(x: Any, lower=-math.inf, upper=math.inf, any_missing=True,
         return "Must be of type 'integerish', but element %d is not in integer range" % pos
     if err == "tol":
         return "Must be of type 'integerish', but element %d is not close to an integer" % pos
+    # the bounds and the repeats are those of the whole numbers meant
+    if v.type == "double":
+        v.values = [x if _is_na(x) else float(round(float(x))) for x in v.values]
     return vector_checks(v, len_, min_len, max_len, any_missing, all_missing, lower, upper,
                          False, unique)
 
@@ -311,7 +324,7 @@ def check_count(x: Any, na_ok=False, positive=False, null_ok=False) -> Res:
     h = scalar_head(v, "count", integerish(v)[0] == "ok", na_ok, null_ok)
     if h is not True:
         return True if h is None else h
-    if int(v.values[0]) < int(positive):
+    if round(float(v.values[0])) < int(positive):
         return "Must be >= %d" % int(positive)
     return True
 

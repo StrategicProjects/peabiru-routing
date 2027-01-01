@@ -130,6 +130,13 @@ def scalar(x: Any) -> Any:
     return x
 
 
+def whole(x: Any) -> Any:
+    """``x`` as the whole number it is as good as, or as it is (see
+    ``_checkmate.whole()``): for the checks of a number that come before
+    ``assert_count()``."""
+    return cm.whole(x)
+
+
 def assert_number(
     x: Any,
     name: str,
@@ -142,14 +149,17 @@ def assert_number(
     cm.cm_assert(cm.check_number(x, lower=lower, upper=upper, finite=finite, null_ok=none_ok), name)
 
 
-def assert_count(x: Any, name: str, positive: bool = False) -> None:
-    """checkmate::assert_count"""
+def assert_count(x: Any, name: str, positive: bool = False) -> int:
+    """checkmate::assert_count; returns the whole number, which the callers
+    go on with: a number a hair below one is not cut to the one before."""
     cm.cm_assert(cm.check_count(x, positive=positive), name)
+    return cm.whole(x)
 
 
-def assert_int(x: Any, name: str, none_ok: bool = False) -> None:
-    """checkmate::assert_int"""
+def assert_int(x: Any, name: str, none_ok: bool = False) -> Optional[int]:
+    """checkmate::assert_int; returns the whole number (or None)"""
     cm.cm_assert(cm.check_int(x, null_ok=none_ok), name)
+    return cm.whole(x)
 
 
 def as_number_list(x: Any, name: str, kind: str) -> List[float]:

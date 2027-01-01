@@ -211,14 +211,15 @@ trip_options <- function(network,
   max_trip_duration <- assign_max_trip_duration(
     max_trip_duration, mode_list, max_walk_time, max_bike_time, max_car_time
   )
-  assert_count(time_window, "time_window", positive = TRUE)
+  time_window <- assert_count(time_window, "time_window", positive = TRUE)
   check_speed(walk_speed, "walk")
   check_speed(bike_speed, "bike")
-  assert_count(max_rides, "max_rides", positive = TRUE)
-  check_max_lts(max_lts)
+  max_rides <- assert_count(max_rides, "max_rides", positive = TRUE)
+  max_lts <- check_max_lts(max_lts)
+  max_options <- whole(max_options)
   assert_number(max_options, "max_options", lower = 1)
   if (is.finite(max_options)) assert_count(max_options, "max_options", positive = TRUE)
-  assert_count(walk_resolution, "walk_resolution", positive = TRUE)
+  walk_resolution <- assert_count(walk_resolution, "walk_resolution", positive = TRUE)
   assert_flag(itineraries, "itineraries")
   assert_flag(by_departure, "by_departure")
   assert_flag(drop_geometry, "drop_geometry")
@@ -246,12 +247,12 @@ trip_options <- function(network,
   res <- raise_if_stopped(rs_trip_options(
     network$ptr, origins$lat, origins$lon, destinations$lat, destinations$lon,
     mode_list$direct_modes, mode_list$transit_mode, mode_list$egress_mode,
-    departure$yyyymmdd, departure$seconds, as.integer(time_window), criteria,
+    departure$yyyymmdd, departure$seconds, time_window, criteria,
     max_walk_time, max_bike_time, max_car_time, max_trip_duration,
-    as.double(walk_speed), as.double(bike_speed), as.integer(max_rides),
-    as.integer(max_lts), threads, scenario, fare_structure, as.double(max_fare),
-    if (is.finite(max_options)) as.integer(max_options) else 0L,
-    itineraries, drop_geometry, osm_link_ids, output, as.integer(walk_resolution),
+    as.double(walk_speed), as.double(bike_speed), max_rides,
+    max_lts, threads, scenario, fare_structure, as.double(max_fare),
+    if (is.finite(max_options)) max_options else 0L,
+    itineraries, drop_geometry, osm_link_ids, output, walk_resolution,
     ride_details
   ))
   if (!is.null(output_dir)) return(output_dir)

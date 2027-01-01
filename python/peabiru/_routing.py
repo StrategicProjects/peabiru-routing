@@ -38,6 +38,8 @@ from ._assign import (
     swap_od,
 )
 from ._checks import (
+    scalar,
+    whole,
     assert_count,
     assert_flag,
     assert_number,
@@ -121,15 +123,17 @@ def _common_checks(
     verbose: Any,
     progress: Any,
 ) -> Dict[str, Any]:
-    check_draws(draws_per_minute)
+    draws = check_draws(draws_per_minute)
     s = seed_arg(seed)
     check_speed(walk_speed, "walk")
     check_speed(bike_speed, "bike")
-    assert_count(max_rides, "max_rides", positive=True)
-    check_max_lts(max_lts)
+    max_rides = assert_count(max_rides, "max_rides", positive=True)
+    max_lts = check_max_lts(max_lts)
     threads = assign_n_threads(n_threads)
     check_messages(verbose, progress)
-    return {"seed": s, "threads": threads}
+    return {
+        "seed": s, "threads": threads, "draws": draws, "max_rides": max_rides, "max_lts": max_lts,
+    }
 
 
 def travel_time_matrix(
@@ -341,7 +345,7 @@ def travel_time_matrix(
     )
     mtd = lim["trip"]
 
-    assert_count(time_window, "time_window", positive=True)
+    time_window = assert_count(time_window, "time_window", positive=True)
     pcts = assign_percentiles(percentiles)
     c = _common_checks(
         draws_per_minute, seed, walk_speed, bike_speed, max_rides, max_lts,
@@ -360,10 +364,10 @@ def travel_time_matrix(
             fb, tb, cols = _peabiru.transit_ttm(
                 core, o.lat_bytes(), o.lon_bytes(), d.lat_bytes(), d.lon_bytes(),
                 mode_list.transit_mode, mode_list.access_mode, mode_list.egress_mode,
-                float(bike_speed), int(max_lts), lim["bike"], lim["car"],
-                departure.yyyymmdd, departure.seconds, int(time_window), pcts,
-                lim["walk"], mtd, float(walk_speed), int(max_rides),
-                int(draws_per_minute), c["seed"], c["threads"], scenario, output,
+                float(bike_speed), c["max_lts"], lim["bike"], lim["car"],
+                departure.yyyymmdd, departure.seconds, time_window, pcts,
+                lim["walk"], mtd, float(walk_speed), c["max_rides"],
+                c["draws"], c["seed"], c["threads"], scenario, output,
                 fares, float(max_fare),
             )
         times = [_i32(b) for b in cols]
@@ -372,7 +376,7 @@ def travel_time_matrix(
             fb, tb, tt = _peabiru.street_ttm(
                 core, o.lat_bytes(), o.lon_bytes(), d.lat_bytes(), d.lon_bytes(),
                 mode_list.direct_modes, float(walk_speed), float(bike_speed),
-                int(max_lts), mtd, c["threads"], pcts, scenario, output,
+                c["max_lts"], mtd, c["threads"], pcts, scenario, output,
             )
         # a street mode has one travel time, reported for every percentile
         times = [_i32(tt)] * len(pcts)
@@ -614,10 +618,11 @@ def accessibility(
 
     # cap trip duration with cutoffs
     cutoffs_r5 = assign_cutoffs(cutoffs, fun)
+    max_trip_duration = whole(max_trip_duration)
     assert_number(max_trip_duration, "max_trip_duration", lower=1, finite=True)
     if cutoffs is not None:
         top = max(cutoffs_r5)
-        if max_trip_duration < top:
+        if scalar(max_trip_duration) < top:
             raise ValueError("'max_trip_duration' cannot be shorter than 'max(cutoffs)'")
         # only the step function ignores trips longer than the cutoffs; the
         # other decay functions still weight them
@@ -629,7 +634,7 @@ def accessibility(
         max_trip_duration, mode_list,
     )
 
-    assert_count(time_window, "time_window", positive=True)
+    time_window = assert_count(time_window, "time_window", positive=True)
     pcts = assign_percentiles(percentiles)
     c = _common_checks(
         draws_per_minute, seed, walk_speed, bike_speed, max_rides, max_lts,
@@ -649,10 +654,10 @@ def accessibility(
                 network._core, o.lat_bytes(), o.lon_bytes(), d.lat_bytes(), d.lon_bytes(),
                 opp, mode_list.direct_modes, mode_list.transit_mode, mode_list.egress_mode,
                 fun, value, cutoffs_r5, pcts,
-                departure.yyyymmdd, departure.seconds, int(time_window),
+                departure.yyyymmdd, departure.seconds, time_window,
                 lim["walk"], lim["bike"], lim["car"], lim["trip"],
                 float(walk_speed), float(bike_speed),
-                int(max_lts), int(max_rides), int(draws_per_minute), c["seed"], c["threads"],
+                c["max_lts"], c["max_rides"], c["draws"], c["seed"], c["threads"],
                 scenario, output, fares, float(max_fare),
             )
         )
@@ -868,7 +873,7 @@ def expanded_travel_time_matrix(
         max_trip_duration, mode_list,
     )
 
-    assert_count(time_window, "time_window", positive=True)
+    time_window = assert_count(time_window, "time_window", positive=True)
     c = _common_checks(
         draws_per_minute, seed, walk_speed, bike_speed, max_rides, max_lts,
         n_threads, verbose, progress,
@@ -881,10 +886,10 @@ def expanded_travel_time_matrix(
         res = _peabiru.expanded(
             network._core, o.lat_bytes(), o.lon_bytes(), d.lat_bytes(), d.lon_bytes(),
             mode_list.transit_mode, mode_list.access_mode, mode_list.egress_mode,
-            float(bike_speed), int(max_lts), lim["bike"], lim["car"],
-            False, departure.yyyymmdd, departure.seconds, int(time_window),
-            lim["walk"], lim["trip"], float(walk_speed), int(max_rides),
-            int(draws_per_minute), c["seed"], c["threads"], bool(breakdown),
+            float(bike_speed), c["max_lts"], lim["bike"], lim["car"],
+            False, departure.yyyymmdd, departure.seconds, time_window,
+            lim["walk"], lim["trip"], float(walk_speed), c["max_rides"],
+            c["draws"], c["seed"], c["threads"], bool(breakdown),
             scenario, _csv_output(out_dir, o, d),
         )
     if output_dir is not None:
@@ -1112,10 +1117,10 @@ def arrival_travel_time_matrix(
         res = _peabiru.expanded(
             network._core, o.lat_bytes(), o.lon_bytes(), d.lat_bytes(), d.lon_bytes(),
             mode_list.transit_mode, mode_list.access_mode, mode_list.egress_mode,
-            float(bike_speed), int(max_lts), lim["bike"], lim["car"],
+            float(bike_speed), c["max_lts"], lim["bike"], lim["car"],
             True, departure.yyyymmdd, departure.seconds, mtd,
-            lim["walk"], mtd, float(walk_speed), int(max_rides),
-            int(draws_per_minute), c["seed"], c["threads"], bool(breakdown),
+            lim["walk"], mtd, float(walk_speed), c["max_rides"],
+            c["draws"], c["seed"], c["threads"], bool(breakdown),
             scenario, _csv_output(out_dir, o, d),
         )
     if output_dir is not None:

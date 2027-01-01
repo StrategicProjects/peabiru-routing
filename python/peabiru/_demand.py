@@ -783,16 +783,16 @@ def assign_demand(
         max_walk_time, max_bike_time, max_car_time, walk_speed, bike_speed,
         max_trip_duration, mode_list,
     )
-    assert_count(time_window, "time_window", positive=True)
+    time_window = assert_count(time_window, "time_window", positive=True)
     check_speed(walk_speed, "walk")
     check_speed(bike_speed, "bike")
-    assert_count(max_rides, "max_rides", positive=True)
+    max_rides = assert_count(max_rides, "max_rides", positive=True)
     if method == "frequency_share" and max_rides > 8:
         raise ValueError(
             "'max_rides' must be at most 8 with method = \"frequency_share\", "
-            f"not {int(max_rides)}."
+            f"not {max_rides}."
         )
-    check_max_lts(max_lts)
+    max_lts = check_max_lts(max_lts)
     threads = assign_n_threads(n_threads)
     check_messages(verbose, progress)
 
@@ -801,9 +801,9 @@ def assign_demand(
             network._core, o.lat_bytes(), o.lon_bytes(), d.lat_bytes(), d.lon_bytes(),
             dem["from"].tobytes(), dem["to"].tobytes(), dem["trips"].tobytes(),
             method, mode_list.access_mode, mode_list.transit_mode, mode_list.egress_mode,
-            departure.yyyymmdd, departure.seconds, int(time_window),
+            departure.yyyymmdd, departure.seconds, time_window,
             lim["walk"], lim["bike"], lim["car"], lim["trip"],
-            float(walk_speed), float(bike_speed), int(max_rides), int(max_lts), threads,
+            float(walk_speed), float(bike_speed), max_rides, max_lts, threads,
             float(wait_factor), bool(by_trip), *cap, bool(capacity_limit),
         )
 

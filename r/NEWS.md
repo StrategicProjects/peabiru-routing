@@ -135,6 +135,12 @@
   street, and left the forward one open when both were closed. Bicycle times
   become longer near the few streets that have them: in Helsinki it is one
   street, in Porto Alegre none. 'r5r' 2.5.0 has the rule from before.
+* Arguments that are counts or whole numbers (`time_window`, `percentiles`,
+  `max_rides`, `max_lts`, `n_threads`, the limits in minutes, `seed`, `budget`
+  and so on) are rounded, not cut, once they are found to be as good as whole:
+  `0.29 * 100`, which is 28.999999999999996, was taken for 28. A number further
+  than 1.5e-8 from a whole one, such as 2.5, is an error, as before. The Python and
+  JavaScript packages follow the same rule.
 * A park-and-ride on the street of a mandatory turn no longer ends
   `build_network()` with an error.
 * Otherwise, without `street_names`, `car_hierarchy`, `car_only`,

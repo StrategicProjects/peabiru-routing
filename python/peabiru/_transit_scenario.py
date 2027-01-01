@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from . import _peabiru
-from ._checks import core_errors, is_number
+from ._checks import INT_MAX, core_errors, is_integerish_value, is_number, whole
 from ._network import Network, assert_network
 from ._routing import _f64, _i32, _strings
 
@@ -141,6 +141,12 @@ def _is_sequence(x: Any) -> bool:
     return isinstance(x, (list, tuple, set, frozenset, np.ndarray, pd.Series, pd.Index))
 
 
+def _is_whole(x: Any, lowest: int) -> bool:
+    """A whole number of at least ``lowest`` that fits 32 bits, within the
+    tolerance of the other whole-number arguments."""
+    return is_number(x) and -INT_MAX <= x <= INT_MAX and is_integerish_value(x) and whole(x) >= lowest
+
+
 def _factor(factor: Any) -> float:
     if not (is_number(factor) and np.isfinite(factor) and factor > 0):
         raise ValueError("'factor' must be a positive number.")
@@ -162,11 +168,11 @@ def _modification(
         patterns: Tuple[int, ...] = ()
     else:
         values = [pattern] if is_number(pattern) else list(pattern) if _is_sequence(pattern) else None
-        if not values or not all(is_number(v) and v == int(v) and v >= 0 for v in values):
+        if not values or not all(_is_whole(v, 0) for v in values):
             raise ValueError(
                 "'pattern' must be a pattern number (from 0) or a sequence of them, or None."
             )
-        patterns = tuple(dict.fromkeys(int(v) for v in values))
+        patterns = tuple(dict.fromkeys(whole(v) for v in values))
     start_s = _time(start, "start")
     end_s = _time(end, "end")
     if start_s is not None and end_s is not None and start_s >= end_s:
@@ -406,20 +412,20 @@ def _stretches(speed: Any, times: Any, n_stops: int) -> Tuple[Optional[float], O
             raise ValueError("'speed' must be a positive number, in km/h.")
         return float(speed), None
     values = list(times) if _is_sequence(times) else None
-    if not values or not all(is_number(v) and v == int(v) and v >= 1 for v in values):
+    if not values or not all(_is_whole(v, 1) for v in values):
         raise ValueError("'times' must be a sequence of whole numbers of seconds, above 0.")
     if len(values) != n_stops - 1:
         raise ValueError(
             "'times' must have one time for each stretch between two stops: "
             f"{n_stops - 1}, not {len(values)}."
         )
-    return None, tuple(int(v) for v in values)
+    return None, tuple(whole(v) for v in values)
 
 
 def _dwell(dwell: Any) -> int:
-    if not (is_number(dwell) and dwell == int(dwell) and dwell >= 0):
+    if not _is_whole(dwell, 0):
         raise ValueError("'dwell' must be a whole number of seconds, from 0.")
-    return int(dwell)
+    return whole(dwell)
 
 
 def _string(x: Any, name: str, none_ok: bool = True) -> Optional[str]:
@@ -614,9 +620,9 @@ def add_route(
         headway = r["headway"]
         if start is None or end is None or start >= end:
             raise ValueError("Each 'start' of 'headways' must be before its 'end'.")
-        if not (is_number(headway) and headway == int(headway) and headway >= 1):
+        if not _is_whole(headway, 1):
             raise ValueError("'headway' of 'headways' must be whole numbers of seconds, above 0.")
-        periods.append((start, end, int(headway)))
+        periods.append((start, end, whole(headway)))
     speed, times = _stretches(speed, times, len(stop_ids))
     if mode not in _MODES:
         raise ValueError("'mode' must be one of " + ", ".join(f'"{m}"' for m in _MODES) + ".")

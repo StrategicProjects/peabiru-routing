@@ -250,7 +250,7 @@ locate_facilities <- function(network,
   models <- c("max_cover", "set_cover", "p_median", "p_center")
   cm_assert_and("model", check_string(model), check_names(model, subset.of = models))
   covering <- model %in% c("max_cover", "set_cover")
-  assert_count(n_facilities, "n_facilities", positive = model != "set_cover")
+  n_facilities <- assert_count(n_facilities, "n_facilities", positive = model != "set_cover")
   if (covering) {
     if (is.null(cutoff)) {
       stop("Assertion on cutoff failed: must not be NULL when model is ", model,
@@ -272,10 +272,10 @@ locate_facilities <- function(network,
   if (!is.null(unreachable_time) && unreachable_time <= 0) {
     stop("Assertion on 'unreachable_time' failed: Must be greater than 0.", call. = FALSE)
   }
-  assert_integerish(percentile, "percentile", lower = 1, upper = 99, min_len = 1,
-                    max_len = 1)
+  percentile <- assert_integerish(percentile, "percentile", lower = 1, upper = 99, min_len = 1,
+                                  max_len = 1)
   if (!is.null(max_trip_duration)) {
-    assert_count(max_trip_duration, "max_trip_duration", positive = TRUE)
+    max_trip_duration <- assert_count(max_trip_duration, "max_trip_duration", positive = TRUE)
   }
   threads <- assign_n_threads(n_threads)
 
@@ -310,7 +310,7 @@ locate_facilities <- function(network,
                           routed, "locate_facilities")
   res <- raise_if_stopped(rs_locate_facilities(
     nrow(demand), nrow(sites), pairs$i, pairs$j, pairs$minutes, weights,
-    n_existing, model, as.integer(n_facilities),
+    n_existing, model, n_facilities,
     if (covering) as.double(cutoff) else 0, swap, as.double(min_gain),
     as.double(coverage), room,
     if (is.null(unreachable_time)) -1 else as.double(unreachable_time), threads
@@ -477,10 +477,10 @@ floating_catchment <- function(network,
       stop("Assertion on 'cutoff' failed: Must be greater than 0.", call. = FALSE)
     }
   }
-  assert_integerish(percentile, "percentile", lower = 1, upper = 99, min_len = 1,
-                    max_len = 1)
+  percentile <- assert_integerish(percentile, "percentile", lower = 1, upper = 99, min_len = 1,
+                                  max_len = 1)
   if (!is.null(max_trip_duration)) {
-    assert_count(max_trip_duration, "max_trip_duration", positive = TRUE)
+    max_trip_duration <- assert_count(max_trip_duration, "max_trip_duration", positive = TRUE)
   }
   demand <- location_points(demand, "demand", routed)
   supply <- location_points(supply, "supply", routed)
@@ -601,7 +601,7 @@ location_capacity <- function(capacity, existing, candidates, model) {
 # from the demand points to the sites.
 location_pairs <- function(network, rows, cols, travel_times, percentile,
                            max_trip_duration, routing, routed, fun) {
-  column <- sprintf("travel_time_p%02d", as.integer(percentile))
+  column <- sprintf("travel_time_p%02d", percentile)
   if (routed) {
     # the points were checked, and warned about, already
     travel_times <- withCallingHandlers(
@@ -627,7 +627,7 @@ location_pairs <- function(network, rows, cols, travel_times, percentile,
     missing_cols <- setdiff(c("from_id", "to_id", column), names(travel_times))
     if (length(missing_cols) > 0) {
       stop("`travel_times` must have the columns 'from_id', 'to_id' and '",
-           sprintf("travel_time_p%02d", as.integer(percentile)),
+           sprintf("travel_time_p%02d", percentile),
            "' (or 'travel_time'); missing: ",
            paste0("'", missing_cols, "'", collapse = ", "), ".", call. = FALSE)
     }
@@ -802,7 +802,7 @@ distance_matrix <- function(origins, destinations, max_distance) {
 allocate_budget <- function(curves, budget, groups = NULL, criterion = "utilitarian",
                             weights = NULL, tiers = NULL, eligible = NULL) {
   kind <- output_class()
-  assert_count(budget, "budget", positive = TRUE)
+  budget <- assert_count(budget, "budget", positive = TRUE)
   cm_assert_and("criterion", check_string(criterion),
                 check_names(criterion, subset.of = c("utilitarian", "maximin")))
   if (!inherits(curves, "data.frame")) {
@@ -896,7 +896,7 @@ allocate_budget <- function(curves, budget, groups = NULL, criterion = "utilitar
   }
   res <- raise_if_stopped(rs_allocate_budget(
     gains, tabulate(at, length(ids)),
-    as.double(covered), as.double(total), as.integer(budget), criterion,
+    as.double(covered), as.double(total), budget, criterion,
     as.double(weight), as.integer(tier), as.integer(open)
   ))
   gained <- vapply(seq_along(ids), function(g) sum(res$gain[res$group == g - 1L]), 0)

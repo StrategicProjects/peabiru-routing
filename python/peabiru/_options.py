@@ -21,7 +21,7 @@ from ._assign import (
     check_speed,
     check_transit_availability_on_date,
 )
-from ._checks import assert_count, assert_flag, assert_number, core_errors
+from ._checks import assert_count, assert_flag, assert_number, core_errors, whole
 from ._fares import fare_arg
 from ._itinerary import _expand_od_pairs, _with_ride_details
 from ._network import Network, assert_network
@@ -235,15 +235,16 @@ def trip_options(
         max_walk_time, max_bike_time, max_car_time, walk_speed, bike_speed,
         max_trip_duration, mode_list,
     )
-    assert_count(time_window, "time_window", positive=True)
+    time_window = assert_count(time_window, "time_window", positive=True)
     check_speed(walk_speed, "walk")
     check_speed(bike_speed, "bike")
-    assert_count(max_rides, "max_rides", positive=True)
-    check_max_lts(max_lts)
+    max_rides = assert_count(max_rides, "max_rides", positive=True)
+    max_lts = check_max_lts(max_lts)
+    max_options = whole(max_options)
     assert_number(max_options, "max_options", lower=1)
     if math.isfinite(float(max_options)):
-        assert_count(max_options, "max_options", positive=True)
-    assert_count(walk_resolution, "walk_resolution", positive=True)
+        max_options = assert_count(max_options, "max_options", positive=True)
+    walk_resolution = assert_count(walk_resolution, "walk_resolution", positive=True)
     for name, v in [("itineraries", itineraries), ("by_departure", by_departure),
                     ("drop_geometry", drop_geometry), ("osm_link_ids", osm_link_ids),
                     ("ride_details", ride_details)]:
@@ -274,14 +275,14 @@ def trip_options(
         r = _peabiru.trip_options_py(
             network._core, o.lat_bytes(), o.lon_bytes(), d.lat_bytes(), d.lon_bytes(),
             mode_list.direct_modes, mode_list.transit_mode, mode_list.egress_mode,
-            departure.yyyymmdd, departure.seconds, int(time_window), crit,
+            departure.yyyymmdd, departure.seconds, time_window, crit,
             lim["walk"], lim["bike"], lim["car"], lim["trip"],
-            float(walk_speed), float(bike_speed), int(max_rides), int(max_lts),
+            float(walk_speed), float(bike_speed), max_rides, max_lts,
             threads, scenario, fares, float(max_fare),
-            int(max_options) if math.isfinite(float(max_options)) else 0,
+            max_options if math.isfinite(float(max_options)) else 0,
             bool(itineraries), bool(drop_geometry), bool(osm_link_ids),
             None if out_dir is None else (out_dir, [str(i) for i in o.ids], [str(i) for i in d.ids]),
-            int(walk_resolution), bool(ride_details),
+            walk_resolution, bool(ride_details),
         )
     if r is None:
         return output_dir

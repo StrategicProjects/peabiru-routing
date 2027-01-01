@@ -489,15 +489,15 @@ assign_demand <- function(network,
   max_trip_duration <- assign_max_trip_duration(
     max_trip_duration, mode_list, max_walk_time, max_bike_time, max_car_time
   )
-  assert_count(time_window, "time_window", positive = TRUE)
+  time_window <- assert_count(time_window, "time_window", positive = TRUE)
   check_speed(walk_speed, "walk")
   check_speed(bike_speed, "bike")
-  assert_count(max_rides, "max_rides", positive = TRUE)
+  max_rides <- assert_count(max_rides, "max_rides", positive = TRUE)
   if (method == "frequency_share" && max_rides > 8) {
     stop("'max_rides' must be at most 8 with method = \"frequency_share\", not ",
          max_rides, ".", call. = FALSE)
   }
-  check_max_lts(max_lts)
+  max_lts <- check_max_lts(max_lts)
   threads <- assign_n_threads(n_threads)
   check_messages(verbose, progress)
 
@@ -505,10 +505,10 @@ assign_demand <- function(network,
     network$ptr, origins$lat, origins$lon, destinations$lat, destinations$lon,
     dem$from, dem$to, dem$trips, method,
     mode_list$access_mode, mode_list$transit_mode, mode_list$egress_mode,
-    departure$yyyymmdd, departure$seconds, as.integer(time_window),
+    departure$yyyymmdd, departure$seconds, time_window,
     max_walk_time, max_bike_time, max_car_time, max_trip_duration,
-    as.double(walk_speed), as.double(bike_speed), as.integer(max_rides),
-    as.integer(max_lts), threads, as.double(wait_factor), isTRUE(by_trip),
+    as.double(walk_speed), as.double(bike_speed), max_rides,
+    max_lts, threads, as.double(wait_factor), isTRUE(by_trip),
     cap$capacity, cap$route_id, cap$direction_id, cap$mode, cap$value,
     isTRUE(capacity_limit)
   ))

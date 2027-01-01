@@ -127,14 +127,15 @@ accessibility <- function(network,
 
   # cap trip duration with cutoffs
   cutoffs_r5 <- assign_cutoffs(cutoffs, decay_function)
+  max_trip_duration <- whole(max_trip_duration)
   assert_number(max_trip_duration, "max_trip_duration", lower = 1, finite = TRUE)
   if (!is.null(cutoffs)) {
-    if (max_trip_duration < max(cutoffs)) {
+    if (max_trip_duration < max(cutoffs_r5)) {
       stop("'max_trip_duration' cannot be shorter than 'max(cutoffs)'", call. = FALSE)
     }
     # only the step function ignores trips longer than the cutoffs; the
     # other decay functions still weight them
-    if (decay_function == "step") max_trip_duration <- max(cutoffs)
+    if (decay_function == "step") max_trip_duration <- max(cutoffs_r5)
   }
 
   max_walk_time <- assign_max_street_time(max_walk_time, walk_speed, max_trip_duration, "walk")
@@ -144,14 +145,15 @@ accessibility <- function(network,
     max_trip_duration, mode_list, max_walk_time, max_bike_time, max_car_time
   )
 
-  assert_count(time_window, "time_window", positive = TRUE)
+  time_window <- assert_count(time_window, "time_window", positive = TRUE)
   percentiles <- assign_percentiles(percentiles)
-  check_draws(draws_per_minute, time_window, mcraptor = !is.null(fare_structure))
+  draws_per_minute <- check_draws(draws_per_minute, time_window,
+                                  mcraptor = !is.null(fare_structure))
   seed <- seed_args(seed)
   check_speed(walk_speed, "walk")
   check_speed(bike_speed, "bike")
-  assert_count(max_rides, "max_rides", positive = TRUE)
-  check_max_lts(max_lts)
+  max_rides <- assert_count(max_rides, "max_rides", positive = TRUE)
+  max_lts <- check_max_lts(max_lts)
   threads <- assign_n_threads(n_threads)
   check_messages(verbose, progress)
   check_fares(fare_structure, max_fare, network)
@@ -163,10 +165,10 @@ accessibility <- function(network,
     opportunities,
     mode_list$direct_modes, mode_list$transit_mode, mode_list$egress_mode,
     decay_list$fun, decay_list$value, cutoffs_r5, percentiles,
-    departure$yyyymmdd, departure$seconds, as.integer(time_window),
+    departure$yyyymmdd, departure$seconds, time_window,
     max_walk_time, max_bike_time, max_car_time, max_trip_duration,
     as.double(walk_speed), as.double(bike_speed),
-    as.integer(max_lts), as.integer(max_rides), as.integer(draws_per_minute),
+    max_lts, max_rides, draws_per_minute,
     seed$has, seed$value, threads, scenario,
     csv_output(output_dir, origins, destinations,
                opportunities = opportunities_colnames),

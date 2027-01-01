@@ -158,23 +158,23 @@ assign_max_street_time <- function(max_time, speed, max_trip_duration, mode) {
   cm_assert_and("mode", check_string(mode),
                 check_names(mode, subset.of = c("bike", "walk", "car")))
   var <- paste0("max_", mode, "_time")
+  max_time <- whole(max_time)
   assert_number(max_time, var, lower = 1)
   if (is.finite(max_time)) assert_count(max_time, var, positive = TRUE)
   assert_number(speed, paste0(mode, "_speed"), finite = TRUE, null_ok = TRUE)
-  assert_count(max_trip_duration, "max_trip_duration", positive = TRUE)
+  max_trip_duration <- assert_count(max_trip_duration, "max_trip_duration", positive = TRUE)
   if (!is.null(speed) && speed <= 0) {
     stop("Assertion on '", mode, "_speed' failed: ",
          "Must have value greater than 0.", call. = FALSE)
   }
-  if (is.infinite(max_time)) as.integer(max_trip_duration) else as.integer(max_time)
+  if (is.infinite(max_time)) max_trip_duration else max_time
 }
 
 # max_trip_duration: with a street mode alone, the mode's own
 # limit caps the trip.
 assign_max_trip_duration <- function(max_trip_duration, modes, max_walk_time,
                                      max_bike_time, max_car_time) {
-  assert_count(max_trip_duration, "max_trip_duration", positive = TRUE)
-  max_trip_duration <- as.integer(max_trip_duration)
+  max_trip_duration <- assert_count(max_trip_duration, "max_trip_duration", positive = TRUE)
   if (!modes$transit) {
     if (modes$direct_modes == "WALK" && max_walk_time < max_trip_duration) {
       max_trip_duration <- max_walk_time
@@ -229,11 +229,12 @@ assign_decay_function <- function(decay_function, decay_value) {
     stop("Assertion on decay_value failed: must be a number between 0 and 1 ",
          "(exclusive) when decay_function is fixed_exponential.", call. = FALSE)
   }
+  # R5 takes the linear width as whole minutes, under one hour
+  if (decay_function == "linear") decay_value <- whole(decay_value)
   if (decay_function %in% c("logistic", "linear") && decay_value < 1) {
     stop("Assertion on decay_value failed: must be a number greater than or ",
          "equal to 1 when decay_function is ", decay_function, ".", call. = FALSE)
   }
-  # R5 takes the linear width as whole minutes, under one hour
   if (decay_function == "linear") {
     assert_integerish(decay_value, "decay_value", lower = 1, upper = 59)
   }
@@ -246,8 +247,8 @@ assign_decay_function <- function(decay_function, decay_value) {
 # The cutoffs the engine receives (ascending, or the
 # placeholder 0 for fixed_exponential).
 assign_cutoffs <- function(cutoffs, decay_function) {
-  assert_integerish(cutoffs, "cutoffs", lower = 1, upper = 120, min_len = 1,
-                    max_len = 12, unique = TRUE, null_ok = TRUE)
+  cutoffs <- assert_integerish(cutoffs, "cutoffs", lower = 1, upper = 120, min_len = 1,
+                               max_len = 12, unique = TRUE, null_ok = TRUE)
   if (!is.null(cutoffs) && decay_function == "fixed_exponential") {
     stop("Assertion on cutoffs failed: must be NULL when decay_function ",
          "is ", decay_function, ".", call. = FALSE)
@@ -255,16 +256,16 @@ assign_cutoffs <- function(cutoffs, decay_function) {
     stop("Assertion on cutoffs failed: must not be NULL when decay_function ",
          "is ", decay_function, ".", call. = FALSE)
   }
-  if (is.null(cutoffs)) 0L else sort(as.integer(cutoffs))
+  if (is.null(cutoffs)) 0L else sort(cutoffs)
 }
 
 # The percentiles: ascending, as the output columns. An empty vector is an
 # error for every mode (without the check a street matrix would come back
 # with no travel time column).
 assign_percentiles <- function(percentiles) {
-  assert_integerish(percentiles, "percentiles", lower = 1, upper = 99,
-                    min_len = 1, max_len = 5, unique = TRUE)
-  sort(as.integer(percentiles))
+  percentiles <- assert_integerish(percentiles, "percentiles", lower = 1, upper = 99,
+                                   min_len = 1, max_len = 5, unique = TRUE)
+  sort(percentiles)
 }
 
 # n_threads: Inf means all cores (0 for the core). Under R CMD
@@ -272,12 +273,13 @@ assign_percentiles <- function(percentiles) {
 # in CRAN's incoming checks) "all cores" is two, the most CRAN allows; a
 # number given by the caller is used as it is.
 assign_n_threads <- function(n_threads) {
+  n_threads <- whole(n_threads)
   assert_number(n_threads, "n_threads", lower = 1)
   if (is.finite(n_threads)) assert_count(n_threads, "n_threads", positive = TRUE)
   if (is.infinite(n_threads)) {
     if (check_limits_cores()) 2L else 0L
   } else {
-    as.integer(n_threads)
+    n_threads
   }
 }
 
@@ -300,14 +302,14 @@ check_speed <- function(speed, mode) {
   invisible(TRUE)
 }
 
-# max_lts: 1 to 4.
+# max_lts: 1 to 4; gives it as an integer.
 check_max_lts <- function(max_lts) {
-  assert_count(max_lts, "max_lts", positive = TRUE)
+  max_lts <- assert_count(max_lts, "max_lts", positive = TRUE)
   if (max_lts < 1 || max_lts > 4) {
     stop(max_lts, " is not a valid value for the maximum Level of Transit Stress (LTS).\n",
          "Please enter a value between 1 and 4.", call. = FALSE)
   }
-  invisible(TRUE)
+  invisible(max_lts)
 }
 
 # output_dir: NULL or an existing directory (checkmate::assert_string() and
@@ -334,12 +336,13 @@ csv_output <- function(output_dir, origins, destinations, ...) {
 
 # draws_per_minute: with McRAPTOR (a fare structure, or the alternatives of
 # detailed_itineraries()), the numbers of draws that R5's sampling of
-# departure times cannot produce are rejected
+# departure times cannot produce are rejected. Gives the draws of a minute as
+# an integer.
 check_draws <- function(draws_per_minute, time_window = 1L, mcraptor = FALSE) {
-  assert_count(draws_per_minute, "draws_per_minute", positive = TRUE)
+  draws_per_minute <- assert_count(draws_per_minute, "draws_per_minute", positive = TRUE)
   if (mcraptor) {
-    draws <- as.integer(time_window * draws_per_minute)
-    if (draws == 200L) {
+    draws <- as.double(time_window) * draws_per_minute
+    if (draws == 200) {
       stop(structure(class = c("peabiru_200_draws", "error", "condition"), list(
         message = cli_text(paste0(
           "A `time_window` of ", time_window, " minutes with ", draws_per_minute,
@@ -369,7 +372,7 @@ check_draws <- function(draws_per_minute, time_window = 1L, mcraptor = FALSE) {
       ))
     }
   }
-  invisible(TRUE)
+  invisible(draws_per_minute)
 }
 
 # Public transport needs services on the departure date: the share of the
@@ -407,8 +410,8 @@ swap_od <- function(origins, destinations, mode_list, network) {
 }
 
 seed_args <- function(seed) {
-  assert_int(seed, "seed", null_ok = TRUE)
-  if (is.null(seed)) list(has = FALSE, value = 0L) else list(has = TRUE, value = as.integer(seed))
+  seed <- assert_int(seed, "seed", null_ok = TRUE)
+  if (is.null(seed)) list(has = FALSE, value = 0L) else list(has = TRUE, value = seed)
 }
 
 # 'progress' and 'verbose' are checked; peabiru prints no progress counter

@@ -268,14 +268,15 @@ travel_time_matrix <- function(network,
     max_trip_duration, mode_list, max_walk_time, max_bike_time, max_car_time
   )
 
-  assert_count(time_window, "time_window", positive = TRUE)
+  time_window <- assert_count(time_window, "time_window", positive = TRUE)
   percentiles <- assign_percentiles(percentiles)
-  check_draws(draws_per_minute, time_window, mcraptor = !is.null(fare_structure))
+  draws_per_minute <- check_draws(draws_per_minute, time_window,
+                                  mcraptor = !is.null(fare_structure))
   seed <- seed_args(seed)
   check_speed(walk_speed, "walk")
   check_speed(bike_speed, "bike")
-  assert_count(max_rides, "max_rides", positive = TRUE)
-  check_max_lts(max_lts)
+  max_rides <- assert_count(max_rides, "max_rides", positive = TRUE)
+  max_lts <- check_max_lts(max_lts)
   threads <- assign_n_threads(n_threads)
   check_messages(verbose, progress)
   check_fares(fare_structure, max_fare, network)
@@ -284,16 +285,16 @@ travel_time_matrix <- function(network,
 
   pct_names <- sprintf("travel_time_p%02d", percentiles)
   output <- csv_output(output_dir, origins, destinations,
-                       percentiles = as.integer(percentiles))
+                       percentiles = percentiles)
   if (mode_list$transit) {
     res <- raise_if_stopped(rs_transit_ttm(
       network$ptr, origins$lat, origins$lon, destinations$lat, destinations$lon,
       mode_list$transit_mode, mode_list$access_mode, mode_list$egress_mode,
       as.double(bike_speed),
-      as.integer(max_lts), max_bike_time, max_car_time,
-      departure$yyyymmdd, departure$seconds, as.integer(time_window),
+      max_lts, max_bike_time, max_car_time,
+      departure$yyyymmdd, departure$seconds, time_window,
       percentiles, max_walk_time, max_trip_duration, as.double(walk_speed),
-      as.integer(max_rides), as.integer(draws_per_minute), seed$has, seed$value,
+      max_rides, draws_per_minute, seed$has, seed$value,
       threads, scenario, output, fare_structure, as.double(max_fare)
     ))
     if (!is.null(output_dir)) return(output_dir)
@@ -302,7 +303,7 @@ travel_time_matrix <- function(network,
     res <- raise_if_stopped(rs_street_ttm(
       network$ptr, origins$lat, origins$lon, destinations$lat, destinations$lon,
       mode_list$direct_modes, as.double(walk_speed), as.double(bike_speed),
-      as.integer(max_lts), max_trip_duration, threads, scenario, output
+      max_lts, max_trip_duration, threads, scenario, output
     ))
     if (!is.null(output_dir)) return(output_dir)
     # a street mode has one travel time, reported for every percentile
