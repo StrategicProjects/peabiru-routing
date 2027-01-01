@@ -116,6 +116,18 @@ impl Restrictions {
     }
 }
 
+#[cfg(test)]
+impl Rule<'_> {
+    /// All of its edges: the one it is from, the via edges and the one onto
+    /// which it is.
+    pub(crate) fn along(&self) -> Vec<u32> {
+        let mut edges = vec![self.from_edge];
+        edges.extend_from_slice(self.via_edges);
+        edges.push(self.to_edge);
+        edges
+    }
+}
+
 impl TurnRestriction {
     pub(crate) fn rule(&self) -> Rule<'_> {
         Rule {
@@ -268,6 +280,31 @@ fn unique_edge_of_way(net: &StreetNetwork, edges: &[u32], way: i64) -> Result<Op
     Ok(found)
 }
 
+/// The edges along `way` from the vertex `entry` to the vertex `exit`: all of
+/// them, as other streets may cut the way in several. `None` when it does not
+/// go from one to the other, and, as for the ways a turn is from and onto,
+/// when two of its edges enter `exit`. The pairs of a way follow one another
+/// in its order, so this is for a network that nothing was cut of yet.
+fn edges_along(net: &StreetNetwork, way: i64, entry: usize, exit: usize) -> Option<Vec<u32>> {
+    let mut e = unique_edge_of_way(net, net.in_edges(exit), way).ok()??;
+    let mut edges = vec![e];
+    while net.edge_from(e as usize) != entry {
+        // the edge that the way has before this one, in the same direction
+        let before = match e % 2 {
+            0 => e.checked_sub(2)?,
+            _ => e + 2,
+        };
+        let there = net.pair_way.get(before as usize / 2) == Some(&way);
+        if !there || net.edge_to(before as usize) != net.edge_from(e as usize) {
+            return None;
+        }
+        e = before;
+        edges.push(e);
+    }
+    edges.reverse();
+    Some(edges)
+}
+
 fn restriction_from_relation(
     net: &StreetNetwork,
     members: &MembersPresent,
@@ -412,18 +449,16 @@ fn restriction_from_relation(
     }
     let path_nodes = path_nodes?;
 
-    let from_vertex = vertex_of(path_nodes[0])? as usize;
-    let from_edge = unique_edge_of_way(net, net.in_edges(from_vertex), from.id).ok()?;
-    let to_vertex = vertex_of(*path_nodes.last()?)? as usize;
-    let to_edge = unique_edge_of_way(net, net.out_edges(to_vertex), to.id).ok()?;
-    let (from_edge, to_edge) = (from_edge?, to_edge?);
+    let path: Vec<usize> = path_nodes
+        .iter()
+        .map(|&node| vertex_of(node).map(|v| v as usize))
+        .collect::<Option<_>>()?;
+    let from_edge = unique_edge_of_way(net, net.in_edges(path[0]), from.id).ok()??;
+    let to_edge = unique_edge_of_way(net, net.out_edges(*path.last()?), to.id).ok()??;
     let mut via_edges = Vec::new();
-    for nidx in (1..path_nodes.len()).rev() {
-        let way_id = path_ways[nidx - 1];
-        let v = vertex_of(path_nodes[nidx])? as usize;
-        via_edges.push(unique_edge_of_way(net, net.in_edges(v), way_id).ok()??);
+    for (&way, ends) in path_ways.iter().zip(path.windows(2)) {
+        via_edges.extend(edges_along(net, way, ends[0], ends[1])?);
     }
-    via_edges.reverse();
     Some(TurnRestriction {
         relation: rel.id,
         only,
@@ -701,21 +736,93 @@ mod tests {
         assert!(back.via_fresh.as_ref().unwrap().contains_key(&7));
     }
 
+    /// The ways a restriction goes along, edge by edge, each of which starts
+    /// where the one before ends.
+    fn ways_along(net: &StreetNetwork, r: Rule) -> Vec<i64> {
+        let along = r.along();
+        for w in along.windows(2) {
+            assert_eq!(net.edge_to(w[0] as usize), net.edge_from(w[1] as usize));
+        }
+        let ways = along.iter().map(|&e| net.pair_way[e as usize / 2]);
+        ways.collect()
+    }
+
     #[test]
     fn via_way_restrictions_are_built() {
-        let net = network_from_extract(grid(vec![
-            via_way_restriction(1, 1003, &[2103], 1103),
+        let mut ex = grid(vec![
+            via_way_restriction(1, 1003, &[2103], 5000),
             // both orders of the two via ways reach the to-way: ambiguous
             via_way_restriction(2, 1003, &[2103, 2003], 1103),
-        ]));
+            // the way out is where the way in is: not by the via way
+            via_way_restriction(3, 1003, &[2103], 1103),
+        ]);
+        // a street on from the end of 2103
+        ex.ways.push(Way {
+            id: 5000,
+            tags: Tags(vec![("highway".into(), "residential".into())]),
+            nodes: vec![node(N - 1, C), node(N - 2, C - 1)],
+        });
+        ex.member_ways_present.push(5000);
+        let net = network_from_extract(ex);
         assert_eq!(net.restrictions.len(), 1);
         let r = net.restrictions.at(0);
-        let ways: Vec<i64> = std::iter::once(r.from_edge)
-            .chain(r.via_edges.iter().copied())
-            .chain([r.to_edge])
-            .map(|e| net.pair_way[e as usize / 2])
-            .collect();
-        assert_eq!((r.relation, ways), (1, vec![1003, 2103, 1103]));
+        // the streets across cut 2103 in three
+        let ways = vec![1003, 2103, 2103, 2103, 5000];
+        assert_eq!((r.relation, ways_along(&net, r)), (1, ways));
+    }
+
+    /// From row 3, west of the centre, south by a via way of `blocks`
+    /// blocks, drawn southwards or northwards, and west again by the row
+    /// where it ends, or straight on: the car seconds of both trips.
+    fn round_the_block(kind: Option<&str>, blocks: usize, southwards: bool) -> (i64, i64) {
+        let mut rule = via_way_restriction(1, 1003, &[3001], 3002);
+        rule.tags.0[1].1 = kind.unwrap_or_default().into();
+        let mut ex = grid(kind.map(|_| rule).into_iter().collect());
+        let row = C - blocks;
+        let mut way = |id: i64, mut nodes: Vec<i64>, backwards: bool| {
+            if backwards {
+                nodes.reverse();
+            }
+            let tags = Tags(vec![("highway".into(), "residential".into())]);
+            ex.ways.push(Way { id, tags, nodes });
+            ex.member_ways_present.push(id);
+        };
+        way(3001, (row..=C).map(|r| node(r, C)).collect(), southwards);
+        way(3002, (0..=C).map(|c| node(row, c)).collect(), false);
+        way(3003, (C..N).map(|c| node(row, c)).collect(), false);
+        ex.ways.retain(|w| w.id != 1000 + row as i64);
+        let shorter = ex.ways.iter_mut().find(|w| w.id == 2003).unwrap();
+        shorter.nodes.truncate(row + 1);
+        let net = network_from_extract(ex);
+        if kind.is_some() {
+            let mut ways = vec![3001; blocks + 2];
+            (ways[0], ways[blocks + 1]) = (1003, 3002);
+            assert_eq!(ways_along(&net, net.restrictions.at(0)), ways);
+            for r in net.reverse_restrictions.iter() {
+                ways_along(&net, r);
+            }
+        }
+        let from = (C as f64 * 1e-3 + 2e-5, (C as f64 - 0.1) * 1e-3);
+        let back = (row as f64 * 1e-3 + 2e-5, (C as f64 - 0.2) * 1e-3);
+        let on = (C as f64 * 1e-3 + 2e-5, (C as f64 + 0.4) * 1e-3);
+        let seconds = |to| street_seconds(&net, from, to, Mode::Car).expect("reachable");
+        (seconds(back), seconds(on))
+    }
+
+    /// A via way that the streets across cut in several edges restricts as
+    /// one of a single edge does.
+    #[test]
+    fn via_ways_cut_by_other_streets_restrict() {
+        for blocks in 1..=C {
+            for southwards in [false, true] {
+                let trips = |kind| round_the_block(kind, blocks, southwards);
+                let free = trips(None);
+                let no = trips(Some("no_u_turn"));
+                assert!(no.0 > free.0 && no.1 == free.1, "{no:?} {free:?}");
+                let only = trips(Some("only_u_turn"));
+                assert!(only.0 == free.0 && only.1 > free.1, "{only:?} {free:?}");
+            }
+        }
     }
 
     /// Via ways that all share the same two nodes chain in every order: the
