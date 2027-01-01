@@ -77,17 +77,17 @@
 #' built: it then holds a hierarchy of its streets for cars, with the turn
 #' costs and the turn restrictions inside, and a trip is found by looking at
 #' some hundreds of places instead of up to the whole network. It is used by
-#' [driving_directions()] and by the direct car trips of
-#' [detailed_itineraries()] and [trip_options()]. The travel times are the
-#' same with and without it, to the second; where several ways take the
-#' same time another of them may be given, so that streets and metres can
-#' differ.
+#' [driving_directions()], by the direct car trips of [detailed_itineraries()]
+#' and [trip_options()], and by [match_trace()] between points more than 1 km
+#' apart. The travel times are the same with and without it, to the second;
+#' where several ways take the same time another of them may be given, so that
+#' streets and metres can differ.
 #'
 #' Everything else searches without it: [travel_time_matrix()] and the
-#' functions like it, [accessibility()], [isochrone()], car trips to and
-#' from public transport, [match_trace()], and any call that changes the
-#' speeds of cars (`new_carspeeds`, `carspeed_scale`). A network to which
-#' [add_stops()] adds stops has no hierarchy.
+#' functions like it, [accessibility()], [isochrone()], car trips to and from
+#' public transport, and any call that changes the speeds of cars
+#' (`new_carspeeds`, `carspeed_scale`). A network to which [add_stops()] adds
+#' stops has no hierarchy.
 #'
 #' It is worth it on large networks that are kept, with [save_network()] or
 #' `cache = TRUE`. The hierarchy takes about a second more to build for a city

@@ -90,9 +90,10 @@ or with the command line, which use every core, and read here with
 read in about a second and take 1.1 GB, or half of it as below.
 
 `detailedItineraries()` and `tripOptions()` use it too, for their direct car
-trips. `matchTrace()` does not, nor do travel time matrices, `accessibility()`,
-`isochrone()` and car trips to and from public transport. A call that changes
-the speeds of cars (`newCarspeeds`, `carspeedScale`) searches without it.
+trips, and so does `matchTrace()` between points more than 1 km apart. Travel
+time matrices, `accessibility()`, `isochrone()` and car trips to and from
+public transport do not. A call that changes the speeds of cars
+(`newCarspeeds`, `carspeedScale`) searches without it.
 
 ### Using the bytes where they are
 

@@ -1089,21 +1089,27 @@ pub fn osrm_route(maneuvers: &[Maneuver], p: &OsrmParams) -> Result<String, Rout
 ///
 /// A trace is in [`stretches`](crate::MatchedTrace::stretches): along the
 /// streets, or gaps, where it keeps the line it came with. There is a gap at
-/// the points with no street near enough; between two points with no way
-/// from one to the other, or only one much longer than the straight line
-/// (more than five times it and 100 m); and where the points cross a street
-/// without following it. A trace on no street at all is one gap, not an
-/// error. The distances are those driven, from the place of the first point
-/// to that of the last, and a duration is the seconds a car takes along the
-/// same way at the speeds of the network, turns included: the times of a
-/// trace are not used.
+/// the points with no street near enough; between two points with no way from
+/// one to the other, or only one much longer than the straight line (more than
+/// 100 m plus five times the larger of it and the median distance from one
+/// point to the next) or than 200 km; and where the points cross a street
+/// without following it. Of the places where the next point may be, those that
+/// the car reaches later than the first of them, by more than half its time and
+/// 3 minutes, are not taken. A trace on no street at all is one gap, not an
+/// error. The distances are those driven, from the place of the first point of
+/// a stretch to that of its last, where the points that noise puts before the
+/// one or after the other are held, and a duration is the seconds a car takes
+/// along the same way at the speeds of the network, turns included: the times
+/// of a trace are not used.
 ///
 /// For a line drawn along the streets, as that of an itinerary, a
-/// `gps_accuracy` of 5 or less also keeps loops and side streets of a few
-/// tens of metres, which 10, for the points of a phone, may take for errors
-/// of the points: so it does with a car that turns round and goes back by
-/// less than five times the accuracy. What cannot be told is which of two
-/// streets drawn one on the other was driven.
+/// `gps_accuracy` of 5 or less also keeps loops and side streets of a few tens
+/// of metres, which 10, for the points of a phone, may take for errors of the
+/// points: so it does with a car that turns round and goes back by less than
+/// five times the accuracy. Points closer to each other than twice the accuracy
+/// say nothing of where the car goes, and are placed on the way found by the
+/// others, even where that is farther than the radius from them. What cannot be
+/// told is which of two streets drawn one on the other was driven.
 ///
 /// Turn restrictions that go through a street in between are only seen where
 /// all of it is between two points that say where the car goes.

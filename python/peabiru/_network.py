@@ -553,23 +553,23 @@ def build_network(
     pixel boundary is the same on every machine, with a warning that
     counts such points.
 
-    With ``car_hierarchy=True`` the network holds a hierarchy of its
-    streets for cars, with the turn costs and the turn restrictions
-    inside, and a car trip is found by looking at some hundreds of places
-    instead of up to the whole network. It is used by
-    [`driving_directions()`][peabiru.driving_directions] and by the direct
-    car trips of [`detailed_itineraries()`][peabiru.detailed_itineraries]
-    and [`trip_options()`][peabiru.trip_options]. The travel times are the
-    same with and without it, to the second; where several ways take the
-    same time another of them may be given, so that streets and metres can
-    differ. Everything else searches without it:
-    [`travel_time_matrix()`][peabiru.travel_time_matrix] and the functions
-    like it, [`accessibility()`][peabiru.accessibility],
-    [`isochrone()`][peabiru.isochrone], car trips to and from public
-    transport, [`match_trace()`][peabiru.match_trace], and any call that
-    changes the speeds of cars (``new_carspeeds``, ``carspeed_scale``). A
-    network to which [`add_stops()`][peabiru.add_stops] adds stops has no
-    hierarchy.
+    With ``car_hierarchy=True`` the network holds a hierarchy of its streets
+    for cars, with the turn costs and the turn restrictions inside, and a car
+    trip is found by looking at some hundreds of places instead of up to the
+    whole network. It is used by
+    [`driving_directions()`][peabiru.driving_directions], by the direct car
+    trips of [`detailed_itineraries()`][peabiru.detailed_itineraries] and
+    [`trip_options()`][peabiru.trip_options], and by
+    [`match_trace()`][peabiru.match_trace] between points more than 1 km apart.
+    The travel times are the same with and without it, to the second; where
+    several ways take the same time another of them may be given, so that
+    streets and metres can differ. Everything else searches without it:
+    [`travel_time_matrix()`][peabiru.travel_time_matrix] and the functions like
+    it, [`accessibility()`][peabiru.accessibility],
+    [`isochrone()`][peabiru.isochrone], car trips to and from public transport,
+    and any call that changes the speeds of cars (``new_carspeeds``,
+    ``carspeed_scale``). A network to which [`add_stops()`][peabiru.add_stops]
+    adds stops has no hierarchy.
 
     The hierarchy is worth it on large networks that are kept, with
     [`save_network()`][peabiru.save_network] or ``cache=True``. It takes

@@ -33,7 +33,10 @@ match_trace(
 \item a data frame of points with columns \code{lon} and \code{lat} (WGS 84) and, for
 more than one trace, \code{trace_id}. The order of the rows is the order
 the points were passed by, and traces come in the order they first
-appear. Without \code{trace_id} all are one trace, \code{"1"};
+appear. Without \code{trace_id} all are one trace, \code{"1"}. An id is text or a
+number: a missing one (\code{NA}, \code{NaN} or blank) is an error, and so is a
+double of 2^53 or more, which may not be the number that was written
+(the \code{integer64} of 'bit64' are exact);
 \item an \code{sf} or \code{sfc} of \code{LINESTRING}s or \code{MULTILINESTRING}s, each line a
 trace. The id of a feature is the first it has of the columns
 \code{trace_id}, \code{id} and \code{name}, when no other feature has it, and else
@@ -47,8 +50,8 @@ default) is supported.}
 on, at most. More than 0, up to 1000; defaults to 50.}
 
 \item{gps_accuracy}{A number. How far the points are from where the car
-was, metres (their standard deviation). More than 0, up to 1000;
-defaults to 10.}
+was, metres (their standard deviation). From 0.01 to 1000; defaults to
+10.}
 
 \item{output}{A string, what to return: \code{"route"} (the default), one row
 per stretch; \code{"points"}, one row per point; or \code{"directions"}, one row
@@ -157,12 +160,12 @@ fastest way is all there is to go by.
 \section{\code{radius} and \code{gps_accuracy}}{
 
 \code{gps_accuracy} says how far the points are from where the car was: it is
-their standard deviation in metres. The default, 10, is for the points of
-a phone. For a line drawn along the streets, such as that of an itinerary,
-5 or less also gives back loops and side streets of a few tens of metres,
-which 10 may take for errors of the points. Points closer to each other
-than twice this say nothing of where the car goes and are placed on the
-way found by the others.
+their standard deviation in metres. The default, 10, is for the points of a
+phone. For a line drawn along the streets, such as that of an itinerary, 5
+or less also gives back loops and side streets of a few tens of metres,
+which 10 may take for errors of the points. Points closer to each other than
+twice this say nothing of where the car goes and are placed on the way found
+by the others, even where that is farther than \code{radius} from them.
 
 \code{radius} is how far from a point its street may be, at most. Keep it at
 four times \code{gps_accuracy} or more: with less, points that are on a street
@@ -174,11 +177,17 @@ longer.
 \section{Gaps}{
 
 A trace comes in stretches: along the streets, or gaps, where it keeps the
-line it came with. There is a gap at the points with no street near
-enough, between two points with no way from one to the other, or only one
-much longer than the straight line (more than five times it and 100 m),
-and where the points cross a street without following it. A gap is never
-an error; a trace with no stretch along the streets gives a warning.
+line it came with. A stretch starts at the place of its first point and ends
+at that of its last: points that noise puts before the one or after the
+other are held there, and its distance is the one from place to place. There
+is a gap at the points with no street near enough, between two points with
+no way from one to the other, or only one much longer than the straight line
+(more than 100 m plus five times the larger of it and the usual distance
+from one point of the trace to the next) or than 200 km, and where the
+points cross a street without following it. Of the places where the next
+point may be, those that the car reaches later than the first of them, by
+more than half its time and 3 minutes, are not taken. A gap is never an
+error; a trace with no stretch along the streets gives a warning.
 }
 
 \section{What is not done}{

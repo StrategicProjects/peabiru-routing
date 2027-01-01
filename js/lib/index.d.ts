@@ -162,19 +162,18 @@ export interface BuildNetworkInput {
   /**
    * Prepare the car trips of `drivingDirections()`, `detailedItineraries()`
    * and `tripOptions()` when the network is built, for them to take
-   * milliseconds on a large network (default false): the network then holds
-   * a hierarchy of its streets for cars, with the turn costs and the turn
-   * restrictions inside. The travel times are the same with and without it,
-   * to the second; where several ways take the same time another of them
-   * may be given, so that streets and metres can differ. Everything else
-   * searches without it: travel time matrices, `accessibility()`,
-   * `isochrone()`, car trips to and from public transport, `matchTrace()`,
-   * and any call that changes the speeds of cars (`newCarspeeds`,
-   * `carspeedScale`). A network to which a scenario adds stops has none.
-   * The build takes longer (8.4 s instead of 5.1 for the streets of
-   * Helsinki) and the network more memory (218 MB instead of 136), in
-   * each worker that holds a copy of it.
-   */
+   * milliseconds on a large network (default false): the network then holds a
+   * hierarchy of its streets for cars, with the turn costs and the turn
+   * restrictions inside. The travel times are the same with and without it, to
+   * the second; where several ways take the same time another of them may be
+   * given, so that streets and metres can differ. `matchTrace()` uses it
+   * between points more than 1 km apart. Everything else searches without it:
+   * travel time matrices, `accessibility()`, `isochrone()`, car trips to and
+   * from public transport, and any call that changes the speeds of cars
+   * (`newCarspeeds`, `carspeedScale`). A network to which a scenario adds
+   * stops has none. The build takes longer (8.4 s instead of 5.1 for the
+   * streets of Helsinki) and the network more memory (218 MB instead of 136),
+   * in each worker that holds a copy of it.
   carHierarchy?: boolean;
   /**
    * Keep only the streets a car may use, with their names (`streetNames`)
@@ -1468,21 +1467,27 @@ export interface OsrmMatchAnswer {
  * ```
  *
  * The default `gpsAccuracy`, 10, is for the points of a phone. For a line
- * drawn along the streets, such as that of an itinerary, 5 or less also
- * gives back loops and side streets of a few tens of metres, which 10 may
- * take for errors of the points. Points closer to each other than twice this
- * say nothing of where the car goes and are placed on the way found by the
- * others. Keep `radius` at four times `gpsAccuracy` or more: with less,
- * points that are on a street are left out and the trace breaks into pieces.
- * For noisy points raise both, as in `{ gpsAccuracy: 20, radius: 100 }`; a
- * larger radius takes longer.
+ * drawn along the streets, such as that of an itinerary, 5 or less also gives
+ * back loops and side streets of a few tens of metres, which 10 may take for
+ * errors of the points. Points closer to each other than twice this say
+ * nothing of where the car goes and are placed on the way found by the others,
+ * even where that is farther than `radius` from them. Keep `radius` at four
+ * times `gpsAccuracy` or more: with less, points that are on a street are left
+ * out and the trace breaks into pieces. For noisy points raise both, as in
+ * `{ gpsAccuracy: 20, radius: 100 }`; a larger radius takes longer.
  *
  * A trace comes in stretches: along the streets, or gaps, where it keeps the
- * line it came with. There is a gap at the points with no street near
- * enough, between two points with no way from one to the other, or only one
- * much longer than the straight line (more than five times it and 100 m),
- * and where the points cross a street without following it. A gap is never
- * an error; a trace with no stretch along the streets gives a warning.
+ * line it came with. A stretch starts at the place of its first point and ends
+ * at that of its last: points that noise puts before the one or after the
+ * other are held there, and its distance is the one from place to place. There
+ * is a gap at the points with no street near enough, between two points with
+ * no way from one to the other, or only one much longer than the straight line
+ * (more than 100 m plus five times the larger of it and the usual distance
+ * from one point of the trace to the next) or than 200 km, and where the
+ * points cross a street without following it. Of the places where the next
+ * point may be, those that the car reaches later than the first of them, by
+ * more than half its time and 3 minutes, are not taken. A gap is never an
+ * error; a trace with no stretch along the streets gives a warning.
  *
  * Times and heights of the points are not read: durations are those of the
  * network. A KMZ file has to be unzipped first. A car that turns round and

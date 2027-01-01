@@ -138,11 +138,12 @@ of three countries, with random trips between their streets, on a laptop with
 | First trip after starting, reading the file included | 0.7 s, 0.6 s | 6.7 s, 2.2 s | 36 s, 13 s |
 
 [`detailed_itineraries()`][peabiru.detailed_itineraries] and
-[`trip_options()`][peabiru.trip_options] use it too, for their direct car trips.
-[`match_trace()`][peabiru.match_trace] does not, nor do travel time matrices,
-[`accessibility()`][peabiru.accessibility], [`isochrone()`][peabiru.isochrone]
-and car trips to and from public transport. A call that changes the speeds of
-cars (`new_carspeeds`, `carspeed_scale`) searches without it.
+[`trip_options()`][peabiru.trip_options] use it too, for their direct car trips,
+and so does [`match_trace()`][peabiru.match_trace] between points more than 1 km
+apart. Travel time matrices, [`accessibility()`][peabiru.accessibility],
+[`isochrone()`][peabiru.isochrone] and car trips to and from public transport do
+not. A call that changes the speeds of cars (`new_carspeeds`, `carspeed_scale`)
+searches without it.
 
 ### Using the network from its file
 

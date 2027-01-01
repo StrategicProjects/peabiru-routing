@@ -108,15 +108,16 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 
 ### Map matching (all packages)
 
-- `match_trace()` in the core and `peabiru match` on the command line find
-  the streets that lines, or the points of GPS traces, follow by car. A trace
-  comes back in stretches: along the streets, with the metres and the seconds
-  driven, the line and every street edge in order (`edge_ids`, for
-  `street_edge_attributes()`), and gaps, where it is on no street and keeps
-  the line it came with. Each point has its edge, the metres along it and to
-  it, and its place there. On a network with street names,
-  `MatchParams::directions` (`--table directions`) adds the maneuvers of each
-  stretch, as `driving_directions()` gives them.
+- `match_trace()` in the core and `peabiru match` on the command line find the
+  streets that lines, or the points of GPS traces, follow by car. A trace comes
+  back in stretches: along the streets, with the metres and the seconds driven,
+  the line and every street edge in order (`edge_ids`, for
+  `street_edge_attributes()`), and gaps, where it is on no street and keeps the
+  line it came with. Each point has its edge, the metres along it and to it,
+  and its place there. A stretch goes from the place of its first point to that
+  of its last, and points that noise puts beyond them are held there. On a
+  network with street names, `MatchParams::directions` (`--table directions`)
+  adds the maneuvers of each stretch, as `driving_directions()` gives them.
 - The way is the most likely one by a hidden Markov model over the places
   within `radius` metres of the points (default 50), for points with errors
   of `gps_accuracy` metres (their standard deviation, default 10), by the
@@ -127,13 +128,15 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - `read_traces()` reads the tracks and routes of a GPX file, the lines and
   `gx:Track`s of a KML file and the lines of a GeoJSON file, with readers of
   its own that say the file and the byte of what they cannot read;
-  `traces_from_bytes()` does it from memory. GeoJSON whose `crs` names
-  SIRGAS 2000, SAD69, Corrego Alegre 1970-72, a UTM zone of these or of WGS
-  84, Brazil Polyconic or Pseudo-Mercator is converted to WGS 84 (SAD69 by
-  the shift of EPSG:15485, `-67.35, 3.88, -38.22`, as PROJ does in Brazil); any other
-  `crs`, or one that is a link, is an error, and nothing that a file points
-  to is opened. `peabiru match --trace` takes those and CSV points. Times are
-  not read, nor are KMZ files.
+  `traces_from_bytes()` does it from memory. GeoJSON whose `crs` names SIRGAS
+  2000, SAD69, Corrego Alegre 1970-72, a UTM zone of these or of WGS 84, Brazil
+  Polyconic or Pseudo-Mercator is converted to WGS 84 (SAD69 by the shift of
+  EPSG:15485, `-67.35, 3.88, -38.22`, as PROJ does in Brazil); any other `crs`,
+  or one that is a link, is an error, and nothing that a file points to is
+  opened. `peabiru match --trace` takes those and CSV points, as R and Python
+  do: every row has as many fields as the header (but for the row names that R
+  writes), or it is an error that names the row. Times are not read, nor are
+  KMZ files.
 - `osrm_match()` and `peabiru match --format osrm` write a matched trace in
   JSON in the shape of OSRM's match answer: a route per stretch along the
   streets and a tracepoint per point, `null` in the gaps; `NoMatch` for a

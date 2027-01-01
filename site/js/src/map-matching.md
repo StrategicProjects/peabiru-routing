@@ -110,8 +110,16 @@ network after its fifth point and comes back:
 
 There is a gap at the points with no street near enough, between two points
 with no way from one to the other, or only one much longer than the straight
-line, and where the points cross a street without following it. A trace that
-follows no street at all is one gap, with a warning.
+line (more than 100 m plus five times the larger of it and the usual distance
+from one point to the next) or than 200 km, and where the points cross a street
+without following it. A trace that follows no street at all is one gap, with a
+warning.
+
+A stretch starts at the place of its first point and ends at that of its last:
+points that noise puts before the one or after the other are held there, so
+that they add nothing to the distance. Points closer to each other than twice
+`gpsAccuracy` say nothing of where the car goes and are placed on the way found
+by the others, even where that is farther than `radius` from them.
 
 ## What is not done
 

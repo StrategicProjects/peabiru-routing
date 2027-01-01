@@ -164,17 +164,17 @@ With \code{car_hierarchy = TRUE} the car trips are prepared when the network is
 built: it then holds a hierarchy of its streets for cars, with the turn
 costs and the turn restrictions inside, and a trip is found by looking at
 some hundreds of places instead of up to the whole network. It is used by
-\code{\link[=driving_directions]{driving_directions()}} and by the direct car trips of
-\code{\link[=detailed_itineraries]{detailed_itineraries()}} and \code{\link[=trip_options]{trip_options()}}. The travel times are the
-same with and without it, to the second; where several ways take the
-same time another of them may be given, so that streets and metres can
-differ.
+\code{\link[=driving_directions]{driving_directions()}}, by the direct car trips of \code{\link[=detailed_itineraries]{detailed_itineraries()}}
+and \code{\link[=trip_options]{trip_options()}}, and by \code{\link[=match_trace]{match_trace()}} between points more than 1 km
+apart. The travel times are the same with and without it, to the second;
+where several ways take the same time another of them may be given, so that
+streets and metres can differ.
 
 Everything else searches without it: \code{\link[=travel_time_matrix]{travel_time_matrix()}} and the
-functions like it, \code{\link[=accessibility]{accessibility()}}, \code{\link[=isochrone]{isochrone()}}, car trips to and
-from public transport, \code{\link[=match_trace]{match_trace()}}, and any call that changes the
-speeds of cars (\code{new_carspeeds}, \code{carspeed_scale}). A network to which
-\code{\link[=add_stops]{add_stops()}} adds stops has no hierarchy.
+functions like it, \code{\link[=accessibility]{accessibility()}}, \code{\link[=isochrone]{isochrone()}}, car trips to and from
+public transport, and any call that changes the speeds of cars
+(\code{new_carspeeds}, \code{carspeed_scale}). A network to which \code{\link[=add_stops]{add_stops()}} adds
+stops has no hierarchy.
 
 It is worth it on large networks that are kept, with \code{\link[=save_network]{save_network()}} or
 \code{cache = TRUE}. The hierarchy takes about a second more to build for a city

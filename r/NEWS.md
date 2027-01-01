@@ -39,18 +39,18 @@
   be from the streets.
 * New function `read_trace()`: the points of the traces of such a file, as a
   table that `match_trace()` takes.
-* A network can be built with its car trips prepared: `build_network()`
-  gains `car_hierarchy` (`FALSE` by default). `driving_directions()` and the
-  direct car trips of `detailed_itineraries()` and `trip_options()` then take
-  milliseconds on a network as large as a country, with the same travel
-  times to the second (of several ways that take the same time, another may
-  be given). For Brazil the build takes 4.6 minutes instead of 1.4 and the
-  saved network 4.8 GB instead of 1.8, and a trip across the country is found
-  in 1.5 milliseconds on average instead of 9 seconds. Travel time matrices,
-  `accessibility()`, `isochrone()`, `match_trace()`, car trips to and from
-  public transport and calls that change the speeds of cars do not use it.
-  Printing the network says that it has it. An interrupt stops the build
-  while the hierarchy is made.
+* A network can be built with its car trips prepared: `build_network()` gains
+  `car_hierarchy` (`FALSE` by default). `driving_directions()` and the direct
+  car trips of `detailed_itineraries()` and `trip_options()` then take
+  milliseconds on a network as large as a country, with the same travel times
+  to the second (of several ways that take the same time, another may be
+  given). For Brazil the build takes 4.6 minutes instead of 1.4 and the saved
+  network 4.8 GB instead of 1.8, and a trip across the country is found in
+  1.5 milliseconds on average instead of 9 seconds. `match_trace()` uses it
+  between points more than 1 km apart; travel time matrices,
+  `accessibility()`, `isochrone()`, car trips to and from public transport
+  and calls that change the speeds of cars do not. Printing the network says
+  that it has it. An interrupt stops the build while the hierarchy is made.
 * `save_network()` gains `mappable` (`FALSE` by default). `TRUE` writes a file
   that `load_network()` uses where it is: the file is mapped into memory, and
   the streets, their names and the car hierarchy are looked at in it as a

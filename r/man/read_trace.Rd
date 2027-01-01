@@ -35,7 +35,10 @@ of the file names, which is converted: SIRGAS 2000, SAD69, Corrego Alegre
 Pseudo-Mercator (x first, then y). Any other \code{crs}, or one that is a link,
 is an error. Other geometries are left out, with a warning;
 \item \code{.csv}: the rows with columns \code{lon} and \code{lat}, by \code{trace_id} when there
-is such a column.
+is such a column, whose text is the id. Every row has as many fields as
+the header, with commas between them: a decimal comma is an error. Files
+that \code{write.csv()} and \code{write.table(sep = ",")} of R write with the names
+of the rows are read too.
 }
 
 The id of a trace is the name of its track, route or placemark, or the

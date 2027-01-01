@@ -1511,7 +1511,7 @@ pub struct MatchArgs {
     /// lines and tracks), a .geojson or .json file (its lines, in WGS 84 or
     /// in the system its crs names), or a .csv file with lon, lat and, for
     /// more than one trace, trace_id: a row per point, in the order they were
-    /// passed by
+    /// passed by, each with as many fields as the header
     #[arg(long, value_name = "FILE", help_heading = "Traces")]
     pub trace: PathBuf,
     /// What went along the traces: only CAR is supported
