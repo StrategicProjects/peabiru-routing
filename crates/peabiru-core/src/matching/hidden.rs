@@ -37,7 +37,9 @@ pub(super) struct Drive {
     /// The directed edges driven, in order; an edge driven twice is there
     /// twice.
     pub(super) edges: Vec<u32>,
-    /// Where it starts on the first edge and where it ends on the last.
+    /// Where it starts on the first edge, the place of its first point, and
+    /// where it ends on the last, that of its last. Points that noise puts
+    /// before the one or after the other are held there.
     pub(super) start: Place,
     pub(super) end: Place,
     /// The points it covers, by their number in the trace from 0, and the
@@ -377,34 +379,20 @@ fn drive(
         kept.push(voter);
     }
     let voters = &kept[..];
-    // the farthest back on the first edge, the farthest on on the last
-    let on = |step: usize| {
-        let e = edges[step];
-        let here = places.iter().filter(move |p| p.0 == step);
-        here.map(move |p| (p.1.at_mm(net, e), p.1))
-    };
-    let start = on(0).min_by_key(|p| p.0).expect("the first is there").1;
-    let end = on(edges.len() - 1).max_by_key(|p| p.0);
-    let end = end.expect("the last is there").1;
     let mut drive = Drive {
+        start: places[0].1,
+        end: places[places.len() - 1].1,
         edges,
-        start,
-        end,
         first: voters[0],
         places: Vec::new(),
     };
     drive.trim(net, points, voters, &mut places);
+    drive.hold(net, points, voters, &mut places);
 
     let start = points[voters[0]];
     let away = voters.iter().map(|&i| metres(start, points[i]));
     let covered = away.fold(0.0, f64::max);
-    // from the first point to the last, which are on the first and last edges
-    let (from_mm, to_mm) = drive.ends_mm(net);
-    let before = places[0].1.at_mm(net, drive.edges[0]) - from_mm;
-    let last = (places.len() - 1, drive.edges.len() - 1);
-    let after = to_mm - places[last.0].1.at_mm(net, drive.edges[last.1]);
-    let driven = drive.metres(net) - f64::from(before + after) / 1000.0;
-    if covered >= CROSSING * rules.accuracy && driven < covered / 2.0 {
+    if covered >= CROSSING * rules.accuracy && drive.metres(net) < covered / 2.0 {
         return None;
     }
 
@@ -553,6 +541,32 @@ impl Drive {
                 *place = (end - 1, seen.nearest_on(net, e, length(e), length(e)));
             }
             place.0 -= first;
+        }
+    }
+
+    /// Put the places before the start at the start and those after the end
+    /// at the end. On a single edge the last point may be behind the first: the
+    /// car has not moved, then, and all of them are where it started.
+    fn hold(
+        &mut self,
+        net: &StreetNetwork,
+        points: &[(f64, f64)],
+        voters: &[usize],
+        places: &mut [(usize, Place)],
+    ) {
+        let last = self.edges.len() - 1;
+        let (from_mm, to_mm) = self.ends_mm(net);
+        if last == 0 && to_mm < from_mm {
+            self.end = self.start;
+        }
+        let (from_mm, to_mm) = self.ends_mm(net);
+        for (place, &i) in places.iter_mut().zip(voters) {
+            let at_mm = place.1.at_mm(net, self.edges[place.0]);
+            if place.0 == 0 && at_mm < from_mm {
+                place.1 = self.start.seen_from(points[i]);
+            } else if place.0 == last && at_mm > to_mm {
+                place.1 = self.end.seen_from(points[i]);
+            }
         }
     }
 }

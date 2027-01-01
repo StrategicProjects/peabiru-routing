@@ -54,6 +54,15 @@ impl Place {
         [f64::from(self.fixed.1) / 1e7, f64::from(self.fixed.0) / 1e7]
     }
 
+    /// The same place for another point.
+    pub(super) fn seen_from(&self, (lat, lon): (f64, f64)) -> Place {
+        let [here_lon, here_lat] = self.degrees();
+        Place {
+            off_m: haversine_m(lat, lon, here_lat, here_lon),
+            ..*self
+        }
+    }
+
     /// The place as the end of a path.
     pub(super) fn split(&self, net: &StreetNetwork) -> Split {
         let k = self.pair as usize;

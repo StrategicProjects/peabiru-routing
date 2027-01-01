@@ -184,6 +184,62 @@ fn a_point_that_slips_back_over_a_junction() {
     assert_eq!(on, [a, a, b, a, b, b, b]);
 }
 
+/// A drive is from the place of its first point to that of its last, and the
+/// points that noise puts beyond them are held there.
+#[test]
+fn noise_at_the_ends_of_a_drive() {
+    let mut town = blocks();
+    town.ways[0].0.push(("oneway".into(), "yes".into()));
+    let net = town.network(true);
+    let mut p = MatchParams::default();
+    p.directions = true;
+    let on = |xs: &[f64]| {
+        let points: Vec<At> = xs.iter().map(|&x| (x, 0.0)).collect();
+        let t = matched_with(&net, &points, &p);
+        assert_eq!(parts(&t), [(true, 1, xs.len() as u32)], "{xs:?}");
+        let s = &t.stretches[0];
+        let metres = |lon: f64| (lon * 1e7 / 90.0).round() as i32;
+        let ends = [s.geometry[0], s.geometry[s.geometry.len() - 1]].map(|p| metres(p[0]));
+        let at: Vec<i32> = t
+            .points
+            .iter()
+            .map(|m| metres(m.matched_lon.unwrap()))
+            .collect();
+        // the line, the points and the directions have the same ends
+        assert_eq!(ends, [at[0], at[at.len() - 1]], "{xs:?}");
+        let told = [&s.maneuvers[0], &s.maneuvers[s.maneuvers.len() - 1]].map(|m| metres(m.lon));
+        assert_eq!(told, ends, "{xs:?}");
+        assert!(
+            (s.distance - (ends[1] - ends[0])).abs() <= 1,
+            "{xs:?}: {s:?}"
+        );
+        for (m, x) in t.points.iter().zip(xs) {
+            let off = (x - f64::from(metres(m.matched_lon.unwrap()))).abs();
+            assert!((m.distance.unwrap() - off).abs() < 0.6, "{xs:?}: {m:?}");
+        }
+        at
+    };
+    // on one edge, by one point and by more; points close together, which do
+    // not vote, are held too
+    assert_eq!(on(&[140.0, 110.0, 190.0]), [140, 140, 190]);
+    assert_eq!(on(&[110.0, 190.0, 160.0]), [110, 160, 160]);
+    assert_eq!(
+        on(&[150.0, 120.0, 131.0, 165.0, 190.0, 175.0]),
+        [150, 150, 150, 165, 175, 175]
+    );
+    // over junctions
+    assert_eq!(
+        on(&[130.0, 105.0, 190.0, 290.0, 265.0]),
+        [130, 130, 190, 265, 265]
+    );
+    // the last point behind the first: the car has not moved
+    assert_eq!(on(&[140.0, 125.0]), [140, 140]);
+    assert_eq!(on(&[140.0, 155.0, 138.0]), [140, 140, 140]);
+    // points that go back by more than noise go nowhere on a one-way street
+    let t = matched_with(&net, &[(140.0, 0.0), (110.0, 0.0)], &p);
+    assert_eq!(parts(&t), [(false, 1, 2)]);
+}
+
 /// A car that does turn round, at the end of a street.
 #[test]
 fn a_car_that_turns_round() {
