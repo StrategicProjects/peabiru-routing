@@ -19,6 +19,12 @@ extension Network {
     /// `UnusableFile` when the damage is such that it does not open. A task
     /// cancelled meanwhile gets its `CancellationError` when the reading
     /// ends.
+    ///
+    /// This finds damage. It cannot tell a file made up on purpose, whose
+    /// numbers agree with each other and with its checksum, and the routes of
+    /// such a file may be wrong. If your app downloads networks, publish a
+    /// cryptographic hash of each (such as SHA-256) or sign it, and check that
+    /// in the app.
     public static func verify(path: String) async throws {
         try await compute { try verifyNetwork(path: path, cancel: $0) }
     }

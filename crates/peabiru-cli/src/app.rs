@@ -46,7 +46,10 @@ pub enum Command {
     /// Check a saved network whole: its checksum, every number in it and,
     /// if it has one, that the hierarchy of its car trips follows its
     /// streets. A network saved with --mappable is not checked when it is
-    /// used: check it once after copying or downloading it
+    /// used: check it once after copying or downloading it. This finds damage;
+    /// it cannot tell a file made up on purpose, whose results may be wrong.
+    /// Whoever distributes network files should publish a cryptographic hash
+    /// of them (such as SHA-256) or sign them
     #[command(after_help = VERIFY_EXAMPLES)]
     Verify(VerifyArgs),
     /// Travel-time matrix between origins and destinations, by a street

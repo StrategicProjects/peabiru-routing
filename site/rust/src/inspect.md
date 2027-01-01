@@ -60,7 +60,9 @@ hierarchy are looked at in it as a call needs them. The network of Chile, with i
 hierarchy, opens in 4 milliseconds instead of being read in 0.9 seconds, and its
 first directions take 3 MB of memory and 105 MB of pages of the file instead of 1.1 GB.
 Opening checks the header and the lengths of the tables; `network.verify()` checks
-all of the file, and is worth calling once after a copy or a download. The file must
+all of the file, and is worth calling once after a copy or a download. It finds
+damage, and cannot tell a file made up on purpose: whoever distributes network files
+should publish a cryptographic hash of them (such as SHA-256) or sign them. The file must
 not be written to or cut short while a network uses it. `Network::open_bytes` does
 the same with bytes that the caller holds or mapped, and `Network::load` reads any
 saved network whole.

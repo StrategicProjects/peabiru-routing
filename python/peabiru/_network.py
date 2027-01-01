@@ -329,6 +329,12 @@ def verify_network(path: PathLike) -> None:
     It takes a file of any format; those saved without ``mappable`` are
     checked by [`load_network()`][peabiru.load_network] too, each time.
 
+    This finds damage. It cannot tell a file made up on purpose, whose
+    numbers agree with each other and with its checksum, and the results of
+    such a file may be wrong (car trips slower than the fastest, for one). If
+    you distribute network files, publish a cryptographic hash of them (such
+    as SHA-256) or sign them, and check that on the files you receive.
+
     Parameters
     ----------
     path : str or os.PathLike

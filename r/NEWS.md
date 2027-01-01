@@ -63,6 +63,8 @@
 * New function `verify_network()`: checks all of the file of a saved network,
   of any format, for after a copy or a download. `load_network()` checks only
   the header and the lengths of the tables of a file saved with `mappable = TRUE`.
+  It finds damage, and cannot tell a file made up on purpose: if you
+  distribute network files, publish a cryptographic hash of them or sign them.
 * A network can be built for cars alone: `build_network()` gains `car_only`
   (`FALSE` by default), which keeps only the streets a car may use. Car trips
   take the same time as on all the streets of the same `.pbf` file, to the

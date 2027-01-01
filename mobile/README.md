@@ -124,6 +124,10 @@ let matched = try await network.matchTrace(points: trace, options: MatchOptions(
   calls are computed at once as the device has cores; the others wait.
 - **Damaged files**: opening one does not check its contents. A call on it may
   give a wrong answer or `InternalFailure`, or not end; `verify` finds the damage.
+  It cannot tell a file made up on purpose, whose numbers agree with each other and
+  with its checksum, and whose routes may be wrong: whoever distributes network files
+  should publish a cryptographic hash of them (such as SHA-256) or sign them, for the
+  app to check.
 - **The file** must not be written to or cut short while it is open: the system
   ends an app that reads a part that is gone. Write a new one beside it and
   rename it over the old. For the same reason a file that must be read while the

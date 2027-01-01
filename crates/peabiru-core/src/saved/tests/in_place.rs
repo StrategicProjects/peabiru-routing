@@ -561,6 +561,44 @@ fn verify_says_what_is_wrong() {
     assert!(seen > 0);
 }
 
+/// What `verify` does not promise: a file made up on purpose, with the right
+/// checksum, whose hierarchy has no arcs. It agrees with the streets in all
+/// that it says, and passes; trips are then lost, and none is faster.
+#[test]
+fn a_hierarchy_that_lacks_arcs_is_not_noticed() {
+    let (net, pts) = restricted_with_hierarchy();
+    let bytes = net.to_mappable_bytes();
+    let n = tables(&bytes)
+        .iter()
+        .find(|t| {
+            sections(&bytes)
+                .iter()
+                .any(|s| s.0 == "CARU" && s.1.start == t.0)
+        })
+        .unwrap()
+        .1;
+    let mut none = Sink::default();
+    none.vec(&vec![0u32; n as usize]);
+    none.vec::<[u32; 2]>(&[]);
+    none.vec::<u32>(&[]);
+    let none = none.into_bytes();
+    let made_up = with_body(&with_body(&bytes, "CARU", &none), "CARD", &none);
+    let open = opened(&made_up).unwrap();
+    open.verify().unwrap();
+    let mut p = ItineraryParams::default();
+    (p.mode, p.n_threads) = (Mode::Car, 1);
+    let seconds = |net: &Network| -> Vec<Option<i32>> {
+        let trips = crate::detailed_itineraries(net, &pts[1..], &pts[..pts.len() - 1], &p);
+        let first = |t: &Vec<crate::Itinerary>| t.first().map(|t| t.total_duration_s);
+        trips.unwrap().iter().map(first).collect()
+    };
+    let (right, got) = (seconds(&net), seconds(&open));
+    assert_ne!(right, got);
+    for (right, got) in right.iter().zip(&got) {
+        assert!(got.is_none() || got >= right);
+    }
+}
+
 /// A network for cars alone says so in every format, none of which 0.1.10
 /// takes for one of its own.
 #[test]

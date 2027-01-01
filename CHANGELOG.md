@@ -221,7 +221,10 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   saved network, of any format, for after a copy or a download: loading a
   mappable one checks its header and the lengths of its tables, not the numbers in
   them. A damaged file that was not verified may give an error, a wrong answer or a
-  panic, and never a read outside of the file. The file must not be written
+  panic, and never a read outside of the file. They find damage, and cannot
+  tell a file made up on purpose: whoever distributes network files should
+  publish a cryptographic hash of them (such as SHA-256) or sign them. The
+  file must not be written
   to or cut short while it is in use; saving a network over its own file is
   safe. `Network::load()` reads such a file whole, checked as any other.
 - Files are mapped on 64-bit macOS, iOS, Linux, Android and BSD; on Windows

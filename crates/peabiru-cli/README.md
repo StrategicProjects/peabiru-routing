@@ -68,7 +68,9 @@ From a checkout of the repository: `cargo build --release -p peabiru-cli`
   still read whole, and on Windows so is the file. Only its
   header and lengths are checked when it is used: run `peabiru verify
   city.network` once after copying or downloading one, and do not write to it
-  while a command uses it. `peabiru info city.network --sections` lists
+  while a command uses it. `peabiru verify` finds damage, and cannot tell a file
+  made up on purpose: if you distribute network files, publish a cryptographic
+  hash of them (such as SHA-256) or sign them. `peabiru info city.network --sections` lists
   what the space of a saved file goes to. `--car-only` keeps the streets a
   car may use and nothing else, for a smaller file (by a fifth for Chile, by
   more than two fifths for Helsinki, which has more paths): car trips are those

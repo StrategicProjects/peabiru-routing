@@ -106,6 +106,17 @@
 //! counts on a file being right for more than that: loops end whatever the
 //! numbers are, and no unchecked access is made. [`Network::verify`] makes
 //! the checks that were left out.
+//!
+//! # What the checks are for
+//!
+//! They find damage, and keep a program from failing on whatever file it is
+//! given. That a network is the one that a build gave is not something a file
+//! can show: one made up on purpose has the right checksum too, and streets,
+//! timetables or arcs of the hierarchy that are not there are not missed.
+//! (That every step of the streets has an arc as good could be looked for, but
+//! takes half as long again as the whole of `verify`, and a hierarchy without
+//! some of its shortcuts would still pass.) For that, files are signed, or
+//! published with a cryptographic hash.
 
 pub(crate) mod cache;
 pub(crate) mod io;
@@ -1043,7 +1054,16 @@ impl Network {
     /// seconds. The error says what is wrong. It reads all of the file: some
     /// seconds for a large country.
     ///
-    /// A network that passes gives the results of the one that was saved.
+    /// This finds damage: what a copy, a download or a disk did to the file
+    /// changes its checksum, and a network that passes then gives the results
+    /// of the one that was saved. It cannot tell a file made up on purpose,
+    /// whose numbers agree with each other and with a checksum worked out for
+    /// them, from one that a build made, and the results of such a file may be
+    /// wrong: with arcs taken out of its hierarchy, for one, car trips are
+    /// slower than the fastest, or not found. Whoever distributes network
+    /// files should publish a cryptographic hash of them (such as SHA-256) or
+    /// sign them, and whoever receives one should check that.
+    ///
     /// Of a network derived from the opened one, the file is checked, not
     /// what was changed. One that was built, or read whole, had all this
     /// checked or made then, but for the last point, which is checked here.

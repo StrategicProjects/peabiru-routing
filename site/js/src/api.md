@@ -2491,6 +2491,8 @@ export declare function verifyNetwork(bytes: Bytes): Promise<void>;
 
 Check all of the bytes of a saved network, of any format: resolves to nothing when they are right, and rejects with an `Error` that says what is wrong with them otherwise. `loadNetwork()` does not look at all of the bytes saved with `mappable`, so call this once on those that were copied or downloaded; it checks the others whole each time. Runs on the calling thread (0.2 seconds for the streets of Helsinki with their car hierarchy) and takes the memory of loading the network, which is free again when it ends.
 
+This finds damage. It cannot tell bytes made up on purpose, whose numbers agree with each other and with their checksum, and the results of such bytes may be wrong (car trips slower than the fastest, for one). If you distribute network files, publish a cryptographic hash of them (such as SHA-256) or sign them, and check that on the files you receive.
+
 ```js
 const bytes = await network.toBytes({ mappable: true });
 await peabiru.verifyNetwork(bytes);

@@ -333,7 +333,8 @@ fn missing(what: &str, part: &str) -> String {
 /// Check the whole file of a saved network: the work of
 /// `Network.verify(path:)`, blocking the thread. It reads all of the file,
 /// some seconds for that of a large country, in little memory. Cancelling is
-/// seen before and after, not meanwhile.
+/// seen before and after, not meanwhile. This finds damage, and cannot tell a
+/// file made up on purpose: for that, check a cryptographic hash or a signature.
 #[uniffi::export]
 pub fn verify_network(path: String, cancel: Arc<CancelToken>) -> Result<(), PeabiruError> {
     guarded(|| {

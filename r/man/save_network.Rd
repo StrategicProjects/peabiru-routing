@@ -66,6 +66,12 @@ file, in seconds for a country (6.5 for Argentina): call it once after the
 file was copied or downloaded. It takes a saved network of any format; the
 others are checked by \code{load_network()} too.
 
+This finds damage. It cannot tell a file made up on purpose, whose numbers
+agree with each other and with its checksum, and the results of such a file
+may be wrong (car trips slower than the fastest, for one). If you distribute
+network files, publish a cryptographic hash of them (such as 'SHA-256') or
+sign them, and check that on the files you receive.
+
 The file stays in use until the network, and any made from it with
 \code{\link[=apply_transit_scenario]{apply_transit_scenario()}}, is removed and garbage collected (\code{rm()} and
 \code{gc()}), or the session ends. Do not write to it or cut it short
