@@ -664,9 +664,10 @@ impl DirectWay<'_> {
 /// the origin is where a car that moves that way is likely to be
 /// ([`find_split_moving`]). A destination on a one-way street that no trip
 /// gets to in time, be it one that gives up all that it was to keep off, is
-/// looked for once more, on the nearest street with two ways; one at a junction is reached with the junction ([`at_ends`]). And an origin at
-/// a junction, without a bearing, is on none of the streets that meet there:
-/// the car leaves by the one that serves the trip best.
+/// looked for once more, on the nearest street with two ways; one at a
+/// junction is reached with the junction ([`at_ends`]). And an origin at a
+/// junction, without a bearing, is on none of the streets that meet there: the
+/// car leaves by the one that serves the trip best.
 ///
 /// The limit of the trip is of what is driven: the seconds on the streets,
 /// without those on foot at the two ends.
@@ -790,10 +791,10 @@ fn way_to<'a>(
 
 /// The way from a place on the streets to another that keeps off the marks
 /// `ban` as [`avoid`](crate::street::avoid) says: a street that starts at the
-/// junction the car stands at is entered as any other is. With a `drive`, none that is driven
-/// for longer than the limit of the trip; with a ban alone, none that takes
-/// longer than that from point to point, which it may take in full; with
-/// neither, the limit is that of the search of the itineraries.
+/// junction the car stands at is entered as any other is. With a `drive`, none
+/// that is driven for longer than the limit of the trip; with a ban alone,
+/// none that takes longer than that from point to point, which it may take in
+/// full; with neither, the limit is that of the search of the itineraries.
 fn way_between<'a>(
     net: &'a StreetNetwork,
     p: &ItineraryParams,

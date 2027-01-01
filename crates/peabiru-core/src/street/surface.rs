@@ -50,8 +50,8 @@ pub(crate) fn group_name(group: u8) -> Option<&'static str> {
 /// The first seven are what the speed of a street is multiplied by, above 0
 /// and up to 1, by the group its `surface` tag is in (the one with the lowest
 /// factor here, when the tag has several values) or, without one, its
-/// `tracktype`. The others are the highest speeds, in km/h, on a street with such a `smoothness`,
-/// whatever its surface. No speed is ever raised.
+/// `tracktype`. The others are the highest speeds, in km/h, on a street with
+/// such a `smoothness`, whatever its surface. No speed is ever raised.
 ///
 /// The default values are a choice of this project, not measured nor taken
 /// from a published source: give your own where you have better ones.

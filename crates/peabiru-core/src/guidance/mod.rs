@@ -62,13 +62,14 @@ pub struct DrivingParams {
     /// a tunnel, and not the nearest one
     /// ([`snap_to_street`](crate::snap_to_street) has the rule, and says
     /// where); a junction, which a car without a bearing leaves by any street,
-    /// is left along that one. Of the two directions of the street the trip starts along the
-    /// one whose bearing there is within the tolerance of that of the car
-    /// (see [`Bearing`]); when neither is, or both are, it starts along
-    /// either, as without a bearing. On a one-way street it starts in the
-    /// direction of the street, whatever the bearing. Going back is then a
-    /// turn at the next junction, with the cost of one, so that a destination
-    /// just behind the car is reached by going round or by a U-turn there.
+    /// is left along that one. Of the two directions of the street the trip
+    /// starts along the one whose bearing there is within the tolerance of
+    /// that of the car (see [`Bearing`]); when neither is, or both are, it
+    /// starts along either, as without a bearing. On a one-way street it
+    /// starts in the direction of the street, whatever the bearing. Going back
+    /// is then a turn at the next junction, with the cost of one, so that a
+    /// destination just behind the car is reached by going round or by a
+    /// U-turn there.
     pub bearings: Vec<Option<Bearing>>,
     /// What the trips are to keep off (default nothing): tolls, ferries,
     /// unpaved streets, or any of them together, on a network built with
