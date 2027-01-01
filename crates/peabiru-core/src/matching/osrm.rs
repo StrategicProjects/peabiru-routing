@@ -40,6 +40,8 @@ pub(crate) fn osrm_match(
         route(&mut out, &s.maneuvers, p);
     }
     out.push_str(r#"],"tracepoints":["#);
+    // the points come in the order of the stretches
+    let mut stretches = on_streets().enumerate().peekable();
     for (k, m) in trace.points.iter().enumerate() {
         if k > 0 {
             out.push(',');
@@ -61,9 +63,9 @@ pub(crate) fn osrm_match(
         string(&mut out, names.edge(edge as usize).name.unwrap_or(""));
         out.push_str(r#","location":"#);
         position(&mut out, [lon, lat]);
-        let index = on_streets().position(|s| s.stretch == m.stretch);
-        let stretch = index.and_then(|k| on_streets().nth(k));
-        let (Some(index), Some(stretch)) = (index, stretch) else {
+        while stretches.next_if(|s| s.1.stretch < m.stretch).is_some() {}
+        let found = stretches.peek().filter(|s| s.1.stretch == m.stretch);
+        let Some(&(index, stretch)) = found else {
             return Err(RouteError::Invalid(format!(
                 "point {} is on stretch {}, which is not one of the trace",
                 m.point, m.stretch
