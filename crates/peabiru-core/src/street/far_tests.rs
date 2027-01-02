@@ -10,6 +10,7 @@ use super::router::{street_travel_time_matrix, travel_time_seconds};
 use super::{Bearing, Mode, RouteParams, StreetNetwork};
 use crate::guidance::{driving_directions, DrivingParams, Maneuver};
 use crate::inspect::{snap_to_street, SnapParams};
+use crate::itinerary::{detailed_itineraries_noted, ItineraryParams};
 use crate::matching::{match_trace, MatchParams, Trace};
 use crate::osm::pbf::Extract;
 
@@ -293,6 +294,16 @@ fn streets_on_either_side_of_the_180th_meridian_are_apart() {
         let minutes = street_travel_time_matrix(&net, &p, &p, mode, &params).unwrap();
         assert_eq!(minutes.as_slice()[1..3], [None, None]);
         assert!(minutes.get(0, 0).is_some() && minutes.get(1, 1).is_some());
+        // and the itineraries, whose search has an estimate of what is left
+        let params = ItineraryParams {
+            mode,
+            ..ItineraryParams::default()
+        };
+        let (from, to) = ([WEST, EAST, WEST, EAST], [EAST, WEST, WEST, EAST]);
+        let trips = detailed_itineraries_noted(&net, None, &from, &to, &params);
+        let trips = trips.unwrap().0;
+        assert!(trips[0].is_empty() && trips[1].is_empty(), "{mode:?}");
+        assert!(!trips[2].is_empty() && !trips[3].is_empty(), "{mode:?}");
     }
 }
 

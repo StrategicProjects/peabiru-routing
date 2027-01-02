@@ -1049,8 +1049,8 @@ impl<'a> Router<'a> {
         }
         let v = s.vertex as usize;
         let dlat = d.fixed_lat - self.net.v_lat[v];
-        let dlon = d.fixed_lon - self.net.v_lon[v];
-        let x = self.mm_per_lon_fixed * f64::from(dlon);
+        let dlon = f64::from(d.fixed_lon) - f64::from(self.net.v_lon[v]);
+        let x = self.mm_per_lon_fixed * dlon;
         let y = mm_per_unit_lat_fixed() * f64::from(dlat);
         let dist = (x * x + y * y).sqrt();
         (dist * self.max_speed_s_per_mm) as i32
