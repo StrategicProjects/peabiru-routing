@@ -652,3 +652,68 @@ fn a_place_out_of_reach_or_without_names() {
     // 2 km from any street
     assert_eq!(snap_to_street(&named, 0.05, 0.05, &p), Ok(None));
 }
+
+/// Two places of a one-way street in the far north, met by points at
+/// different latitudes, whose metres along the street are of different
+/// scales: what counts is where the places are. A car that is already there
+/// stays, one some centimetres before drives them, and one that is past it
+/// goes round and never back.
+#[test]
+fn along_a_one_way_street_by_the_places() {
+    let units = |deg: f64| deg * 1e7 / UNIT;
+    for (oneway, sign) in [("yes", 1.0), ("-1", -1.0)] {
+        let (west, east) = ((0.0, units(60.0)), (units(0.05), units(60.0)));
+        let mut t = Town::default();
+        t.way(&format!("{RES}Única|oneway={oneway}"), &[west, east]);
+        // the way round, in pieces for a car to have where to go
+        let back = (0..=45).map(|k| units(0.05 * (1.0 - f64::from(k) / 45.0)));
+        let back = back.map(|x| (x, units(59.9)));
+        t.way(
+            &format!("{RES}Volta"),
+            &[east]
+                .into_iter()
+                .chain(back)
+                .chain([west])
+                .collect::<Vec<_>>(),
+        );
+        let net = t.network(true);
+        let mut fast = net.clone();
+        let made = CarHierarchy::of(&net, 1, &CancelToken::new(), |_, _| ()).unwrap();
+        fast.car_hierarchy = Some(std::sync::Arc::new(made.0));
+        let split = |(lat, lon)| find_split_driving(&net, lat, lon, &mut Vec::new()).unwrap();
+        let destination = (60.0, 0.025);
+        let to = split(destination);
+        for north in [0.0025, 0.01, -0.01] {
+            // ten-millionths of a degree past the destination, some 5.6 mm
+            for past in [-400, -40, -2, -1, 0, 1, 2, 9, 40, 400] {
+                let origin = (60.0 + north, 0.025 + sign * f64::from(past) * 1e-7);
+                let what = format!("{oneway}, {north}, {past}");
+                let from = split(origin);
+                let units = f64::from(from.fixed_lon - to.fixed_lon) * sign;
+                assert!((units - f64::from(past)).abs() <= 1.0, "{what}");
+                for bearing in [None, Some(Bearing::new(90.0)), Some(Bearing::new(270.0))] {
+                    let p = DrivingParams {
+                        bearings: vec![bearing],
+                        ..DrivingParams::default()
+                    };
+                    let told = |net: &StreetNetwork| {
+                        let rows = driving_directions(net, &[origin], &[destination], &p);
+                        rows.unwrap().pop().unwrap()
+                    };
+                    let rows = told(&net);
+                    assert_eq!(seconds(&told(&fast)), seconds(&rows), "{what}");
+                    let driven: f64 = rows.iter().map(|m| length(&m.geometry)).sum();
+                    if units.abs() <= 1.0 {
+                        assert_eq!((rows.len(), driven), (2, 0.0), "{what}");
+                    } else if units < 0.0 {
+                        assert_eq!(rows.len(), 2, "{what}");
+                        let metres = -units * 0.005_56;
+                        assert!((driven - metres).abs() < 0.01, "{what}: {driven}");
+                    } else {
+                        assert!(driven > 20_000.0, "{what}: {driven}");
+                    }
+                }
+            }
+        }
+    }
+}

@@ -4,6 +4,7 @@
 
 use crate::street::link::Split;
 use crate::street::StreetNetwork;
+use std::cmp::Ordering;
 
 /// A line as `(lon, lat)` degrees.
 pub(crate) type Line = Vec<[f64; 2]>;
@@ -19,6 +20,39 @@ pub(crate) fn edge_line(net: &StreetNetwork, e: usize) -> Line {
         pts.reverse();
     }
     pts
+}
+
+/// Whether place `d` of a street comes after place `o` of it
+/// (`Greater`), as its line goes, or before it. Two places that no more than
+/// the last digit of their coordinates tells apart, a centimetre, are the
+/// same.
+///
+/// The metres of a split are not to be compared for this: they are
+/// measured on the plane of its own point, and those of two points at
+/// different latitudes may say the opposite of what the places do.
+pub(crate) fn order_along(net: &StreetNetwork, o: &Split, d: &Split) -> Ordering {
+    debug_assert_eq!(o.edge, d.edge);
+    let apart = [
+        i64::from(d.fixed_lat) - i64::from(o.fixed_lat),
+        i64::from(d.fixed_lon) - i64::from(o.fixed_lon),
+    ];
+    if apart.iter().all(|x| x.abs() <= 1) {
+        return Ordering::Equal;
+    }
+    d.seg.cmp(&o.seg).then_with(|| {
+        let mut ends = net.pair_points(o.edge as usize / 2).skip(o.seg as usize);
+        let (Some(a), Some(b)) = (ends.next(), ends.next()) else {
+            return Ordering::Equal;
+        };
+        let along = [
+            i64::from(b.0) - i64::from(a.0),
+            i64::from(b.1) - i64::from(a.1),
+        ];
+        // by the coordinate that changes more: the rounding of the other may
+        // go back
+        let k = usize::from(along[1].abs() > along[0].abs());
+        (along[k].signum() * apart[k]).cmp(&0)
+    })
 }
 
 /// The line along one street segment from where the origin meets it (split

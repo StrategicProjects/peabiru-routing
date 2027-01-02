@@ -889,6 +889,10 @@ fn way_between<'a>(
     // its own place it already is. One at a junction goes along the segments
     // that start there.
     let along_from = |os: Split, heading: Option<u32>| {
+        let os = match drive {
+            Some(_) if os.edge == ds.edge => in_order(net, os, &ds),
+            _ => os,
+        };
         let along = router.along_segment(&os, &ds).and_then(|a| match heading {
             Some(h) if h != a.edge => {
                 let there = os.distance0_mm == ds.distance0_mm;
@@ -999,6 +1003,27 @@ fn way_between<'a>(
     way.origin = origin_of(&way.router, last);
     way.route = DirectRoute::Search(last);
     Ok(Some(way).filter(in_time))
+}
+
+/// The origin of a drive on the street of its destination, with metres from
+/// the start of the street that are less than the destination's when it is
+/// before it, more when it is after, and the same at the same place
+/// ([`geom::order_along`]), which is then the destination's. Those of two
+/// points need not be: a car was sent against a one-way street, or round the
+/// block, over some centimetres.
+fn in_order(net: &StreetNetwork, os: Split, ds: &Split) -> Split {
+    let to = ds.distance0_mm;
+    let distance0_mm = match geom::order_along(net, &os, ds) {
+        std::cmp::Ordering::Equal => {
+            return Split {
+                distance_to_edge_mm: os.distance_to_edge_mm,
+                ..*ds
+            }
+        }
+        std::cmp::Ordering::Greater => os.distance0_mm.min(to - 1),
+        std::cmp::Ordering::Less => os.distance0_mm.max(to + 1),
+    };
+    Split { distance0_mm, ..os }
 }
 
 /// The search of `router`, whose origin is set, by the network's car
