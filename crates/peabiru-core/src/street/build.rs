@@ -488,7 +488,9 @@ impl Cut {
         for w in self.geom[start..].windows(2) {
             length_m += haversine_m(deg(w[0][0]), deg(w[0][1]), deg(w[1][0]), deg(w[1][1]));
         }
-        if length_m * 1000.0 > f64::from(i32::MAX) || !used {
+        // (written for a length that is not a number to be none that fits)
+        let fits = length_m * 1000.0 <= f64::from(i32::MAX);
+        if !fits || !used {
             self.geom.truncate(start);
             return none;
         }

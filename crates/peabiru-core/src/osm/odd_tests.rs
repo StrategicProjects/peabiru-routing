@@ -4,7 +4,7 @@
 
 use super::pbf::*;
 use super::protobuf::{encode::*, Fields, Packed, Value};
-use super::written::{blob, block, grid, texts};
+use super::written::{blob, block, grid, texts, Block};
 use crate::street::build::build_network_from;
 use crate::street::{BuildOptions, StreetNetwork};
 use std::time::{Duration, Instant};
@@ -290,4 +290,56 @@ fn repeated_fields_may_come_in_parts() {
             assert_eq!(parts, whole);
         }
     }
+}
+
+/// Nodes that are nowhere on Earth, or that do not say where they are, and
+/// elements without an id, which were taken for those of the number 0.
+#[test]
+fn nodes_out_of_the_map_are_an_error() {
+    let refused = |change: &dyn Fn(&mut Block), dense| {
+        let mut f = grid(7);
+        f.dense = dense;
+        change(&mut f);
+        build(&f.file()).err()
+    };
+    let moved = |to: [i64; 2]| move |f: &mut Block| f.nodes[3].1 = to;
+    for dense in [false, true] {
+        for most in [[900_000_000, 1_800_000_000], [-900_000_000, -1_800_000_000]] {
+            assert_eq!(refused(&moved(most), dense), None);
+        }
+        let says = |which: &str, value: i64| {
+            Some(format!(
+                "node 4: {which} out of range (offset 0, granularity 100, value {value})"
+            ))
+        };
+        for lat in [900_000_001, 1_000_000_000, i64::from(i32::MIN), 1 << 40] {
+            assert_eq!(refused(&moved([lat, 0]), dense), says("latitude", lat));
+        }
+        for lon in [-1_800_000_001, 2_000_000_000, i64::from(i32::MIN), i64::MAX] {
+            assert_eq!(refused(&moved([0, lon]), dense), says("longitude", lon));
+        }
+    }
+    let element = |kind: u32, without: u32| {
+        let mut e = Vec::new();
+        for field in [1, 8, 9].into_iter().filter(|&f| f != without) {
+            match kind {
+                1 => field_varint(&mut e, field, zz(5)),
+                _ if field == 1 => field_varint(&mut e, field, 5),
+                _ => {}
+            }
+        }
+        let mut group = Vec::new();
+        field_bytes(&mut group, kind, &e);
+        build(&with_block(&block(&[""], &[group]))).err()
+    };
+    let says = |e: &str| Some(e.to_string());
+    assert_eq!(element(1, 0), None);
+    let nowhere = "node 5 has no latitude or no longitude";
+    assert_eq!(
+        (element(1, 8), element(1, 9)),
+        (says(nowhere), says(nowhere))
+    );
+    assert_eq!(element(1, 1), says("a node without an id"));
+    assert_eq!(element(3, 1), says("a way without an id"));
+    assert_eq!(element(4, 1), says("a relation without an id"));
 }

@@ -941,31 +941,28 @@ struct BlockParams {
 }
 
 impl BlockParams {
-    /// Fixed-point 1e-7 degrees from a raw coordinate.
+    /// Latitude and longitude of node `id` in 1e-7 degrees, from the values
+    /// of the file. An error unless they are of a place on Earth.
     #[inline]
-    fn lat(&self, raw: i64) -> Result<i32> {
-        coordinate(self.lat_offset, self.granularity, raw)
-    }
-
-    #[inline]
-    fn lon(&self, raw: i64) -> Result<i32> {
-        coordinate(self.lon_offset, self.granularity, raw)
-    }
-}
-
-/// `offset + granularity * raw` nanodegrees in 1e-7 degrees; an error when
-/// the file's values overflow or the result does not fit in 1e-7 degrees.
-#[inline]
-fn coordinate(offset: i64, granularity: i64, raw: i64) -> Result<i32> {
-    granularity
-        .checked_mul(raw)
-        .and_then(|d| d.checked_add(offset))
-        .and_then(to_e7)
-        .ok_or_else(|| {
+    fn place(&self, id: i64, lat: i64, lon: i64) -> Result<(i32, i32)> {
+        let fixed = |offset: i64, value: i64, most: i32| {
+            let nano = self.granularity.checked_mul(value)?.checked_add(offset)?;
+            to_e7(nano).filter(|x| (-most..=most).contains(x))
+        };
+        let lat_e7 = fixed(self.lat_offset, lat, 900_000_000);
+        let lon_e7 = fixed(self.lon_offset, lon, 1_800_000_000);
+        lat_e7.zip(lon_e7).ok_or_else(|| {
+            let wrong = match lat_e7 {
+                None => ("latitude", self.lat_offset, lat),
+                Some(_) => ("longitude", self.lon_offset, lon),
+            };
+            let (which, offset, value) = wrong;
             PbfError::Format(format!(
-                "coordinate out of range (offset {offset}, granularity {granularity}, value {raw})"
+                "node {id}: {which} out of range (offset {offset}, granularity {}, value {value})",
+                self.granularity
             ))
         })
+    }
 }
 
 /// Nanodegrees to 1e-7 degrees, rounded half away from zero.
@@ -1051,6 +1048,11 @@ fn keys_vals<'s>(
     Ok(())
 }
 
+/// The id of an element, which every one has.
+fn with_id(kind: &str, id: Option<i64>) -> Result<i64> {
+    id.ok_or_else(|| PbfError::Format(format!("a {kind} without an id")))
+}
+
 fn decode_node<'s>(
     msg: &[u8],
     p: &BlockParams,
@@ -1058,25 +1060,25 @@ fn decode_node<'s>(
     tags: &mut Vec<(&'s str, &'s str)>,
     visit: Visit,
 ) -> Result<()> {
-    let (mut id, mut lat, mut lon) = (0, 0, 0);
+    let (mut id, mut lat, mut lon) = (None, None, None);
     let (mut keys, mut vals) = (Vec::new(), Vec::new());
     for f in Fields::new(msg) {
         match f? {
-            (1, v) => id = v.as_sint64()?,
+            (1, v) => id = Some(v.as_sint64()?),
             (2, v) => extend_u64(&mut keys, v)?,
             (3, v) => extend_u64(&mut vals, v)?,
-            (8, v) => lat = v.as_sint64()?,
-            (9, v) => lon = v.as_sint64()?,
+            (8, v) => lat = Some(v.as_sint64()?),
+            (9, v) => lon = Some(v.as_sint64()?),
             _ => {}
         }
     }
+    let id = with_id("node", id)?;
+    let (Some(lat), Some(lon)) = (lat, lon) else {
+        return format_err(format!("node {id} has no latitude or no longitude"));
+    };
     keys_vals(&keys, &vals, st, tags)?;
-    visit(Item::Node {
-        id,
-        lat: p.lat(lat)?,
-        lon: p.lon(lon)?,
-        tags,
-    })
+    let (lat, lon) = p.place(id, lat, lon)?;
+    visit(Item::Node { id, lat, lon, tags })
 }
 
 fn decode_dense<'s>(
@@ -1110,12 +1112,9 @@ fn decode_dense<'s>(
             };
             tags.push((st(k)?, st(v)?));
         }
-        visit(Item::Node {
-            id: ids[i],
-            lat: p.lat(lats[i])?,
-            lon: p.lon(lons[i])?,
-            tags,
-        })?;
+        let id = ids[i];
+        let (lat, lon) = p.place(id, lats[i], lons[i])?;
+        visit(Item::Node { id, lat, lon, tags })?;
     }
     Ok(())
 }
@@ -1126,11 +1125,11 @@ fn decode_way<'s>(
     tags: &mut Vec<(&'s str, &'s str)>,
     visit: Visit,
 ) -> Result<()> {
-    let mut id = 0;
+    let mut id = None;
     let (mut keys, mut vals, mut refs) = (Vec::new(), Vec::new(), Vec::new());
     for f in Fields::new(msg) {
         match f? {
-            (1, v) => id = v.as_i64()?,
+            (1, v) => id = Some(v.as_i64()?),
             (2, v) => extend_u64(&mut keys, v)?,
             (3, v) => extend_u64(&mut vals, v)?,
             (8, v) => extend_delta_sint64(&mut refs, v)?,
@@ -1139,7 +1138,7 @@ fn decode_way<'s>(
     }
     keys_vals(&keys, &vals, st, tags)?;
     visit(Item::Way {
-        id,
+        id: with_id("way", id)?,
         tags,
         refs: &refs,
     })
@@ -1151,12 +1150,12 @@ fn decode_relation<'s>(
     (tags, members): (&mut Vec<(&'s str, &'s str)>, &mut Vec<MemberRef<'s>>),
     visit: Visit,
 ) -> Result<()> {
-    let mut id = 0;
+    let mut id = None;
     let (mut keys, mut vals) = (Vec::new(), Vec::new());
     let (mut roles, mut memids, mut types) = (Vec::new(), Vec::new(), Vec::new());
     for f in Fields::new(msg) {
         match f? {
-            (1, v) => id = v.as_i64()?,
+            (1, v) => id = Some(v.as_i64()?),
             (2, v) => extend_u64(&mut keys, v)?,
             (3, v) => extend_u64(&mut vals, v)?,
             (8, v) => extend_u64(&mut roles, v)?,
@@ -1179,6 +1178,7 @@ fn decode_relation<'s>(
         members.push((kind, memids[i], st(roles[i])?));
     }
     keys_vals(&keys, &vals, st, tags)?;
+    let id = with_id("relation", id)?;
     visit(Item::Relation { id, tags, members })
 }
 

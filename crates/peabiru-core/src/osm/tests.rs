@@ -289,15 +289,22 @@ fn coordinate_block(granularity: i64, lat: i64) -> Vec<u8> {
 fn coordinates_that_overflow_are_an_error() {
     let ok = read_pbf(&coordinate_block(100, -235_000_000), &opts(1)).unwrap();
     assert_eq!(ok.lat, [-235_000_000]);
+    for pole in [-900_000_000, 900_000_000] {
+        let ok = read_pbf(&coordinate_block(100, pole), &opts(1)).unwrap();
+        assert_eq!(i64::from(ok.lat[0]), pole);
+    }
     for (granularity, lat) in [
         (1_000_000, i64::MAX / 2), // granularity * raw overflows i64
         (100, 3_000_000_000),      // 300 degrees: beyond 1e-7-degree i32
-        (1, i64::MAX - 10),        // rounding overflows
+        (100, 900_000_001),        // beyond a pole, if by a centimetre
+        (100, -900_000_001),
+        (100, -2_147_483_648), // what stands for a node that is absent
+        (1, i64::MAX - 10),    // rounding overflows
     ] {
         let err = read_pbf(&coordinate_block(granularity, lat), &opts(1))
             .unwrap_err()
             .to_string();
-        assert!(err.contains("coordinate out of range"), "{err}");
+        assert!(err.contains("node 1: latitude out of range"), "{err}");
     }
     for granularity in [0, -100] {
         let err = read_pbf(&coordinate_block(granularity, 1), &opts(1))
