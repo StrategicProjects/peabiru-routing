@@ -459,11 +459,13 @@ assign_surface_speeds <- function(x) {
 #' The file is in a binary format of peabiru's own, the same in the 'R',
 #' 'Python' and 'JavaScript' packages and on every platform, so a network
 #' saved from one can be read in another. It holds a format version and
-#' the version of peabiru that wrote it, and it is checked when read: a
-#' file that is not a saved network, that is cut short or damaged, or that
-#' was written in another version of the format, is an error and never a
-#' network that fails later. The format may change from one release of
-#' peabiru to the next; the error then names both versions, and the
+#' the version of peabiru that wrote it. A file that is not a saved network,
+#' that is cut short or that was written in another version of the format is
+#' an error. One saved without `mappable` is checked whole each time it is
+#' read, so a damaged one is an error too, and never a network that fails
+#' later; for one saved with `mappable = TRUE` that is what `verify_network()`
+#' is for (see the section on large networks). The format may change from one
+#' release of peabiru to the next; the error then names both versions, and the
 #' network has to be built again and saved with the version in use. Keep
 #' the `.pbf` and 'GTFS' files: they remain the source of the network.
 #'

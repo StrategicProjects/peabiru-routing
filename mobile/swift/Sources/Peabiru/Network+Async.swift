@@ -34,6 +34,8 @@ extension Network {
     ///
     /// Each point meets the nearest street a car may use, within 1,600 m. An
     /// origin at a junction may be left by any street there.
+    /// A destination on a one-way street that no trip gets to by that street
+    /// meets the nearest street with two ways instead.
     /// With the bearing of a car that moves the origin meets the street that
     /// suits its place and its bearing best, and the route sets off that way.
     ///

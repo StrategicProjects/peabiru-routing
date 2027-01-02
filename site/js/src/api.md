@@ -1999,7 +1999,7 @@ Options of `assignDemand()`, with their defaults.
 - `timeWindow?: number`: Minutes of departures, from `departureDatetime` on, over which the trips of each pair are spread (default 60).
 - `maxWalkTime?: number`: Minutes of walking to, from or between stops; `Infinity` (default) means the trip limit.
 - `maxBikeTime?: number`: Minutes by bicycle to or from public transport; `Infinity` (default) means the trip limit.
-- `maxCarTime?: number`: Minutes by car to or from public transport; `Infinity` (default) means the trip limit.
+- `maxCarTime?: number`: Minutes by car to or from public transport; `Infinity` (default) means the trip limit. The way between a point and its street, and the last stretch along that street, can come on top of this limit and of the two before it: a leg to or from a point far from any street may take longer.
 - `maxTripDuration?: number`: The longest trip, in whole minutes (default 120).
 - `walkSpeed?: number`: Walking speed, km/h (default 3.6).
 - `bikeSpeed?: number`: Cycling speed, km/h (default 12).
@@ -2284,7 +2284,7 @@ Options shared by the routing functions, with their defaults.
 - `modeEgress?: string`: `"WALK"` (default), `"BICYCLE"` or `"CAR"`: from public transport to the destinations.
 - `maxWalkTime?: number`: Minutes of walking, to or from public transport, or alone; `Infinity` (default) means the trip limit.
 - `maxBikeTime?: number`: Minutes by bicycle, to or from public transport, or alone; `Infinity` (default) means the trip limit.
-- `maxCarTime?: number`: Minutes by car, to or from public transport, or alone; `Infinity` (default) means the trip limit.
+- `maxCarTime?: number`: Minutes by car, to or from public transport, or alone; `Infinity` (default) means the trip limit. When a trip may use public transport, the way between a point and its street, and the last stretch along that street, can come on top of this limit and of the two before it: a leg to or from a point far from any street may take longer.
 - `maxTripDuration?: number`: The longest trip, in whole minutes (default 120).
 - `walkSpeed?: number`: Walking speed, km/h (default 3.6).
 - `bikeSpeed?: number`: Cycling speed, km/h (default 12).
@@ -2470,9 +2470,9 @@ export declare function loadNetwork(bytes: Bytes, options?: LoadNetworkOptions):
 
 Read a network from the bytes `Network.toBytes()` gave (or a file the R or Python package saved), instead of building it again. Loads the WebAssembly module first if needed. The network gives the same results as the one that was saved, in every function. With workers, each reads its own copy from the same bytes, which the network keeps to start a worker again after an aborted call.
 
-The bytes are checked as they are read: rejects with an `Error` when they are not a saved network, are incomplete or damaged, or were written in another version of the format (which a release of peabiru may change; the message names both versions, and the network is then built again and saved with the version in use).
+Rejects with an `Error` when the bytes are not a saved network, are incomplete, or were written in another version of the format (which a release of peabiru may change; the message names both versions, and the network is then built again and saved with the version in use). Bytes saved without `mappable` are checked whole as they are read, so damaged ones are an error too.
 
-Bytes saved with `mappable` (`toBytes({ mappable: true })`, or a file of the R or Python package or the command line) are copied once into the memory of the WebAssembly module and used there: the streets of Helsinki, with their names and the car hierarchy, take 118 MB of it instead of 218. Only their header and the lengths of their tables are checked. Damaged ones may be loaded, and a call may then give a wrong answer or end in a `WebAssembly.RuntimeError`, which can leave the module unusable: call `verifyNetwork()` once on bytes that were downloaded. Your own bytes are not needed after loading (with workers, the network keeps a copy for them).
+Bytes saved with `mappable` (`toBytes({ mappable: true })`, or a file of the R or Python package or the command line) are copied once into the memory of the WebAssembly module and used there: the streets of Helsinki, with their names and the car hierarchy, take 118 MB of it instead of 218. Only their header and the lengths of their tables are checked. Damaged ones may be loaded, and a call may then give a wrong answer or end in a `WebAssembly.RuntimeError`, which can leave the module unusable: call `verifyNetwork()` once on bytes that were copied or downloaded. Your own bytes are not needed after loading (with workers, the network keeps a copy for them).
 
 ```js
 const bytes = await network.toBytes(); // kept in a file, in IndexedDB, on a server

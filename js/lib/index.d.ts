@@ -424,11 +424,12 @@ export interface LoadNetworkOptions {
  * its own copy from the same bytes, which the network keeps to start a
  * worker again after an aborted call.
  *
- * The bytes are checked as they are read: rejects with an `Error` when
- * they are not a saved network, are incomplete or damaged, or were written
- * in another version of the format (which a release of peabiru may
- * change; the message names both versions, and the network is then built
- * again and saved with the version in use).
+ * Rejects with an `Error` when the bytes are not a saved network, are
+ * incomplete, or were written in another version of the format (which a
+ * release of peabiru may change; the message names both versions, and the
+ * network is then built again and saved with the version in use). Bytes saved
+ * without `mappable` are checked whole as they are read, so damaged ones are an
+ * error too.
  *
  * Bytes saved with `mappable` (`toBytes({ mappable: true })`, or a file of
  * the R or Python package or the command line) are copied once into the
@@ -437,7 +438,7 @@ export interface LoadNetworkOptions {
  * Only their header and the lengths of their tables are checked. Damaged
  * ones may be loaded, and a call may then give a wrong answer or end in a
  * `WebAssembly.RuntimeError`, which can leave the module unusable: call
- * `verifyNetwork()` once on bytes that were downloaded. Your own bytes are
+ * `verifyNetwork()` once on bytes that were copied or downloaded. Your own bytes are
  * not needed after loading (with workers, the network keeps a copy for them).
  *
  * ```js
@@ -538,7 +539,13 @@ export interface RoutingOptions {
   maxWalkTime?: number;
   /** Minutes by bicycle, to or from public transport, or alone; `Infinity` (default) means the trip limit. */
   maxBikeTime?: number;
-  /** Minutes by car, to or from public transport, or alone; `Infinity` (default) means the trip limit. */
+  /**
+   * Minutes by car, to or from public transport, or alone; `Infinity` (default) means the trip limit.
+   * When a trip may use public transport, the way between a point and its
+   * street, and the last stretch along that street, can come on top of this
+   * limit and of the two before it: a leg to or from a point far from any
+   * street may take longer.
+   */
   maxCarTime?: number;
   /** The longest trip, in whole minutes (default 120). */
   maxTripDuration?: number;
@@ -3025,7 +3032,12 @@ export interface AssignDemandOptions {
   maxWalkTime?: number;
   /** Minutes by bicycle to or from public transport; `Infinity` (default) means the trip limit. */
   maxBikeTime?: number;
-  /** Minutes by car to or from public transport; `Infinity` (default) means the trip limit. */
+  /**
+   * Minutes by car to or from public transport; `Infinity` (default) means the trip limit.
+   * The way between a point and its street, and the last stretch along that
+   * street, can come on top of this limit and of the two before it: a leg to
+   * or from a point far from any street may take longer.
+   */
   maxCarTime?: number;
   /** The longest trip, in whole minutes (default 120). */
   maxTripDuration?: number;

@@ -320,7 +320,10 @@ def assign_demand(
         limit).
     max_car_time : int or float, default math.inf
         The maximum driving time in minutes (``math.inf`` means the trip
-        limit).
+        limit). When a trip may use public transport, the way between a point
+        and its street, and the last stretch along that street, can come on
+        top of this limit and of the two before it: a leg to or from a point
+        far from any street may take longer.
     max_trip_duration : int, default 120
         The maximum trip duration in minutes.
     walk_speed : float, default 3.6

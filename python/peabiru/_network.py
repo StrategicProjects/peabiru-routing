@@ -226,9 +226,9 @@ def save_network(network: Network, path: PathLike, mappable: bool = False) -> st
     The file is 7 to 9% larger for a country. Public transport, if the
     network has any, is still read into memory.
 
-    Such a file is not checked whole when it is loaded: call
-    [`verify_network()`][peabiru.verify_network] once after it was copied
-    or downloaded.
+    Of such a file ``load_network()`` checks only the header and the lengths
+    of its tables: call [`verify_network()`][peabiru.verify_network] once
+    after it was copied or downloaded.
 
     The file stays in use until the network, and any made from it with
     [`apply_transit_scenario()`][peabiru.apply_transit_scenario], is
@@ -264,18 +264,20 @@ def save_network(network: Network, path: PathLike, mappable: bool = False) -> st
 def load_network(path: PathLike) -> Network:
     """Read a network from a file written by ``save_network()``.
 
-    The file is checked as it is read: one that is not a saved network,
-    that is cut short or damaged, or that was written in another version
-    of the format, is an error and never a network that fails later. See
+    A file that is not a saved network, that is cut short or that was written
+    in another version of the format is an error. One saved without
+    ``mappable`` is checked whole as it is read, so a damaged one is an error
+    too, and never a network that fails later. See
     [`save_network()`][peabiru.save_network] for the file.
 
     A file saved with ``mappable=True`` is mapped into memory and used
     where it is, instead of being read: this takes milliseconds whatever
     its size. Only its header and the lengths of its tables are checked, so
     a damaged one may be loaded, and a call on it may then give an error or
-    a wrong answer; [`verify_network()`][peabiru.verify_network] checks it
-    whole. Do not change the file while the network is in use (see the Notes
-    of [`save_network()`][peabiru.save_network]).
+    a wrong answer: call [`verify_network()`][peabiru.verify_network], which
+    checks it whole, once after it was copied or downloaded. Do not change
+    the file while the network is in use (see the Notes of
+    [`save_network()`][peabiru.save_network]).
 
     Parameters
     ----------
@@ -294,8 +296,9 @@ def load_network(path: PathLike) -> Network:
     FileNotFoundError
         If there is no file at ``path``.
     ValueError
-        If the file is not a saved network, is incomplete or damaged, or
-        is of another version of the format.
+        If the file is not a saved network, is incomplete or damaged (but
+        see above for one saved with ``mappable=True``), or is of another
+        version of the format.
 
     Examples
     --------

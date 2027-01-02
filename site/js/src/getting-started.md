@@ -95,7 +95,7 @@ can be read in another. They are about as many as the network takes in
 memory, and are checked as they are read: bytes that are not a saved
 network, or are incomplete or damaged, are an error. For large networks,
 `toBytes({ mappable: true })` gives bytes that take half the memory when they
-are loaded (see [Using the bytes where they are](driving-directions.md#using-the-bytes-where-they-are)).
+are loaded, and that are not checked whole (see [Using the bytes where they are](driving-directions.md#using-the-bytes-where-they-are)).
 
 ```js
 {{#include ../examples/saved.mjs:refused}}

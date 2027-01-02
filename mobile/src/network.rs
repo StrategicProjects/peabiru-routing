@@ -74,8 +74,10 @@ impl Network {
     /// Open the file of a network that was saved to be used in place
     /// (`peabiru build ... --save-network FILE --mappable`).
     ///
-    /// The contents are not checked: call `Network.verify(path:)` once after
-    /// a file is downloaded or copied. A network with public transport has
+    /// Only the header and the lengths of its tables are checked: a damaged
+    /// file may open, and a call on it may then fail or give a wrong answer.
+    /// Call `Network.verify(path:)`, which checks it whole, once after a file
+    /// is downloaded or copied. A network with public transport has
     /// that read into memory, though nothing here uses it: build one for cars
     /// alone (`--car-only`).
     #[uniffi::constructor]
@@ -132,6 +134,8 @@ impl Network {
     ///
     /// Each point meets the nearest street a car may use, within 1,600 m. An
     /// origin at a junction may be left by any street there.
+    /// A destination on a one-way street that no trip gets to by that street
+    /// meets the nearest street with two ways instead.
     /// With the bearing of a car that moves the origin meets the street that
     /// suits its place and its bearing best, and the route sets off that way.
     ///
