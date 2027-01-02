@@ -13,7 +13,7 @@
 use super::budget::Budget;
 use super::ids::{Flags, IdSet};
 use super::par;
-use super::protobuf::{self, packed_delta_sint64, packed_u64, Fields};
+use super::protobuf::{extend_delta_sint64, extend_u64, Fields};
 use super::ways::{Chunk, ChunkWriter, PackedWay, Ways};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -969,9 +969,8 @@ fn decode_block(block: &[u8], visit: Visit) -> Result<()> {
         ));
     }
     let st = |i: u64| -> Result<&str> {
-        strings
-            .get(i as usize)
-            .map(|s| s.as_ref())
+        let text = usize::try_from(i).ok().and_then(|i| strings.get(i));
+        text.map(|s| s.as_ref())
             .ok_or_else(|| PbfError::Format(format!("string index {i} out of range")))
     };
     let mut tags: Vec<(&str, &str)> = Vec::new();
@@ -1023,8 +1022,8 @@ fn decode_node<'s>(
     for f in Fields::new(msg) {
         match f? {
             (1, v) => id = v.as_sint64()?,
-            (2, v) => keys = packed_u64(v.as_bytes()?)?,
-            (3, v) => vals = packed_u64(v.as_bytes()?)?,
+            (2, v) => extend_u64(&mut keys, v)?,
+            (3, v) => extend_u64(&mut vals, v)?,
             (8, v) => lat = v.as_sint64()?,
             (9, v) => lon = v.as_sint64()?,
             _ => {}
@@ -1046,42 +1045,29 @@ fn decode_dense<'s>(
     tags: &mut Vec<(&'s str, &'s str)>,
     visit: Visit,
 ) -> Result<()> {
-    let (mut ids, mut lats, mut lons): (&[u8], &[u8], &[u8]) = (&[], &[], &[]);
-    let mut kv: &[u8] = &[];
+    let (mut ids, mut lats, mut lons) = (Vec::new(), Vec::new(), Vec::new());
+    let mut kv = Vec::new();
     for f in Fields::new(msg) {
         match f? {
-            (1, v) => ids = v.as_bytes()?,
-            (8, v) => lats = v.as_bytes()?,
-            (9, v) => lons = v.as_bytes()?,
-            (10, v) => kv = v.as_bytes()?,
+            (1, v) => extend_delta_sint64(&mut ids, v)?,
+            (8, v) => extend_delta_sint64(&mut lats, v)?,
+            (9, v) => extend_delta_sint64(&mut lons, v)?,
+            (10, v) => extend_u64(&mut kv, v)?,
             _ => {}
         }
     }
-    let ids = packed_delta_sint64(ids)?;
-    let lats = packed_delta_sint64(lats)?;
-    let lons = packed_delta_sint64(lons)?;
     if lats.len() != ids.len() || lons.len() != ids.len() {
         return format_err("dense nodes with mismatched id/lat/lon lengths");
     }
     // keys_vals: for each node, (key, val)* then a 0; empty when no node has tags.
-    let has_tags = !kv.is_empty();
-    let mut kv = protobuf::Packed::new(kv);
+    let mut kv = kv.into_iter();
     for i in 0..ids.len() {
         tags.clear();
-        if has_tags {
-            loop {
-                match kv.next() {
-                    None | Some(Ok(0)) => break,
-                    Some(Ok(k)) => {
-                        let v = match kv.next() {
-                            Some(r) => r?,
-                            None => return format_err("dense keys_vals ends inside a pair"),
-                        };
-                        tags.push((st(k)?, st(v)?));
-                    }
-                    Some(Err(e)) => return Err(e.into()),
-                }
-            }
+        while let Some(k) = kv.next().filter(|&k| k != 0) {
+            let Some(v) = kv.next() else {
+                return format_err("dense keys_vals ends inside a pair");
+            };
+            tags.push((st(k)?, st(v)?));
         }
         visit(Item::Node {
             id: ids[i],
@@ -1104,9 +1090,9 @@ fn decode_way<'s>(
     for f in Fields::new(msg) {
         match f? {
             (1, v) => id = v.as_i64()?,
-            (2, v) => keys = packed_u64(v.as_bytes()?)?,
-            (3, v) => vals = packed_u64(v.as_bytes()?)?,
-            (8, v) => refs = packed_delta_sint64(v.as_bytes()?)?,
+            (2, v) => extend_u64(&mut keys, v)?,
+            (3, v) => extend_u64(&mut vals, v)?,
+            (8, v) => extend_delta_sint64(&mut refs, v)?,
             _ => {}
         }
     }
@@ -1130,11 +1116,11 @@ fn decode_relation<'s>(
     for f in Fields::new(msg) {
         match f? {
             (1, v) => id = v.as_i64()?,
-            (2, v) => keys = packed_u64(v.as_bytes()?)?,
-            (3, v) => vals = packed_u64(v.as_bytes()?)?,
-            (8, v) => roles = packed_u64(v.as_bytes()?)?,
-            (9, v) => memids = packed_delta_sint64(v.as_bytes()?)?,
-            (10, v) => types = packed_u64(v.as_bytes()?)?,
+            (2, v) => extend_u64(&mut keys, v)?,
+            (3, v) => extend_u64(&mut vals, v)?,
+            (8, v) => extend_u64(&mut roles, v)?,
+            (9, v) => extend_delta_sint64(&mut memids, v)?,
+            (10, v) => extend_u64(&mut types, v)?,
             _ => {}
         }
     }

@@ -3,7 +3,7 @@
 //! it holds.
 
 use super::pbf::*;
-use super::protobuf::encode::*;
+use super::protobuf::{encode::*, Fields, Packed, Value};
 use super::written::{blob, block, grid, texts};
 use crate::street::build::build_network_from;
 use crate::street::{BuildOptions, StreetNetwork};
@@ -138,5 +138,99 @@ fn a_node_that_is_there_again_has_its_last_tags_alone() {
         // (the streets there twice meet at every node, as they do anyway)
         assert_eq!(flags(&[first, last]), flags(&[last, last]));
         assert_eq!(flags(&[first, last]), flags(&[last]));
+    }
+}
+
+/// The same fields with every repeated one written again and again, a value
+/// or a few at a time, packed or not.
+fn in_parts(message: &[u8], repeated: &[u32], packed_ones: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for field in Fields::new(message) {
+        match field.unwrap() {
+            (n, Value::Varint(v)) => field_varint(&mut out, n, v),
+            (n, Value::Bytes(b)) if repeated.contains(&n) => {
+                let values: Vec<u64> = Packed::new(b).map(Result::unwrap).collect();
+                for (i, some) in values.chunks(3).enumerate() {
+                    if packed_ones || i % 2 == 1 {
+                        field_bytes(&mut out, n, &packed(some.iter().copied()));
+                        field_bytes(&mut out, n, &[]);
+                    } else {
+                        some.iter().for_each(|&v| field_varint(&mut out, n, v));
+                    }
+                }
+            }
+            (n, Value::Bytes(b)) => field_bytes(&mut out, n, b),
+            (_, other) => panic!("{other:?}"),
+        }
+    }
+    out
+}
+
+/// A repeated field that is packed in several parts, or not at all, is all of
+/// them one after the other, as the format has it, be it of differences.
+#[test]
+fn repeated_fields_may_come_in_parts() {
+    let mut f = grid(7);
+    f.nodes[10].2 = texts(&[("highway", "traffic_signals"), ("note", "a")]);
+    f.nodes[24].2 = texts(&[("access", "no")]);
+    let member = |kind, id, role: &str| (kind, id, role.to_string());
+    f.ways[5].2.push(("name".into(), "b".into()));
+    f.relations.push((
+        1,
+        vec![
+            member(MemberKind::Way, 1003, "from"),
+            member(MemberKind::Node, 25, "via"),
+            member(MemberKind::Way, 2003, "via"),
+            member(MemberKind::Way, 1005, "to"),
+            member(MemberKind::Relation, 7, ""),
+        ],
+        texts(&[("type", "restriction"), ("restriction", "no_u_turn")]),
+    ));
+    let read = |block: &[u8]| {
+        let file = blob("OSMData", block, true);
+        let all = |_: &[(&str, &str)]| true;
+        let how = ReadOptions {
+            way_filter: &all,
+            relation_filter: Some(&all),
+            node_tag_filter: Some(&all),
+            ref_count_filter: Some(&all),
+            poi_filter: Some(&all),
+            n_threads: 1,
+        };
+        format!("{:?}", read_pbf(&file, &how).unwrap())
+    };
+    for dense in [false, true] {
+        f.dense = dense;
+        let whole = f.bytes();
+        for packed_ones in [false, true] {
+            let mut parts = Vec::new();
+            for field in Fields::new(&whole) {
+                let (n, Value::Bytes(group)) = field.unwrap() else {
+                    panic!("no group")
+                };
+                let mut to = Vec::new();
+                for element in Fields::new(group) {
+                    let (kind, Value::Bytes(element)) = element.unwrap() else {
+                        panic!("no element")
+                    };
+                    let repeated: &[u32] = match (n, kind) {
+                        (1, _) => &[],
+                        (_, 1) => &[2, 3],
+                        (_, 2) => &[1, 8, 9, 10],
+                        (_, 3) => &[2, 3, 8],
+                        _ => &[2, 3, 8, 9, 10],
+                    };
+                    match n {
+                        1 => field_bytes(&mut to, kind, element),
+                        _ => field_bytes(&mut to, kind, &in_parts(element, repeated, packed_ones)),
+                    }
+                }
+                field_bytes(&mut parts, n, &to);
+            }
+            assert_ne!(parts, whole);
+            let (parts, whole) = (read(&parts), read(&whole));
+            assert!(whole.contains("traffic_signals") && whole.contains("Relation"));
+            assert_eq!(parts, whole);
+        }
     }
 }

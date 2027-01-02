@@ -61,6 +61,9 @@ pub fn zigzag(v: u64) -> i64 {
     ((v >> 1) as i64) ^ -((v & 1) as i64)
 }
 
+/// The numbers that fields may have.
+const FIELDS: std::ops::Range<u32> = 1..1 << 29;
+
 /// Iterator over the `(field number, value)` pairs of one message.
 pub struct Fields<'a> {
     buf: &'a [u8],
@@ -98,7 +101,9 @@ impl<'a> Iterator for Fields<'a> {
         }
         Some((|| {
             let key = self.varint()?;
-            let field = (key >> 3) as u32;
+            let Some(field) = u32::try_from(key >> 3).ok().filter(|f| FIELDS.contains(f)) else {
+                return err(&format!("no field has the number {}", key >> 3));
+            };
             let value = match key & 7 {
                 0 => Value::Varint(self.varint()?),
                 1 => {
@@ -106,7 +111,8 @@ impl<'a> Iterator for Fields<'a> {
                     Value::Fixed64
                 }
                 2 => {
-                    let len = self.varint()? as usize;
+                    // (more than memory can hold is more than there is)
+                    let len = usize::try_from(self.varint()?).unwrap_or(usize::MAX);
                     Value::Bytes(self.take(len)?)
                 }
                 5 => {
@@ -120,7 +126,8 @@ impl<'a> Iterator for Fields<'a> {
     }
 }
 
-/// Read one base-128 varint at `*pos`, advancing it.
+/// Read one base-128 varint at `*pos`, advancing it: an error when it has
+/// more than 64 bits, of which the tenth byte has one.
 #[inline]
 pub fn read_varint(buf: &[u8], pos: &mut usize) -> Result<u64> {
     let mut out = 0u64;
@@ -130,7 +137,7 @@ pub fn read_varint(buf: &[u8], pos: &mut usize) -> Result<u64> {
             return err("truncated varint");
         };
         *pos += 1;
-        if shift >= 64 {
+        if shift >= 63 && (shift > 63 || b > 1) {
             return err("varint longer than 64 bits");
         }
         out |= u64::from(b & 0x7f) << shift;
@@ -165,21 +172,33 @@ impl Iterator for Packed<'_> {
     }
 }
 
-/// Decode a packed repeated `uint32`/`int32`/`uint64` field.
-pub fn packed_u64(buf: &[u8]) -> Result<Vec<u64>> {
-    Packed::new(buf).collect()
+/// Put the values that a field of a repeated `uint32`, `int32` or `uint64`
+/// has after those of the ones before it in the message: a writer may pack
+/// them in one field, as all do, in several, or give each its own.
+pub fn extend_u64(values: &mut Vec<u64>, field: Value) -> Result<()> {
+    if let Value::Varint(v) = field {
+        values.push(v);
+        return Ok(());
+    }
+    for v in Packed::new(field.as_bytes()?) {
+        values.push(v?);
+    }
+    Ok(())
 }
 
-/// Decode a packed repeated `sint64` field that is delta-coded, returning the
-/// running sums.
-pub fn packed_delta_sint64(buf: &[u8]) -> Result<Vec<i64>> {
-    let mut acc = 0i64;
-    Packed::new(buf)
-        .map(|v| {
-            acc = acc.wrapping_add(zigzag(v?));
-            Ok(acc)
-        })
-        .collect()
+/// [`extend_u64`] of a repeated `sint64` that is delta-coded, whose running
+/// sums the values are: they go on from one field to the next.
+pub fn extend_delta_sint64(values: &mut Vec<i64>, field: Value) -> Result<()> {
+    let mut sum = values.last().copied().unwrap_or(0);
+    if let Value::Varint(v) = field {
+        values.push(sum.wrapping_add(zigzag(v)));
+        return Ok(());
+    }
+    for v in Packed::new(field.as_bytes()?) {
+        sum = sum.wrapping_add(zigzag(v?));
+        values.push(sum);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -249,7 +268,33 @@ mod tests {
     #[test]
     fn delta_coded_packed_field() {
         let ids = [10i64, 12, 11, -5, 1_000_000_000_000];
-        assert_eq!(packed_delta_sint64(&packed_delta(&ids)).unwrap(), ids);
+        let mut read = Vec::new();
+        extend_delta_sint64(&mut read, Value::Bytes(&packed_delta(&ids))).unwrap();
+        assert_eq!(read, ids);
+    }
+
+    /// Bits past the 64th, and field numbers there are none of, are not
+    /// cut off to make others.
+    #[test]
+    fn numbers_too_large_are_an_error() {
+        let nine = [0x80u8; 9];
+        let ends = |last: &[u8]| read_varint(&[&nine[..], last].concat(), &mut 0);
+        assert_eq!((ends(&[0]), ends(&[1])), (Ok(0), Ok(1 << 63)));
+        for last in [&[2][..], &[0x7f], &[0x80, 0], &[0x81, 0]] {
+            assert_eq!(ends(last).unwrap_err().0, "varint longer than 64 bits");
+        }
+        for field in [0, 1 << 29, (1 << 32) + 1] {
+            let mut b = Vec::new();
+            varint(&mut b, field << 3);
+            varint(&mut b, 7);
+            let e = Fields::new(&b).next().unwrap().unwrap_err();
+            assert_eq!(e.0, format!("no field has the number {field}"));
+        }
+        let mut b = Vec::new();
+        varint(&mut b, 1 << 3 | 2);
+        varint(&mut b, (1 << 32) + 1);
+        b.push(7);
+        assert!(Fields::new(&b).next().unwrap().is_err());
     }
 
     #[test]
