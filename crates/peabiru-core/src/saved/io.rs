@@ -147,7 +147,7 @@ pub(crate) struct Sink<'a> {
 const BLOCK: usize = 1 << 20;
 
 impl Default for Sink<'_> {
-    /// A sink that keeps its bytes ([`Sink::into_bytes`]).
+    /// A sink that keeps its bytes (`Sink::into_bytes`, which only tests use).
     fn default() -> Self {
         Sink {
             buf: Vec::new(),
