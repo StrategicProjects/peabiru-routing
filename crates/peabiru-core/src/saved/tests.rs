@@ -17,6 +17,7 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 
 mod in_place;
+mod turns;
 
 /// The corner of the tiny network's 8 by 8 grid of streets (a smaller one
 /// is an island, which the build removes) and the side of its blocks.

@@ -254,6 +254,11 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   at once, panicked, in every format (since 0.1.8).
 - A saved network made up to have a million trip patterns at one stop is read in
   0.2 s, where it took a minute and a half.
+- A saved network whose turn restrictions do not agree with each other, or with
+  the marks of the streets they start on, is refused by `verify` and by every
+  function that reads it whole. One without the marks was read, and cars made
+  the turns that are forbidden. Files that earlier versions wrote are read as
+  before.
 - `build_from_dir_cached()` in the core: of several `CacheParams::notes` with the
   same key the last counts, for the network and for whether the cache is valid.
   The same notes in another order were taken for the same, and the network

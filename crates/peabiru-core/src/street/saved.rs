@@ -19,11 +19,12 @@
 //! file (`street/names.rs`, `street/features.rs`,
 //! `street/car_hierarchy/saved.rs`).
 
+use super::flags::RESTRICTION_START;
 use super::link::EdgeIndex;
-use super::restrictions::Restrictions;
+use super::restrictions::{Restrictions, Rule};
 use super::StreetNetwork;
 use crate::flat::Flat;
-use crate::saved::io::{all_below, Read, Sink, Source};
+use crate::saved::io::{all_below, Bad, Read, Sink, Source};
 
 /// The section of vertices and edges of formats 1 to 3.
 pub(crate) fn save_arrays(net: &StreetNetwork, to: &mut Sink) {
@@ -405,6 +406,60 @@ fn load_restrictions<'a>(
     Ok(list)
 }
 
+/// An error unless the restrictions agree with the marks of the edges and
+/// with each other, as in every network that a build, a cut of its streets
+/// or a scenario leaves:
+///
+/// - the edge that each starts on has the mark of it, without which a search
+///   does not look for the restriction and a car makes the turn;
+/// - those of reverse searches, which all forbid a turn, are those that
+///   forbid one and, in the place of each that leaves only one, some of the
+///   ones that `restrictions::remap` makes of it.
+///
+/// Not an error, as files that peabiru 0.1.10 wrote have them: a mark on an
+/// edge that none starts on (the second part of a street that a stop cut),
+/// which costs a look that finds nothing, and edges of a restriction that do
+/// not follow one another (it is from before the cut). Nor is looked for an
+/// edge that should be in the place of an `only_` restriction and is not:
+/// which ones there were is told by what the edges allowed then.
+fn check_turns(turns: &Turns, edge_flags: &[u32]) -> Read<()> {
+    let unmarked = |&&e: &&u32| edge_flags[e as usize] & RESTRICTION_START == 0;
+    if let Some(e) = turns.restrictions.from_edge.iter().find(unmarked) {
+        return Err(format!(
+            "{TURNS}: one starts on edge {e}, which is not marked so"
+        ));
+    }
+    let mut reverse = turns.reverse_restrictions.iter().peekable();
+    for r in turns.restrictions.iter() {
+        if r.only {
+            while reverse.next_if(|no| stands_for(no, &r)).is_some() {}
+        } else if reverse.next() != Some(r) {
+            return Err(not_the_same());
+        }
+    }
+    match reverse.next() {
+        None => Ok(()),
+        Some(_) => Err(not_the_same()),
+    }
+}
+
+fn not_the_same() -> Bad {
+    format!("{TURNS}: those of reverse searches are not the same")
+}
+
+/// Whether `no` is one of the restrictions that stand for `only`, an `only_`
+/// one, in reverse searches: from the same edge, along the first of its via
+/// edges or all, onto another edge than its next one.
+fn stands_for(no: &Rule, only: &Rule) -> bool {
+    let n = no.via_edges.len();
+    let next = only.via_edges.get(n).unwrap_or(&only.to_edge);
+    !no.only
+        && no.relation == only.relation
+        && no.from_edge == only.from_edge
+        && only.via_edges.starts_with(no.via_edges)
+        && no.to_edge != *next
+}
+
 /// `TURN`, of a network of `n_edges` directed edges.
 pub(crate) fn load_turns(from: &mut Source, n_edges: usize) -> Read<Turns> {
     let mut list = || {
@@ -474,6 +529,9 @@ pub(crate) fn load_slopes(
     }
     let elevation_warnings = from.strings_any("elevation warnings")?;
     from.end()?;
+    if from.checks() {
+        check_turns(&turns, &arrays.edge_flags)?;
+    }
     let make_lists = adjacency.is_none();
     let Adjacency {
         out_offsets,

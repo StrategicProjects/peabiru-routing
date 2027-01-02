@@ -90,7 +90,11 @@
 //! the checksum are checked, every length against the bytes that are
 //! there before anything is allocated from it, and every index against
 //! the table it points into, so that a file that is cut short, damaged or
-//! made up gives an error and never a network that fails later.
+//! made up gives an error and never a network that fails later. What is there
+//! twice has to agree: for one, each turn restriction with the mark of the edge
+//! it starts on and with those of the searches that go backwards
+//! (`check_turns` in `street/saved.rs`, which says what of them is not
+//! checked).
 //!
 //! # Using a file where it is
 //!
@@ -1049,10 +1053,11 @@ impl Network {
     /// that of its bytes, that every number in it that stands for a street,
     /// a vertex, a name or a place in a table is one that is there, that
     /// what is worked out from the streets and saved with them (the edges of
-    /// each vertex, where turn restrictions start) is what they give, and
-    /// that the hierarchy of the car trips leads along the streets, in their
-    /// seconds. The error says what is wrong. It reads all of the file: some
-    /// seconds for a large country.
+    /// each vertex, where turn restrictions start) is what they give, that the
+    /// lists of turn restrictions agree with each other, and that the
+    /// hierarchy of the car trips leads along the streets, in their seconds.
+    /// The error says what is wrong. It reads all of the file: some seconds
+    /// for a large country.
     ///
     /// This finds damage: what a copy, a download or a disk did to the file
     /// changes its checksum, and a network that passes then gives the results
