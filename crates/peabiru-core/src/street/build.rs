@@ -727,7 +727,7 @@ fn network_from_packed(ex: Packed, how: &BuildOptions) -> StreetNetwork {
     let pr_nodes: Vec<(f64, f64)> = ex
         .pois
         .iter()
-        .map(|&(_, lat, lon, _)| {
+        .map(|&(_, lat, lon)| {
             (
                 f64::from(node_fixed(lat)) / FIXED_FACTOR,
                 f64::from(node_fixed(lon)) / FIXED_FACTOR,
@@ -1051,8 +1051,7 @@ mod tests {
                 way.tags = Tags(vec![("highway".into(), highway.into())]);
             }
             if park_ride {
-                let tags = Tags(vec![("park_ride".into(), "yes".into())]);
-                ex.pois.push((9_999, -234_925_000, -465_925_000, tags));
+                ex.pois.push((9_999, -234_925_000, -465_925_000));
             }
             let how = BuildOptions {
                 car_only,

@@ -528,12 +528,7 @@ mod network_tests {
         let node_ids: Vec<i64> = (0..n * n).map(|i| 1 + i as i64).collect();
         let pois = if park_ride {
             // 20 m north of the street between (1,1) and (1,2): lat 1e-3, lon 1.5e-3
-            vec![(
-                9_999,
-                10_000 + 180,
-                15_000,
-                Tags(vec![("park_ride".into(), "yes".into())]),
-            )]
+            vec![(9_999, 10_000 + 180, 15_000)]
         } else {
             Vec::new()
         };

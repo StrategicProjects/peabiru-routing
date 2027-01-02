@@ -69,9 +69,7 @@ fn grid(ways: Vec<Way>, relations: Vec<Relation>, park_rides: &[(f64, f64)]) -> 
         ways,
         relations,
         node_tags: Vec::new(),
-        pois: pois
-            .map(|(id, p)| (id, fixed(p.0), fixed(p.1), tags(&[("park_ride", "yes")])))
-            .collect(),
+        pois: pois.map(|(id, p)| (id, fixed(p.0), fixed(p.1))).collect(),
     }
 }
 

@@ -64,33 +64,40 @@ fn a_role_is_not_copied_for_each_member() {
     soon(t);
 }
 
+const TOO_MUCH_TEXT: &str = "its tags repeat the same long texts over and over";
+const TOO_MUCH_KEPT: &str = "its turn restrictions and park-and-rides take far more memory than a \
+                             file of this size has use for";
+const INFLATES: &str = "its blocks inflate to far more than a file of this size holds";
+
 /// A tag of 1 MiB that each of some thousand elements has.
 #[test]
 fn texts_repeated_without_measure_are_an_error() {
     let t = Instant::now();
     let long = "x".repeat(1 << 20);
-    let says = "a block repeats its texts in too many tags";
-    // copied for each restriction and each park-and-ride
-    let table = ["", "type", "restriction", &long, "park_ride"];
-    let rules = |n| (0..n).map(|id| relation(id, &[(1, 2), (2, 3)], 0, 1));
-    let parks = |n| {
-        (0..n).map(|id| {
-            let (mut node, mut group) = (Vec::new(), Vec::new());
-            field_varint(&mut node, 1, zz(1_000 + id));
-            field_bytes(&mut node, 2, &packed([4]));
-            field_bytes(&mut node, 3, &packed([3]));
-            field_varint(&mut node, 8, zz(5_000));
-            field_varint(&mut node, 9, zz(5_000));
-            field_bytes(&mut group, 1, &node);
-            group
-        })
+    // kept of each restriction
+    let table = ["", "type", "restriction", &long, "note"];
+    let rules = |n, key| {
+        let rules = (0..n).map(|id| relation(id, &[(1, 2), (key, 3)], 0, 1));
+        with_block(&block(&table, &rules.collect::<Vec<_>>()))
     };
-    let rules = |n| with_block(&block(&table, &rules(n).collect::<Vec<_>>()));
-    let parks = |n| with_block(&block(&table, &parks(n).collect::<Vec<_>>()));
-    assert!(build(&rules(50)).is_ok() && build(&parks(50)).is_ok());
-    assert_eq!(build(&rules(100)).unwrap_err(), says);
-    assert_eq!(build(&parks(100)).unwrap_err(), says);
-    // looked up for each way
+    assert!(build(&rules(20, 2)).is_ok());
+    assert_eq!(build(&rules(100, 2)).unwrap_err(), TOO_MUCH_KEPT);
+    // the restrictions have no use for a note
+    assert!(build(&rules(10_000, 4)).is_ok());
+    // nor do park-and-rides
+    let parks = (0..10_000).map(|id| {
+        let (mut node, mut group) = (Vec::new(), Vec::new());
+        field_varint(&mut node, 1, zz(1_000 + id));
+        field_bytes(&mut node, 2, &packed([1]));
+        field_bytes(&mut node, 3, &packed([2]));
+        field_varint(&mut node, 8, zz(5_000));
+        field_varint(&mut node, 9, zz(5_000));
+        field_bytes(&mut group, 1, &node);
+        group
+    });
+    let parks = block(&["", "park_ride", &long], &parks.collect::<Vec<_>>());
+    assert!(build(&with_block(&parks)).is_ok());
+    // told apart for each way
     let table = ["", "highway", "residential", "name", &long];
     let ways = |n| {
         let ways = (0..n).map(|id| {
@@ -102,10 +109,60 @@ fn texts_repeated_without_measure_are_an_error() {
             field_bytes(&mut group, 3, &way);
             group
         });
-        with_block(&block(&table, &ways.collect::<Vec<_>>()))
+        block(&table, &ways.collect::<Vec<_>>())
     };
-    assert!(build(&ways(20)).is_ok());
-    assert_eq!(build(&ways(1_100)).unwrap_err(), says);
+    assert!(build(&with_block(&ways(20))).is_ok());
+    assert_eq!(build(&with_block(&ways(1_100))).unwrap_err(), TOO_MUCH_TEXT);
+    // in many blocks, none of which has too much
+    let one = blob("OSMData", &ways(50), true);
+    let file = |n| [grid(7).file(), one.repeat(n)].concat();
+    assert!(build(&file(2)).is_ok());
+    assert_eq!(build(&file(30)).unwrap_err(), TOO_MUCH_TEXT);
+    soon(t);
+}
+
+/// Relations with nothing but tags or members, which take a byte or two each
+/// and are kept in dozens, in one block and in many.
+#[test]
+fn relations_take_memory_by_what_is_kept_of_them() {
+    let t = Instant::now();
+    let table = ["", "type", "restriction", "no_u_turn"];
+    let in_blocks = |groups: &[Vec<u8>], blocks: usize| {
+        let one = blob("OSMData", &block(&table, groups), true);
+        build(&[grid(7).file(), one.repeat(blocks)].concat())
+    };
+    // tags that are not kept, a million of them
+    let mut tags = vec![(0, 0); 1_000_000];
+    tags.extend([(1, 2), (2, 3)]);
+    assert!(in_blocks(&[relation(1, &tags, 0, 1)], 1).is_ok());
+    assert!(in_blocks(&[relation(1, &[(1, 2), (2, 3)], 0, 100_000)], 1).is_ok());
+    let many = relation(1, &[(1, 2), (2, 3)], 0, 3_000_000);
+    assert_eq!(in_blocks(&[many], 1).unwrap_err(), TOO_MUCH_KEPT);
+    let some = relation(1, &[(1, 2), (2, 3)], 0, 100_000);
+    assert_eq!(in_blocks(&[some], 30).unwrap_err(), TOO_MUCH_KEPT);
+    // small ones, a few thousand to a block
+    let small: Vec<Vec<u8>> = (0..2_000)
+        .map(|id| relation(id, &[(1, 2), (2, 3)], 0, 1))
+        .collect();
+    assert!(in_blocks(&small, 2).is_ok());
+    assert_eq!(in_blocks(&small, 200).unwrap_err(), TOO_MUCH_KEPT);
+    soon(t);
+}
+
+/// Blocks of nothing but zeros, a thousandth of their size in the file.
+#[test]
+fn blocks_that_inflate_without_measure_are_an_error() {
+    let t = Instant::now();
+    // (a field that no reader knows)
+    let mut zeros = Vec::new();
+    field_bytes(&mut zeros, 99, &vec![0; 16 << 20]);
+    for kind in ["OSMData", "OSMHeader"] {
+        let one = blob(kind, &zeros, true);
+        let file = |n| [grid(7).file(), one.repeat(n)].concat();
+        assert!(build(&file(2)).is_ok());
+        assert!(one.len() < 20_000);
+        assert_eq!(build(&file(12)).unwrap_err(), INFLATES, "{kind}");
+    }
     soon(t);
 }
 

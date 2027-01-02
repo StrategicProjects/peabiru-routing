@@ -592,7 +592,7 @@ fn files_in_any_order_are_read_by_the_rules() {
             let alone = tagged
                 .iter()
                 .filter(|(_, t)| !t.is_empty() && not_highway(t));
-            let alone = alone.map(|(id, t)| (*id, nodes[id].0, nodes[id].1, owned(t)));
+            let alone = alone.map(|(id, _)| (*id, nodes[id].0, nodes[id].1));
             assert!(ex.pois.iter().cloned().eq(alone), "seed {seed}");
             let found = ex.relations.iter();
             let found = found.map(|r| (r.id, r.members.iter().map(|m| m.id).collect::<Vec<_>>()));

@@ -11,12 +11,6 @@ use crate::street::restrictions::Cuts;
 use crate::street::{Mode, StreetNetwork};
 use crate::{BuildOptions, Network, NewStop, TransitModification};
 
-fn owned(kv: &[(&str, &str)]) -> Vec<(String, String)> {
-    kv.iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect()
-}
-
 /// The names of the forward and of the backward edge of a way.
 fn both<'a>(names: &'a mut Option<StreetNames>, kv: &[(&str, &str)]) -> [EdgeNames<'a>; 2] {
     let mut b = NamesBuilder::default();
@@ -153,12 +147,7 @@ fn named_grid() -> Extract {
     for w in &mut ex.ways {
         w.tags.0.push(("name".into(), format!("Street {}", w.id)));
     }
-    ex.pois.push((
-        1 << 40,
-        -299_930_000,
-        -511_930_000,
-        Tags(owned(&[("park_ride", "yes")])),
-    ));
+    ex.pois.push((1 << 40, -299_930_000, -511_930_000));
     ex
 }
 

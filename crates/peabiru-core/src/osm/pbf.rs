@@ -10,7 +10,7 @@
 //! Coordinates are kept as fixed-point integers in units of 1e-7 degrees,
 //! OSM's own precision.
 
-use super::budget::Budget;
+use super::budget::{Budget, Share};
 use super::ids::{Flags, IdSet};
 use super::par;
 use super::protobuf::{extend_delta_sint64, extend_u64, Fields};
@@ -143,7 +143,8 @@ pub struct Member {
     pub role: Role,
 }
 
-/// An OSM relation: its id, tags and members in order.
+/// An OSM relation, as turn restrictions have use for it: its id, its tag
+/// `restriction` alone and its members in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relation {
     pub id: i64,
@@ -194,8 +195,8 @@ pub struct Extract {
     /// to 2, which marks an intersection; empty when there is no such filter.
     pub ref_counts: Vec<u32>,
     /// Nodes accepted by `poi_filter`: id, latitude and longitude (1e-7
-    /// degrees) and tags, sorted by id.
-    pub pois: Vec<(i64, i32, i32, Tags)>,
+    /// degrees), sorted by id.
+    pub pois: Vec<(i64, i32, i32)>,
     /// Node ids that are members of a kept relation and exist in the file,
     /// sorted.
     pub member_nodes_present: Vec<i64>,
@@ -284,7 +285,7 @@ fn position(blob: usize, item: u32) -> u64 {
 }
 
 /// A node asked for on its own, as in [`Extract::pois`].
-type Poi = (i64, i32, i32, Tags);
+type Poi = (i64, i32, i32);
 
 /// An [`Extract`] in little memory: what the streets of a country are built
 /// from.
@@ -318,44 +319,76 @@ fn node_ids_of(chunks: &[Chunk], n_threads: usize) -> IdSet {
     })
 }
 
-/// Most bytes of text that the tags kept of a block may have in all, each text
-/// as many times as it is a tag: the time it takes to tell them apart. A block
-/// has each text once, in 32 MiB at most, and its elements say which are
-/// theirs in a byte or two; in real ones, of 8,000 elements, the tags come to
-/// some MiB.
-const MAX_TAG_TEXT: u64 = 1 << 30;
-/// The same of the texts that are copied for each element that has them:
-/// those of the turn restrictions and of the park-and-rides.
-const MAX_COPIED_TEXT: u64 = 2 * MAX_BLOCK_SIZE as u64;
-
-/// The bounds on the texts of a block.
-struct Texts {
+/// What reading a file may take, in proportion to its bytes, and room for
+/// small ones to be odd in.
+struct Bounds {
+    /// The bytes of its blocks once inflated, to which all that is kept of
+    /// ways and nodes is in proportion. Compression may make a thousand of a
+    /// byte.
+    inflated: Budget,
+    /// The bytes of the tags that are kept of ways and nodes, those of a text
+    /// as many times as it is a tag: a block has each text once, and a tag is
+    /// two small numbers, but the texts have to be told apart.
     compared: Budget,
-    copied: Budget,
+    /// The bytes that the relations that are kept take, and the nodes asked
+    /// for on their own.
+    kept: Budget,
 }
 
-impl Texts {
-    fn new() -> Self {
-        let what = "a block repeats its texts in too many tags";
-        Texts {
-            compared: Budget::new(MAX_TAG_TEXT, what),
-            copied: Budget::new(MAX_COPIED_TEXT, what),
+impl Bounds {
+    fn of(file: &PbfSource) -> Self {
+        let bound = |base: u64, times: u64| file.len().saturating_mul(times).saturating_add(base);
+        Bounds {
+            inflated: Budget::new(
+                bound(INFLATED.0, INFLATED.1),
+                "its blocks inflate to far more than a file of this size holds",
+            ),
+            compared: Budget::new(
+                bound(COMPARED.0, COMPARED.1),
+                "its tags repeat the same long texts over and over",
+            ),
+            kept: Budget::new(
+                bound(KEPT.0, KEPT.1),
+                "its turn restrictions and park-and-rides take far more memory than a file of \
+                 this size has use for",
+            ),
         }
     }
-
-    /// Of an element whose tags are kept, each text once for all.
-    fn compare(&mut self, tags: &[(&str, &str)]) -> Result<()> {
-        self.compared.spend(text_of(tags))
-    }
-
-    fn copy(&mut self, tags: &[(&str, &str)]) -> Result<Tags> {
-        self.copied.spend(text_of(tags))?;
-        Ok(Tags::from_refs(tags))
-    }
 }
+
+/// The bounds: bytes for any file, and for each of its bytes. Of the files of
+/// Helsinki, Porto Alegre, Chile and Brazil, and of smaller ones, a byte
+/// inflates to 1 to 2.7, has up to 1.9 of tags and up to 0.03 of what is kept
+/// of relations and park-and-rides.
+const INFLATED: (u64, u64) = (128 << 20, 50);
+const COMPARED: (u64, u64) = (1 << 30, 100);
+const KEPT: (u64, u64) = (32 << 20, 4);
 
 fn text_of(tags: &[(&str, &str)]) -> usize {
     tags.iter().map(|(k, v)| k.len() + v.len()).sum()
+}
+
+/// A relation as it is kept, with the tag `restriction` alone, and the bytes
+/// it takes.
+fn relation_of(id: i64, tags: &[(&str, &str)], members: &[MemberRef]) -> (Relation, usize) {
+    let kind = tag(tags, "restriction").map(|kind| ("restriction", kind));
+    let tags = Tags::from_refs(kind.as_slice());
+    let members = members.iter().map(|&(kind, id, role)| Member {
+        kind,
+        id,
+        role: role.into(),
+    });
+    let relation = Relation {
+        id,
+        tags,
+        members: members.collect(),
+    };
+    let text = kind.map_or(0, |(k, v)| {
+        std::mem::size_of::<(String, String)>() + k.len() + v.len()
+    });
+    let members = std::mem::size_of_val(&relation.members[..]);
+    let bytes = std::mem::size_of::<(u64, Relation)>() + text + members;
+    (relation, bytes)
 }
 
 /// Read what `opts` asks for of a `.osm.pbf` file.
@@ -365,7 +398,9 @@ fn text_of(tags: &[(&str, &str)]) -> usize {
 /// the file replaces the earlier ones, whether or not the filters accept it,
 /// while reference counts count every occurrence.
 pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed> {
-    let blobs: Vec<(usize, (u64, usize))> = split_blobs(file)?.into_iter().enumerate().collect();
+    let bounds = Bounds::of(file);
+    let blobs = split_blobs(file, &bounds)?.into_iter().enumerate();
+    let blobs: Vec<(usize, (u64, usize))> = blobs.collect();
     let n_threads = read_threads(opts.n_threads, blobs.len());
 
     // Pass 1: ways, relations and the nodes asked for on their own, with
@@ -380,9 +415,11 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
         |&(b, (at, len))| {
             let blob = file.get(at, len)?;
             let block = inflate(&blob)?;
+            bounds.inflated.spend(block.len())?;
             let (mut ways, mut way_at) = (ChunkWriter::default(), Vec::new());
             let (mut relations, mut pois) = (Vec::new(), Vec::new());
-            let mut texts = Texts::new();
+            let mut compared = Share::of(&bounds.compared);
+            let mut kept = Share::of(&bounds.kept);
             let mut at = 0u32;
             decode_block(&block, &mut |item| {
                 let pos = position(b, at);
@@ -390,31 +427,29 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
                 match item {
                     Item::Way { id, tags, refs } => {
                         if (opts.way_filter)(tags) && refs.len() >= 2 {
-                            texts.compare(tags)?;
+                            compared.spend(text_of(tags))?;
                             ways.push(id, tags, refs);
                             way_at.push(pos);
                         }
                     }
                     Item::Relation { id, tags, members } => {
                         if opts.relation_filter.is_some_and(|f| f(tags)) {
-                            let tags = texts.copy(tags)?;
-                            let members = members.iter().map(|&(kind, id, role)| Member {
-                                kind,
-                                id,
-                                role: role.into(),
-                            });
-                            let members = members.collect();
-                            relations.push((pos, Relation { id, tags, members }));
+                            let (relation, bytes) = relation_of(id, tags, members);
+                            kept.spend(bytes)?;
+                            relations.push((pos, relation));
                         }
                     }
                     Item::Node { id, lat, lon, tags } => {
                         if !tags.is_empty() && opts.poi_filter.is_some_and(|f| f(tags)) {
-                            pois.push((pos, (id, lat, lon, texts.copy(tags)?)));
+                            kept.spend(std::mem::size_of::<(u64, Poi)>())?;
+                            pois.push((pos, (id, lat, lon)));
                         }
                     }
                 }
                 Ok(())
             })?;
+            compared.tell()?;
+            kept.tell()?;
             way_at.shrink_to_fit();
             Ok((ways.finish(), way_at, relations, pois))
         },
@@ -484,7 +519,7 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
             let block = inflate(&blob)?;
             let mut coords: Vec<(u32, i32, i32, bool)> = Vec::new();
             let mut tagged = ChunkWriter::default();
-            let mut texts = Texts::new();
+            let mut compared = Share::of(&bounds.compared);
             let (mut finder, mut poi_finder) = (node_ids.finder(), poi_ids.finder());
             let mut at = 0u32;
             decode_block(&block, &mut |item| {
@@ -505,7 +540,7 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
                                 !tags.is_empty() && opts.node_tag_filter.is_some_and(|f| f(tags));
                             coords.push((i as u32, lat, lon, keep));
                             if keep {
-                                texts.compare(tags)?;
+                                compared.spend(text_of(tags))?;
                                 tagged.push(id, tags, &[]);
                             }
                         }
@@ -541,6 +576,7 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
                 }
                 Ok(())
             })?;
+            compared.tell()?;
             Ok((coords, tagged.finish()))
         },
         |(coords, tagged)| {
@@ -760,7 +796,7 @@ impl From<Extract> for Packed {
 
 /// Where the payloads of the `OSMData` blobs of the file are, checking the
 /// header's required features on the way.
-fn split_blobs(file: &PbfSource) -> Result<Vec<(u64, usize)>> {
+fn split_blobs(file: &PbfSource, bounds: &Bounds) -> Result<Vec<(u64, usize)>> {
     // Whether the file has `n` bytes from `at` on; sizes come from the file.
     let size = file.len();
     let there = |at: u64, n: u64| at.checked_add(n).is_some_and(|end| end <= size);
@@ -800,7 +836,12 @@ fn split_blobs(file: &PbfSource) -> Result<Vec<(u64, usize)>> {
             ));
         };
         match kind {
-            b"OSMHeader" => check_header(&inflate(&file.get(pos, len)?)?)?,
+            b"OSMHeader" => {
+                let blob = file.get(pos, len)?;
+                let block = inflate(&blob)?;
+                bounds.inflated.spend(block.len())?;
+                check_header(&block)?;
+            }
             b"OSMData" => out.push((pos, len)),
             _ => {} // unknown blob types are skipped, as the format allows
         }
