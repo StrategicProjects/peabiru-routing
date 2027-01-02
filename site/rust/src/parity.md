@@ -96,6 +96,14 @@ reproducing R5's random number stream, and using Apache Commons Math's
   made-up town at the coordinates of Wellington, 330 of 400 points move by
   more than a metre, by up to 127. Everywhere else the places are R5's, to
   the bit.
+<!-- diff:bicycle-closed-directions -->
+- `bicycle:forward` and `bicycle:backward` with a value such as `no` or
+  `use_sidepath` close their own direction of a street to bicycles and never
+  open the other. R5 takes the street for one-way in the other direction,
+  which opens a one-way street against the traffic, and leaves the forward
+  direction open when both are closed. In Helsinki one street changes, and 1
+  of 336,727 pairs of points takes a minute more; on the city of Porto
+  Alegre and on r5r's samples none does.
 <!-- diff:bicycle-end-parts -->
 - By bicycle, the parts of the street segments at the two ends of a trip
   (between each point's place on its segment and the segment's ends) are

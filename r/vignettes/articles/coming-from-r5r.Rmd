@@ -449,6 +449,21 @@ feeds give different results on every run in both packages; with the same
   those by car by more than 30 seconds. Transit stops and park-and-rides are
   linked by the same rule. Everywhere else the places are r5r's.
 
+<!-- diff:bicycle-closed-directions -->
+- **Directions closed to bicycles.** OpenStreetMap closes a direction of a
+  street to bicycles with `bicycle:forward` or `bicycle:backward` and a
+  value such as `no` or `use_sidepath`. r5r takes such a street for one-way
+  in the other direction. This opens a one-way street to bicycles against
+  the traffic, where only the direction of the traffic was closed, and when
+  both directions are closed it leaves the forward one open. In peabiru each
+  tag closes its own direction, whatever the other tags of the street say,
+  and never opens the other. Bicycle times become longer, and only near
+  these streets: of the streets of OpenStreetMap about 480 one-way ones have
+  the direction of the traffic closed, and about 200 both directions
+  (January 2027). In Helsinki one street changes, and 1 of 336,727 pairs of
+  points takes a minute more; on the city of Porto Alegre and on r5r's
+  samples none does.
+
 <!-- diff:bicycle-end-parts -->
 - **The parts of the street segments at the two ends of a bicycle trip.** A
   point meets the streets on a street segment (the street between two

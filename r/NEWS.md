@@ -129,6 +129,12 @@
   where the ways of 'OpenStreetMap' end: no trip by street goes across it, as
   before. A street drawn across it in one piece, which 'OpenStreetMap' does
   not have, is met by no point.
+* The tags `bicycle:forward` and `bicycle:backward` with a value that forbids,
+  such as `no` or `use_sidepath`, close their own direction of a street to
+  bicycles and nothing else. They opened the other direction of a one-way
+  street, and left the forward one open when both were closed. Bicycle times
+  become longer near the few streets that have them: in Helsinki it is one
+  street, in Porto Alegre none. 'r5r' 2.5.0 has the rule from before.
 * A park-and-ride on the street of a mandatory turn no longer ends
   `build_network()` with an error.
 * Otherwise, without `street_names`, `car_hierarchy`, `car_only`,

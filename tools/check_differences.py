@@ -76,6 +76,9 @@ ITEMS: dict[str, frozenset[str]] = {
     # r5r puts points at the corners of their streets where the longitudes
     # are many for the latitude (New Zealand, Alaska); peabiru does not
     "linking-at-far-longitudes": ALL | {"Rust"},
+    # r5r opens the other direction of a street to bicycles where a tag
+    # closes one; peabiru only closes it
+    "bicycle-closed-directions": ALL | {"Rust"},
     # r5r rides the parts of the street segments at the two ends of a
     # bicycle trip whatever they allow; peabiru walks those a cyclist may
     # not ride

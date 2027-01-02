@@ -330,6 +330,23 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   are looked up in, where it could take hundreds of megabytes. OpenStreetMap
   has none.
 
+### Directions closed to bicycles (all packages)
+
+- `bicycle:forward` and `bicycle:backward` with a value that forbids (`no`,
+  `use_sidepath`, `dismount` and the like) take the permission of bicycles
+  away in their own direction and do nothing else, whatever the other tags of
+  the way say. They made the street one-way for bicycles in the other
+  direction: a one-way street with its own direction closed was opened against
+  the traffic (about 480 ways of OpenStreetMap), and one with both directions
+  closed stayed open forward (about 200).
+- Bicycle times become longer near them, and accessibility by bicycle lower.
+  In Helsinki one street changes: of 336,727 pairs of 600 points 1 takes a
+  minute more, and with `max_lts = 4` 6 of 339,912. On the city of Porto
+  Alegre and in the whole of Chile no street changes, nor does any of the
+  reference outputs of the samples. Walking and driving do not change. A
+  difference from r5r (`diff:bicycle-closed-directions`).
+- **Saved networks** keep the permissions of the version that built them.
+
 ### Trips that start the way the car is going (Rust crate)
 
 - `DrivingParams::bearings` gives the bearing of the car at each origin of

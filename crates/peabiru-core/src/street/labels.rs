@@ -213,20 +213,6 @@ fn directional_tree(tags: &[(&str, &str)]) -> [OneWay; N_NODES] {
             set_oneway(&mut t, node, OneWay::from_tag(v));
         }
     }
-    let mut sidepath = OneWay::No;
-    if let Some(v) = tag(tags, "bicycle:forward") {
-        if Label::from_tag(v) == Label::No {
-            sidepath = OneWay::Reverse;
-        }
-    }
-    if let Some(v) = tag(tags, "bicycle:backward") {
-        if Label::from_tag(v) == Label::No {
-            sidepath = OneWay::Yes;
-        }
-    }
-    if sidepath != OneWay::No {
-        set_oneway(&mut t, BICYCLE, sidepath);
-    }
     // Pedestrians ignore oneway; only oneway:foot applies.
     set_oneway(&mut t, FOOT, OneWay::No);
     if let Some(v) = tag(tags, "oneway:foot") {
@@ -342,6 +328,18 @@ pub fn permissions(tags: &[(&str, &str)]) -> (u32, u32) {
         || starts_opposite("cycleway:left")
     {
         *opposite_target |= ALLOWS_BIKE;
+    }
+    // A direction closed to bicycles is closed, whatever the other tags say,
+    // and says nothing of the other one. (R5 takes the way for one-way
+    // against it, which opens the other direction of a one-way street, and
+    // leaves one of the two open when both are closed.)
+    for (key, edge) in [
+        ("bicycle:forward", &mut fwd),
+        ("bicycle:backward", &mut bwd),
+    ] {
+        if tag(tags, key).map(Label::from_tag) == Some(Label::No) {
+            *edge &= !ALLOWS_BIKE;
+        }
     }
     (fwd, bwd)
 }
@@ -664,6 +662,60 @@ mod tests {
         // unknown highway values fall back to road: everything allowed
         let (f, _) = permissions(&t(&[("highway", "busway")]));
         assert_eq!(f & ALL_ALLOWS, ALLOWS_PEDESTRIAN | ALLOWS_BIKE | ALLOWS_CAR);
+    }
+
+    /// The directions of a residential street open to bicycles, with these
+    /// tags and then those.
+    fn by_bicycle(these: &[(&str, &str)], those: &[(&str, &str)]) -> [bool; 2] {
+        let street = [&[("highway", "residential")], these].concat();
+        let (f, b) = permissions(&[&street, those].concat());
+        // those say nothing of the other modes
+        let others = ALLOWS_CAR | ALLOWS_PEDESTRIAN;
+        let plain = permissions(&street);
+        assert_eq!(
+            (f & others, b & others),
+            (plain.0 & others, plain.1 & others)
+        );
+        [f & ALLOWS_BIKE != 0, b & ALLOWS_BIKE != 0]
+    }
+
+    /// Each prohibition takes its own direction away and gives nothing.
+    #[test]
+    fn a_direction_closed_to_bicycles_closes_no_more_and_opens_none() {
+        const FORWARD: &str = "bicycle:forward";
+        const BACKWARD: &str = "bicycle:backward";
+        let others: [&[(&str, &str)]; 8] = [
+            &[],
+            &[("oneway", "yes")],
+            &[("oneway", "-1")],
+            &[("oneway", "yes"), ("oneway:bicycle", "no")],
+            &[("oneway", "yes"), ("cycleway", "opposite_lane")],
+            &[("junction", "roundabout")],
+            &[("bicycle", "no")],
+            &[("bicycle", "no"), ("cycleway:right", "track")],
+        ];
+        let open = [
+            [true, true],
+            [true, false],
+            [false, true],
+            [true, true],
+            [true, true],
+            [true, false],
+            [false, false],
+            [true, false],
+        ];
+        for (tags, [f, b]) in others.into_iter().zip(open) {
+            let with = |those: &[(&str, &str)]| by_bicycle(tags, those);
+            assert_eq!(with(&[]), [f, b], "{tags:?}");
+            for no in ["no", "use_sidepath", "dismount", "prohibited"] {
+                assert_eq!(with(&[(FORWARD, no)]), [false, b], "{tags:?}");
+                assert_eq!(with(&[(BACKWARD, no)]), [f, false], "{tags:?}");
+                assert_eq!(with(&[(FORWARD, no), (BACKWARD, no)]), [false; 2]);
+            }
+            for yes in ["yes", "designated", "private", "what"] {
+                assert_eq!(with(&[(FORWARD, yes), (BACKWARD, yes)]), [f, b], "{yes}");
+            }
+        }
     }
 
     #[test]
