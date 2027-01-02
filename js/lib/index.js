@@ -580,6 +580,19 @@ function column(points, key) {
 }
 
 /**
+ * That the columns `names` of a table given as columns, those it has, are of
+ * one length: a shorter one would leave rows without a value.
+ */
+function sameLengths(table, names, name) {
+  if (Array.isArray(table)) return;
+  const [first, ...others] = names.filter((c) => typeof table[c]?.length === "number");
+  for (const c of others) {
+    const [n, m] = [table[first].length, table[c].length];
+    if (m !== n) fail(name, `Columns '${first}' and '${c}' must have the same length, not ${n} and ${m}`);
+  }
+}
+
+/**
  * The points of a call: columns `id`, `lon`, `lat` (an object of
  * arrays), or an array of `{id, lon, lat}` objects.
  */
@@ -955,6 +968,7 @@ function scenarioSpec(o, network, warn) {
         fail("newCarspeeds", "Must be a table (an object of columns or an array of rows) or a GeoJSON FeatureCollection", TypeError);
       }
       scenarioNames(t, ["osm_id", "max_speed", "speed_type"], "names(dt)");
+      sameLengths(t, ["osm_id", "max_speed", "speed_type"], "newCarspeeds");
       const ids = scenarioColumn(column(t, "osm_id"), "numeric", "dt$osm_id", { allMissing: false });
       const speeds = scenarioColumn(column(t, "max_speed"), "numeric", "dt$max_speed", { allMissing: false });
       const types = [...new Set(Array.from(column(t, "speed_type") ?? []))];
@@ -996,6 +1010,7 @@ function scenarioSpec(o, network, warn) {
         fail("newLts", "Must be a table (an object of columns or an array of rows) or a GeoJSON FeatureCollection", TypeError);
       }
       scenarioNames(t, ["osm_id", "lts"], "names(dt)");
+      sameLengths(t, ["osm_id", "lts"], "newLts");
       const ids = scenarioColumn(column(t, "osm_id"), "numeric", "dt$osm_id", { allMissing: false });
       const lts = scenarioColumn(column(t, "lts"), "integer", "dt$lts", { allMissing: false });
       Object.assign(spec, {
@@ -2451,12 +2466,12 @@ async function locationPairs(network, rows, cols, opt, maxTripDuration, routed, 
   const has = (col) => col !== undefined && col !== null && !(Array.isArray(table) && table.length > 0 && col.every((v) => v === undefined));
   const from = column(table, "from_id");
   const to = column(table, "to_id");
-  let minutes = column(table, key);
-  if (!has(minutes)) minutes = column(table, "travel_time");
-  if (!has(minutes)) minutes = column(table, "distance");
+  const minutesOf = [key, "travel_time", "distance"].find((c) => has(column(table, c)));
+  const minutes = minutesOf === undefined ? undefined : column(table, minutesOf);
   if (!has(from) || !has(to) || !has(minutes)) {
     throw new RangeError(`'travelTimes' must have the columns 'from_id', 'to_id' and '${key}' (or 'travel_time').`);
   }
+  sameLengths(table, ["from_id", "to_id", minutesOf], "travelTimes");
   const text = (v) => (v === null || v === undefined ? null : String(v));
   const rowOf = new Map(rows.ids.map((id, i) => [id, i]));
   const colOf = new Map(cols.ids.map((id, i) => [id, i]));
@@ -4751,6 +4766,7 @@ export function allocateBudget(curves, options) {
     return String(g);
   });
   const gains = numbers(need(curves, "marginal", "curves"), "curves.marginal");
+  sameLengths(curves, ["group", "marginal", "order"], "curves");
   const rank = columnOf(curves, "order", "curves") ?? own.map((_, k) => k);
   let ids;
   let covered;
@@ -4793,6 +4809,7 @@ export function allocateBudget(curves, options) {
     fail(`groups.${opt.tiers}`, "Must be whole numbers from 0");
   }
   const open = rule("eligible") ?? ids.map(() => true);
+  if (known) sameLengths(opt.groups, ["group", "total", "covered", opt.weights, opt.tiers, opt.eligible], "groups");
   if (!open.every((e) => typeof e === "boolean")) {
     fail(`groups.${opt.eligible}`, "Must be booleans, with no missing values");
   }

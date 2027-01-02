@@ -464,6 +464,10 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   list as before; `mode_egress` is one value. An array of numpy without
   dimensions is a value. In JavaScript `verbose` and `progress` of
   `detailedItineraries()` and `tripOptions()` are checked, as in the other functions.
+- JavaScript: `newCarspeeds`, `newLts`, `travelTimes` and the tables of
+  `allocateBudget()`, given as columns, are an error that names two columns when
+  their lengths differ. The rows past the shorter one were left out, or taken for
+  rows without a value.
 
 ### Swift package for car navigation on iOS
 

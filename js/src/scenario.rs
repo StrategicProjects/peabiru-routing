@@ -48,6 +48,16 @@ fn sizes(spec: &JsValue, key: &str) -> Result<Vec<usize>, JsError> {
     Ok(a.to_vec().into_iter().map(|v| v.max(0) as usize).collect())
 }
 
+/// Arrays read in step are of one length: zip() would leave the rest out.
+fn same_length(a: &str, n: usize, b: &str, m: usize) -> Result<(), JsError> {
+    if n == m {
+        return Ok(());
+    }
+    Err(err(format!(
+        "scenario.{a} and scenario.{b} must have the same length, not {n} and {m}"
+    )))
+}
+
 fn ids(arg: &str, text: &[String]) -> Result<Vec<i64>, JsError> {
     text.iter()
         .map(|s| {
@@ -80,6 +90,7 @@ pub(crate) fn scenario_of(spec: &JsValue) -> Result<Scenario, JsError> {
                     })
                 })
                 .collect::<Result<Vec<f32>, JsError>>()?;
+            same_length("car_ids", ids.len(), "car_values", values.len())?;
             let pairs = ids.into_iter().zip(values).collect();
             s.car_speeds = if car == "scale" {
                 CarSpeeds::ScaleByWay(pairs)
@@ -103,6 +114,13 @@ pub(crate) fn scenario_of(spec: &JsValue) -> Result<Scenario, JsError> {
             let polygon_feature = sizes(spec, "polygon_feature")?;
             let scale = doubles(spec, "scale")?;
             let priority = doubles(spec, "priority")?;
+            same_length(
+                "ring_len",
+                ring_len.len(),
+                "ring_polygon",
+                ring_polygon.len(),
+            )?;
+            same_length("scale", scale.len(), "priority", priority.len())?;
             let mut polys: Vec<Polygon> = vec![Vec::new(); polygon_feature.len()];
             let mut at = 0;
             for (&n, &p) in ring_len.iter().zip(&ring_polygon) {
@@ -134,6 +152,7 @@ pub(crate) fn scenario_of(spec: &JsValue) -> Result<Scenario, JsError> {
                         .ok_or_else(|| err(format!("'newLts': lts '{v}' is not an integer")))
                 })
                 .collect::<Result<Vec<i32>, JsError>>()?;
+            same_length("lts_ids", ids.len(), "lts_values", values.len())?;
             s.lts = LtsChange::ByWay(ids.into_iter().zip(values).collect());
         }
         "line" => {
@@ -142,9 +161,11 @@ pub(crate) fn scenario_of(spec: &JsValue) -> Result<Scenario, JsError> {
             let lts: Int32Array = get(spec, "line_lts")?
                 .dyn_into()
                 .map_err(|_| err("scenario.line_lts must be an Int32Array"))?;
+            let lts = lts.to_vec();
+            same_length("line_len", len.len(), "line_lts", lts.len())?;
             let mut at = 0;
             let mut lines = Vec::with_capacity(len.len());
-            for (&n, l) in len.iter().zip(lts.to_vec()) {
+            for (&n, l) in len.iter().zip(lts) {
                 lines.push(LtsLine::new(
                     (at..at + n).map(|i| [x[i], y[i]]).collect(),
                     l,
