@@ -119,7 +119,9 @@ pub struct TripOptionsParams {
     /// there is a fare structure and all but [`Criterion::Fare`] otherwise.
     /// `Fare` needs a fare structure.
     pub criteria: Vec<Criterion>,
-    /// Longest walk, bicycle and car leg in minutes (default 120 each).
+    /// Longest walk, bicycle and car leg in minutes (default 120 each), which
+    /// a trip that rides no public transport may exceed as in
+    /// [`ItineraryParams::max_walk_time`](crate::ItineraryParams::max_walk_time).
     pub max_walk_time: i32,
     #[allow(missing_docs)]
     pub max_bike_time: i32,

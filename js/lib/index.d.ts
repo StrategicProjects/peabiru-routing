@@ -535,7 +535,14 @@ export interface RoutingOptions {
   mode?: string | string[];
   /** `"WALK"` (default), `"BICYCLE"` or `"CAR"`: from public transport to the destinations. */
   modeEgress?: string;
-  /** Minutes of walking, to or from public transport, or alone; `Infinity` (default) means the trip limit. */
+  /**
+   * Minutes of walking, to or from public transport, or alone; `Infinity`
+   * (default) means the trip limit. Where public transport is allowed and a
+   * trip rides none, this limit and the two below leave out the walks
+   * between the points and the streets and the last stretch of street, so
+   * that the trip may take longer than them, and never longer than
+   * `maxTripDuration`.
+   */
   maxWalkTime?: number;
   /** Minutes by bicycle, to or from public transport, or alone; `Infinity` (default) means the trip limit. */
   maxBikeTime?: number;

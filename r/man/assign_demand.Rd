@@ -71,11 +71,12 @@ Defaults to 60.}
 \item{max_walk_time, max_bike_time, max_car_time}{The maximum time in
 minutes on foot, by bicycle and by car. Each limit applies to each leg
 on its own (15 minutes to reach the first stop and another 15 from the
-last), and to the whole trip when that mode is the only one. \code{Inf}, the
-default, leaves only \code{max_trip_duration}. When a trip may use public
-transport, the way between a point and its street, and the last stretch
-along that street, can come on top of the limit of a leg: one to or from a
-point far from any street may take longer.}
+last), and to the whole trip when that mode is the only one. Where
+public transport is allowed and a trip rides none, the limit leaves out
+the walks between the points and the streets and the last stretch of
+street, so that the trip may take longer than it, and never longer than
+\code{max_trip_duration}. \code{Inf}, the default, leaves only
+\code{max_trip_duration}.}
 
 \item{max_trip_duration}{An integer, the maximum trip duration in
 minutes. Defaults to 120.}

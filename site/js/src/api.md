@@ -2282,7 +2282,7 @@ Options shared by the routing functions, with their defaults.
 
 - `mode?: string | string[]`: `"WALK"` (default), `"BICYCLE"` or `"CAR"` alone, or public transport: `"TRANSIT"` (every transit mode) or any of `"TRAM"`, `"SUBWAY"`, `"RAIL"`, `"BUS"`, `"FERRY"`, `"CABLE_CAR"`, `"GONDOLA"`, `"FUNICULAR"`, with at most one street mode to reach it (walking by default; by bicycle or car, the trip goes on on foot from where the vehicle is left). Case does not matter.
 - `modeEgress?: string`: `"WALK"` (default), `"BICYCLE"` or `"CAR"`: from public transport to the destinations.
-- `maxWalkTime?: number`: Minutes of walking, to or from public transport, or alone; `Infinity` (default) means the trip limit.
+- `maxWalkTime?: number`: Minutes of walking, to or from public transport, or alone; `Infinity` (default) means the trip limit. Where public transport is allowed and a trip rides none, this limit and the two below leave out the walks between the points and the streets and the last stretch of street, so that the trip may take longer than them, and never longer than `maxTripDuration`.
 - `maxBikeTime?: number`: Minutes by bicycle, to or from public transport, or alone; `Infinity` (default) means the trip limit.
 - `maxCarTime?: number`: Minutes by car, to or from public transport, or alone; `Infinity` (default) means the trip limit. When a trip may use public transport, the way between a point and its street, and the last stretch along that street, can come on top of this limit and of the two before it: a leg to or from a point far from any street may take longer.
 - `maxTripDuration?: number`: The longest trip, in whole minutes (default 120).

@@ -85,7 +85,11 @@ pub struct ItineraryParams {
     /// `fare_structure`.
     pub suboptimal_minutes: i32,
     /// Longest walk, bicycle and car leg in minutes (default 120 each);
-    /// for no limit of their own, give `max_trip_duration`.
+    /// for no limit of their own, give `max_trip_duration`. Where public
+    /// transport is allowed and a trip rides none, the limit leaves out the
+    /// walks between the points and the streets and the last stretch of
+    /// street, so that the trip may take longer than it, and never longer
+    /// than `max_trip_duration`. The travel time matrices do the same.
     pub max_walk_time: i32,
     #[allow(missing_docs)]
     pub max_bike_time: i32,

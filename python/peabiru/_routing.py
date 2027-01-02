@@ -221,10 +221,12 @@ def travel_time_matrix(
         limit).
     max_car_time : int or float, default math.inf
         The maximum driving time in minutes (``math.inf`` means the trip
-        limit). When a trip may use public transport, the way between a point
-        and its street, and the last stretch along that street, can come on
-        top of this limit and of the two before it: a leg to or from a point
-        far from any street may take longer.
+        limit). Each of the three limits applies to each leg on its own, and
+        to the whole trip when that mode is the only one. Where public
+        transport is allowed and a trip rides none, the limit leaves out the
+        walks between the points and the streets and the last stretch of
+        street, so that the trip may take longer than it, and never longer
+        than ``max_trip_duration``.
     max_trip_duration : int, default 120
         The maximum trip duration in minutes.
     walk_speed : float, default 3.6
