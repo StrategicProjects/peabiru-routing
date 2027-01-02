@@ -13,6 +13,9 @@ use super::geom::{first_last_angles, java_int, radians_to_brads, segment_fractio
 use super::link::{find_split, Split};
 use super::restrictions::Cuts;
 use super::{Mode, StreetNetwork};
+use crate::osm::budget::Budget;
+use crate::osm::pbf::PbfError;
+use std::collections::{HashMap, HashSet};
 
 /// Splits closer than this to an edge end reuse the end vertex (R5 `SNAP_RADIUS_MM`).
 pub const SNAP_RADIUS_MM: i32 = 5_000;
@@ -242,54 +245,113 @@ enum Component {
     Line,
 }
 
-/// Intersection of two polylines (points as `(x, y)`), as JTS 1.13
-/// `LineString.intersection` lists it: isolated points sorted by x then y,
-/// then one line per collinear overlap.
-fn line_intersection(a: &[(f64, f64)], b: &[(f64, f64)]) -> Vec<Component> {
-    let mut points: Vec<(f64, f64)> = Vec::new();
-    let mut overlaps: Vec<((f64, f64), (f64, f64))> = Vec::new();
-    for sa in a.windows(2) {
-        for sb in b.windows(2) {
-            match segment_intersection(sa[0], sa[1], sb[0], sb[1]) {
-                SegX::None => {}
-                SegX::Point(p) => points.push(p),
-                SegX::Overlap(p, q) => overlaps.push((p, q)),
-            }
-        }
-    }
-    let on_overlap = |p: (f64, f64)| overlaps.iter().any(|&(u, v)| on_segment(p, u, v));
-    points.retain(|&p| !on_overlap(p));
-    points.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)));
-    points.dedup();
-    let mut out: Vec<Component> = points
-        .into_iter()
-        .map(|(x, y)| Component::Point(x, y))
-        .collect();
-    // Contiguous overlaps merge into one line in JTS; count connected runs.
-    let mut runs = 0;
-    let mut seen = vec![false; overlaps.len()];
-    for i in 0..overlaps.len() {
-        if seen[i] {
-            continue;
-        }
-        runs += 1;
-        let mut stack = vec![i];
-        seen[i] = true;
-        while let Some(j) = stack.pop() {
-            for m in 0..overlaps.len() {
-                if !seen[m] && touches(overlaps[j], overlaps[m]) {
-                    seen[m] = true;
-                    stack.push(m);
-                }
-            }
-        }
-    }
-    out.extend(std::iter::repeat(Component::Line).take(runs));
-    out
+type Point = (f64, f64);
+
+/// A segment of an outline and its box, `[min_x, max_x, min_y, max_y]`.
+type Side = ([f64; 4], Point, Point);
+
+fn side(w: &[Point]) -> Side {
+    let (p, q) = (w[0], w[1]);
+    let of = [p.0.min(q.0), p.0.max(q.0), p.1.min(q.1), p.1.max(q.1)];
+    (of, p, q)
 }
 
-fn touches(a: ((f64, f64), (f64, f64)), b: ((f64, f64), (f64, f64))) -> bool {
-    a.0 == b.0 || a.0 == b.1 || a.1 == b.0 || a.1 == b.1
+/// Two numbers that tell a point from every other.
+fn key(p: Point) -> [u64; 2] {
+    // (0 and -0 are one)
+    [p.0 + 0.0, p.1 + 0.0].map(f64::to_bits)
+}
+
+/// The outline of a park-and-ride, for streets to be crossed with.
+struct Outline {
+    /// Its segments, each once, from west to east.
+    sides: Vec<Side>,
+    /// Those from a place to the same one, as of nodes one on the other.
+    dots: Vec<Side>,
+}
+
+/// Whether the segment is one point. Such a one meets those on whose line it
+/// is where their boxes need not ([`segment_intersection`]).
+fn is_dot(side: &Side) -> bool {
+    side.1 == side.2
+}
+
+impl Outline {
+    fn of(points: &[Point]) -> Self {
+        let mut seen = HashSet::new();
+        let sides = points.windows(2).map(side);
+        let sides = sides.filter(|s| seen.insert([key(s.1), key(s.2)]));
+        let (dots, mut sides): (Vec<Side>, Vec<Side>) = sides.partition(is_dot);
+        sides.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+        Outline { sides, dots }
+    }
+
+    /// Intersection of a polyline with the outline (points as `(x, y)`), as
+    /// JTS 1.13 `LineString.intersection` lists it: isolated points sorted by
+    /// x then y, then one line per collinear overlap. What is compared is
+    /// spent of `work`.
+    fn intersection(&self, line: &[Point], work: &Budget) -> Result<Vec<Component>, PbfError> {
+        let mut points: Vec<Point> = Vec::new();
+        let mut overlaps: Vec<Side> = Vec::new();
+        for one in line.windows(2).map(side) {
+            let (of, p, q) = one;
+            let dot = is_dot(&one);
+            let n = match dot {
+                true => self.sides.len(),
+                false => self.sides.partition_point(|s| s.0[0] <= of[1]),
+            };
+            work.spend(n + self.dots.len())?;
+            let apart = |by: &[f64; 4]| !dot && (by[1] < of[0] || by[3] < of[2] || by[2] > of[3]);
+            let near = self.sides[..n].iter().filter(|s| !apart(&s.0));
+            for &(_, a, b) in near.chain(&self.dots) {
+                match segment_intersection(p, q, a, b) {
+                    SegX::None => continue,
+                    SegX::Point(p) => points.push(p),
+                    SegX::Overlap(p, q) => overlaps.push(side(&[p, q])),
+                }
+                work.spend(FOUND)?;
+            }
+        }
+        // (there and back again, a street has the same ones many times)
+        let mut seen = HashSet::new();
+        overlaps.retain(|o| seen.insert([key(o.1), key(o.2)]));
+        overlaps.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+        points.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)));
+        points.dedup();
+        let mut out = Vec::new();
+        for p in points {
+            let n = overlaps.partition_point(|o| o.0[0] <= p.0);
+            work.spend(n)?;
+            if !overlaps[..n].iter().any(|o| on_segment(p, o.1, o.2)) {
+                out.push(Component::Point(p.0, p.1));
+            }
+        }
+        out.extend(std::iter::repeat(Component::Line).take(runs(&overlaps)));
+        Ok(out)
+    }
+}
+
+/// How many lines the overlaps make, those with an end in common being of
+/// the same one: contiguous overlaps merge into one line in JTS.
+fn runs(overlaps: &[Side]) -> usize {
+    let mut of_end: HashMap<[u64; 2], usize> = HashMap::new();
+    // the line of each overlap, or another that is the same line
+    let mut line: Vec<usize> = (0..overlaps.len()).collect();
+    fn first(line: &mut [usize], mut i: usize) -> usize {
+        while line[i] != i {
+            line[i] = line[line[i]];
+            i = line[i];
+        }
+        i
+    }
+    for (i, &(_, p, q)) in overlaps.iter().enumerate() {
+        for end in [p, q] {
+            let other = *of_end.entry(key(end)).or_insert(i);
+            let (a, b) = (first(&mut line, i), first(&mut line, other));
+            line[a] = b;
+        }
+    }
+    (0..line.len()).filter(|&i| line[i] == i).count()
 }
 
 enum SegX {
@@ -375,16 +437,38 @@ fn line_centroid(pts: &[(f64, f64)]) -> (f64, f64) {
     }
 }
 
+/// The bound on what is compared to link the park-and-rides to the streets,
+/// for any file and for each of them, in pairs of segments, mostly; and what a
+/// connector and an intersection count for, which are kept. In Helsinki, Chile
+/// and Brazil a park-and-ride takes 2,000 to 8,300.
+const WORK: (u64, u64) = (1 << 28, 1 << 16);
+const CONNECTOR: usize = 256;
+const FOUND: usize = 64;
+/// The bound on the points of the streets that the park-and-ride nodes cut,
+/// which the parts have again, and on their cells in the index of the
+/// streets. In the same places a node takes 4 to 10.
+const ROOM: (u64, u64) = (1 << 22, 1 << 10);
+
 /// Add park-and-ride connectors. `areas` are the node coordinates of each
 /// park-and-ride way as `(lat, lon)` R5 fixed-point, in way id order;
 /// `nodes` are park-and-ride nodes as `(lat, lon)` degrees, in node id order.
-/// Returns the streets it cuts, for the turn restrictions.
+/// Returns the streets it cuts, for the turn restrictions; an error when they
+/// are so large, or so many on one street, that it would take time or memory
+/// with no proportion to them.
 pub(crate) fn apply_park_and_ride(
     net: &mut StreetNetwork,
     areas: &[Vec<(i32, i32)>],
     nodes: &[(f64, f64)],
-) -> Cuts {
+) -> Result<Cuts, PbfError> {
     let mut cuts = Cuts::default();
+    let work = Budget::new(
+        WORK.0 + WORK.1 * (areas.len() + nodes.len()) as u64,
+        "its park-and-rides cross too many streets in too many places",
+    );
+    let room = Budget::new(
+        ROOM.0 + ROOM.1 * nodes.len() as u64,
+        "its park-and-rides cut very long streets too many times",
+    );
     let mut next_id = 1i64;
     let mut scratch = Vec::new();
     for area in areas {
@@ -416,6 +500,10 @@ pub(crate) fn apply_park_and_ride(
         );
         scratch.sort_unstable();
         scratch.dedup();
+        // (the rows of the index, and what was found in them)
+        let rows = (max_y - min_y) * FIXED_FACTOR / 50_000.0;
+        work.spend(rows as usize + scratch.len())?;
+        let outline = Outline::of(&coords);
         let candidates = scratch.clone();
         for k in candidates {
             let k = k as usize;
@@ -427,7 +515,8 @@ pub(crate) fn apply_park_and_ride(
                 .pair_points(k)
                 .map(|(lat, lon)| (f64::from(lon) / FIXED_FACTOR, f64::from(lat) / FIXED_FACTOR))
                 .collect();
-            for c in line_intersection(&edge, &coords) {
+            for c in outline.intersection(&edge, &work)? {
+                work.spend(CONNECTOR + edge.len())?;
                 let targets: Vec<(f64, f64)> = match c {
                     Component::Point(x, y) => vec![(x, y)],
                     // R5 uses the park-and-ride way's own ends here
@@ -448,11 +537,25 @@ pub(crate) fn apply_park_and_ride(
             java_int(lon * FIXED_FACTOR),
         );
         net.v_flags[center as usize] |= super::vertex_flags::PARK_AND_RIDE;
-        let Some(walking) = get_or_create_vertex_near(net, &mut cuts, lat, lon, Mode::Walk) else {
+        let mut vertex = |net: &mut StreetNetwork, mode: Mode| {
+            // what the street takes that is cut: its points again, and its
+            // cells in the index
+            let split = find_split(net, lat, lon, mode, &mut scratch);
+            work.spend(scratch.len() + CONNECTOR)?;
+            if let Some(split) = split {
+                let k = split.edge as usize / 2;
+                let [a, b] = net.pair_geom[k];
+                let (lat0, lon0, lat1, lon1) = super::link::pair_bbox(net, k);
+                let along = |a: i32, b: i32| ((i64::from(b) - i64::from(a)) / 50_000 + 1) as usize;
+                room.spend((b - a) as usize + along(lat0, lat1) * along(lon0, lon1))?;
+            }
+            Ok::<_, PbfError>(get_or_create_vertex_near(net, &mut cuts, lat, lon, mode))
+        };
+        let Some(walking) = vertex(net, Mode::Walk)? else {
             continue;
         };
         add_link(net, center, walking, &mut next_id);
-        let Some(driving) = get_or_create_vertex_near(net, &mut cuts, lat, lon, Mode::Car) else {
+        let Some(driving) = vertex(net, Mode::Car)? else {
             continue; // R5 links the car side only if one is found
         };
         if driving == walking {
@@ -460,12 +563,79 @@ pub(crate) fn apply_park_and_ride(
         }
         add_link(net, center, driving, &mut next_id);
     }
-    cuts
+    Ok(cuts)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same by its definition: every pair of segments, every overlap for
+    /// each point and for each other overlap.
+    fn by_definition(a: &[Point], b: &[Point]) -> Vec<Component> {
+        let (mut points, mut overlaps) = (Vec::new(), Vec::new());
+        for sa in a.windows(2) {
+            for sb in b.windows(2) {
+                match segment_intersection(sa[0], sa[1], sb[0], sb[1]) {
+                    SegX::None => {}
+                    SegX::Point(p) => points.push(p),
+                    SegX::Overlap(p, q) => overlaps.push((p, q)),
+                }
+            }
+        }
+        points.retain(|&p| !overlaps.iter().any(|&(u, v)| on_segment(p, u, v)));
+        points.sort_by(|p: &Point, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)));
+        points.dedup();
+        let touches = |a: &(Point, Point), b: &(Point, Point)| {
+            a.0 == b.0 || a.0 == b.1 || a.1 == b.0 || a.1 == b.1
+        };
+        let mut out: Vec<Component> = points.iter().map(|p| Component::Point(p.0, p.1)).collect();
+        while let Some(one) = overlaps.pop() {
+            let mut line = vec![one];
+            while let Some(of_it) = line.pop() {
+                let (more, rest) = overlaps.iter().partition(|o| touches(&of_it, o));
+                line.extend::<Vec<_>>(more);
+                overlaps = rest;
+            }
+            out.push(Component::Line);
+        }
+        out
+    }
+
+    fn line_intersection(a: &[Point], b: &[Point]) -> Vec<Component> {
+        let found = Outline::of(b).intersection(a, &Budget::new(1 << 20, ""));
+        let found = found.unwrap();
+        assert_eq!(found, by_definition(a, b), "{a:?} {b:?}");
+        found
+    }
+
+    /// Lines over few points and over more, on a lattice of 1e-7 degrees far
+    /// from 0, so that they cross, touch, run along each other and go back
+    /// over themselves.
+    #[test]
+    fn lines_meet_by_the_definition() {
+        let mut rng = crate::street::link::tests::Rng(11);
+        let (mut points, mut lines) = (0, 0);
+        for round in 0..3_000u64 {
+            let side = [2, 3, 5, 40][round as usize % 4];
+            let step = [1.0, 1_000.0, 50_000.0][round as usize % 3];
+            let mut line = |most: u64| -> Vec<Point> {
+                let n = 2 + rng.next() % most;
+                let mut at = |from: f64| (from + step * (rng.next() % side) as f64) / 1e7;
+                (0..n)
+                    .map(|_| (at(-466_000_000.0), at(-235_000_000.0)))
+                    .collect()
+            };
+            let (a, b) = (line(12), line(20));
+            for c in line_intersection(&a, &b) {
+                match c {
+                    Component::Point(..) => points += 1,
+                    Component::Line => lines += 1,
+                }
+            }
+        }
+        assert!(points > 5_000 && lines > 1_000, "{points} {lines}");
+    }
 
     #[test]
     fn crossing_lines_meet_in_one_point() {

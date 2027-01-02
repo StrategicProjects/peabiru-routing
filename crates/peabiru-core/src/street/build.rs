@@ -218,7 +218,8 @@ pub(crate) fn build_network_from(
     };
     let extract = read_packed(&file, &read).map_err(|e| in_file(name, e))?;
     drop(file);
-    with_streets(network_from_packed(extract, opts), opts).map_err(|e| in_file(name, e))
+    let net = network_from_packed(extract, opts).map_err(|e| in_file(name, e))?;
+    with_streets(net, opts).map_err(|e| in_file(name, e))
 }
 
 /// The network as `opts` ask for it, which is an error without a street, or
@@ -424,6 +425,8 @@ struct Cut {
     /// The points of the pairs between their ends, end to end.
     geom: Vec<[i32; 2]>,
     envelope: Option<(i32, i32, i32, i32)>,
+    /// What the pairs take in the index of the streets ([`cells_of`]).
+    cells: u64,
     /// The outlines of the park-and-ride ways.
     areas: Vec<Vec<(i32, i32)>>,
 }
@@ -451,11 +454,14 @@ impl Cut {
             if street || (how.road_features && surface::is_ferry(&tags)) {
                 let edges = WayEdges::of(way.id, &tags, how, || nodes.metres(&at));
                 let before = cut.segments.len();
-                let envelope = cut.envelope;
+                let (envelope, cells) = (cut.envelope, cut.cells);
                 nodes.segments(&at, |begin, end| {
                     let segment = cut.segment(nodes, &at[begin..=end], edges.any());
                     cut.segments.push(segment);
                 });
+                if edges.note.is_ferry() {
+                    cut.cells = cells; // none is in the index
+                }
                 if !street {
                     // the box is that of the streets, which grids are made
                     // over, and not of the sea
@@ -480,8 +486,12 @@ impl Cut {
         let start = self.geom.len();
         let points = at.iter().map(|&i| nodes.fixed(i as usize));
         self.geom.extend(points.map(|(lat, lon)| [lat, lon]));
+        let mut bounds = None;
         for &[lat, lon] in &self.geom[start..] {
-            self.envelope = grown(self.envelope, (lat, lat, lon, lon));
+            bounds = grown(bounds, (lat, lat, lon, lon));
+        }
+        if let Some(bounds) = bounds {
+            self.envelope = grown(self.envelope, bounds);
         }
         let deg = |fixed: i32| f64::from(fixed) / FIXED_FACTOR;
         let mut length_m = 0.0;
@@ -494,6 +504,7 @@ impl Cut {
             self.geom.truncate(start);
             return none;
         }
+        self.cells += bounds.map_or(0, |b| cells_of(b, &self.geom[start..]));
         // Angles use the vertex coordinates at the ends and the node
         // coordinates in between (R5 getGeometry), as (lon, lat) degrees.
         let last = self.geom.len() - 1;
@@ -517,6 +528,35 @@ impl Cut {
         }
     }
 }
+
+/// The side of the cells of the index of the streets (`street::link`), which
+/// has every street in all the cells of its box.
+const CELL: i64 = 50_000;
+
+/// About how many cells of the index the street over `points` is in, whose
+/// box is `(min_lat, max_lat, min_lon, max_lon)`: none when it is drawn
+/// across the 180th meridian.
+fn cells_of((lat0, lat1, lon0, lon1): (i32, i32, i32, i32), points: &[[i32; 2]]) -> u64 {
+    const HALF_TURN: i64 = 180 * FIXED_FACTOR as i64;
+    let to = |a: i32, b: i32| i64::from(b) - i64::from(a);
+    let far = |w: &[[i32; 2]]| to(w[0][1], w[1][1]).abs() > HALF_TURN;
+    if to(lon0, lon1) > HALF_TURN && points.windows(2).any(far) {
+        return 0;
+    }
+    ((to(lat0, lat1) / CELL + 1) * (to(lon0, lon1) / CELL + 1)) as u64
+}
+
+/// The bound on the cells of all the streets, one in each of its cells: for
+/// any file, and for each pair of edges. A street across 1,500 km, which is
+/// as long as one may be, has eight million; on average, those of Helsinki are
+/// in 1.0, those of Chile and Brazil in 1.5.
+const CELLS: (u64, u64) = (1 << 24, 64);
+
+/// Most pairs of edges and points between their ends that a network can have,
+/// with room for those that park-and-rides and stops add, so that their
+/// numbers fit where they are kept.
+const MOST_PAIRS: usize = 1_000_000_000;
+const MOST_POINTS: usize = 3_000_000_000;
 
 /// The box of two boxes, `(min_lat, max_lat, min_lon, max_lon)`.
 fn grown(a: Option<(i32, i32, i32, i32)>, b: (i32, i32, i32, i32)) -> Option<(i32, i32, i32, i32)> {
@@ -560,8 +600,10 @@ impl Vertices {
 /// Build the network from what was read of a file with [`build_network`]'s
 /// options (routable ways, reference counts over non-building ways, node
 /// tags), over up to `how.n_threads` threads, whose number changes nothing.
-/// Of the other options, those of the streets' names and features count.
-fn network_from_packed(ex: Packed, how: &BuildOptions) -> StreetNetwork {
+/// Of the other options, those of the streets' names and features count. An
+/// error when the streets are such that it would take time or memory with no
+/// proportion to them.
+fn network_from_packed(ex: Packed, how: &BuildOptions) -> Result<StreetNetwork, PbfError> {
     let n_threads = how.n_threads;
     let n = ex.node_ids.len();
     assert!(n < ABSENT as usize, "streets of more than 2^32 nodes");
@@ -616,6 +658,13 @@ fn network_from_packed(ex: Packed, how: &BuildOptions) -> StreetNetwork {
         },
         |more| (n_pairs, n_geom) = (n_pairs + more.0, n_geom + more.1),
     );
+    if n_pairs > MOST_PAIRS || n_geom > MOST_POINTS {
+        return Err(PbfError::Format(format!(
+            "its streets have {n_pairs} segments and {n_geom} points between their ends: a \
+             network can have {MOST_PAIRS} and {MOST_POINTS}"
+        )));
+    }
+    let mut cells = 0;
     let ends = ends.ranks();
     let mut net = StreetNetwork::default();
     net.reserve(ends.len(), n_pairs, n_geom);
@@ -643,6 +692,7 @@ fn network_from_packed(ex: Packed, how: &BuildOptions) -> StreetNetwork {
             |cut| {
                 let chunk = done.next().expect("a result per chunk");
                 areas.extend(cut.areas);
+                cells += cut.cells;
                 if let Some(more) = cut.envelope {
                     net.envelope = grown(net.envelope, more);
                 }
@@ -678,6 +728,11 @@ fn network_from_packed(ex: Packed, how: &BuildOptions) -> StreetNetwork {
                 }
             },
         );
+    }
+    if cells > CELLS.0 + CELLS.1 * n_pairs as u64 {
+        let what =
+            "its streets are far longer than streets are: there is no index of so many places";
+        return Err(PbfError::Format(what.to_string()));
     }
     // before anything splits a pair or adds a connector
     net.names = names.map(NamesBuilder::finish);
@@ -736,10 +791,10 @@ fn network_from_packed(ex: Packed, how: &BuildOptions) -> StreetNetwork {
             )
         })
         .collect();
-    let cuts = super::parkride::apply_park_and_ride(&mut net, &areas, &pr_nodes);
+    let cuts = super::parkride::apply_park_and_ride(&mut net, &areas, &pr_nodes)?;
     build_adjacency(&mut net);
     cuts.mend(&mut net);
-    net
+    Ok(net)
 }
 
 /// The network of an extract made by hand (see its conversion to
@@ -762,7 +817,7 @@ pub(crate) fn network_from_extract_as(ex: Extract, how: &BuildOptions) -> Street
             n_threads,
             ..how.clone()
         };
-        network_from_packed(ex.into(), &how)
+        network_from_packed(ex.into(), &how).unwrap()
     };
     let (one, many) = (over(ex.clone(), 1), over(ex, 3));
     let bytes = |net: &StreetNetwork| {

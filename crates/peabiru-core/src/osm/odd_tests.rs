@@ -343,3 +343,108 @@ fn nodes_out_of_the_map_are_an_error() {
     assert_eq!(element(3, 1), says("a way without an id"));
     assert_eq!(element(4, 1), says("a relation without an id"));
 }
+
+/// Streets across a part of the world: one is a street like any other, and
+/// some thousand of them, in a file of a few bytes each, would be in
+/// billions of the cells that streets are looked for in.
+#[test]
+fn streets_across_the_world_are_an_error_when_they_are_many() {
+    let t = Instant::now();
+    let across = |n: i64, to: [i64; 2]| {
+        let mut f = grid(7);
+        f.nodes.extend([(900, [0, 0], vec![]), (901, to, vec![])]);
+        let tags = texts(&[("highway", "residential")]);
+        let back_and_forth = (0..=n).map(|i| 900 + i % 2).collect();
+        f.ways.push((9_000, back_and_forth, tags));
+        build(&f.file())
+    };
+    let plain = build(&grid(7).file()).unwrap().n_edges();
+    let far = [130_000_000, 130_000_000]; // 2,000 km
+    let says = "its streets are far longer than streets are: there is no index of so many places";
+    assert_eq!(across(1, far).unwrap().n_edges(), plain + 2);
+    assert_eq!(across(2_000, far).unwrap_err(), says);
+    // along a parallel, where the box is as thin as the street
+    let east = [1_000, 130_000_000];
+    assert_eq!(across(1_000, east).unwrap().n_edges(), plain + 2_000);
+    // near a pole, a street as short goes half way round the world
+    let mut f = grid(7);
+    let street = texts(&[("highway", "residential")]);
+    for i in 0..10 {
+        let ends = [[800_000_000, 0], [899_000_000, 1_790_000_000]];
+        f.nodes
+            .extend((0..2).map(|j| (900 + 2 * i + j, ends[j as usize], vec![])));
+        f.ways
+            .push((9_000 + i, vec![900 + 2 * i, 901 + 2 * i], street.clone()));
+    }
+    assert_eq!(build(&f.file()).unwrap_err(), says);
+    soon(t);
+}
+
+/// A park-and-ride whose outline goes back and forth along a street that does
+/// too, and one that crosses it at every segment of both.
+#[test]
+fn park_and_rides_that_cross_a_street_over_and_over_end_soon() {
+    let t = Instant::now();
+    let crossed = |n: i64, at: &dyn Fn(i64, i64) -> [i64; 2]| {
+        let mut f = grid(7);
+        for line in 0..2 {
+            let id = 10_000 * (line + 1);
+            f.nodes
+                .extend((0..n).map(|i| (id + i, at(line, i), vec![])));
+            let kind: &[(&str, &str)] = match line {
+                0 => &[("highway", "residential")],
+                _ => &[("amenity", "parking"), ("park_ride", "yes")],
+            };
+            f.ways
+                .push((id, (0..n).map(|i| id + i).collect(), texts(kind)));
+        }
+        build(&f.file())
+    };
+    // the same segment many times: one line, and a connector for each end
+    let along = |_, i: i64| [15_000, 15_000 + (i % 2) * 2_000];
+    let few = crossed(4, &along).unwrap();
+    let many = crossed(3_000, &along).unwrap();
+    assert_eq!(few.n_edges(), many.n_edges());
+    // overlaps that are all different, on one line
+    let apart = |line, i: i64| [15_000, 15_000 + line + 7 * i * (i % 2)];
+    assert!(crossed(300, &apart).is_ok());
+    // millions of places
+    let across = |line, i: i64| match line {
+        0 => [15_000 + 20_000 * (i % 2), 15_000 + i],
+        _ => [15_000 + i, 15_000 + 20_000 * (i % 2)],
+    };
+    assert!(crossed(300, &across).is_ok());
+    let says = "its park-and-rides cross too many streets in too many places";
+    assert_eq!(crossed(9_000, &across).unwrap_err(), says);
+    soon(t);
+}
+
+/// Park-and-rides beside a street of very many points, and beside one across
+/// a part of the world, which each of them cuts.
+#[test]
+fn a_long_street_is_not_cut_without_end() {
+    let t = Instant::now();
+    let cut = |points: i64, to: [i64; 2], n: i64| {
+        let mut f = grid(7);
+        // from the last junction of the grid
+        let place = |i: i64| to.map(|x| 60_000 + x * i / points);
+        f.nodes
+            .extend((1..=points).map(|i| (100_000 + i, place(i), vec![])));
+        let street = texts(&[("highway", "residential")]);
+        let nodes = [49].into_iter().chain(100_001..=100_000 + points);
+        f.ways.push((9_000, nodes.collect(), street));
+        // (from its end on, so that each cuts what is left at its start)
+        let parks = (0..n).map(|i| {
+            let at = to.map(|x| 60_000 + x - x * (i + 1) / (n + 1));
+            (900_000 + i, at, texts(&[("park_ride", "yes")]))
+        });
+        f.nodes.extend(parks);
+        build(&f.file())
+    };
+    let says = "its park-and-rides cut very long streets too many times";
+    assert!(cut(20_000, [5_000_000, 5_000_000], 50).is_ok());
+    assert_eq!(cut(60_000, [5_000_000, 5_000_000], 400).unwrap_err(), says);
+    assert!(cut(1, [50_000_000, 50_000_000], 1).is_ok());
+    assert_eq!(cut(1, [50_000_000, 50_000_000], 50).unwrap_err(), says);
+    soon(t);
+}

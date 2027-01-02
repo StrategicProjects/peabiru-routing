@@ -484,7 +484,7 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
     // Pass 2: coordinates of the referenced nodes.
     let node_ids = node_ids_of(&ways.chunks, n_threads);
     let n = node_ids.len();
-    if u32::try_from(n).is_err() {
+    if n >= u32::MAX as usize {
         return format_err("its streets have more than 2^32 nodes");
     }
     let referenced = opts
