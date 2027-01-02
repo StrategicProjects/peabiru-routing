@@ -143,6 +143,14 @@
   JavaScript packages follow the same rule.
 * A park-and-ride on the street of a mandatory turn no longer ends
   `build_network()` with an error.
+* `build_network()`: a `.pbf` file that is damaged, or made up to do harm, ends
+  in an error that names the file and says what is wrong, or is read at a cost
+  in proportion to its size; small ones took gigabytes of memory, or time
+  without end. A node outside the range of latitudes and longitudes, or without one
+  of them, is such an error. Of a node that a file has more than once, as
+  extracts put one after the other do, only the tags of the last one count, and
+  lists that come in several parts are read whole. A turn restriction along more
+  than 1,000 street segments is left out. Networks of other files do not change.
 * Otherwise, without `street_names`, `car_hierarchy`, `car_only`,
   `road_features` and `surface_speeds` no result changes; with the first, no
   result of any other function does.

@@ -512,3 +512,98 @@ fn restrictions_at_a_junction_of_thousands_are_an_error() {
     assert_eq!(at_hub(5_000, 1_000).unwrap_err(), says);
     soon(t);
 }
+
+/// Files with one to three bytes changed, or cut short, are read or are an
+/// error, and soon: none is a panic. `PEABIRU_PBF_TRIES` says how many.
+#[test]
+fn a_changed_byte_is_an_error_or_a_network() {
+    let tries = std::env::var("PEABIRU_PBF_TRIES").ok();
+    let tries = tries.map_or(3_000, |n| n.parse().unwrap());
+    let member = |kind, id, role: &str| (kind, id, role.to_string());
+    let (node, way) = (MemberKind::Node, MemberKind::Way);
+    let files = [false, true].map(|dense| {
+        let mut f = grid(4);
+        f.dense = dense;
+        f.nodes[5].2 = texts(&[("barrier", "gate"), ("access", "yes")]);
+        f.nodes[9].2 = texts(&[("highway", "traffic_signals")]);
+        f.nodes
+            .push((90, [12_000, 15_200], texts(&[("park_ride", "yes")])));
+        for (i, at) in [
+            [4_000, 4_000],
+            [4_000, 16_000],
+            [16_000, 16_000],
+            [16_000, 4_000],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            f.nodes.push((91 + i as i64, at, vec![]));
+        }
+        let lot = texts(&[("amenity", "parking"), ("park_ride", "yes")]);
+        f.ways.push((3_000, vec![91, 92, 93, 94, 91], lot));
+        f.ways[1].2 = texts(&[
+            ("highway", "primary"),
+            ("name", "Rua da Aurora"),
+            ("maxspeed", "60"),
+            ("surface", "asphalt"),
+            ("oneway", "yes"),
+        ]);
+        let says = |what| texts(&[("type", "restriction"), ("restriction", what)]);
+        let by_node = [
+            member(way, 1_000, "from"),
+            member(node, 4, "via"),
+            member(way, 2_003, "to"),
+        ];
+        let by_way = [
+            member(way, 2_000, "from"),
+            member(way, 1_003, "via"),
+            member(way, 2_003, "to"),
+        ];
+        f.relations = vec![
+            (1, by_node.to_vec(), says("no_left_turn")),
+            (2, by_way.to_vec(), says("only_u_turn")),
+        ];
+        // (as it is, so that a byte of it changes what it says)
+        blob("OSMData", &f.bytes(), false)
+    });
+    for file in &files {
+        let net = build(file).unwrap();
+        assert!(net.n_edges() > 48 && net.n_restrictions() == 2, "{net:?}");
+    }
+    let mut rng = crate::street::link::tests::Rng(2_027);
+    let (mut read, mut errors, mut longest) = (0, 0, Duration::ZERO);
+    for i in 0..tries {
+        let mut file = files[i % 2].clone();
+        let mut changes = Vec::new();
+        for _ in 0..1 + rng.next() % 3 {
+            let at = (rng.next() % file.len() as u64) as usize;
+            let to = match rng.next() % 4 {
+                // the values that say most
+                0 => [0, 1, 0x7f, 0x80, 0xff][(rng.next() % 5) as usize],
+                // one bit
+                1 => file[at] ^ (1 << (rng.next() % 8)),
+                _ => rng.next() as u8,
+            };
+            changes.push((at, to));
+            file[at] = to;
+        }
+        if i % 50 == 0 {
+            file.truncate((rng.next() % file.len() as u64) as usize);
+        }
+        let how = BuildOptions {
+            street_names: i % 3 == 0,
+            road_features: i % 5 == 0,
+            car_only: i % 7 == 0,
+            ..BuildOptions::default()
+        };
+        let t = Instant::now();
+        let of = || build_network_from("odd".as_ref(), PbfSource::Bytes(&file), &how).is_ok();
+        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(of));
+        let ok = ok.unwrap_or_else(|_| panic!("try {i}: {changes:?}"));
+        *(if ok { &mut read } else { &mut errors }) += 1;
+        longest = longest.max(t.elapsed());
+    }
+    println!("{read} read, {errors} errors, the longest in {longest:?}");
+    assert!(longest < Duration::from_secs(10), "{longest:?}");
+    assert!(read > tries / 20 && errors > tries / 20, "{read} {errors}");
+}

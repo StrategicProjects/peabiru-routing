@@ -284,6 +284,30 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - Networks, saved files and results are the same, whatever the number of
   threads.
 
+### Damaged `.pbf` files (all packages)
+
+- A `.pbf` file that is damaged, or made up to do harm, ends in an error that
+  names the file and says what is wrong, or is read at a cost in proportion to
+  its size. Small ones took gigabytes of memory, or time without end: roles,
+  tags and members repeated without end, blocks that inflate without measure,
+  restrictions along ways of thousands of nodes, park-and-rides whose outline
+  runs along a street over and over, and streets across a part of the world by
+  the thousand. The bounds are many times what the files of Helsinki, Porto
+  Alegre, Chile and Brazil use.
+- A node whose latitude or longitude is not on Earth, or that lacks one of them,
+  is an error that names it, and so is an element without an id. They were taken
+  to be elsewhere, or at 0.
+- Of a node that a file has more than once, as extracts put one after the other
+  do, only the last one counts, for its tags as for its place: a barrier, a
+  traffic signal or a park-and-ride of an earlier one stayed, and a park-and-ride
+  was linked once for each.
+- Lists of a `.pbf` file that come in several parts, or value by value, as the
+  format allows, are read whole; the last part stood for all.
+- A turn restriction along more than 1,000 street segments is left out, as one
+  that could be read in too many ways already was. The longest of those places
+  has 67.
+- Networks of any other file are the same, byte for byte.
+
 ### Turn restrictions on streets that are cut (all packages): car times change
 
 - A turn restriction goes on meaning the same turn when one of its streets is
