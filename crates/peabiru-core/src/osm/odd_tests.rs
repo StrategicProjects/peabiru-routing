@@ -448,3 +448,67 @@ fn a_long_street_is_not_cut_without_end() {
     assert_eq!(cut(1, [50_000_000, 50_000_000], 50).unwrap_err(), says);
     soon(t);
 }
+
+/// A turn restriction of ways of very many nodes, which took the product of
+/// their numbers, and very many of them, each of which is read in again.
+#[test]
+fn restrictions_of_long_ways_end_soon() {
+    let t = Instant::now();
+    let restricted = |n: i64, relations: i64| {
+        let mut f = grid(7);
+        let street = || texts(&[("highway", "residential")]);
+        for id in [1, 2] {
+            let first = 1_000_000 * id;
+            f.ways
+                .push((5_000 + id, (first..first + n).collect(), street()));
+        }
+        let member = |id, role: &str| (MemberKind::Way, id, role.to_string());
+        f.relations.extend((0..relations).map(|id| {
+            let members = vec![
+                member(5_001, "from"),
+                member(5_002, "via"),
+                member(2_000, "to"),
+            ];
+            let kind = texts(&[("type", "restriction"), ("restriction", "no_u_turn")]);
+            (id, members, kind)
+        }));
+        build(&f.file())
+    };
+    assert_eq!(restricted(300_000, 1).unwrap().n_restrictions(), 0);
+    let says = "its turn restrictions have too many ways to be read in";
+    assert_eq!(restricted(300_000, 1_000).unwrap_err(), says);
+    soon(t);
+}
+
+/// A junction of thousands of streets, where each `only_` restriction is, for
+/// searches from the destination on, one for each of them.
+#[test]
+fn restrictions_at_a_junction_of_thousands_are_an_error() {
+    let t = Instant::now();
+    let at_hub = |streets: i64, relations: i64| {
+        let mut f = grid(7);
+        let street = || texts(&[("highway", "residential")]);
+        for i in 0..streets {
+            let (lat, lon) = (30_000 + 10 * (i / 100), 30_500 + 10 * (i % 100));
+            f.nodes.push((100_000 + i, [lat, lon], vec![]));
+            f.ways.push((100_000 + i, vec![25, 100_000 + i], street()));
+        }
+        let member = |kind, id, role: &str| (kind, id, role.to_string());
+        f.relations.extend((0..relations).map(|id| {
+            let members = vec![
+                member(MemberKind::Way, 100_000, "from"),
+                member(MemberKind::Node, 25, "via"),
+                member(MemberKind::Way, 100_001, "to"),
+            ];
+            let kind = texts(&[("type", "restriction"), ("restriction", "only_right_turn")]);
+            (id, members, kind)
+        }));
+        build(&f.file())
+    };
+    let some = at_hub(1_000, 100).unwrap();
+    assert_eq!(some.restrictions.len(), 100);
+    assert!(some.reverse_restrictions.len() > 100_000);
+    let says = "its turn restrictions go along too many streets";
+    assert_eq!(at_hub(5_000, 1_000).unwrap_err(), says);
+    soon(t);
+}

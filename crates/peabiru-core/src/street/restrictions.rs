@@ -3,7 +3,8 @@
 
 use super::StreetNetwork;
 use crate::flat::Flat;
-use crate::osm::pbf::{tag, Member, MemberKind, Relation, Role};
+use crate::osm::budget::Budget;
+use crate::osm::pbf::{tag, Member, MemberKind, PbfError, Relation, Role};
 use crate::osm::ways::Ways;
 use std::collections::HashMap;
 
@@ -104,7 +105,9 @@ impl Restrictions {
         self.from_edge.push(r.from_edge);
         self.to_edge.push(r.to_edge);
         self.via.extend_from_slice(r.via_edges);
-        self.via_offsets.push(self.via.len() as u32);
+        // (there is room for far fewer: `Room`)
+        let end = u32::try_from(self.via.len()).expect("via edges fewer than 2^32");
+        self.via_offsets.push(end);
     }
 
     /// The list of [`StreetNetwork::restriction_starts`]: the edge each
@@ -159,6 +162,55 @@ impl TurnRestriction {
 /// restrictions (one to a few via ways in a chain) need a handful.
 const MAX_VIA_PATHS: usize = 1_000;
 
+/// Most via edges that a restriction has: one that would have more, as the
+/// streets are built or once stops and park-and-rides have cut them, is
+/// dropped as well. The longest of Helsinki, by a motorway with 67 places
+/// where others join or leave it, has 67; of Porto Alegre, Chile and Brazil
+/// it has 4 to 7.
+const MAX_VIA_EDGES: usize = 1_000;
+
+/// The bound on the steps that resolving the relations takes, for any file
+/// and for each relation: the nodes of its ways, the edges at its junctions
+/// and what is tried to chain its via ways. On average, those of the same
+/// places take 8 to 11.
+const STEPS: (u64, u64) = (1 << 24, 1 << 10);
+
+/// The bound on the numbers that the restrictions are written in, with those
+/// of reverse searches, for any network and for each of them. On average,
+/// those of the same places take 11 to 18.
+const ROOM: (u64, u64) = (1 << 24, 1 << 8);
+
+/// What is left of [`ROOM`].
+struct Room(u64);
+
+impl Room {
+    fn of(n_restrictions: usize) -> Self {
+        // (so that their places fit in a u32)
+        Room((ROOM.0 + ROOM.1 * n_restrictions as u64).min(1 << 31))
+    }
+
+    /// Whether there is room for `r`, which is then taken.
+    fn take(&mut self, net: &StreetNetwork, r: Rule) -> bool {
+        // a rule has five numbers and its via edges; an `only_` one is, in
+        // reverse, one for each edge out of each place it passes
+        let size = |via: usize| (via + 5) as u64;
+        let reverse = match r.only {
+            false => size(r.via_edges.len()),
+            true => {
+                let along = std::iter::once(&r.from_edge).chain(r.via_edges);
+                let places = along.enumerate().map(|(i, &e)| {
+                    let out = net.out_edges(net.edge_to(e as usize)).len();
+                    out as u64 * size(i)
+                });
+                places.sum()
+            }
+        };
+        let left = self.0.checked_sub(size(r.via_edges.len()) + reverse);
+        self.0 = left.unwrap_or(self.0);
+        left.is_some()
+    }
+}
+
 /// The members of the relations of a file that the file has, by id.
 pub(crate) struct MembersPresent<'a> {
     pub(crate) nodes: &'a [i64],
@@ -212,24 +264,36 @@ impl RestrictionWays {
 
 /// Build the network's restrictions from the relations of a file, in the
 /// order of their ids. `vertex_of` maps an OSM node id to the
-/// last vertex created for it (R5 `vertexIndexForOsmNode`).
+/// last vertex created for it (R5 `vertexIndexForOsmNode`). An error when they
+/// would take time or memory with no proportion to them.
 pub(crate) fn apply_turn_restrictions(
     net: &mut StreetNetwork,
     relations: &[Relation],
     present: &MembersPresent,
     ways: &RestrictionWays,
     vertex_of: &dyn Fn(i64) -> Option<u32>,
-) {
+) -> Result<(), PbfError> {
+    let steps = Budget::new(
+        STEPS.0 + STEPS.1 * relations.len() as u64,
+        "its turn restrictions have too many ways to be read in",
+    );
+    let mut room = Room::of(relations.len());
     for rel in relations {
-        if let Some(r) = restriction_from_relation(net, present, &ways.nodes, vertex_of, rel) {
-            net.restrictions.push(r.rule());
+        let r = restriction_from_relation(net, present, &ways.nodes, vertex_of, rel, &steps);
+        steps.spend(0)?; // it is dropped when they run out
+        let Some(r) = r else { continue };
+        if !room.take(net, r.rule()) {
+            let what = "its turn restrictions go along too many streets";
+            return Err(PbfError::Format(what.to_string()));
         }
+        net.restrictions.push(r.rule());
     }
     net.reverse_restrictions = reversed(net);
     net.restriction_starts = net.restrictions.starts().into();
     for &[e, _] in &net.restriction_starts {
         net.edge_flags[e as usize] |= super::flags::RESTRICTION_START;
     }
+    Ok(())
 }
 
 /// The restrictions of reverse searches (R5
@@ -238,9 +302,7 @@ fn reversed(net: &StreetNetwork) -> Restrictions {
     let mut out = Restrictions::default();
     for r in net.restrictions.iter() {
         if r.only {
-            for r in remap(net, r) {
-                out.push(r.rule());
-            }
+            remap(net, r, &mut out);
         } else {
             out.push(r);
         }
@@ -274,25 +336,46 @@ impl Cuts {
     }
 
     /// The edges that edge `e` of before the cuts is now, in the order of
-    /// travel, which is the other one for a backward edge.
-    fn parts(&self, e: u32) -> Vec<u32> {
+    /// travel, which is the other one for a backward edge. `None` when they
+    /// are more than `most`.
+    fn parts(&self, e: u32, most: usize) -> Option<Vec<u32>> {
+        if most == 0 {
+            return None;
+        }
         let mut parts = vec![e];
         let mut k = e / 2;
         while let Some(&n) = self.next.get(&k) {
+            if parts.len() == most {
+                return None;
+            }
             parts.push(2 * n + e % 2);
             k = n;
         }
         if e % 2 == 1 {
             parts.reverse();
         }
-        parts
+        Some(parts)
+    }
+
+    /// The last pair of the street that pair `k` was, looked for once for
+    /// all in `lasts`.
+    fn last(&self, k: u32, lasts: &mut HashMap<u32, u32>) -> u32 {
+        let Some(&next) = self.next.get(&k) else {
+            return k;
+        };
+        *lasts.entry(k).or_insert_with(|| {
+            let parts = std::iter::successors(Some(next), |k| self.next.get(k).copied());
+            parts.last().unwrap_or(next)
+        })
     }
 
     /// Make the restrictions of `net`, those of reverse searches and where
     /// they start be about the parts of the streets: a turn is from the last
     /// part of its edge onto the first part of the other, along every part
     /// of the edges in between. To be called once the lists of the edges of
-    /// each vertex are those of after the cuts.
+    /// each vertex are those of after the cuts. One with more than
+    /// [`MAX_VIA_EDGES`] of them is dropped, and one that there is no
+    /// [`ROOM`] for.
     pub(crate) fn mend(self, net: &mut StreetNetwork) {
         let is_cut = |&e: &u32| self.next.contains_key(&(e / 2));
         let concerns = |list: &Restrictions| {
@@ -303,15 +386,32 @@ impl Cuts {
             return;
         }
         let mut mended = Restrictions::default();
-        for r in net.restrictions.iter() {
-            let via_edges: Vec<u32> = r.via_edges.iter().flat_map(|&e| self.parts(e)).collect();
-            let (from, to) = (self.parts(r.from_edge), self.parts(r.to_edge));
-            mended.push(Rule {
-                from_edge: from[from.len() - 1],
+        let mut room = Room::of(net.restrictions.len());
+        let mut lasts = HashMap::new();
+        let mut via_edges = Vec::new();
+        'restrictions: for r in net.restrictions.iter() {
+            via_edges.clear();
+            for &e in r.via_edges {
+                match self.parts(e, MAX_VIA_EDGES - via_edges.len()) {
+                    Some(parts) => via_edges.extend(parts),
+                    None => continue 'restrictions,
+                }
+            }
+            // (the first part of a backward edge is the last of the street)
+            let mut last = |e: u32| 2 * self.last(e / 2, &mut lasts) + e % 2;
+            let ends = |e: u32, last: &mut dyn FnMut(u32) -> u32| match e % 2 {
+                0 => (e, last(e)),
+                _ => (last(e), e),
+            };
+            let r = Rule {
+                from_edge: ends(r.from_edge, &mut last).1,
                 via_edges: &via_edges,
-                to_edge: to[0],
+                to_edge: ends(r.to_edge, &mut last).0,
                 ..r
-            });
+            };
+            if room.take(net, r) {
+                mended.push(r);
+            }
         }
         net.restriction_starts = mended.starts().into();
         net.restrictions = mended;
@@ -337,9 +437,8 @@ impl Cuts {
 /// from the from edge, through the via edges so far, onto that edge. But for
 /// the connectors of stops and park-and-rides, of which R5 has none yet when
 /// it makes these: a search passes by no stop.
-fn remap(net: &StreetNetwork, r: Rule) -> Vec<TurnRestriction> {
+fn remap(net: &StreetNetwork, r: Rule, out: &mut Restrictions) {
     use super::flags::{ALLOWS_BIKE, ALLOWS_CAR, LINK};
-    let mut out = Vec::new();
     let n = r.via_edges.len();
     for pos in 0..=n {
         // pos 0 is R5's -1: the from edge
@@ -356,17 +455,16 @@ fn remap(net: &StreetNetwork, r: Rule) -> Vec<TurnRestriction> {
                 continue;
             }
             if flags & (ALLOWS_CAR | ALLOWS_BIKE) != 0 {
-                out.push(TurnRestriction {
+                out.push(Rule {
                     relation: r.relation,
                     only: false,
                     from_edge: r.from_edge,
-                    via_edges: r.via_edges[..pos].to_vec(),
+                    via_edges: &r.via_edges[..pos],
                     to_edge: e,
                 });
             }
         }
     }
-    out
 }
 
 /// The unique edge among `edges` whose OSM way is `way`; `Err` if there are
@@ -387,12 +485,24 @@ fn unique_edge_of_way(net: &StreetNetwork, edges: &[u32], way: i64) -> Result<Op
 /// The edges along `way` from the vertex `entry` to the vertex `exit`: all of
 /// them, as other streets may cut the way in several. `None` when it does not
 /// go from one to the other, and, as for the ways a turn is from and onto,
-/// when two of its edges enter `exit`. The pairs of a way follow one another
-/// in its order, so this is for a network that nothing was cut of yet.
-fn edges_along(net: &StreetNetwork, way: i64, entry: usize, exit: usize) -> Option<Vec<u32>> {
+/// when two of its edges enter `exit`; nor when there are more than `most`.
+/// The pairs of a way follow one another in its order, so this is for a
+/// network that nothing was cut of yet.
+fn edges_along(
+    net: &StreetNetwork,
+    way: i64,
+    (entry, exit): (usize, usize),
+    most: usize,
+) -> Option<Vec<u32>> {
     let mut e = unique_edge_of_way(net, net.in_edges(exit), way).ok()??;
     let mut edges = vec![e];
+    if most == 0 {
+        return None;
+    }
     while net.edge_from(e as usize) != entry {
+        if edges.len() == most {
+            return None;
+        }
         // the edge that the way has before this one, in the same direction
         let before = match e % 2 {
             0 => e.checked_sub(2)?,
@@ -409,13 +519,114 @@ fn edges_along(net: &StreetNetwork, way: i64, entry: usize, exit: usize) -> Opti
     Some(edges)
 }
 
+/// The nodes where a path goes onto each of some ways and where it leaves the
+/// last, and the places of these ways among the via ways.
+#[derive(Debug, Clone, PartialEq)]
+struct Path {
+    nodes: Vec<i64>,
+    ways: Vec<usize>,
+}
+
+/// The only path from a node of `from_way` along every one of the `via` ways,
+/// in some order, to a node of `to_way`. `None` when there are several, and
+/// past [`MAX_VIA_PATHS`] partial ones.
+fn path_along(from_way: &[i64], via: &[&[i64]], to_way: &[i64], steps: &Budget) -> Option<Path> {
+    steps.spend(from_way.len() + to_way.len()).ok()?;
+
+    // The via ways that each node is on, by their places, and how many times
+    // it is.
+    let mut on_via: HashMap<i64, Vec<(usize, usize)>> = HashMap::new();
+    for (pos, nodes) in via.iter().enumerate() {
+        steps.spend(nodes.len()).ok()?;
+        for &node in *nodes {
+            let on = on_via.entry(node).or_default();
+            match on.last_mut() {
+                Some((last, times)) if *last == pos => *times += 1,
+                _ => on.push((pos, 1)),
+            }
+        }
+    }
+    let on_via = |node: i64| on_via.get(&node).map_or(&[][..], Vec::as_slice);
+
+    let mut paths: Vec<Path> = Vec::new();
+    for &node in from_way {
+        for &(pos, times) in on_via(node) {
+            for _ in 0..times {
+                if paths.len() == MAX_VIA_PATHS {
+                    return None;
+                }
+                paths.push(Path {
+                    nodes: vec![node],
+                    ways: vec![pos],
+                });
+            }
+        }
+    }
+    for round in 0..via.len() - 1 {
+        for path in std::mem::take(&mut paths) {
+            let way = via[path.ways[round]];
+            steps.spend(way.len()).ok()?;
+            for &node in way {
+                for &(pos, times) in on_via(node) {
+                    steps.spend(path.ways.len()).ok()?;
+                    if path.ways.contains(&pos) {
+                        continue;
+                    }
+                    for _ in 0..times {
+                        if paths.len() == MAX_VIA_PATHS {
+                            return None;
+                        }
+                        let mut path = path.clone();
+                        path.nodes.push(node);
+                        path.ways.push(pos);
+                        paths.push(path);
+                    }
+                }
+            }
+        }
+    }
+    let mut on_to: HashMap<i64, usize> = HashMap::new();
+    for &node in to_way {
+        *on_to.entry(node).or_default() += 1;
+    }
+    let mut found: Option<Path> = None;
+    for path in &paths {
+        let final_way = via[*path.ways.last()?];
+        steps.spend(final_way.len()).ok()?;
+        for &node in final_way {
+            let times = on_to.get(&node).copied().unwrap_or(0);
+            if times > 1 || (times == 1 && found.is_some()) {
+                return None; // ambiguous
+            }
+            if times == 1 {
+                let mut path = path.clone();
+                path.nodes.push(node);
+                found = Some(path);
+            }
+        }
+    }
+    found
+}
+
+/// The restriction of a relation, or `None` when it says none that can be
+/// kept, and when `steps` run out.
 fn restriction_from_relation(
     net: &StreetNetwork,
     members: &MembersPresent,
     ways: &HashMap<i64, Vec<i64>>,
     vertex_of: &dyn Fn(i64) -> Option<u32>,
     rel: &Relation,
+    steps: &Budget,
 ) -> Option<TurnRestriction> {
+    let step = |n: usize| steps.spend(n).ok();
+    let in_edges = |v: usize| {
+        let edges = net.in_edges(v);
+        step(edges.len()).map(|()| edges)
+    };
+    let out_edges = |v: usize| {
+        let edges = net.out_edges(v);
+        step(edges.len()).map(|()| edges)
+    };
     let kind = rel.tags.get("restriction")?;
     let only = if kind.starts_with("no_") {
         false
@@ -469,8 +680,8 @@ fn restriction_from_relation(
 
     if via_nodes {
         let v = vertex_of(via[0].id)? as usize;
-        let from_edge = unique_edge_of_way(net, net.in_edges(v), from.id).ok()?;
-        let to_edge = unique_edge_of_way(net, net.out_edges(v), to.id).ok()?;
+        let from_edge = unique_edge_of_way(net, in_edges(v)?, from.id).ok()?;
+        let to_edge = unique_edge_of_way(net, out_edges(v)?, to.id).ok()?;
         return Some(TurnRestriction {
             relation: rel.id,
             only,
@@ -480,88 +691,39 @@ fn restriction_from_relation(
         });
     }
 
-    // Via ways: find the unique node path from the from-way through the via
-    // ways to the to-way. Ways that are not routable have no edges, so the
-    // restriction is dropped as R5 eventually does. The search gives up past
-    // MAX_VIA_PATHS partial paths.
+    // Via ways. Ways that are not routable have no edges, so the restriction
+    // is dropped as R5 eventually does.
     let from_way = ways.get(&from.id)?;
     let to_way = ways.get(&to.id)?;
+    if via.len() > MAX_VIA_EDGES {
+        return None; // each of them has an edge at least
+    }
     let via_ids: Vec<i64> = via.iter().map(|m| m.id).collect();
+    let mut sorted = via_ids.clone();
+    sorted.sort_unstable();
+    if sorted.windows(2).any(|w| w[0] == w[1]) {
+        return None; // a path goes along each once
+    }
     let via_way_nodes: Vec<&[i64]> = via_ids
         .iter()
         .map(|id| ways.get(id).map(Vec::as_slice))
         .collect::<Option<_>>()?;
+    let found = path_along(from_way, &via_way_nodes, to_way, steps)?;
 
-    let mut nodes: Vec<Vec<i64>> = Vec::new();
-    let mut paths: Vec<Vec<i64>> = Vec::new();
-    for &node in from_way {
-        for (pos, vn) in via_way_nodes.iter().enumerate() {
-            for &via_node in *vn {
-                if node == via_node {
-                    if nodes.len() == MAX_VIA_PATHS {
-                        return None;
-                    }
-                    nodes.push(vec![node]);
-                    paths.push(vec![via_ids[pos]]);
-                }
-            }
-        }
-    }
-    for round in 0..via.len() - 1 {
-        let (prev_nodes, prev_paths) = (std::mem::take(&mut nodes), std::mem::take(&mut paths));
-        for (pn, pw) in prev_nodes.iter().zip(&prev_paths) {
-            let way = ways.get(&pw[round])?;
-            for &node in way {
-                for (pos, &via_id) in via_ids.iter().enumerate() {
-                    if pw.contains(&via_id) {
-                        continue;
-                    }
-                    for &via_node in via_way_nodes[pos] {
-                        if via_node == node {
-                            if nodes.len() == MAX_VIA_PATHS {
-                                return None;
-                            }
-                            let mut nn = pn.clone();
-                            nn.push(node);
-                            let mut nw = pw.clone();
-                            nw.push(via_id);
-                            nodes.push(nn);
-                            paths.push(nw);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let mut path_nodes: Option<Vec<i64>> = None;
-    let mut path_ways: &[i64] = &[];
-    for (pn, pw) in nodes.iter().zip(&paths) {
-        let final_way = ways.get(pw.last()?)?;
-        for &node in final_way {
-            for &to_node in to_way {
-                if node == to_node {
-                    if path_nodes.is_some() {
-                        return None; // ambiguous
-                    }
-                    let mut p = pn.clone();
-                    p.push(node);
-                    path_nodes = Some(p);
-                    path_ways = pw;
-                }
-            }
-        }
-    }
-    let path_nodes = path_nodes?;
-
-    let path: Vec<usize> = path_nodes
+    let path: Vec<usize> = found
+        .nodes
         .iter()
         .map(|&node| vertex_of(node).map(|v| v as usize))
         .collect::<Option<_>>()?;
-    let from_edge = unique_edge_of_way(net, net.in_edges(path[0]), from.id).ok()??;
-    let to_edge = unique_edge_of_way(net, net.out_edges(*path.last()?), to.id).ok()??;
+    let from_edge = unique_edge_of_way(net, in_edges(path[0])?, from.id).ok()??;
+    let to_edge = unique_edge_of_way(net, out_edges(*path.last()?)?, to.id).ok()??;
     let mut via_edges = Vec::new();
-    for (&way, ends) in path_ways.iter().zip(path.windows(2)) {
-        via_edges.extend(edges_along(net, way, ends[0], ends[1])?);
+    for (&pos, ends) in found.ways.iter().zip(path.windows(2)) {
+        in_edges(ends[1])?;
+        let most = MAX_VIA_EDGES - via_edges.len();
+        let along = edges_along(net, via_ids[pos], (ends[0], ends[1]), most)?;
+        step(along.len())?;
+        via_edges.extend(along);
     }
     Some(TurnRestriction {
         relation: rel.id,
@@ -967,6 +1129,138 @@ mod tests {
         let net = network_from_extract(ex);
         assert!(net.restrictions.is_empty());
         assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
+    }
+
+    /// Against every order of the via ways and every node where one meets the
+    /// next, each as many times as it is on them.
+    #[test]
+    fn the_path_along_via_ways_is_the_only_one_there_is() {
+        /// Put in `all` the paths that go on from `path`, which is on a way
+        /// already, to one of `to`.
+        fn all_from(path: &Path, via: &[Vec<i64>], to: &[i64], all: &mut Vec<Path>) {
+            let way = &via[path.ways[path.ways.len() - 1]];
+            let on = |node: i64, pos: usize| {
+                let mut path = path.clone();
+                path.nodes.push(node);
+                path.ways.extend((pos < via.len()).then_some(pos));
+                path
+            };
+            for &node in way {
+                if path.ways.len() == via.len() {
+                    let ends = to.iter().filter(|&&n| n == node);
+                    all.extend(ends.map(|_| on(node, via.len())));
+                    continue;
+                }
+                for pos in (0..via.len()).filter(|pos| !path.ways.contains(pos)) {
+                    for _ in via[pos].iter().filter(|&&n| n == node) {
+                        all_from(&on(node, pos), via, to, all);
+                    }
+                }
+            }
+        }
+        let mut rng = crate::street::link::tests::Rng(77);
+        let (mut one, mut several) = (0, 0);
+        for round in 0..20_000 {
+            let nodes = [12, 20, 40][round % 3];
+            let mut way = |most: u64| -> Vec<i64> {
+                let n = 2 + rng.next() % most;
+                (0..n).map(|_| (rng.next() % nodes) as i64).collect()
+            };
+            let (from, to) = (way(4), way(4));
+            let via: Vec<Vec<i64>> = (0..1 + round % 4).map(|_| way(3)).collect();
+            let mut all = Vec::new();
+            for &node in &from {
+                for (pos, way) in via.iter().enumerate() {
+                    for _ in way.iter().filter(|&&n| n == node) {
+                        let start = Path {
+                            nodes: vec![node],
+                            ways: vec![pos],
+                        };
+                        all_from(&start, &via, &to, &mut all);
+                    }
+                }
+            }
+            let via: Vec<&[i64]> = via.iter().map(Vec::as_slice).collect();
+            let found = path_along(&from, &via, &to, &Budget::new(1 << 30, ""));
+            assert_eq!(found.as_ref(), all.first().filter(|_| all.len() == 1));
+            one += usize::from(all.len() == 1);
+            several += usize::from(all.len() > 1);
+        }
+        assert!(one > 500 && several > 500, "{one} {several}");
+    }
+
+    /// A grid and a street of `n` nodes that ends at two of its junctions,
+    /// with another that meets it at each of them: the via way of a
+    /// restriction from one street of the grid onto another.
+    fn long_via(kind: &str, n: i64) -> Extract {
+        let mut rule = via_way_restriction(1, 1003, &[3001], 2000);
+        rule.tags.0[1].1 = kind.into();
+        let mut ex = grid(vec![rule]);
+        let tags = || Tags(vec![("highway".into(), "residential".into())]);
+        // west of the grid, with blocks of 20 m
+        let inner = (0..n).map(|i| 100_000 + i);
+        let nodes: Vec<i64> = [node(C, C)]
+            .into_iter()
+            .chain(inner.clone())
+            .chain([node(N - 1, 0)])
+            .collect();
+        for id in inner.clone() {
+            let i = (id - 100_000) as i32;
+            ex.node_ids.extend([id, id + 1_000_000]);
+            ex.lat.extend([2_000 * i; 2]);
+            ex.lon.extend([-100_000, -100_500]);
+            ex.ref_counts.extend([2, 1]);
+            ex.ways.push(Way {
+                id: 1_000_000 + id,
+                tags: tags(),
+                nodes: vec![id, id + 1_000_000],
+            });
+        }
+        ex.ways.push(Way {
+            id: 3001,
+            tags: tags(),
+            nodes,
+        });
+        ex.member_ways_present.push(3001);
+        ex
+    }
+
+    /// A restriction along more edges than any has is dropped, as it is when
+    /// stops cut it in as many.
+    #[test]
+    fn a_restriction_along_very_many_streets_is_dropped() {
+        for kind in ["no_u_turn", "only_u_turn"] {
+            let edges = |n: i64| {
+                let net = network_from_extract(long_via(kind, n));
+                let mut of = net.restrictions.iter();
+                of.next()
+                    .map(|r| (r.via_edges.len(), net.restrictions.len()))
+            };
+            assert_eq!(edges(99), Some((100, 1)), "{kind}");
+            assert_eq!(edges(999), Some((1_000, 1)), "{kind}");
+            assert_eq!(edges(1_000), None, "{kind}");
+
+            // the same when its blocks are cut in two each
+            for (n, left) in [(500, 1), (501, 0)] {
+                let mut net = network_from_extract(long_via(kind, n));
+                let via = net.restrictions.at(0).via_edges.to_vec();
+                let mut cuts = Cuts::default();
+                for &e in &via[1..via.len() - 1] {
+                    let k = e as usize / 2;
+                    let (a, b) = (net.pair_from[k] as usize, net.pair_to[k] as usize);
+                    let middle = |x: &[i32]| f64::from(x[a] / 2 + x[b] / 2) / 1e7;
+                    let (lat, lon) = (middle(&net.v_lat), middle(&net.v_lon));
+                    let near = crate::street::parkride::get_or_create_vertex_near;
+                    near(&mut net, &mut cuts, lat, lon, Mode::Car).unwrap();
+                }
+                assert_eq!(net.restrictions.len(), 1);
+                crate::street::build::build_adjacency(&mut net);
+                cuts.mend(&mut net);
+                let of: Vec<usize> = net.restrictions.iter().map(|r| r.via_edges.len()).collect();
+                assert_eq!(of, vec![1_000; left], "{kind}");
+                assert_eq!(net.reverse_restrictions.is_empty(), left == 0);
+            }
+        }
     }
 
     #[test]

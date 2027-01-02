@@ -778,7 +778,7 @@ fn network_from_packed(ex: Packed, how: &BuildOptions) -> Result<StreetNetwork, 
         &members,
         &rules,
         &vertex_for_node,
-    );
+    )?;
 
     // Park-and-ride: areas (ways, in id order) then nodes (in id order).
     let pr_nodes: Vec<(f64, f64)> = ex
