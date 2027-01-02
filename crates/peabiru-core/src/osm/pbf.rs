@@ -10,6 +10,7 @@
 //! Coordinates are kept as fixed-point integers in units of 1e-7 degrees,
 //! OSM's own precision.
 
+use super::budget::Budget;
 use super::ids::{Flags, IdSet};
 use super::par;
 use super::protobuf::{self, packed_delta_sint64, packed_u64, Fields};
@@ -112,12 +113,33 @@ pub enum MemberKind {
     Relation,
 }
 
+/// The role of a relation member, of those a turn restriction has: what the
+/// others say is not kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    From,
+    Via,
+    To,
+    Other,
+}
+
+impl From<&str> for Role {
+    fn from(role: &str) -> Self {
+        match role {
+            "from" => Role::From,
+            "via" => Role::Via,
+            "to" => Role::To,
+            _ => Role::Other,
+        }
+    }
+}
+
 /// One member of a relation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
     pub kind: MemberKind,
     pub id: i64,
-    pub role: String,
+    pub role: Role,
 }
 
 /// An OSM relation: its id, tags and members in order.
@@ -292,6 +314,46 @@ fn node_ids_of(chunks: &[Chunk], n_threads: usize) -> IdSet {
     })
 }
 
+/// Most bytes of text that the tags kept of a block may have in all, each text
+/// as many times as it is a tag: the time it takes to tell them apart. A block
+/// has each text once, in 32 MiB at most, and its elements say which are
+/// theirs in a byte or two; in real ones, of 8,000 elements, the tags come to
+/// some MiB.
+const MAX_TAG_TEXT: u64 = 1 << 30;
+/// The same of the texts that are copied for each element that has them:
+/// those of the turn restrictions and of the park-and-rides.
+const MAX_COPIED_TEXT: u64 = 2 * MAX_BLOCK_SIZE as u64;
+
+/// The bounds on the texts of a block.
+struct Texts {
+    compared: Budget,
+    copied: Budget,
+}
+
+impl Texts {
+    fn new() -> Self {
+        let what = "a block repeats its texts in too many tags";
+        Texts {
+            compared: Budget::new(MAX_TAG_TEXT, what),
+            copied: Budget::new(MAX_COPIED_TEXT, what),
+        }
+    }
+
+    /// Of an element whose tags are kept, each text once for all.
+    fn compare(&mut self, tags: &[(&str, &str)]) -> Result<()> {
+        self.compared.spend(text_of(tags))
+    }
+
+    fn copy(&mut self, tags: &[(&str, &str)]) -> Result<Tags> {
+        self.copied.spend(text_of(tags))?;
+        Ok(Tags::from_refs(tags))
+    }
+}
+
+fn text_of(tags: &[(&str, &str)]) -> usize {
+    tags.iter().map(|(k, v)| k.len() + v.len()).sum()
+}
+
 /// Read what `opts` asks for of a `.osm.pbf` file.
 ///
 /// An id that appears more than once (extracts concatenated without
@@ -314,6 +376,7 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
             let block = inflate(&blob)?;
             let (mut ways, mut way_at) = (ChunkWriter::default(), Vec::new());
             let mut relations = Vec::new();
+            let mut texts = Texts::new();
             let mut at = 0u32;
             decode_block(&block, &mut |item| {
                 let pos = position(b, at);
@@ -321,18 +384,26 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
                 match item {
                     Item::Way { id, tags, refs } => {
                         if (opts.way_filter)(tags) && refs.len() >= 2 {
+                            texts.compare(tags)?;
                             ways.push(id, tags, refs);
                             way_at.push(pos);
                         }
                     }
                     Item::Relation { id, tags, members } => {
                         if opts.relation_filter.is_some_and(|f| f(tags)) {
-                            let tags = Tags::from_refs(tags);
+                            let tags = texts.copy(tags)?;
+                            let members = members.iter().map(|&(kind, id, role)| Member {
+                                kind,
+                                id,
+                                role: role.into(),
+                            });
+                            let members = members.collect();
                             relations.push((pos, Relation { id, tags, members }));
                         }
                     }
                     Item::Node { .. } => {}
                 }
+                Ok(())
             })?;
             way_at.shrink_to_fit();
             Ok((ways.finish(), way_at, relations))
@@ -391,6 +462,7 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
             let mut coords: Vec<(usize, i32, i32)> = Vec::new();
             let mut tagged = ChunkWriter::default();
             let mut pois: Vec<(i64, i32, i32, Tags)> = Vec::new();
+            let mut texts = Texts::new();
             let mut finder = node_ids.finder();
             let mut at = 0u32;
             decode_block(&block, &mut |item| {
@@ -399,7 +471,7 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
                 match item {
                     Item::Node { id, lat, lon, tags } => {
                         if !tags.is_empty() && opts.poi_filter.is_some_and(|f| f(tags)) {
-                            pois.push((id, lat, lon, Tags::from_refs(tags)));
+                            pois.push((id, lat, lon, texts.copy(tags)?));
                         }
                         if let Ok(i) = member_nodes.binary_search(&id) {
                             node_seen.raise(i);
@@ -407,6 +479,7 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
                         if let Some(i) = finder.index(id) {
                             coords.push((i, lat, lon));
                             if !tags.is_empty() && opts.node_tag_filter.is_some_and(|f| f(tags)) {
+                                texts.compare(tags)?;
                                 tagged.push(id, tags, &[]);
                             }
                         }
@@ -440,6 +513,7 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
                         }
                     }
                 }
+                Ok(())
             })?;
             Ok((coords, tagged.finish(), pois))
         },
@@ -737,7 +811,11 @@ fn inflate(blob: &[u8]) -> Result<Cow<'_, [u8]>> {
     format_err("blob without data")
 }
 
-/// One element of a primitive block, with tags borrowed from its string table.
+/// A member of a relation and its role.
+type MemberRef<'s> = (MemberKind, i64, &'s str);
+
+/// One element of a primitive block, with its texts borrowed from the string
+/// table of the block, which they may be the same of as often as they like.
 enum Item<'s, 't> {
     Node {
         id: i64,
@@ -753,9 +831,12 @@ enum Item<'s, 't> {
     Relation {
         id: i64,
         tags: &'t [(&'s str, &'s str)],
-        members: Vec<Member>,
+        members: &'t [MemberRef<'s>],
     },
 }
+
+/// What is done with each element.
+type Visit<'v> = &'v mut dyn FnMut(Item) -> Result<()>;
 
 struct BlockParams {
     granularity: i64,
@@ -802,7 +883,7 @@ fn to_e7(nano: i64) -> Option<i32> {
     i32::try_from(q).ok()
 }
 
-fn decode_block(block: &[u8], visit: &mut dyn FnMut(Item)) -> Result<()> {
+fn decode_block(block: &[u8], visit: Visit) -> Result<()> {
     let mut strings: Vec<Cow<str>> = Vec::new();
     let mut groups: Vec<&[u8]> = Vec::new();
     let mut params = BlockParams {
@@ -839,6 +920,7 @@ fn decode_block(block: &[u8], visit: &mut dyn FnMut(Item)) -> Result<()> {
             .ok_or_else(|| PbfError::Format(format!("string index {i} out of range")))
     };
     let mut tags: Vec<(&str, &str)> = Vec::new();
+    let mut members = Vec::new();
     for group in groups {
         for f in Fields::new(group) {
             let (field, v) = f?;
@@ -850,7 +932,7 @@ fn decode_block(block: &[u8], visit: &mut dyn FnMut(Item)) -> Result<()> {
                 1 => decode_node(msg, &params, &st, &mut tags, visit)?,
                 2 => decode_dense(msg, &params, &st, &mut tags, visit)?,
                 3 => decode_way(msg, &st, &mut tags, visit)?,
-                4 => decode_relation(msg, &st, &mut tags, visit)?,
+                4 => decode_relation(msg, &st, (&mut tags, &mut members), visit)?,
                 _ => {}
             }
         }
@@ -879,7 +961,7 @@ fn decode_node<'s>(
     p: &BlockParams,
     st: &dyn Fn(u64) -> Result<&'s str>,
     tags: &mut Vec<(&'s str, &'s str)>,
-    visit: &mut dyn FnMut(Item),
+    visit: Visit,
 ) -> Result<()> {
     let (mut id, mut lat, mut lon) = (0, 0, 0);
     let (mut keys, mut vals) = (Vec::new(), Vec::new());
@@ -899,8 +981,7 @@ fn decode_node<'s>(
         lat: p.lat(lat)?,
         lon: p.lon(lon)?,
         tags,
-    });
-    Ok(())
+    })
 }
 
 fn decode_dense<'s>(
@@ -908,7 +989,7 @@ fn decode_dense<'s>(
     p: &BlockParams,
     st: &dyn Fn(u64) -> Result<&'s str>,
     tags: &mut Vec<(&'s str, &'s str)>,
-    visit: &mut dyn FnMut(Item),
+    visit: Visit,
 ) -> Result<()> {
     let (mut ids, mut lats, mut lons): (&[u8], &[u8], &[u8]) = (&[], &[], &[]);
     let mut kv: &[u8] = &[];
@@ -952,7 +1033,7 @@ fn decode_dense<'s>(
             lat: p.lat(lats[i])?,
             lon: p.lon(lons[i])?,
             tags,
-        });
+        })?;
     }
     Ok(())
 }
@@ -961,7 +1042,7 @@ fn decode_way<'s>(
     msg: &[u8],
     st: &dyn Fn(u64) -> Result<&'s str>,
     tags: &mut Vec<(&'s str, &'s str)>,
-    visit: &mut dyn FnMut(Item),
+    visit: Visit,
 ) -> Result<()> {
     let mut id = 0;
     let (mut keys, mut vals, mut refs) = (Vec::new(), Vec::new(), Vec::new());
@@ -979,15 +1060,14 @@ fn decode_way<'s>(
         id,
         tags,
         refs: &refs,
-    });
-    Ok(())
+    })
 }
 
 fn decode_relation<'s>(
     msg: &[u8],
     st: &dyn Fn(u64) -> Result<&'s str>,
-    tags: &mut Vec<(&'s str, &'s str)>,
-    visit: &mut dyn FnMut(Item),
+    (tags, members): (&mut Vec<(&'s str, &'s str)>, &mut Vec<MemberRef<'s>>),
+    visit: Visit,
 ) -> Result<()> {
     let mut id = 0;
     let (mut keys, mut vals) = (Vec::new(), Vec::new());
@@ -1006,7 +1086,7 @@ fn decode_relation<'s>(
     if roles.len() != memids.len() || types.len() != memids.len() {
         return format_err("relation members with mismatched lengths");
     }
-    let mut members = Vec::with_capacity(memids.len());
+    members.clear();
     for i in 0..memids.len() {
         let kind = match types[i] {
             0 => MemberKind::Node,
@@ -1014,15 +1094,10 @@ fn decode_relation<'s>(
             2 => MemberKind::Relation,
             t => return format_err(format!("unknown member type {t}")),
         };
-        members.push(Member {
-            kind,
-            id: memids[i],
-            role: st(roles[i])?.to_string(),
-        });
+        members.push((kind, memids[i], st(roles[i])?));
     }
     keys_vals(&keys, &vals, st, tags)?;
-    visit(Item::Relation { id, tags, members });
-    Ok(())
+    visit(Item::Relation { id, tags, members })
 }
 
 /// Threads for reading `n_blobs` blobs when `requested` were asked for (0 =

@@ -3,7 +3,7 @@
 
 use super::StreetNetwork;
 use crate::flat::Flat;
-use crate::osm::pbf::{tag, Member, MemberKind, Relation};
+use crate::osm::pbf::{tag, Member, MemberKind, Relation, Role};
 use crate::osm::ways::Ways;
 use std::collections::HashMap;
 
@@ -179,7 +179,7 @@ impl RestrictionWays {
         let mut nodes = HashMap::new();
         let mut via = Vec::new();
         for r in relations {
-            let is_via = |m: &&Member| m.role == "via";
+            let is_via = |m: &&Member| m.role == Role::Via;
             via.extend(
                 r.members
                     .iter()
@@ -428,21 +428,21 @@ fn restriction_from_relation(
     let mut to = None;
     let mut via = Vec::new();
     for m in &rel.members {
-        match m.role.as_str() {
-            "from" => {
+        match m.role {
+            Role::From => {
                 if from.is_some() || m.kind != MemberKind::Way {
                     return None;
                 }
                 from = Some(m);
             }
-            "to" => {
+            Role::To => {
                 if to.is_some() || m.kind != MemberKind::Way {
                     return None;
                 }
                 to = Some(m);
             }
-            "via" => via.push(m),
-            _ => {}
+            Role::Via => via.push(m),
+            Role::Other => {}
         }
         // every way and node member must exist in the file
         let present = match m.kind {

@@ -2,6 +2,7 @@
 
 use super::pbf::*;
 use super::protobuf::encode::*;
+use super::written::blob;
 
 /// Strings used by the test block; index 0 is the conventional empty string.
 const STRINGS: [&str; 9] = [
@@ -83,27 +84,6 @@ fn primitive_block() -> Vec<u8> {
     block
 }
 
-fn blob(kind: &str, payload: &[u8], zlib: bool) -> Vec<u8> {
-    let mut b = Vec::new();
-    if zlib {
-        field_varint(&mut b, 2, payload.len() as u64);
-        field_bytes(
-            &mut b,
-            3,
-            &miniz_oxide::deflate::compress_to_vec_zlib(payload, 6),
-        );
-    } else {
-        field_bytes(&mut b, 1, payload);
-    }
-    let mut header = Vec::new();
-    field_bytes(&mut header, 1, kind.as_bytes());
-    field_varint(&mut header, 3, b.len() as u64);
-    let mut out = (header.len() as u32).to_be_bytes().to_vec();
-    out.extend(header);
-    out.extend(b);
-    out
-}
-
 fn file(zlib: bool, features: &[&str]) -> Vec<u8> {
     let mut hb = Vec::new();
     for f in features {
@@ -181,7 +161,7 @@ fn reads_ways_relations_and_only_referenced_nodes() {
                 Member {
                     kind: MemberKind::Way,
                     id: 10,
-                    role: String::new()
+                    role: Role::Other
                 }
             );
             assert_eq!(r.members[1].kind, MemberKind::Node);
