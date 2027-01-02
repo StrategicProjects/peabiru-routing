@@ -148,7 +148,10 @@ impl Seen {
     fn place(&self, net: &StreetNetwork, k: usize, near: &Near, total: f64) -> Place {
         let mut ends = net.pair_points(k).skip(near.seg);
         let (a, b) = (ends.next().expect("a line"), ends.next().expect("a line"));
-        let between = |a: i32, b: i32| (f64::from(a) + near.t * f64::from(b - a)).round() as i32;
+        // (the difference as a real number: that of two longitudes of a street
+        // drawn across the 180th meridian does not fit an i32)
+        let between =
+            |a: i32, b: i32| (f64::from(a) + near.t * (f64::from(b) - f64::from(a))).round() as i32;
         let fixed = (between(a.0, b.0), between(a.1, b.1));
         let length = net.pair_length_mm[k];
         let part = if total > 0.0 { near.along / total } else { 0.0 };
