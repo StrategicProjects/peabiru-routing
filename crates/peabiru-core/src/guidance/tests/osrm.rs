@@ -439,15 +439,35 @@ fn maneuvers_that_are_not_one_trip_with_its_lines() {
     let twice = [&rows[..], &rows[..]].concat();
     let mut other = rows.clone();
     other[1].pair = 1;
+    let [first, turn, last] = [0, 1, 2].map(|k| rows[k].clone());
+    let without = [first.clone(), last.clone()];
+    let doubled = [first, turn.clone(), turn, last];
     for bad in [&rows[..1], &rows[1..], &rows[..2], &twice, &other] {
+        assert!(refused(bad).contains("one pair"));
+    }
+    for bad in [&without[..], &doubled] {
         assert!(refused(bad).contains("one pair"));
     }
     let mut bare = rows.clone();
     bare.iter_mut().for_each(|m| m.geometry.clear());
     assert!(refused(&bare).contains("drop_geometry"));
-    let mut nowhere = rows;
-    nowhere[1].lon = f64::NAN;
-    assert!(refused(&nowhere).contains("finite"));
+    for lon in [f64::NAN, f64::INFINITY, 1e20, 180.1] {
+        let mut nowhere = rows.clone();
+        nowhere[1].lon = lon;
+        assert!(refused(&nowhere).contains("degrees"), "{lon}");
+    }
+    let mut nowhere = rows.clone();
+    nowhere[0].geometry = vec![[1e20, 0.0], [-1e20, 0.0]];
+    assert!(refused(&nowhere).contains("degrees"));
+    nowhere[0].geometry = vec![[0.0, 90.1]; 2];
+    assert!(refused(&nowhere).contains("degrees"));
+    // a line that stops short, and a maneuver that is not on its line
+    let mut short = rows.clone();
+    short[0].geometry.pop();
+    assert!(refused(&short).contains("line of each maneuver"));
+    let mut aside = rows.clone();
+    aside[2].lat += 1e-7;
+    assert!(refused(&aside).contains("line of each maneuver"));
 }
 
 #[test]
@@ -464,6 +484,13 @@ fn the_two_streets_of_a_summary() {
             all.push(m);
         }
         all.push(rows[2].clone());
+        // all but the last of them along nothing
+        for (k, m) in all.iter_mut().enumerate() {
+            m.step = k as u32 + 1;
+            if (1..streets.len()).contains(&k) {
+                m.geometry = vec![[m.lon, m.lat]; 2];
+            }
+        }
         let answer = answer(&all, OsrmGeometry::Polyline6);
         answer.at("routes.0.legs.0.summary").str().to_string()
     };

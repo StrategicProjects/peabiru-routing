@@ -101,6 +101,7 @@ pub(crate) fn check(rows: &[Maneuver]) -> Result<(), RouteError> {
                 && last.r#type == ManeuverType::Arrive
                 && !between.iter().any(is_end)
                 && rows.iter().all(|m| m.pair == first.pair)
+                && rows.iter().zip(1..).all(|(m, step)| m.step == step)
         }
         _ => false,
     };
@@ -117,11 +118,24 @@ pub(crate) fn check(rows: &[Maneuver]) -> Result<(), RouteError> {
                 .into(),
         ));
     }
-    let finite = |place: &[f64; 2]| place.iter().all(|x| x.is_finite());
-    let places = |m: &Maneuver| finite(&[m.lon, m.lat]) && m.geometry.iter().all(finite);
+    let on_earth = |place: &[f64; 2]| {
+        (-180.0..=180.0).contains(&place[0]) && (-90.0..=90.0).contains(&place[1])
+    };
+    let places = |m: &Maneuver| on_earth(&[m.lon, m.lat]) && m.geometry.iter().all(on_earth);
     if !rows.iter().all(places) {
         return Err(RouteError::Invalid(
-            "the coordinates of the maneuvers must be finite numbers".into(),
+            "the coordinates of the maneuvers must be degrees: longitudes from -180 to 180 and \
+             latitudes from -90 to 90"
+                .into(),
+        ));
+    }
+    let starts = |m: &Maneuver| m.geometry[0] == [m.lon, m.lat];
+    let joined = |w: &[Maneuver]| w[0].geometry.last() == w[1].geometry.first();
+    if !(rows.iter().all(starts) && rows.windows(2).all(joined)) {
+        return Err(RouteError::Invalid(
+            "the line of each maneuver must start where it happens and end where the next one \
+             does, as driving_directions gives them"
+                .into(),
         ));
     }
     Ok(())

@@ -1055,7 +1055,9 @@ pub fn driving_directions(
 /// (`highway=service`: driveways, car parks).
 ///
 /// [`RouteError::Invalid`] when the maneuvers are not all those of one pair,
-/// or have no lines ([`DrivingParams::drop_geometry`]).
+/// in order, or have no lines ([`DrivingParams::drop_geometry`]), lines that
+/// do not go from each to the next, or places that are not longitudes and
+/// latitudes in degrees.
 ///
 /// ```no_run
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
