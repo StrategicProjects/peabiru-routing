@@ -249,3 +249,40 @@ test("a Node program ends without freeing its networks", () => {
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /^done 729 729\n$/);
 });
+
+test("a signal that is no AbortSignal is refused by every call, and the network routes on", async () => {
+  const refused = (e) => e instanceof TypeError && /'signal' failed: Must be an AbortSignal/.test(e.message);
+  const half = { aborted: false, addEventListener() {} };
+  for (const net of [inline, pool]) {
+    for (const signal of [new AbortController(), "stop", half]) {
+      await assert.rejects(() => net.toBytes({ signal }), refused);
+      await assert.rejects(() => peabiru.findSnap(net, pts, { signal }), refused);
+      await assert.rejects(() => peabiru.transitPatterns(net, { signal }), refused);
+      await assert.rejects(() => peabiru.checkTransitAvailability(net, { signal }), refused);
+      await assert.rejects(() => peabiru.checkTransitAvailability(net, { dates: "2019-05-13", signal }), refused);
+      await assert.rejects(() => peabiru.applyTransitScenario(net, { type: "scale_frequency", routeId: "5010-10", factor: 2 }, { signal }), refused);
+      await assert.rejects(() => peabiru.travelTimeMatrix(net, three, three, { mode: "WALK", signal }), refused);
+    }
+  }
+  assert.deepEqual(await peabiru.travelTimeMatrix(pool, three, three, { mode: "WALK" }), await peabiru.travelTimeMatrix(inline, three, three, { mode: "WALK" }));
+});
+
+test("a bad signal given to toBytes() does not end a Node program", () => {
+  const lib = fileURLToPath(new URL("../lib/index.js", import.meta.url));
+  const helpers = fileURLToPath(new URL("./helpers.mjs", import.meta.url));
+  const script = `
+    const peabiru = await import(${JSON.stringify(lib)});
+    const { read } = await import(${JSON.stringify(helpers)});
+    const net = await peabiru.buildNetwork({ pbf: read("spo_osm.pbf"), nThreads: 2 });
+    await net.toBytes({ signal: new AbortController() }).catch((e) => console.log(e.name));
+    const bytes = await net.toBytes();
+    console.log(bytes.length > 1000);
+  `;
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_OPTIONS;
+  const run = spawnSync(process.execPath, ["--input-type=module"], { input: script, env, encoding: "utf8", timeout: 30000 });
+  assert.equal(run.signal, null, "the program did not hang");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, "TypeError\ntrue\n");
+});

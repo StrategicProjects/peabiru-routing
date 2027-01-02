@@ -468,6 +468,11 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
   `allocateBudget()`, given as columns, are an error that names two columns when
   their lengths differ. The rows past the shorter one were left out, or taken for
   rows without a value.
+- JavaScript: every function that takes a `signal` refuses one that is not an
+  AbortSignal. `toBytes()` and others with an AbortController, on a network with
+  workers, left a task behind whose answer ended the Node process. An `onWarning`
+  that throws in `buildNetwork()` or `loadNetwork()` stops the workers of the network,
+  which went on without one to free them by.
 
 ### Swift package for car navigation on iOS
 

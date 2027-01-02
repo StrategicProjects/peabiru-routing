@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { Worker } from "node:worker_threads";
 import * as peabiru from "../lib/index.js";
 import { read, sampleNetwork, samplePoints } from "./helpers.mjs";
 
@@ -81,4 +82,20 @@ test("rasters in other coordinate reference systems, and voids with a warning", 
   assert.match(warnings[0], /[0-9]+ with a value beyond \+\/-3276\.7 m/);
   assert.deepEqual(voids.buildWarnings(), warnings);
   for (const n of [utm, voids]) n.free();
+});
+
+test("an onWarning that throws rejects the build or the load, and stops its workers", async (t) => {
+  const tif = readFileSync(new URL("./data/spo_voids.tif", import.meta.url));
+  const onWarning = () => {
+    throw new Error("no warnings here");
+  };
+  const stopped = t.mock.method(Worker.prototype, "terminate").mock;
+  await assert.rejects(() => build({ tif, nThreads: 2, onWarning }), /no warnings here/);
+  assert.equal(stopped.callCount(), 2);
+  const net = await build({ tif, onWarning() {} });
+  const bytes = await net.toBytes();
+  net.free();
+  await assert.rejects(() => peabiru.loadNetwork(bytes, { nThreads: 2, onWarning }), /no warnings here/);
+  assert.equal(stopped.callCount(), 4);
+  await assert.rejects(() => build({ tif, onWarning }), /no warnings here/);
 });

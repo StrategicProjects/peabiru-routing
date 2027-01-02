@@ -1112,11 +1112,22 @@ function withDefaults(options, extra, known) {
   const out = { ...extra };
   for (const k of known) out[k] = DEFAULTS[k];
   for (const [k, v] of Object.entries(o)) if (v !== undefined) out[k] = v;
-  const signal = out.signal;
-  if (signal !== undefined && signal !== null && !(typeof signal === "object" && typeof signal.aborted === "boolean" && typeof signal.addEventListener === "function")) {
-    fail("signal", "Must be an AbortSignal", TypeError);
-  }
+  checkSignal(out.signal);
   return out;
+}
+
+/** That `signal`, when given, is an AbortSignal (an AbortController is not). */
+function checkSignal(signal) {
+  if (signal === undefined || signal === null) return;
+  const ok = typeof signal === "object" && typeof signal.aborted === "boolean" &&
+    typeof signal.addEventListener === "function" && typeof signal.removeEventListener === "function";
+  if (!ok) fail("signal", "Must be an AbortSignal", TypeError);
+}
+
+/** checkSignal(), and the error of a signal that is aborted already. */
+function checkAborted(signal) {
+  checkSignal(signal);
+  if (signal && signal.aborted) throw abortError(signal);
 }
 
 const COMMON = [
@@ -1408,6 +1419,8 @@ class Pool {
         finish(abortError(signal));
         this.pump();
       };
+      // before the tasks are queued: a signal that refuses it rejects the call
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
       calls.forEach((c, k) => {
         const task = {
           id: this.nextId++,
@@ -1425,7 +1438,6 @@ class Pool {
         tasks.push(task);
         this.queue.push(task);
       });
-      if (signal) signal.addEventListener("abort", onAbort, { once: true });
       this.pump();
     });
   }
@@ -1584,7 +1596,7 @@ export class Network {
    */
   async _scenario(modifications, signal) {
     this.#alive();
-    if (signal && signal.aborted) throw abortError(signal);
+    checkAborted(signal);
     try {
       if (this.#raw) return new Network(PRIVATE, rawApplyTransitScenario(this.#raw, modifications), null, this._hasTif);
       // one worker applies the scenario and hands the new network as the
@@ -1606,6 +1618,7 @@ export class Network {
   /** @internal `[services, active]` on a yyyymmdd date. */
   async _availability(yyyymmdd, signal) {
     this.#alive();
+    checkAborted(signal);
     if (this.#raw) return this.#raw.transit_availability(yyyymmdd);
     const [r] = await this.#pool.run("availability", [{ args: [yyyymmdd] }], signal);
     return r;
@@ -1622,7 +1635,7 @@ export class Network {
 
   async #one(fn, args, signal) {
     this.#alive();
-    if (signal && signal.aborted) throw abortError(signal);
+    checkAborted(signal);
     if (this.#raw) return RAW[fn](this.#raw, ...args);
     const [r] = await this.#pool.run(fn, [{ args }], signal);
     return r;
@@ -1647,7 +1660,7 @@ export class Network {
 
   async #assign(args, units, nThreads, signal) {
     this.#alive();
-    if (signal && signal.aborted) throw abortError(signal);
+    checkAborted(signal);
     if (this.#raw) return RAW.assign_demand(this.#raw, ...args);
     const pool = this.#pool;
     const wanted = nThreads === null || nThreads === undefined || !Number.isFinite(nThreads) ? pool.size : Math.round(nThreads);
@@ -1659,7 +1672,7 @@ export class Network {
     const calls = [];
     for (let c = 0; c < k; c++) calls.push({ args: [...args, c, k] });
     const parts = await pool.run("assign_demand_part", calls, signal);
-    if (signal && signal.aborted) throw abortError(signal);
+    checkAborted(signal);
     const [r] = await pool.run("assign_demand_merge", [{ args: [...args, parts], transfer: parts.map((b) => b.buffer) }], signal);
     return r;
   }
@@ -1667,7 +1680,7 @@ export class Network {
   /** @internal The street edges (the columns of the core's street_edges), from one instance. */
   async _edges(signal) {
     this.#alive();
-    if (signal && signal.aborted) throw abortError(signal);
+    checkAborted(signal);
     if (this.#raw) return RAW.street_edges(this.#raw);
     const [r] = await this.#pool.run("street_edges", [{ args: [] }], signal);
     return r;
@@ -1690,7 +1703,7 @@ export class Network {
 
   async #route(fn, o, args, nThreads, signal, key) {
     this.#alive();
-    if (signal && signal.aborted) throw abortError(signal);
+    checkAborted(signal);
     if (this.#raw) return [{ offset: 0, result: RAW[fn](this.#raw, ...args(o.lat, o.lon)) }];
     const pool = this.#pool;
     const wanted = nThreads === null || nThreads === undefined || !Number.isFinite(nThreads) ? pool.size : Math.round(nThreads);
@@ -1722,6 +1735,17 @@ async function buildThreads(o) {
 
 const SURFACE_FACTORS = ["paved", "roughPaved", "cobble", "compacted", "gravel", "earth", "soft"];
 const SMOOTHNESS_SPEEDS = ["intermediate", "bad", "veryBad", "horrible", "veryHorrible", "impassable"];
+
+/** The network, once its warnings are handed on; an `onWarning` that throws frees it. */
+function warned(network, warn) {
+  try {
+    for (const w of network.buildWarnings()) warn(w);
+  } catch (e) {
+    network.free();
+    throw e;
+  }
+  return network;
+}
 
 /**
  * `surfaceSpeeds` as the engine takes it: the names and the numbers of the
@@ -1829,8 +1853,7 @@ export async function buildNetwork(input) {
     }
     network = new Network(PRIVATE, null, pool, tif !== undefined);
   }
-  for (const w of network.buildWarnings()) warn(w);
-  return network;
+  return warned(network, warn);
 }
 
 /**
@@ -1865,8 +1888,7 @@ export async function loadNetwork(bytes, options) {
     }
     network = new Network(PRIVATE, null, pool, pool.slots[0].hasTif);
   }
-  for (const w of network.buildWarnings()) warn(w);
-  return network;
+  return warned(network, warn);
 }
 
 /**
