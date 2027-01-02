@@ -16,6 +16,7 @@ use super::par;
 use super::protobuf::{self, packed_delta_sint64, packed_u64, Fields};
 use super::ways::{Chunk, ChunkWriter, PackedWay, Ways};
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -282,6 +283,9 @@ fn position(blob: usize, item: u32) -> u64 {
     ((blob as u64) << 32) | u64::from(item)
 }
 
+/// A node asked for on its own, as in [`Extract::pois`].
+type Poi = (i64, i32, i32, Tags);
+
 /// An [`Extract`] in little memory: what the streets of a country are built
 /// from.
 #[derive(Default)]
@@ -295,14 +299,14 @@ pub(crate) struct Packed {
     /// As in [`Extract`], of each of `node_ids`.
     pub(crate) lat: Vec<i32>,
     pub(crate) lon: Vec<i32>,
-    /// The nodes with tags that `node_tag_filter` accepted, in file order,
-    /// as ways of no nodes.
+    /// The nodes with tags that `node_tag_filter` accepted, in file order and
+    /// each once, as ways of no nodes.
     pub(crate) node_tags: Vec<Chunk>,
     /// The nodes that the ways accepted by `ref_count_filter` reference, and
     /// those that they do twice or more; `None` when there is no such filter.
     pub(crate) referenced: Option<[Flags; 2]>,
     /// As in [`Extract`].
-    pub(crate) pois: Vec<(i64, i32, i32, Tags)>,
+    pub(crate) pois: Vec<Poi>,
     pub(crate) member_nodes_present: Vec<i64>,
     pub(crate) member_ways_present: Vec<i64>,
 }
@@ -364,10 +368,12 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
     let blobs: Vec<(usize, (u64, usize))> = split_blobs(file)?.into_iter().enumerate().collect();
     let n_threads = read_threads(opts.n_threads, blobs.len());
 
-    // Pass 1: ways and relations, with their positions.
+    // Pass 1: ways, relations and the nodes asked for on their own, with
+    // their positions.
     let mut chunks: Vec<Chunk> = Vec::new();
     let mut way_at: Vec<Vec<u64>> = Vec::new();
     let mut relations: Vec<(u64, Relation)> = Vec::new();
+    let mut pois: Vec<(u64, Poi)> = Vec::new();
     par::try_in_order(
         &blobs,
         n_threads,
@@ -375,7 +381,7 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
             let blob = file.get(at, len)?;
             let block = inflate(&blob)?;
             let (mut ways, mut way_at) = (ChunkWriter::default(), Vec::new());
-            let mut relations = Vec::new();
+            let (mut relations, mut pois) = (Vec::new(), Vec::new());
             let mut texts = Texts::new();
             let mut at = 0u32;
             decode_block(&block, &mut |item| {
@@ -401,19 +407,24 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
                             relations.push((pos, Relation { id, tags, members }));
                         }
                     }
-                    Item::Node { .. } => {}
+                    Item::Node { id, lat, lon, tags } => {
+                        if !tags.is_empty() && opts.poi_filter.is_some_and(|f| f(tags)) {
+                            pois.push((pos, (id, lat, lon, texts.copy(tags)?)));
+                        }
+                    }
                 }
                 Ok(())
             })?;
             way_at.shrink_to_fit();
-            Ok((ways.finish(), way_at, relations))
+            Ok((ways.finish(), way_at, relations, pois))
         },
-        |(ways, at, more)| {
+        |(ways, at, more, more_pois)| {
             if ways.len() > 0 {
                 chunks.push(ways);
                 way_at.push(at);
             }
             relations.extend(more);
+            pois.extend(more_pois);
             Result::Ok(())
         },
     )?;
@@ -421,6 +432,8 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
     let (ways, way_at) = in_order_of_ids(chunks, way_at);
     relations.sort_by_key(|(pos, r)| (r.id, std::cmp::Reverse(*pos)));
     relations.dedup_by_key(|(_, r)| r.id);
+    pois.sort_by_key(|(pos, p)| (p.0, std::cmp::Reverse(*pos)));
+    pois.dedup_by_key(|(_, p)| p.0);
     // The first way of each chunk among all of them; those that another
     // occurrence, one the filter did not keep, comes after.
     let mut first = Vec::with_capacity(ways.chunks.len());
@@ -436,6 +449,9 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
     // Pass 2: coordinates of the referenced nodes.
     let node_ids = node_ids_of(&ways.chunks, n_threads);
     let n = node_ids.len();
+    if u32::try_from(n).is_err() {
+        return format_err("its streets have more than 2^32 nodes");
+    }
     let referenced = opts
         .ref_count_filter
         .map(|_| [Flags::new(n), Flags::new(n)]);
@@ -451,34 +467,44 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
     let node_seen = Flags::new(member_nodes.len());
     let way_seen = Flags::new(member_ways.len());
     let (mut lat, mut lon) = (vec![i32::MIN; n], vec![i32::MIN; n]);
-    let mut pois: Vec<(i64, i32, i32, Tags)> = Vec::new();
     let mut node_tags: Vec<Chunk> = Vec::new();
+    // The nodes whose last occurrence has tags that are kept, and whether
+    // any that had them was there again. The same of the nodes asked for.
+    let mut tagged_last = Flags::new(n);
+    let mut tags_replaced = false;
+    let poi_ids = IdSet::of(&[()], 1, |(), found| {
+        pois.iter().for_each(|(_, p)| found(p.0));
+    });
+    let poi_replaced = Flags::new(pois.len());
     par::try_in_order(
         &blobs,
         n_threads,
         |&(b, (at, len))| {
             let blob = file.get(at, len)?;
             let block = inflate(&blob)?;
-            let mut coords: Vec<(usize, i32, i32)> = Vec::new();
+            let mut coords: Vec<(u32, i32, i32, bool)> = Vec::new();
             let mut tagged = ChunkWriter::default();
-            let mut pois: Vec<(i64, i32, i32, Tags)> = Vec::new();
             let mut texts = Texts::new();
-            let mut finder = node_ids.finder();
+            let (mut finder, mut poi_finder) = (node_ids.finder(), poi_ids.finder());
             let mut at = 0u32;
             decode_block(&block, &mut |item| {
                 let pos = position(b, at);
                 at += 1;
                 match item {
                     Item::Node { id, lat, lon, tags } => {
-                        if !tags.is_empty() && opts.poi_filter.is_some_and(|f| f(tags)) {
-                            pois.push((id, lat, lon, texts.copy(tags)?));
+                        if let Some(i) = poi_finder.index(id) {
+                            if pos > pois[i].0 {
+                                poi_replaced.raise(i);
+                            }
                         }
                         if let Ok(i) = member_nodes.binary_search(&id) {
                             node_seen.raise(i);
                         }
                         if let Some(i) = finder.index(id) {
-                            coords.push((i, lat, lon));
-                            if !tags.is_empty() && opts.node_tag_filter.is_some_and(|f| f(tags)) {
+                            let keep =
+                                !tags.is_empty() && opts.node_tag_filter.is_some_and(|f| f(tags));
+                            coords.push((i as u32, lat, lon, keep));
+                            if keep {
                                 texts.compare(tags)?;
                                 tagged.push(id, tags, &[]);
                             }
@@ -515,20 +541,27 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
                 }
                 Ok(())
             })?;
-            Ok((coords, tagged.finish(), pois))
+            Ok((coords, tagged.finish()))
         },
-        |(coords, tagged, more)| {
-            for (i, y, x) in coords {
+        |(coords, tagged)| {
+            for (i, y, x, has_tags) in coords {
+                let i = i as usize;
                 (lat[i], lon[i]) = (y, x);
+                let had_tags = tagged_last.get(i);
+                tags_replaced |= had_tags;
+                if has_tags != had_tags {
+                    tagged_last.set(i, has_tags);
+                }
             }
             if tagged.len() > 0 {
                 node_tags.push(tagged);
             }
-            pois.extend(more);
             Result::Ok(())
         },
     )?;
-    pois.sort_by_key(|p| p.0);
+    if tags_replaced {
+        node_tags = last_of_each(&node_tags, &node_ids, &tagged_last);
+    }
     let present = |ids: Vec<i64>, seen: Flags| -> Vec<i64> {
         let there = ids.into_iter().enumerate().filter(|(i, _)| seen.get(*i));
         there.map(|(_, id)| id).collect()
@@ -555,10 +588,31 @@ pub(crate) fn read_packed(file: &PbfSource, opts: &ReadOptions) -> Result<Packed
         lon,
         node_tags,
         referenced,
-        pois,
+        pois: pois
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| !poi_replaced.get(*i))
+            .map(|(_, (_, p))| p)
+            .collect(),
         member_nodes_present: present(member_nodes, node_seen),
         member_ways_present: present(member_ways, way_seen),
     })
+}
+
+/// Of the nodes with tags in `chunks`, in the order of the file, the last
+/// occurrence of each that is `tagged` still, by its place among `ids`.
+fn last_of_each(chunks: &[Chunk], ids: &IdSet, tagged: &Flags) -> Vec<Chunk> {
+    let all = || {
+        let chunks = (0..).zip(chunks);
+        chunks.flat_map(|(c, chunk)| (0..).zip(chunk.iter()).map(move |(i, n)| (n.id, (c, i))))
+    };
+    let last: HashMap<i64, (usize, usize)> = all().collect();
+    let mut finder = ids.finder();
+    let kept = all().filter(|(id, at)| {
+        let is_tagged = finder.index(*id).is_some_and(|i| tagged.get(i));
+        is_tagged && last[id] == *at
+    });
+    Ways::some_of(chunks, kept.map(|(_, at)| at)).chunks
 }
 
 /// The ways of `chunks`, in the order of the file, and their positions there
@@ -614,7 +668,8 @@ impl From<Packed> for Extract {
         };
         let mut tagged = Vec::new();
         let mut node_tags: Vec<(i64, Tags)> = Vec::new();
-        for node in p.node_tags.iter().flat_map(Chunk::iter) {
+        let nodes = p.node_tags.iter().flat_map(Chunk::iter);
+        for node in nodes.filter(|node| found.binary_search(&node.id).is_ok()) {
             node.tags(&mut tagged);
             node_tags.push((node.id, Tags::from_refs(&tagged)));
         }

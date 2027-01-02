@@ -116,9 +116,13 @@ fn opts(n_threads: usize) -> ReadOptions<'static> {
         relation_filter: Some(&restrictions),
         node_tag_filter: Some(&barriers),
         ref_count_filter: Some(&not_building),
-        poi_filter: None,
+        poi_filter: Some(&not_highway),
         n_threads,
     }
+}
+
+fn not_highway(t: &[(&str, &str)]) -> bool {
+    !highways(t)
 }
 
 #[test]
@@ -451,7 +455,7 @@ fn files_in_any_order_are_read_by_the_rules() {
         vec![("barrier", "gate")],
     ];
     let path = std::env::temp_dir().join(format!("peabiru-any-order-{}.pbf", std::process::id()));
-    let (mut replaced, mut unsorted) = (0, 0);
+    let (mut replaced, mut unsorted, mut nodes_replaced) = (0, 0, 0);
     for seed in 1..=60u64 {
         // (the first numbers of a small seed are all small)
         let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
@@ -529,9 +533,12 @@ fn files_in_any_order_are_read_by_the_rules() {
             <(BTreeMap<_, _>, BTreeMap<_, _>, BTreeMap<_, _>)>::default();
         let mut references: BTreeMap<i64, u32> = BTreeMap::new();
         let mut way_ids = Vec::new();
+        let mut tagged: BTreeMap<i64, Tagged> = BTreeMap::new();
         for element in blocks.iter().flatten().cloned() {
             match element {
-                Element::Node(id, at, _) => {
+                Element::Node(id, at, tags) => {
+                    nodes_replaced += usize::from(!tags.is_empty() && tagged.contains_key(&id));
+                    tagged.insert(id, tags);
                     nodes.insert(id, (at as i32, at as i32 + 1));
                 }
                 Element::Way(id, nodes, tags) => {
@@ -576,6 +583,17 @@ fn files_in_any_order_are_read_by_the_rules() {
                 let count = references.get(id).copied().unwrap_or(0);
                 assert_eq!(ex.ref_counts[i], count.min(2), "seed {seed}");
             }
+            // of a node that is there more than once, the last tags alone
+            let gates = tagged
+                .iter()
+                .filter(|(id, t)| barriers(t) && used.contains(id));
+            let gates = gates.map(|(&id, t)| (id, owned(t)));
+            assert!(ex.node_tags.iter().cloned().eq(gates), "seed {seed}");
+            let alone = tagged
+                .iter()
+                .filter(|(_, t)| !t.is_empty() && not_highway(t));
+            let alone = alone.map(|(id, t)| (*id, nodes[id].0, nodes[id].1, owned(t)));
+            assert!(ex.pois.iter().cloned().eq(alone), "seed {seed}");
             let found = ex.relations.iter();
             let found = found.map(|r| (r.id, r.members.iter().map(|m| m.id).collect::<Vec<_>>()));
             let expected = relations.iter();
@@ -592,4 +610,5 @@ fn files_in_any_order_are_read_by_the_rules() {
     }
     std::fs::remove_file(&path).unwrap();
     assert!(replaced > 20 && unsorted > 20, "{replaced} {unsorted}");
+    assert!(nodes_replaced > 100, "{nodes_replaced}");
 }

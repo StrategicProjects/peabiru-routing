@@ -4,7 +4,7 @@
 
 use super::pbf::*;
 use super::protobuf::encode::*;
-use super::written::{blob, block, grid};
+use super::written::{blob, block, grid, texts};
 use crate::street::build::build_network_from;
 use crate::street::{BuildOptions, StreetNetwork};
 use std::time::{Duration, Instant};
@@ -107,4 +107,36 @@ fn texts_repeated_without_measure_are_an_error() {
     assert!(build(&ways(20)).is_ok());
     assert_eq!(build(&ways(1_100)).unwrap_err(), says);
     soon(t);
+}
+
+/// Of a node that is in the file again, as in two extracts put one after the
+/// other, the last occurrence counts, for its tags as for its place: what it
+/// no longer has is gone, and a park-and-ride is there once.
+#[test]
+fn a_node_that_is_there_again_has_its_last_tags_alone() {
+    use crate::street::vertex_flags::*;
+    let with = |crossing: &[(&str, &str)], park: &[(&str, &str)]| {
+        let mut f = grid(7);
+        f.nodes[24].2 = texts(crossing);
+        f.nodes.push((9_999, [30_180, 25_000], texts(park)));
+        f.file()
+    };
+    let closed = with(
+        &[("access", "no"), ("highway", "traffic_signals")],
+        &[("park_ride", "yes")],
+    );
+    let open = with(&[], &[]);
+    let flags = |file: &[&[u8]]| {
+        let net = build(&file.concat()).unwrap();
+        let n = |flag| net.v_flags.iter().filter(|&&f| f & flag != 0).count();
+        let of_each = [IMPASSABLE, TRAFFIC_SIGNAL, PARK_AND_RIDE].map(n);
+        (net.n_vertices(), net.n_edges(), of_each)
+    };
+    assert_eq!(flags(&[&open]).2, [0, 0, 0]);
+    assert!(flags(&[&closed]).2.iter().all(|&n| n > 0));
+    for (first, last) in [(&closed, &open), (&open, &closed), (&closed, &closed)] {
+        // (the streets there twice meet at every node, as they do anyway)
+        assert_eq!(flags(&[first, last]), flags(&[last, last]));
+        assert_eq!(flags(&[first, last]), flags(&[last]));
+    }
 }
