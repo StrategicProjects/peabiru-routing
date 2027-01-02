@@ -252,6 +252,8 @@ Python and JavaScript packages. The R package has its own `r/NEWS.md`.
 - A saved network that says it has as many GTFS tables or trips as a number can
   count is refused with an error. Reading one, made up or damaged in two places
   at once, panicked, in every format (since 0.1.8).
+- A saved network made up to have a million trip patterns at one stop is read in
+  0.2 s, where it took a minute and a half.
 - `build_from_dir_cached()` in the core: of several `CacheParams::notes` with the
   same key the last counts, for the network and for whether the cache is valid.
   The same notes in another order were taken for the same, and the network

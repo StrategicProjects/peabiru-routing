@@ -503,6 +503,22 @@ pub(crate) fn load_patterns(
     })
 }
 
+/// The patterns that call at each of `n_stops` stops, given the stops of each
+/// pattern: once each and in order, as `TransitLayer::from_feeds` lists them.
+fn patterns_by_stop<'a>(calls: impl Iterator<Item = &'a [u32]>, n_stops: usize) -> Vec<Vec<u32>> {
+    let mut lists = vec![Vec::new(); n_stops];
+    for (pattern, stops) in (0..).zip(calls) {
+        for &s in stops {
+            let list: &mut Vec<u32> = &mut lists[s as usize];
+            // (one that calls twice is the last that was listed)
+            if list.last() != Some(&pattern) {
+                list.push(pattern);
+            }
+        }
+    }
+    lists
+}
+
 /// Read the section of the shapes and put the layer together. An error
 /// unless each pattern's shape exists and, where the stops' places along
 /// it are saved, there is one per stop, on the shape.
@@ -559,16 +575,8 @@ pub(crate) fn load_layer(
         pattern_shape_cuts.push(Some(cuts));
     }
 
-    // as `TransitLayer::from_feeds` lists them
-    let mut patterns_for_stop = vec![Vec::new(); stops.stop_ids.len()];
-    for (pi, p) in patterns.patterns.iter().enumerate() {
-        for &s in p.stops.iter() {
-            let list: &mut Vec<u32> = &mut patterns_for_stop[s as usize];
-            if !list.contains(&(pi as u32)) {
-                list.push(pi as u32);
-            }
-        }
-    }
+    let calls = patterns.patterns.iter().map(|p| &p.stops[..]);
+    let patterns_for_stop = patterns_by_stop(calls, stops.stop_ids.len());
     if services.service_ids.len() != services.services.len() {
         return Err("services: ids and calendars apart".to_string());
     }
@@ -770,4 +778,40 @@ pub(crate) fn same(a: &TransitLayer, b: &TransitLayer) -> Result<(), &'static st
         return Err("services, patterns or shapes");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::patterns_by_stop;
+    use crate::street::link::tests::Rng;
+
+    #[test]
+    fn the_patterns_of_a_stop_are_listed_once_and_in_order() {
+        let mut rng = Rng(6);
+        let (n_stops, mut twice) = (12, 0);
+        for _ in 0..200 {
+            let mut below = |n: u64| (rng.next() % n) as u32;
+            let calls: Vec<Vec<u32>> = (0..below(30))
+                .map(|_| (0..1 + below(9)).map(|_| below(n_stops)).collect())
+                .collect();
+            let lists = patterns_by_stop(calls.iter().map(Vec::as_slice), n_stops as usize);
+            for (s, list) in (0..).zip(&lists) {
+                let calling = |p: &u32| calls[*p as usize].contains(&s);
+                let expected: Vec<u32> = (0..calls.len() as u32).filter(calling).collect();
+                assert_eq!(*list, expected);
+            }
+            let listed: usize = lists.iter().map(Vec::len).sum();
+            twice += calls.iter().map(Vec::len).sum::<usize>() - listed;
+        }
+        assert!(twice > 1_000, "{twice}");
+    }
+
+    /// As many patterns at one stop as a made-up file of some hundred
+    /// megabytes has: looking for each among those before it took minutes.
+    #[test]
+    fn a_stop_of_very_many_patterns_is_listed_in_no_time() {
+        let n = 3_000_000;
+        let lists = patterns_by_stop(std::iter::repeat(&[1, 0, 1][..]).take(n), 2);
+        assert!(lists.iter().all(|l| l.iter().copied().eq(0..n as u32)));
+    }
 }
