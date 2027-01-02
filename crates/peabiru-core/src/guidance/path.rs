@@ -117,9 +117,20 @@ impl StreetPath {
     /// empty.
     pub(crate) fn driven(&self, least: i64) -> std::ops::Range<usize> {
         let n = self.steps.len();
-        let first = (1..=n).rev().find(|&k| self.mm(0, k) < least);
-        let end = (0..n).find(|&k| self.mm(k, n) < least);
-        let (first, end) = (first.unwrap_or(0), end.unwrap_or(n));
+        let (mut first, mut from_start) = (0, 0);
+        for (k, step) in self.steps.iter().enumerate() {
+            from_start += i64::from(step.mm);
+            if from_start < least {
+                first = k + 1;
+            }
+        }
+        let (mut end, mut to_end) = (n, 0);
+        for (k, step) in self.steps.iter().enumerate().rev() {
+            to_end += i64::from(step.mm);
+            if to_end < least {
+                end = k;
+            }
+        }
         if first < end {
             return first..end;
         }

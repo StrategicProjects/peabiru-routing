@@ -93,12 +93,18 @@ impl Collapse<'_> {
         if !is_lane(lane) {
             return None;
         }
-        let end = (first.onto..self.path.steps.len()).find(|&i| !is_lane(self.path.edge(i)))?;
-        let e = self.path.edge(end);
-        (!self.streets.is_link(e)
-            && !self.streets.is_ring(e)
-            && self.path.mm(first.onto, end) < SLIP_LANE_MM)
-            .then_some(end)
+        let mut mm = 0;
+        for (i, step) in self.path.steps.iter().enumerate().skip(first.onto) {
+            let e = step.edge as usize;
+            if !is_lane(e) {
+                return (!self.streets.is_link(e) && !self.streets.is_ring(e)).then_some(i);
+            }
+            mm += i64::from(step.mm);
+            if mm >= SLIP_LANE_MM {
+                break;
+            }
+        }
+        None
     }
 
     /// `first` as a slip lane taken to its end, and whether `next`, the

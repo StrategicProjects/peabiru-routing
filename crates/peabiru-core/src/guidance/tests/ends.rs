@@ -249,3 +249,51 @@ fn a_car_at_a_junction_keeps_off_the_streets_there() {
     // the street of the destination may have what it has
     assert_eq!(drive((400.0, 0.0), 120), (400, Some(400), vec![]));
 }
+
+/// The steps left without those at the ends that take a car less than a
+/// metre from there: as summing each start and each end of the path anew
+/// tells, which takes the square of its steps.
+#[test]
+fn the_steps_driven() {
+    let net = cross("residential").network(true);
+    let split = find_split(&net, 0.0, 0.0, Mode::Car, &mut Vec::new()).unwrap();
+    let path = |mm: Vec<i32>| StreetPath {
+        steps: mm
+            .into_iter()
+            .map(|mm| PathStep {
+                edge: 0,
+                seconds: 0,
+                mm,
+            })
+            .collect(),
+        origin: split,
+        destination: split,
+    };
+    let mut rng = crate::street::link::tests::Rng(7);
+    let mut alone = 0;
+    for _ in 0..3000 {
+        let n = 1 + (rng.next() % 8) as usize;
+        let mm = (0..n).map(|_| [0, 1, 300, 600, 999, 1000, 5000][(rng.next() % 7) as usize]);
+        let path = path(mm.collect());
+        let first = (1..=n).rev().find(|&k| path.mm(0, k) < 1000).unwrap_or(0);
+        let end = (0..n).find(|&k| path.mm(k, n) < 1000).unwrap_or(n);
+        let driven = path.driven(1000);
+        if first < end {
+            assert_eq!(driven, first..end, "{path:?}");
+        } else {
+            alone += 1;
+            assert_eq!(driven.len(), 1, "{path:?}");
+            let most = path.steps.iter().map(|s| s.mm).max().unwrap();
+            assert_eq!(path.steps[driven.start].mm, most, "{path:?}");
+        }
+    }
+    assert!(alone > 100);
+    // (minutes, by the square)
+    let long = path(
+        vec![0; 10]
+            .into_iter()
+            .chain(vec![20_000; 1_000_000])
+            .collect(),
+    );
+    assert_eq!(long.driven(1000), 10..1_000_010);
+}
