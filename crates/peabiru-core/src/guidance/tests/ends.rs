@@ -297,3 +297,40 @@ fn the_steps_driven() {
     );
     assert_eq!(long.driven(1000), 10..1_000_010);
 }
+
+/// A trip of more millimetres than an `i32` holds: each of its steps has
+/// those of its street.
+#[test]
+fn a_trip_of_more_than_two_thousand_kilometres() {
+    let mut t = Town::default();
+    let road: Vec<At> = (0..46).map(|k| (60_000.0 * f64::from(k), 0.0)).collect();
+    t.way("highway=primary|name=BR-1", &road);
+    let p = DrivingParams {
+        max_trip_duration: 50_000,
+        max_car_time: 50_000,
+        ..DrivingParams::default()
+    };
+    let (from, to) = ((10.0, 0.0), (2_690_000.0, 0.0));
+    let rows = both_ways(&t, from, to, &p);
+    assert_eq!(rows.len(), 2);
+    let (metres, _, line) = driven(&rows);
+    assert_eq!(metres, line);
+    assert!(metres > i32::MAX / 1000, "{metres} m");
+
+    let net = t.network(true);
+    let ip = p.itinerary();
+    let drive = Drive {
+        bearing: None,
+        search: true,
+    };
+    let (o, d) = (degrees(from), degrees(to));
+    let path = car_path(&net, &ip, o, d, &mut Vec::new(), drive);
+    let (path, _) = path.ok().unwrap().unwrap();
+    for step in &path.steps[1..path.steps.len() - 1] {
+        assert_eq!(step.mm, net.pair_length_mm[step.edge as usize / 2]);
+    }
+    // (the lengths of the streets and of the lines are of spheres that differ)
+    let all = path.mm(0, path.steps.len()) / 1000;
+    let apart = (all - i64::from(metres)).abs();
+    assert!(apart < i64::from(metres) / 500, "{all} m, {metres} m");
+}

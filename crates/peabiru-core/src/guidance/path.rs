@@ -55,7 +55,10 @@ impl StreetPath {
                     let step = PathStep {
                         edge: s.back_edge as u32,
                         seconds: s.dur - before.0,
-                        mm: s.dist - before.1,
+                        // (the search counts from the origin, and past
+                        // 2,147 km goes on from the other end of the
+                        // numbers: an edge has less, and comes out right)
+                        mm: s.dist.wrapping_sub(before.1),
                     };
                     before = (s.dur, s.dist);
                     step
